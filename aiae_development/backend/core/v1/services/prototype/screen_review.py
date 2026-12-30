@@ -9,7 +9,9 @@ import re
 from collections.abc import Callable
 from dataclasses import replace
 from functools import partial
+from hashlib import sha256
 from itertools import batched
+from uuid import NAMESPACE_URL, uuid5
 
 from pydantic import ValidationError
 
@@ -73,6 +75,30 @@ SHARED_HTML_PROMPT = (
     + render_prompt("interactive_prototype/drafting_messages", "screen_shared_handlers")
 )
 _REVIEW_INPUTS = {"requirement_baseline", *deliverable_inputs("html_prototype")}
+
+
+def _local_browser_report(source: AISource, document_hash: str) -> AISource:
+    """Verify the full receipt before projecting observations to an excerpt."""
+    if (
+        source.category != "prototype_browser_evidence"
+        or source.display_name != "navigation-check.json"
+        or not isinstance(source.content, str)
+        or source.artifact_id != uuid5(NAMESPACE_URL, source.content)
+    ):
+        return source
+    try:
+        report = json.loads(source.content)
+    except ValueError:
+        return source
+    if (
+        not isinstance(report, dict)
+        or report.get("result") != "passed"
+        or report.get("html_sha256") != document_hash
+    ):
+        return source
+    del report["html_sha256"]
+    content = json.dumps(report)
+    return replace(source, content=content, artifact_id=uuid5(NAMESPACE_URL, content))
 
 
 def _relevant_layout(source: AISource, screens: set[str]) -> bool:
@@ -408,6 +434,7 @@ async def review_screens(
         if markup is not None
         else SHARED_PROMPT + browser_outcome_hints(plan)
     )
+    document_hash = sha256(markup.html.encode()).hexdigest() if markup else ""
     jobs = [partial(check, partial(cross_review, focus=shared_focus))]
     # General-purpose selectors end the reusable prefix at the first slice.
     # Screen groups repeat the same approved slices across repairs. The provider
@@ -465,6 +492,11 @@ async def review_screens(
             excerpt = screen_excerpt(markup, ids)
             if excerpt:
                 candidate = PrototypeApplication(html=excerpt)
+                # The shared reviewer retains the complete receipt. A local
+                # review still depends on every observation, image and check.
+                sources = tuple(
+                    _local_browser_report(s, document_hash) for s in sources
+                )
                 if prior_review is not None:
                     omitted = {
                         sid

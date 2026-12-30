@@ -62,6 +62,29 @@ retry. A busy Build conversation uses short delays before retrying its lock.
 The worker releases a cancelled request and keeps its saved artifacts and
 review history.
 
+The worker can spend one of those retries on an actionable review finding
+in Context, Requirements, Test Cases, Data Sources, Mapping or the ER model.
+It checks the failed task, candidate identity, current permissions and
+checkpoint before resuming. Stale checkpoints and explicit stops end recovery.
+
+Data Flow attempts up to three independent review passes per generation.
+When a fix changes shared steps, affected paths are checked again. If a global
+check failed, the worker can check permissions and record updates in parallel
+with workflow selection. A repeated finding can end corrections earlier.
+If review still fails, the app shows the most recent structurally valid diagram
+with outstanding findings. **Fix and recheck** sends these findings to the
+editor. **Recheck draft** resumes an interrupted review without redrafting.
+Both manual and automatic approval require a passing independent review.
+Malformed diagrams, changed inputs and cancelled work cannot be published
+through this path.
+
+In development, clarification and routine chat use Low reasoning. Context,
+business requirements, mapping, and flow sections use Medium by default.
+The shared flow plan and complex repairs use High. Very large edits can
+use Medium to leave room for the response. Set `GEMINI_DESIGN_THINKING_LEVEL`
+and `GEMINI_FLOW_ARCHITECTURE_THINKING_LEVEL` to tune those defaults.
+Independent reviews use `GEMINI_REVIEW_THINKING_LEVEL`.
+
 For a Build task that passes its tests but needs code review changes, the
 worker can patch the checked source directly. The findings must match the
 saved source and verification suite. Projects with more than 200,000 source

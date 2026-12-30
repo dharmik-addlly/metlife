@@ -76,6 +76,16 @@ fields or states. Trace each action named in a browser check through its steps.
 
 ## Design
 
+Set independent_screens only when a single public role may freely switch
+between sections and every action is local to one screen. Each screen must
+own distinct requirements, data and tasks. No login, shared search, common
+records, cross-screen effects, pending choices or conditional navigation.
+Use shared_navigation for the section links, including the return to the first
+section. Label each link with its destination title. Start each check on the initial
+screen and scope its controls to one screen, using an initial
+button[data-screen-target="SCR-002"] click to open another section if needed.
+Omit the flag for uncertain or connected flows.
+
 Infer the main job from approved actions, frequency, actors and decisions.
 In `design_guidance` name its best surface and why in one sentence. Match
 the work: a queue for triage, comparison for choices, a focused form for
@@ -149,6 +159,12 @@ Combine related risks within the same journey. Cover applicable cases only.
 - For shared navigation, target the control in nav[data-primary-nav] in every
   browser check. If a selector places the action inside a screen, declare it
   as a local action and use a matching control in each required screen.
+- Each check starts with a fresh preview. When the action requires an isolated
+  failure or recovery setup, include the visible setup selection before the
+  first record lookup. Use the same setup and record throughout the journey.
+  If intake and recovery share an identity, check that the initial list is
+  clear of that record before first submission and that recovery loads it
+  only by explicit selection. Keep intentional same-session repeats together.
 - Switch accounts with an unsaved draft. Verify the new user's blank field
   with action "value" and value "" and verify isolation of saved records.
 - For inactivity, use "idle_seconds" on a visible protected element with

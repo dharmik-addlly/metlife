@@ -12,8 +12,12 @@ from sqlalchemy import select, update
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from core.v1.services.agents.claim import require_claim
+from core.v1.services.agents.claim import require_session_claim
 from core.v1.services.agents.runtime.contracts import AIResult
+from core.v1.services.agents.runtime.stage_time import (
+    bind_stage_clock,
+    finish_stage_clock,
+)
 from model.database.v1 import Execution
 from utils.v1.errors import ProviderUnavailableError
 
@@ -149,6 +153,15 @@ class ExecutionService:
             for key, handle in handles.items()
         ]
         try:
+            await bind_stage_clock(
+                session,
+                system_id,
+                system_version_id,
+                run_type,
+                prompt_version,
+                task_ids[0],
+            )
+            await require_session_claim(session, system_id)
             session.add_all(rows)
             await session.commit()
         except BaseException:
@@ -164,9 +177,9 @@ class ExecutionService:
         artifact_id: UUID | None = None,
     ) -> None:
         """Publish only for a live claim and reconcile a lost acknowledgement."""
+        finish_stage_clock()
         try:
-            if claim := session.info.get("agent_run_claim"):
-                await require_claim(session, claim, handle.system_id)
+            await require_session_claim(session, handle.system_id)
             await session.commit()
         except DBAPIError as error:
             if not error.connection_invalidated:
@@ -207,6 +220,7 @@ class ExecutionService:
         result_summary: str,
     ) -> None:
         """Mark an execution successful and save its provider evidence."""
+        finish_stage_clock()
         execution = await session.get(Execution, handle.id)
         if execution is None:
             raise RuntimeError("Execution record is missing.")
@@ -237,7 +251,7 @@ class ExecutionService:
         try:
             await session.execute(
                 update(Execution)
-                .where(Execution.id == handle.id, Execution.status != "succeeded")
+                .where(Execution.id == handle.id, Execution.status == "running")
                 .values(
                     status="blocked" if blocked else "failed",
                     state_version=Execution.state_version + 1,

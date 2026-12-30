@@ -11,7 +11,7 @@ from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 from pydantic import ValidationError
-from sqlalchemy import select
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.services.agents.jobs.build_runs import is_build_execution
@@ -21,7 +21,7 @@ from core.v1.storage.dependencies import get_artifact_storage
 from core.v1.storage.json_cache import read_json
 from model.api.v1.agent_run import AgentRunEventResponse
 from model.api.v1.auth import CurrentPrincipal
-from model.database.v1 import AgentRun, AgentRunEvent
+from model.database.v1 import AgentRun, AgentRunEvent, Execution
 from utils.v1.errors import DomainError, NotFoundError
 
 
@@ -155,6 +155,49 @@ class AgentRunStore:
         return events, status, sequence
 
     @staticmethod
+    async def interrupt_executions(
+        session: AsyncSession, run: AgentRun, *, cancelled: bool = False
+    ) -> None:
+        """Close unfinished work under the run lock, including parallel siblings."""
+        # A replacement worker may arrive hours after the last lease ended.
+        # Bound each interval by the old lease and tolerate clock skew at start.
+        cutoff = datetime.now(UTC)
+        if run.lease_expires_at is not None:
+            cutoff = min(cutoff, run.lease_expires_at)
+        # A publishing worker can hold an execution row while awaiting its final
+        # claim check. Never wait in the opposite order during lease recovery.
+        thread = Execution.thread_id.is_(None)
+        if run.conversation_id is not None:
+            thread = or_(thread, Execution.thread_id == str(run.conversation_id))
+        unfinished = (
+            select(Execution.id)
+            .where(
+                Execution.system_id == run.system_id,
+                Execution.system_version_id == run.system_version_id,
+                Execution.correlation_id == run.correlation_id,
+                thread,
+                Execution.status == "running",
+            )
+            .with_for_update(nowait=True)
+        )
+        await session.execute(
+            update(Execution)
+            .where(Execution.id.in_(unfinished))
+            .values(
+                status="cancelled" if cancelled else "failed",
+                completed_at=func.greatest(Execution.started_at, cutoff),
+                error_code=None if cancelled else "worker_interrupted",
+                result_summary=(
+                    "The request was cancelled."
+                    if cancelled
+                    else "Execution interrupted before the worker could finish."
+                ),
+                state_version=Execution.state_version + 1,
+            )
+            .execution_options(synchronize_session="fetch")
+        )
+
+    @staticmethod
     async def requeue(
         session: AsyncSession,
         run: AgentRun,
@@ -166,8 +209,11 @@ class AgentRunStore:
         repair_key: str | None = None,
         candidate_key: str | None = None,
         rejection_key: str | None = None,
+        review_repair: bool = False,
     ) -> None:
         """Release the run for its next claim in the caller's transaction."""
+        if run.status == "running":
+            await AgentRunStore.interrupt_executions(session, run)
         run.status = "queued"
         run.error_code = None
         run.completed_at = None
@@ -184,6 +230,7 @@ class AgentRunStore:
                 "message": message,
                 **({"error_code": error_code} if error_code else {}),
                 **({"rejection_key": rejection_key} if rejection_key else {}),
+                **({"failure_category": "evidence_review"} if review_repair else {}),
                 **(
                     {"repair_key": repair_key, "candidate_key": candidate_key}
                     if repair_key
@@ -217,6 +264,10 @@ class AgentRunStore:
         error_code: str | None = None,
     ) -> None:
         """Finish one claimed command and release its worker lease."""
+        if status in {"cancelled", "failed"} and run.status == "running":
+            await AgentRunStore.interrupt_executions(
+                session, run, cancelled=status == "cancelled"
+            )
         run.status = status
         run.error_code = error_code
         run.lease_owner = None

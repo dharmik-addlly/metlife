@@ -635,6 +635,44 @@ def _prepare_next_contract(
         return None
 
 
+def _replacement_seed(
+    previous: BuildBundle | None,
+    records: dict[str, tuple[UUID, BuildBundle]],
+    base_sha: str,
+) -> BuildBundle | None:
+    """Reuse the newest replacement built against the exact approved commit."""
+    for candidate in (previous, *(item[1] for item in reversed(records.values()))):
+        if candidate is None:
+            continue
+        baseline = candidate.repository_baseline
+        if (
+            baseline
+            and baseline.get("mode") == "approved_replacement"
+            and baseline.get("base_sha") == base_sha
+        ):
+            return candidate
+    return None
+
+
+def _report_replacement(
+    bundle: BuildBundle,
+    tasks: list[ImplementationTask],
+    progress: ProgressReporter | None,
+) -> None:
+    """Mark all planned tasks complete only after replacement checks pass."""
+    if bundle.status != "checks_passed":
+        return
+    for planned in tasks:
+        report_progress(
+            progress,
+            stage="build",
+            step="task_completed",
+            message=planned.task_id + ": verified in the complete replacement",
+            status="completed",
+            task_id=planned.task_id,
+        )
+
+
 async def draft_task_series(
     session: AsyncSession,
     principal: CurrentPrincipal,
@@ -691,21 +729,7 @@ async def draft_task_series(
     )
     full_prior = previous_build(evidence)
     if replace_base:
-        prior_candidates = [
-            full_prior,
-            *(value[1] for value in reversed(records.values())),
-        ]
-        seed = next(
-            (
-                candidate
-                for candidate in prior_candidates
-                if candidate is not None
-                and (baseline := candidate.repository_baseline)
-                and baseline.get("mode") == "approved_replacement"
-                and baseline.get("base_sha") == bound.base_sha
-            ),
-            None,
-        )
+        seed = _replacement_seed(full_prior, records, bound.base_sha)
         result = await draft_build(
             provider,
             evidence,
@@ -714,16 +738,7 @@ async def draft_task_series(
             replacement_base_sha=bound.base_sha,
             replacement_seed=seed,
         )
-        if result.output.status == "checks_passed":
-            for planned in plan.plan.tasks:
-                report_progress(
-                    progress,
-                    stage="build",
-                    step="task_completed",
-                    message=planned.task_id + ": verified in the complete replacement",
-                    status="completed",
-                    task_id=planned.task_id,
-                )
+        _report_replacement(result.output, plan.plan.tasks, progress)
         return result
     revision_history = records
     rejected_sha = None

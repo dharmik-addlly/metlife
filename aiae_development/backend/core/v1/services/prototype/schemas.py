@@ -228,6 +228,11 @@ class PrototypePlan(PrototypeModel):
     open_decisions: list[str]
     criterion_coverage: list[PrototypeCriterion] = Field(default_factory=list)
     browser_checks: BrowserChecks = Field(default_factory=list)
+    independent_screens: bool = Field(
+        default=False,
+        description="True only for independent local interactions connected by "
+        "unconditional shared navigation with no shared state or access gates.",
+    )
 
     def browser_check_issues(self) -> list[str]:
         """Collect per-check defects, duplicate journeys and total execution cost."""

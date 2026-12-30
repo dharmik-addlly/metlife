@@ -1,484 +1,888 @@
-"""Bind each authority claim to one source passage or one answered question.
+"""Adjudicate access claims against the selected evidence before publication.
 
-An answer can supply the actor and scope while its question supplies the verb.
-Never combine a verb from a different decision with that answer's scope.
+Keep the wording of each proposed permission separate from its source quotation.
 """
 
-import re
-from collections.abc import Iterable
-from dataclasses import replace
-from uuid import UUID
+import json
+from contextlib import suppress
+from dataclasses import dataclass, replace
+from time import perf_counter
+from typing import Literal
+from uuid import NAMESPACE_URL, uuid5
 
-from core.v1.services.agents.runtime.contracts import AISource
+from pydantic import Field, ValidationError
+from pydantic.json_schema import SkipJsonSchema
+
+from config.v1.metiq_config import gemini_config
+from core.v1.services.agents.prompts import (
+    AgentPromptName,
+    load_agent_prompt,
+    render_prompt,
+)
+from core.v1.services.agents.runtime.contracts import (
+    AIMessage,
+    AIProvider,
+    AIRequest,
+    AIResult,
+    AISource,
+    combine_results,
+    request_digest,
+)
+from core.v1.services.agents.runtime.quality_review import (
+    InvalidReviewResponseError,
+    QualityReviewError,
+)
+from core.v1.services.agents.runtime.quality_review_models import (
+    ArtifactQualityReview,
+    CoverageCheck,
+    ReviewFinding,
+)
 from core.v1.services.agents.runtime.schemas import (
+    ClarificationQuestionOutput,
     ContextPackageOutput,
     ContextPackageStatementOutput,
     ContextPermission,
+    StructuredOutput,
 )
+from core.v1.services.agents.runtime.structured_response import StructuredResponseError
 from core.v1.services.context.context_evidence import GroundingRecord
+from core.v1.services.context.prompt_budget import require_message_budget
 from core.v1.services.context.source_context_builder import SourceContext
-from core.v1.services.context.source_extractors import label_untrusted_text
+from core.v1.services.context.source_inventory import source_passages
+from core.v1.services.context.source_references import markdown_reference
+from core.v1.storage.artifact_storage import ArtifactStorage
+from core.v1.storage.json_cache import read_json, save_json
 from model.database.v1 import Message
+from utils.v1.enum import MessageSenderType, QuestionAnswerMode
+from utils.v1.errors import DomainError
 
 
-def _contains(text: str, phrase: str) -> bool:
-    """Allow case, whitespace and singular/plural differences in evidence."""
-    words = re.findall(r"\w+", phrase.casefold())
-    if not words:
-        return False
-    pattern = r"\W+".join(re.escape(w.removesuffix("s")) + "s?" for w in words)
-    return re.search(rf"(?<!\w){pattern}(?!\w)", text.casefold()) is not None
+class PermissionClarificationRequired(Exception):
+    """Carry only reviewed, evidence-backed policy gaps to Clarification."""
+
+    def __init__(self, questions: list[ClarificationQuestionOutput]) -> None:
+        """Preserve the unresolved permission questions for human review."""
+        super().__init__("A permission claim needs clarification.")
+        self.questions = questions
 
 
-def _covers(passage: str, row: ContextPermission) -> bool:
-    """Require the role, action and scope in one passage without a denial."""
-    if re.search(
-        r"\b(?:cannot|never|not|denied|prohibited|forbidden)\b", passage, re.I
-    ):
-        return False
-    return all(_contains(passage, term) for term in (row.role, row.action, row.scope))
+class PermissionPassage(StructuredOutput):
+    """An exact quote from a selected document, user note or answer body."""
+
+    reference: str = Field(min_length=1)
+    quote: str = Field(min_length=1)
 
 
-def _role_table_supports(text: str, row: ContextPermission) -> bool:
-    """Bind each responsibility to the exact role in its own two-column row."""
-    in_table = False
-    for line in text.splitlines():
-        cells = [
-            cell.strip()
-            for cell in line.strip().strip("|").split("\t" if "\t" in line else "|")
-        ]
-        if len(cells) != 2:
-            in_table = False
-            continue
-        role, responsibilities = cells
-        if role.casefold() == "role":
-            in_table = responsibilities.casefold() in {
-                "responsibilities",
-                "permissions",
-            }
-            continue
-        if not in_table or role.casefold() != row.role.strip().casefold():
-            continue
-        # A restriction can qualify every action in the cell.
-        if re.search(
-            r"\b(?:not|cannot|never|except|unless|denied|forbidden|prohibited)\b",
-            responsibilities,
-            re.I,
-        ):
-            continue
-        # Require the whole clause so a narrower qualifier cannot be lost.
-        expected = f"{row.action} {row.scope}".casefold()
-        if any(
-            " ".join(grant.split()).rstrip(".").casefold() == expected
-            for grant in responsibilities.split(";")
-        ):
-            return True
-    return False
+class ProposedRestriction(StructuredOutput):
+    """Keep long reviewer findings verbatim, separate from publishable grants."""
+
+    role: str = Field(min_length=1, max_length=100, pattern=r"^[^·\r\n]+$")
+    action: str = Field(min_length=1, max_length=512, pattern=r"^[^·\r\n]+$")
+    scope: str = Field(min_length=1, max_length=2048, pattern=r"^[^·\r\n]+$")
+    rule_id: str | None = Field(
+        default=None, min_length=1, max_length=240, pattern=r"^[^·\r\n]+$"
+    )
 
 
-def align_role_objects(
-    package: ContextPackageOutput,
-    sources: SourceContext,
-    answers: tuple[Message, ...],
-) -> None:
-    """Recover a verb and its object from one exact responsibility in a role table.
+class PermissionDecision(StructuredOutput):
+    """Independent judgment of the full grant, including exceptions and limits."""
 
-    A draft can put both words in the action and append an inferred resource as
-    scope. Replace that row with the verbatim responsibility before validation
-    and review. Never infer an object, merge clauses or discard conditions.
-    """
-    documents = {
-        str(source.artifact_id): source.content
-        for source in sources.sources
-        if isinstance(source.content, str)
-    }
-    replies = {str(answer.id): answer.body for answer in answers}
-    for section in package.sections:
-        for item in section.statements:
-            row = item.permission
-            if not row or len(item.source_references) != 1:
+    grant_id: str = Field(min_length=1)
+    status: Literal["supported", "narrower", "denied", "unsupported", "unresolved"]
+    # Only the ID list is advertised to the model. Cached decisions hold the
+    # actual source and exact quote, which must be reverified on every read.
+    evidence: list[str] | SkipJsonSchema[list[PermissionPassage]]
+    # Keep the short grant contract on the wire. An overlong correction
+    # can only become a blocking finding, never an approved permission.
+    authority: ContextPermission | SkipJsonSchema[ProposedRestriction] | None = Field(
+        default=None,
+        description="Corrected permission for narrower only. Otherwise null.",
+    )
+    reason: str = Field(min_length=1)
+    question: str | None = Field(default=None, min_length=1)
+
+
+type Grants = dict[str, tuple[str, ContextPackageStatementOutput]]
+
+
+class UnassignedAction(StructuredOutput):
+    """A required action whose authority is undecided in the sources."""
+
+    question: str = Field(min_length=1)
+    reason: str = Field(min_length=1)
+    evidence: list[str] = Field(min_length=1)
+
+
+class PermissionReview(StructuredOutput):
+    """Check declared grants and independently identify missing authority."""
+
+    decisions: list[PermissionDecision] = Field(min_length=1)
+    unassigned_actions: list[UnassignedAction] = Field(default_factory=list)
+
+    def bind(
+        self,
+        grants: Grants,
+        passages: dict[str, PermissionPassage],
+        sources: dict[str, str],
+    ) -> PermissionReview:
+        """Bind the reviewer's selections to this draft and its immutable evidence."""
+        review = self.model_copy(deep=True)
+        for decision in review.decisions:
+            selected = decision.evidence
+            if not selected:
                 continue
-            ref = item.source_references[0]
-            if ref in replies:
-                aligned = _qualified_scope(row, replies[ref])
-                if aligned:
-                    item.permission = aligned
-                    item.text = aligned.as_text()
+            if isinstance(selected[0], PermissionPassage):
+                # Never replace or relax a supplied quotation or grant.
+                for passage in selected:
+                    passage.reference = sources.get(
+                        passage.reference, passage.reference
+                    )
                 continue
-            text = documents.get(ref)
-            if not text or not re.fullmatch(r"\w+s", row.scope):
-                continue
-            pair = re.fullmatch(r"(\w+) (\w+s)", row.action)
-            if not pair or _role_table_supports(text, row):
-                continue
-            original = ContextPermission(role=row.role, action=pair[1], scope=pair[2])
-            if _role_table_supports(text, original):
-                item.permission = original
-                item.text = original.as_text()
-
-
-def permission_review_sources(
-    sources: tuple[AISource, ...], grants: list[ContextPackageStatementOutput]
-) -> tuple[AISource, ...]:
-    """Keep exact role passages for the second reviewer. Coverage sees the originals."""
-    selected = []
-    for source in sources:
-        rows = [
-            row.permission
-            for row in grants
-            if row.permission and str(source.artifact_id) in row.source_references
-        ]
-        if not rows:
-            continue
-        if isinstance(source.content, str):
-            lines = source.content.splitlines()
-            excerpts = [
-                line
-                for line in lines
-                if any(_contains(line, row.role) for row in rows)
-                or re.match(r"^\s*\|?\s*role\s*[|\t]", line, re.I)
-            ]
-            evidence = "\n".join(excerpts)
-            if evidence and all(
-                _role_table_supports(evidence, row)
-                or any(_covers(line, row) for line in excerpts)
-                for row in rows
+            if len(set(selected)) != len(selected) or any(
+                key not in passages for key in selected
             ):
-                source = replace(
-                    source, content=label_untrusted_text(evidence), cacheable=False
-                )
-        selected.append(source)
-    return tuple(selected)
-
-
-def _matches_role_question(row: ContextPermission, question: str, answer: str) -> bool:
-    """A roles-only answer grants the complete action and conditions in its question."""
-    grant = re.fullmatch(
-        r"Which roles (?:are (?:permitted|authori[sz]ed) to|can|may) ([^?\n]+?)"
-        r"(, and how is (?:that|the) override applied)?\?",
-        question.strip(),
-        re.I,
-    )
-    if not grant:
-        return False
-    reply = " ".join(answer.split()).rstrip(".")
-    qualifier = ""
-    if grant[2]:
-        roles = re.fullmatch(r"(\w+(?: and \w+)*) (via [^?!.;]+)", reply, re.I)
-        if roles:
-            qualifier = " " + roles[2].casefold()
-    else:
-        roles = re.fullmatch(r"(\w+(?: and \w+)*) only", reply, re.I)
-    if not roles:
-        return False
-    actors = roles[1].casefold().split(" and ")
-    role = row.role.casefold()
-    if role not in actors and role + "s" not in actors:
-        return False
-    clause = " ".join(grant[1].casefold().split()) + qualifier
-    if re.search(
-        r"\b(?:not|never|cannot|denied|forbidden|prohibited|except|unless)\b", clause
-    ):
-        return False
-    # Match the entire clause, including relative dates and other limits.
-    # A single object can follow a list of alternative one-word actions.
-    action = " ".join(row.action.casefold().split())
-    scope = " ".join(row.scope.casefold().split())
-    # Preserve the comparison even when the model omits an article or the
-    # possessive pronoun in a relative condition.
-    if clause.startswith(action + " "):
-        requested = clause[len(action) + 1 :]
-        requested = re.sub(r"^(?:a|an) ", "", requested)
-        scope = re.sub(r"^(?:a|an) ", "", scope)
-        if requested == scope or requested.replace("than its ", "than ") == scope:
-            return True
-    alternatives = re.fullmatch(r"(\w+(?:, \w+)*,? or \w+) (\w+)", clause)
-    return bool(
-        alternatives
-        and action in re.split(r",? or |, ", alternatives[1])
-        and scope == alternatives[2]
-    )
-
-
-def _matches_scope_choice(row: ContextPermission, question: str, answer: str) -> bool:
-    """Bind a selected scope to the actor and action in its own question."""
-    choice = re.fullmatch(
-        r"can (\w+) (.+?), or (?:only )?([^?]+)\?",
-        " ".join(question.casefold().split()),
-    )
-    if not choice or choice[1] not in {row.role.casefold(), row.role.casefold() + "s"}:
-        return False
-    action = " ".join(row.action.casefold().split())
-    if not choice[2].startswith(action + " "):
-        return False
-    selected = " ".join(answer.casefold().split()).rstrip(".")
-    scope = " ".join(row.scope.casefold().split())
-    if selected != scope or re.search(
-        r"\b(?:not|never|cannot|denied|forbidden|prohibited|except|unless)\b", choice[2]
-    ):
-        return False
-    first = choice[2][len(action) + 1 :]
-    return scope in {first, choice[3]} or (
-        first.endswith(" in the system")
-        and scope == first.removesuffix(" in the system") + " in the application"
-    )
-
-
-def _decision_grant(row: ContextPermission, question: str, answer: str) -> bool | None:
-    """Join complementary fields only for complete, unambiguous question shapes.
-
-    Return False for mismatched conditions on a recognized question, preventing
-    a looser keyword match from dropping restrictions in the same decision.
-    """
-    role, action, scope, question, answer = (
-        " ".join(part.casefold().split())
-        for part in (row.role, row.action, row.scope, question, answer.rstrip("."))
-    )
-    actor = rf"(?:an? )?{re.escape(role)}s?"
-    # The action can be entirely in the question while the answer supplies
-    # both the permitted actors and a mandatory condition. Match the full
-    # clause before the more permissive passage checks can lose that limit.
-    role_question = re.fullmatch(
-        r"which roles (?:are (?:permitted|authori[sz]ed) to|can|may) ([^?]+)\?",
-        question,
-    )
-    conditional = re.fullmatch(
-        r"only (\w+(?: and \w+)*), "
-        r"((?:after|with) (?:explicit )?(?:approval|confirmation))",
-        answer,
-    )
-    if role_question and conditional:
-        clause = role_question[1]
-        if re.search(
-            r"\b(?:not|never|cannot|except|unless|denied|forbidden|prohibited)\b",
-            clause,
-        ):
-            return False
-        qualifier = " " + conditional[2]
-        if not scope.endswith(qualifier):
-            return False
-        requested = scope.removesuffix(qualifier).removesuffix(",")
-        expected = clause[len(action) + 1 :]
-        return (
-            any(re.fullmatch(actor, name) for name in conditional[1].split(" and "))
-            and clause.startswith(action + " ")
-            and re.sub(r"^(?:a|an) |(?<=than )the ", "", requested)
-            == re.sub(r"^(?:a|an) |(?<=than )the ", "", expected)
-        )
-    choice = re.fullmatch(
-        rf"which (\w+) should {actor} be permitted to "
-        r"(\w+(?: and \w+)*)( in [^?]+)?\?",
-        question,
-    )
-    if choice:
-        return bool(
-            re.match(rf"(?:only |all )?{re.escape(choice[1])}\b", answer)
-            and action == choice[2]
-            and scope == answer + (choice[3] or "")
-        )
-    edits = re.fullmatch(
-        rf"which (?:updates|changes) can {actor} make to an? (\w+) ([^?]+)\?",
-        question,
-    )
-    if edits:
-        return answer == action + " only" and scope == f"only on {edits[1]}s {edits[2]}"
-    condition = re.fullmatch(
-        r"how should the system handle an? ([\w ]+) set "
-        r"(earlier|later) than the ([\w ]+)\?",
-        question,
-    )
-    if condition:
-        grant = re.fullmatch(
-            r"allow (\w+(?: and \w+)*) to override (with [\w ]+)", answer
-        )
-        return bool(
-            grant
-            and any(re.fullmatch(actor, name) for name in grant[1].split(" and "))
-            and action == "override"
-            and scope == f"{condition[1]} {condition[2]} than {condition[3]} {grant[2]}"
-        )
-    restore = re.fullmatch(
-        r"can (\w+(?: and \w+)*) restore an? archived (\w+) back to the "
-        r"(\w+) \2 list\?",
-        question,
-    )
-    if restore:
-        resource = f"archived {restore[2]}s"
-        destination = restore[3]
-        return (
-            any(re.fullmatch(actor, name) for name in restore[1].split(" and "))
-            and action == "restore"
-            and scope == f"{resource} back to {destination}"
-            and answer == f"yes, {resource} can be restored to {destination}"
-        )
-    return None
-
-
-_SCOPED_GRANT = re.compile(
-    r"((?:on|for|within|in) [^,]+), ((\w+) (?:may|can) (.+?)( only)?)", re.I
-)
-
-
-def _qualified_scope(row: ContextPermission, answer: str) -> ContextPermission | None:
-    """Keep 'only' on the list of allowed actions, never on the resources.
-
-    Accept a misplaced modifier only for an exact actor, action and condition.
-    Retain the cited predicate verbatim so the reviewer sees the entire limit.
-    """
-    for clause in re.split(r"[;\n.!?]", answer):
-        grant = _SCOPED_GRANT.fullmatch(" ".join(clause.split()))
-        if not grant or not grant[5] or not _contains(grant[3], row.role):
-            continue
-        limit = grant[1].casefold()
-        for action in grant[4].casefold().split(" and "):
-            phrase = f"{row.action} {row.scope}".casefold()
-            if phrase not in {
-                f"{action} {limit}",
-                f"{action} only {limit}",
-                f"{action} {limit} only",
-            } or not action.startswith(row.action.casefold()):
+                # Leave unbound selections for _verify's targeted repair.
                 continue
-            scope = f"{action} {limit}"[len(row.action) :].strip() + f" ({grant[2]})"
-            if len(scope) <= 240 and not re.search(r"[·\r\n]", scope):
-                return ContextPermission(role=row.role, action=row.action, scope=scope)
+            decision.evidence = [passages[key] for key in selected]
+            if (
+                decision.status == "supported"
+                and decision.authority is None
+                and decision.grant_id in grants
+            ):
+                decision.authority = grants[decision.grant_id][1].permission
+        return review
+
+
+@dataclass(frozen=True)
+class PermissionEvidence:
+    """Authorized inputs against which to validate a review, including a resume."""
+
+    sources: SourceContext
+    answers: tuple[Message, ...]
+    records: tuple[GroundingRecord, ...]
+    clarify: bool = False
+
+    def passages(self) -> dict[str, tuple[str, tuple[str, ...]]]:
+        """Exclude question text, generated summaries and assistant messages."""
+        index = {
+            str(source.artifact_id): (source.display_name, source_passages(source))
+            for source in self.sources.sources
+        }
+        for note in self.records:
+            if (
+                note.sender_type == MessageSenderType.USER
+                and not note.answered_question
+            ):
+                index[str(note.id)] = ("Conversation note", (note.body,))
+        for answer in self.answers:
+            index[str(answer.id)] = ("Conversation answer", (answer.body,))
+        return index
+
+
+@dataclass
+class GrantRetry:
+    """Carry verified citation checks or one proposed restriction to the next draft."""
+
+    request: AIRequest | None = None
+    evidence: PermissionEvidence | None = None
+    expected: ContextPackageOutput | None = None
+    retained: tuple[PermissionDecision, ...] = ()
+    proposal: tuple[ContextPackageOutput, ReviewFinding, PermissionDecision] | None = (
+        None
+    )
+
+    def restricted_draft(
+        self, package: ContextPackageOutput, review: ArtifactQualityReview
+    ) -> ContextPackageOutput | None:
+        """Copy a single source-bound scope edit for a new review, never a verdict."""
+        proposal, self.proposal = self.proposal, None
+        if not proposal:
+            return None
+        original, finding, decision = proposal
+        authority = decision.authority
+        if (
+            original is not package
+            or review.findings != [finding]
+            or not isinstance(authority, ContextPermission)
+        ):
+            return None
+        # The path comes from the checked grant index, not model text.
+        _, _, i, _, j, _ = finding.location.split("/")
+        row = package.sections[int(i)].statements[int(j)]
+        grant = row.permission
+        refs = list(dict.fromkeys(p.reference for p in decision.evidence))
+        if (
+            not grant
+            or grant.role != authority.role
+            or grant.action != authority.action
+            or grant.rule_id != authority.rule_id
+            or not set(row.source_references) <= set(refs)
+        ):
+            return None
+        draft = package.model_copy(deep=True)
+        draft.sections[int(i)].statements[int(j)] = ContextPackageStatementOutput(
+            text="Permission",
+            permission=authority,
+            classification="supported",
+            source_references=refs,
+        )
+        return draft
+
+    def remember(
+        self,
+        request: AIRequest,
+        evidence: PermissionEvidence,
+        package: ContextPackageOutput,
+        output: PermissionReview,
+    ) -> None:
+        """Recognize only removal of extraneous references on rejected grants."""
+        self.expected = None
+        rows = [d for d in output.decisions if d.status == "supported"]
+        if not rows or len(rows) == len(output.decisions):
+            return
+        expected = package.model_copy(deep=True)
+        grants = [
+            row
+            for section in expected.sections
+            for row in section.statements
+            if row.permission
+        ]
+        for decision in output.decisions:
+            if decision.status == "supported":
+                continue
+            if decision.status != "unsupported":
+                return
+            # _verify already bound every decision to an exact grant and
+            # checked each selected passage against the original source.
+            row = grants[int(decision.grant_id.removeprefix("GRANT")) - 1]
+            selected = {p.reference for p in decision.evidence}
+            if not selected or not selected < set(row.source_references):
+                return
+            row.source_references = [
+                ref for ref in row.source_references if ref in selected
+            ]
+        self.request, self.evidence = request, evidence
+        self.expected = expected
+        self.retained = tuple(rows)
+
+    def take(
+        self,
+        request: AIRequest,
+        evidence: PermissionEvidence,
+        package: ContextPackageOutput,
+    ) -> list[PermissionDecision]:
+        """Never reuse a verdict across a policy, answer, source or scope change."""
+        expected, self.expected = self.expected, None
+        if (
+            self.request is request
+            and self.evidence is evidence
+            and expected == package
+        ):
+            return list(self.retained)
+        return []
+
+
+def _index_passages(
+    sources: tuple[AISource, ...],
+    aliases: dict[str, str],
+    evidence: PermissionEvidence,
+) -> tuple[tuple[AISource, ...], dict[str, PermissionPassage], dict[str, list[str]]]:
+    """Give each original passage an ID, preserving all competing source rows."""
+    indexed = []
+    passages = {}
+    choices = {}
+    for source in sources:
+        ref = str(source.artifact_id)
+        alias = aliases.setdefault(ref, f"S{len(aliases) + 1}")
+        if not isinstance(source.content, str):
+            indexed.append(source)
+            continue
+        rows = []
+        first = len(passages) + 1
+        # A large-document digest can contain generated commentary. Only its
+        # verified original passages may become evidence for an access claim.
+        for original in source_passages(source):
+            for line in original.splitlines():
+                if not line.strip():
+                    continue
+                key = f"P{len(passages) + 1}"
+                passages[key] = PermissionPassage(reference=ref, quote=line)
+                rows.append(f"{key}\t{line}")
+        if rows:
+            last = len(passages)
+            choices.setdefault(alias, []).append(
+                f"P{first}-P{last}" if first != last else f"P{first}"
+            )
+        indexed.append(replace(source, content="\n".join(rows)))
+    # Formal answers keep their paired question in the request for interpretation.
+    # A citation binds only the answer body. User notes work the same way.
+    for item in (*evidence.answers, *evidence.records):
+        if isinstance(item, GroundingRecord) and (
+            item.sender_type != MessageSenderType.USER or item.answered_question
+        ):
+            continue
+        ref = str(item.id)
+        key = aliases.setdefault(ref, f"S{len(aliases) + 1}")
+        if item.body.strip():
+            passages.setdefault(key, PermissionPassage(reference=ref, quote=item.body))
+            choices[key] = [key]
+    return tuple(indexed), passages, choices
+
+
+class _InvalidGrants(InvalidReviewResponseError):
+    """Keep grant-specific feedback private to the bounded correction loop."""
+
+    def __init__(self, issues: dict[str, str]) -> None:
+        """Retain each failed permission check and its diagnostic category."""
+        self.issues = issues
+        super().__init__(diagnostics={"category": next(iter(issues.values()))})
+
+
+def _field_issue(
+    decision: PermissionDecision,
+    row: ContextPackageStatementOutput,
+    refs: set[str],
+    uncertain: set[str],
+) -> str | None:
+    """Check the response contract without deciding what the evidence grants."""
+    status = decision.status
+    if not refs and status != "unsupported":
+        return "missing_evidence"
+    if (decision.question is not None) != (status == "unresolved"):
+        return "question"
+    if status == "supported":
+        if (
+            not isinstance(decision.authority, ContextPermission)
+            or decision.authority != row.permission
+        ):
+            return "authority"
+        if refs != set(row.source_references):
+            return "supported_references"
+        if refs & uncertain:
+            return "uncertain_answer"
+    elif status == "narrower":
+        if decision.authority is None or decision.authority.model_dump(
+            exclude_none=True
+        ) == row.permission.model_dump(exclude_none=True):
+            return "narrower_authority"
+    elif decision.authority is not None:
+        return "authority"
+    if status == "unresolved" and refs.isdisjoint(row.source_references):
+        return "unresolved_references"
     return None
 
 
-def _answer_clause(row: ContextPermission, clause: str) -> bool:
-    """Keep a leading restriction attached to every action it qualifies."""
-    grant = _SCOPED_GRANT.fullmatch(" ".join(clause.casefold().split()))
-    if not grant:
-        return _covers(clause, row)
-    limit, predicate, actor, actions, only = grant.groups()
-    if not _contains(actor, row.role) or re.search(
-        r"\b(?:not|never|cannot|except|unless|without|but|if|after|before)\b", actions
-    ):
-        return False
-    requested = " ".join(f"{row.action} {row.scope}".casefold().split())
-    return any(
-        requested == f"{action} {limit}"
-        or (only and requested == f"{action} {limit} ({predicate})")
-        for action in (actions, *actions.split(" and "))
+def _permission_question(
+    question: str,
+    reason: str,
+    refs: dict[str, None],
+    passages: dict[str, tuple[str, tuple[str, ...]]],
+) -> ClarificationQuestionOutput:
+    """Use the host's source names and IDs for both kinds of policy gaps."""
+    return ClarificationQuestionOutput(
+        topic="Permission scope",
+        question=question,
+        reason=reason,
+        required=True,
+        answer_mode=QuestionAnswerMode.FREE_TEXT,
+        source_references=[
+            markdown_reference(f"{passages[ref][0]} | {ref}") for ref in refs
+        ],
     )
 
 
-def _answered(row: ContextPermission, answer: str, question: str | None) -> bool:
-    """Check a grant against the answer and its original clarification question."""
-    if question:
-        bound = _decision_grant(row, question, answer)
-        if bound is not None:
-            return bound
-    clauses = [part.strip() for part in re.split(r"[;\n.!?]", answer) if part.strip()]
-    if any(_answer_clause(row, part) for part in clauses):
-        return True
-    if not question:
-        return False
-    if _matches_role_question(row, question, answer) or _matches_scope_choice(
-        row, question, answer
-    ):
-        return True
-    if len(clauses) != 1 or not _contains(question, row.action):
-        return False
-    # The answer can qualify a question, but cannot confer an unrelated
-    # action or transfer another actor's scope to the actor in this row.
-    return (
-        _contains(answer, row.role)
-        and _contains(answer, row.scope)
-        and not re.search(
-            r"\b(?:no|not|never|cannot|except|unless|may|can)\b", answer, re.I
-        )
-    )
-
-
-def permission_supported(
-    row: ContextPermission,
-    citations: Iterable[str],
-    sources: SourceContext,
-    answers: tuple[Message, ...],
-    records: tuple[GroundingRecord, ...],
-) -> bool:
-    """Reject cross-source scope borrowing before an AI reviewer can approve it."""
-    ids = {UUID(ref.rsplit(" | ", 1)[1][:-1]) for ref in citations}
-    questions = {r.id: r.answered_question for r in records}
-    for answer in answers:
-        if answer.id in ids and _answered(row, answer.body, questions.get(answer.id)):
-            return True
-    passages = [
-        s.content
-        for s in sources.sources
-        if s.artifact_id in ids and isinstance(s.content, str)
-    ]
-    passages.extend(r.body for r in records if r.id in ids and not r.answered_question)
-    return any(
-        _role_table_supports(passage, row)
-        or any(_covers(line, row) for line in re.split(r"[;\n.!?]", passage))
-        for passage in passages
-    )
-
-
-def _resource(scope: str) -> str:
-    """Match a common record noun only, leaving different resources independent."""
-    words = re.findall(r"\w+", scope.casefold())
-    return words[-1].removesuffix("s") if words else ""
-
-
-def flag_visibility_gaps(package: ContextPackageOutput) -> None:
-    """Preserve both decisions and expose unresolved access to unseen records."""
-    rows = [
-        (section, item, item.permission)
-        for section in package.sections
-        for item in section.statements
-        if item.permission is not None
-    ]
-    questions = [
-        item.text
-        for section in package.sections
-        for item in section.statements
-        if item.classification == "open_item"
-    ]
-    views = {}
-    for _, item, row in rows:
-        if row.action.casefold() in {"view", "read", "see", "access"}:
-            views.setdefault((row.role.casefold(), _resource(row.scope)), []).append(
-                (item, row)
-            )
-    pending = {}
-    for section, item, row in rows:
-        if not re.match(r"^(?:all|any|every)\b", row.scope, re.I):
-            continue
-        if row.action.casefold() in {"view", "read", "see", "access"}:
-            continue
-        limits = views.get((row.role.casefold(), _resource(row.scope)), [])
-        if len(limits) != 1 or not _resource(row.scope):
-            continue
-        visibility, view = limits[0]
-        if re.match(r"^(?:all|any|every)\b", view.scope, re.I):
-            continue
-        if any(
-            _contains(q, row.role)
-            and _contains(q, row.action)
-            and _contains(q, view.action)
-            for q in questions
+def _unassigned_actions(
+    review: PermissionReview,
+    evidence: PermissionEvidence,
+    passages: dict[str, tuple[str, tuple[str, ...]]],
+    indexed: dict[str, PermissionPassage],
+) -> tuple[list[ClarificationQuestionOutput], list[ReviewFinding]]:
+    """Bind missing authority to original passages, never to a fabricated grant."""
+    questions = []
+    findings = []
+    seen = {row.question for row in review.decisions if row.question}
+    for gap in review.unassigned_actions:
+        if (
+            gap.question in seen
+            or len(gap.evidence) != len(set(gap.evidence))
+            or not set(gap.evidence) <= indexed.keys()
         ):
+            raise InvalidReviewResponseError(
+                diagnostics={"category": "action_evidence"}
+            )
+        seen.add(gap.question)
+        selected = [indexed[key] for key in gap.evidence]
+        if any(
+            passage.reference not in passages
+            or not any(passage.quote in text for text in passages[passage.reference][1])
+            for passage in selected
+        ):
+            raise InvalidReviewResponseError(
+                diagnostics={"category": "action_evidence"}
+            )
+        refs = dict.fromkeys(p.reference for p in selected)
+        if evidence.clarify:
+            questions.append(
+                _permission_question(gap.question, gap.reason, refs, passages)
+            )
+        else:
+            findings.append(
+                ReviewFinding(
+                    location="/sections",
+                    issue=gap.reason,
+                    evidence=json.dumps(
+                        [p.model_dump() for p in selected], ensure_ascii=False
+                    ),
+                    correction=json.dumps(
+                        {"status": "unresolved", "question": gap.question},
+                        ensure_ascii=False,
+                    ),
+                    severity="material",
+                    confidence="high",
+                )
+            )
+    return questions, findings
+
+
+def _verify(
+    review: PermissionReview,
+    grants: Grants,
+    evidence: PermissionEvidence,
+    indexed: dict[str, PermissionPassage] | None = None,
+) -> tuple[ArtifactQualityReview, list[ClarificationQuestionOutput]]:
+    """Bind each verdict to its candidate, original evidence and exact citation."""
+    decisions = {d.grant_id: d for d in review.decisions}
+    if len(review.decisions) != len(grants) or decisions.keys() != grants.keys():
+        raise InvalidReviewResponseError(diagnostics={"category": "grant_ids"})
+
+    passages = evidence.passages()
+    uncertain = {
+        str(answer.id)
+        for answer in evidence.answers
+        if getattr(answer, "answer_not_sure", False)
+    }
+    coverage = []
+    questions, findings = _unassigned_actions(review, evidence, passages, indexed or {})
+    issues = {}
+    for grant_id, (path, row) in grants.items():
+        decision = decisions[grant_id]
+        if any(isinstance(value, str) for value in decision.evidence):
+            issues[decision.grant_id] = "passage_ids"
             continue
-        key = (row.role.casefold(), row.scope.casefold(), view.scope.casefold())
-        _, _, _, actions, sources = pending.setdefault(
-            key, (section, row.role, view, [], list(visibility.source_references))
-        )
-        if row.action not in actions:
-            actions.append(row.action)
-        sources.extend(item.source_references)
-    for section, role, view, actions, sources in pending.values():
-        action_list = " or ".join(actions)
-        question = (
-            f"Can {role} {action_list} records outside the scope they can "
-            f"{view.action} "
-            f"({view.scope})? If so, how can they act without viewing those records?"
-        )
-        section.statements.append(
-            ContextPackageStatementOutput(
-                text=question,
-                classification="open_item",
-                source_references=list(dict.fromkeys(sources)),
+        refs = dict.fromkeys(p.reference for p in decision.evidence)
+        if any(
+            passage.reference not in passages
+            or not any(passage.quote in text for text in passages[passage.reference][1])
+            for passage in decision.evidence
+        ):
+            issues[decision.grant_id] = "source_quote"
+            continue
+
+        if issue := _field_issue(decision, row, set(refs), uncertain):
+            issues[decision.grant_id] = issue
+            continue
+
+        status = decision.status
+        supported = status == "supported"
+        proof = (
+            decision.grant_id
+            + " "
+            + json.dumps(
+                [p.model_dump() for p in decision.evidence], ensure_ascii=False
             )
         )
+        coverage.append(
+            CoverageCheck(
+                evidence=proof,
+                candidate_location=path,
+                candidate_quote=row.text,
+                status="covered"
+                if supported
+                else ("unsupported" if status == "unsupported" else "conflict"),
+                explanation=decision.reason,
+            )
+        )
+        if supported:
+            continue
+        if status == "unresolved" and evidence.clarify:
+            questions.append(
+                _permission_question(decision.question, decision.reason, refs, passages)
+            )
+        findings.append(
+            ReviewFinding(
+                location=path,
+                issue=decision.reason,
+                evidence=proof,
+                correction=decision.model_dump_json(
+                    exclude={"reason", "evidence", "grant_id"}, exclude_none=True
+                ),
+                severity="material",
+                confidence="high",
+            )
+        )
+    if issues:
+        raise _InvalidGrants(issues)
+    return ArtifactQualityReview(
+        coverage=coverage, findings=findings, decision_checks=[]
+    ), questions
+
+
+def _correction(
+    access: AIRequest,
+    grants: Grants,
+    retained: list[PermissionDecision],
+    feedback: str,
+) -> AIRequest:
+    """Keep the original IDs and competing evidence throughout recovery."""
+    done = {d.grant_id for d in retained}
+    sources = access.sources
+    candidate = json.loads(sources[-1].content)
+    if done and candidate["scope"] == "grants_and_uncertainties":
+        # The concurrent reviewer owns prose coverage. Keep the role, action,
+        # scope and rule as context, without inviting a second verdict.
+        for section in candidate["sections"]:
+            for row in section["statements"]:
+                if row.get("grant_id") in done:
+                    row.pop("grant_id")
+                    row.pop("classification")
+        content = json.dumps(candidate, ensure_ascii=False, separators=(",", ":"))
+        sources = (
+            *sources[:-1],
+            replace(
+                sources[-1], artifact_id=uuid5(NAMESPACE_URL, content), content=content
+            ),
+        )
+    # Keep the original system instruction and immutable document prefix
+    # eligible for provider caching. Never append a previous attempt's feedback.
+    correction = AIMessage(
+        "user",
+        render_prompt(
+            "context/context_package_service_messages",
+            "access_review_retry",
+            issue=feedback,
+            targets=", ".join(key for key in grants if key not in done),
+        ),
+    )
+    messages = (*access.messages, correction)
+    require_message_budget(messages, gemini_config.GEMINI_MAX_GROUNDING_BYTES)
+    return replace(access, sources=sources, recovery=True, messages=messages)
+
+
+def _citation_feedback(
+    issues: dict[str, str],
+    review: PermissionReview,
+    grants: Grants,
+    aliases: dict[str, str],
+) -> str:
+    """Explain citation mismatches using only application-assigned aliases."""
+    feedback = issues.copy()
+    for decision in review.decisions:
+        key = decision.grant_id
+        if issues.get(key) != "supported_references":
+            continue
+        expected = set(grants[key][1].source_references)
+        actual = {p.reference for p in decision.evidence}
+        for label, refs in (
+            ("missing", expected - actual),
+            ("extra", actual - expected),
+        ):
+            if refs:
+                feedback[key] += f" {label} " + ", ".join(
+                    sorted(aliases[ref] for ref in refs if ref in aliases)
+                )
+    return json.dumps(feedback)
+
+
+def _exhausted(category: str, count: int) -> InvalidReviewResponseError:
+    """Expose only a trusted category and count to the worker timeline."""
+    error = InvalidReviewResponseError(diagnostics={"category": category})
+    error.validation_locations = ["Permission review"]
+    reason = {
+        "grant_ids": "missing, duplicate or unknown grant IDs",
+        "schema": "invalid response format",
+        "supported_references": "citations did not match the listed sources",
+        "unresolved_references": "no listed source cited for the policy question",
+        "passage_ids": "unknown or repeated passage IDs",
+        "source_quote": "unverified source quotations",
+        "uncertain_answer": "uncertain answers cited as approval",
+        "missing_evidence": "missing evidence",
+        "action_evidence": "unverified evidence for an unassigned action",
+    }.get(category, "invalid decision fields")
+    noun = "grant" if count == 1 else "grants"
+    error.message = f"Permission review could not verify {count} {noun} ({reason})."
+    error.args = (error.message,)
+    return error
+
+
+async def _resume_decisions(
+    storage: ArtifactStorage,
+    key: str,
+    grants: Grants,
+    evidence: PermissionEvidence,
+    indexed: dict[str, PermissionPassage],
+) -> PermissionReview | None:
+    """A checkpoint may supply a strict subset, never a completed review."""
+    with suppress(DomainError, OSError, ValidationError):
+        if saved := await read_json(storage, key, 5_000_000):
+            partial = PermissionReview.model_validate(saved)
+            ids = {d.grant_id for d in partial.decisions}
+            if ids < grants.keys():
+                _verify(partial, {gid: grants[gid] for gid in ids}, evidence, indexed)
+                return partial
+    return None
+
+
+def _verified_subset(
+    error: StructuredResponseError,
+    remaining: Grants,
+    evidence: PermissionEvidence,
+    passages: dict[str, PermissionPassage],
+    aliases: dict[str, str],
+) -> list[PermissionDecision]:
+    """Recover only independently verifiable approvals from a schema failure."""
+    if (
+        not error.raw_response
+        or error.diagnostics.get("category") != "schema"
+        or error.diagnostics.get("schema") != "PermissionReview"
+    ):
+        return []
+    # The shared parser rejects duplicate keys and invalid JSON before
+    # raising a schema error. Never accept an unbound or repeated grant ID.
+    with suppress(ValueError, RecursionError):
+        data = json.loads(error.raw_response)
+        if (
+            not isinstance(data, dict)
+            or not data.keys() <= {"decisions", "unassigned_actions"}
+            or "decisions" not in data
+            or data.get("unassigned_actions", []) != []
+        ):
+            return []
+        rows = data["decisions"]
+        if not isinstance(rows, list) or len(rows) != len(remaining):
+            return []
+        if any(
+            not isinstance(r, dict) or not isinstance(r.get("grant_id"), str)
+            for r in rows
+        ):
+            return []
+        if {r["grant_id"] for r in rows} != remaining.keys():
+            return []
+        checked = []
+        for row in rows:
+            key = row["grant_id"]
+            if row.get("status") != "supported":
+                continue
+            with suppress(ValidationError, InvalidReviewResponseError):
+                grant = {key: remaining[key]}
+                result = PermissionReview(decisions=[row]).bind(
+                    grant, passages, aliases
+                )
+                _verify(result, grant, evidence)
+                checked.extend(result.decisions)
+        if len(checked) < len(rows):
+            return checked
+    return []
+
+
+async def review_permissions(
+    provider: AIProvider,
+    request: AIRequest,
+    package: ContextPackageOutput,
+    *,
+    evidence: PermissionEvidence,
+    storage: ArtifactStorage | None = None,
+    cached_only: bool = False,
+    full_coverage: bool = False,
+    retry: GrantRetry | None = None,
+) -> AIResult:
+    """Check every grant against all sources and rebind proof to its current path.
+
+    Only a concurrent review of the whole package can own prose contradictions.
+    Partial reviews and standalone calls still need all candidate statements.
+    """
+    grants = {}
+    aliases = {}
+    sections = []
+    for i, section in enumerate(package.sections):
+        statements = []
+        for j, row in enumerate(section.statements):
+            if (
+                full_coverage
+                and not row.permission
+                and row.classification == "supported"
+            ):
+                continue
+            wire = row.model_dump()
+            wire["source_references"] = [
+                aliases.setdefault(ref, f"S{len(aliases) + 1}")
+                for ref in row.source_references
+            ]
+            if row.permission:
+                key = f"GRANT{len(grants) + 1}"
+                grants[key] = (f"/sections/{i}/statements/{j}/text", row)
+                wire.pop("text")
+                wire["grant_id"] = key
+            elif row.classification == "supported":
+                wire.pop("classification")
+                wire.pop("source_references")
+            statements.append(wire)
+        if statements:
+            sections.append({"heading": section.heading, "statements": statements})
+    indexed, passages, choices = _index_passages(request.sources, aliases, evidence)
+    source_ids = {key: ref for ref, key in aliases.items()}
+    candidate = json.dumps(
+        {
+            "scope": "grants_and_uncertainties" if full_coverage else "whole_package",
+            "sections": sections,
+            "source_ids": source_ids,
+            "evidence_ids": choices,
+        },
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+    access = replace(
+        request,
+        model=gemini_config.GEMINI_REVIEW_MODEL or request.model,
+        thinking_level=gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
+        response_schema=PermissionReview,
+        system_instruction=load_agent_prompt(AgentPromptName.SHARED_EVIDENCE_CONTRACT)
+        + "\n\n"
+        + render_prompt("context/context_package_service_messages", "access_review"),
+        sources=(
+            *indexed,
+            AISource(
+                artifact_id=uuid5(NAMESPACE_URL, candidate),
+                display_name="candidate-for-review.json",
+                category="candidate_for_review",
+                media_type="application/json",
+                content=candidate,
+            ),
+        ),
+    )
+    require_message_budget(access.messages, gemini_config.GEMINI_MAX_GROUNDING_BYTES)
+    started = perf_counter()
+    usage = []
+    cached = None
+    if storage is not None:
+        digest = request_digest(access, provider)
+        key = f"review-cache/{digest}.json"
+        partial_key = f"review-cache/permission-partial/{digest}.json"
+        with suppress(DomainError, OSError):
+            cached = await read_json(storage, key, 5_000_000)
+
+    if cached is not None:
+        try:
+            output = PermissionReview.model_validate(cached)
+            review, questions = _verify(output, grants, evidence, passages)
+        except ValidationError, InvalidReviewResponseError:
+            cached = None
+        else:
+            usage.append(AIResult(output, "reviewed-cache", access.model, 0, 0, 0, ""))
+    if cached is None:
+        if cached_only:
+            raise InvalidReviewResponseError()
+        partial = (
+            await _resume_decisions(storage, partial_key, grants, evidence, passages)
+            if storage is not None
+            else None
+        )
+        retained = partial.decisions if partial else []
+        pending = partial.unassigned_actions if partial else []
+        feedback = "Remaining decisions require verification"
+        # A complete review gets one retry. A final call is allowed only
+        # for an identified subset after checking every ID and retained row.
+        first_attempt = 1 if retained else 0
+        if not retained and retry is not None and full_coverage:
+            retained = retry.take(request, evidence, package)
+        for attempt in range(first_attempt, 3):
+            call = (
+                _correction(access, grants, retained, feedback)
+                if attempt or retained
+                else access
+            )
+            output = None
+            try:
+                result = await provider.generate(call)
+                usage.append(result)
+                if not isinstance(result.output, PermissionReview):
+                    raise InvalidReviewResponseError()
+                output = result.output.bind(grants, passages, source_ids)
+                if retained or pending:
+                    # Correcting a grant citation cannot erase an independent
+                    # authority gap already tied to this exact source snapshot.
+                    submitted = {gap.question for gap in output.unassigned_actions}
+                    output = output.model_copy(
+                        update={
+                            "decisions": [*retained, *output.decisions],
+                            "unassigned_actions": [
+                                *output.unassigned_actions,
+                                *(
+                                    gap
+                                    for gap in pending
+                                    if gap.question not in submitted
+                                ),
+                            ],
+                        }
+                    )
+                review, questions = _verify(output, grants, evidence, passages)
+                break
+            except (StructuredResponseError, InvalidReviewResponseError) as error:
+                if isinstance(error, _InvalidGrants) and output is not None:
+                    issues = error.issues
+                    pending = output.unassigned_actions
+                    retained = [d for d in output.decisions if d.grant_id not in issues]
+                    category = error.diagnostics["category"]
+                    feedback = _citation_feedback(issues, output, grants, aliases)
+                    scoped = bool(retained)
+                elif isinstance(error, StructuredResponseError):
+                    done = {d.grant_id for d in retained}
+                    recovered = _verified_subset(
+                        error,
+                        {k: v for k, v in grants.items() if k not in done},
+                        evidence,
+                        passages,
+                        source_ids,
+                    )
+                    retained = [*retained, *recovered]
+                    category = "schema"
+                    feedback = json.dumps(error.diagnostics["issues"][:4])
+                    scoped = bool(recovered)
+                else:
+                    category = error.diagnostics.get("category", "schema")
+                    feedback = category
+                    scoped = False
+                if attempt == 2 or (attempt == 1 and not scoped):
+                    if retained and storage is not None:
+                        partial = PermissionReview(
+                            decisions=retained, unassigned_actions=pending
+                        )
+                        with suppress(DomainError, OSError):
+                            await save_json(
+                                storage, partial_key, partial.model_dump(mode="json")
+                            )
+                    raise _exhausted(category, len(grants) - len(retained)) from error
+        if storage is not None:
+            with suppress(DomainError, OSError):
+                await save_json(storage, key, output.model_dump(mode="json"))
+                if first_attempt:
+                    await storage.delete(partial_key)
+
+    if questions:
+        raise PermissionClarificationRequired(questions)
+    if review.findings:
+        if retry is not None and full_coverage and not output.unassigned_actions:
+            retry.remember(request, evidence, package, output)
+            disputed = [row for row in output.decisions if row.status != "supported"]
+            if (
+                len(disputed) == 1
+                and disputed[0].status == "narrower"
+                and not any(
+                    getattr(answer, "answer_not_sure", False)
+                    for answer in evidence.answers
+                )
+            ):
+                retry.proposal = (package, review.findings[0], disputed[0])
+        error = QualityReviewError(review)
+        error.usage = tuple(usage)
+        raise error
+    return combine_results(usage, review, started)

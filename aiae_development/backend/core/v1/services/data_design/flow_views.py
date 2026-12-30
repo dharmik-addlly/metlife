@@ -10,7 +10,7 @@ import json
 import logging
 import re
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import suppress
 from dataclasses import replace
 from functools import partial
@@ -293,6 +293,10 @@ async def draft_graph(
             replace(
                 graph_request,
                 recovery=True,
+                # Reasoning and the complete graph share the output ceiling.
+                thinking_level="medium"
+                if graph_request.thinking_level == "high"
+                else graph_request.thinking_level,
                 messages=(
                     *graph_request.messages,
                     AIMessage(
@@ -966,6 +970,8 @@ async def select_views(
     scope: str | None,
     rejected: dict[str, str] | None = None,
     corrections: dict[str, list[str]] | None = None,
+    *,
+    on_selection: Callable[[], None] | None = None,
 ) -> AIResult:
     """Keep valid paths across patches and review the final merged design."""
     graph = result.output
@@ -1031,7 +1037,10 @@ async def select_views(
         + "\n\n"
         + render_prompt("data_design/generation_messages", "select_flow_views")
     )
-    limit = asyncio.Semaphore(gemini_config.GEMINI_EVIDENCE_MAX_CONCURRENCY)
+    # Leave two slots for independent state and permission checks, including
+    # when a truncated selection has to split into smaller concurrent calls.
+    width = gemini_config.GEMINI_EVIDENCE_MAX_CONCURRENCY
+    limit = asyncio.Semaphore(width - 2 if on_selection else width)
     calls = []
     validated = 0
     failed = 0
@@ -1061,6 +1070,7 @@ async def select_views(
             system_instruction=instructions,
             sources=sources,
             response_schema=FlowSelections,
+            thinking_level=gemini_config.GEMINI_DESIGN_THINKING_LEVEL,
             prompt_version=request.prompt_version + "-views-v4",
             messages=(
                 *request.messages,
@@ -1096,6 +1106,8 @@ async def select_views(
         if output is None:
             try:
                 async with limit:
+                    if on_selection:
+                        on_selection()
                     reply = await provider.generate(current)
                 calls.append(reply)
                 output = reply.output

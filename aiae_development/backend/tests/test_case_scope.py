@@ -4,6 +4,7 @@ import asyncio
 import json
 import unittest
 from dataclasses import replace
+from types import SimpleNamespace
 from unittest.mock import patch
 from uuid import uuid4
 
@@ -19,11 +20,13 @@ from core.v1.services.agents.runtime.quality_review_models import ReviewFinding
 from core.v1.services.data_design.evidence import compact_flow_sources
 from core.v1.services.data_design.schemas import ScenarioPath
 from core.v1.services.prototype.screen_review import screen_evidence
+from core.v1.services.requirements import generation_service as gen
 from core.v1.services.requirements.baseline_contract import enforce_case_policy
 from core.v1.services.requirements.case_baseline import deferred_tests
 from core.v1.services.requirements.case_design import case_design_sources
 from core.v1.services.requirements.rendering import RequirementsRenderer
 from core.v1.services.requirements.story_generation import (
+    _case_assignments,
     _case_batches,
     _case_sources,
     case_review_focus,
@@ -34,6 +37,7 @@ from core.v1.services.requirements.story_generation import (
     patch_review_level,
     review_case_groups,
 )
+from tests.agent_stream_fakes import MemoryArtifactStorage
 from tests.agent_stream_results import _agent_result, test_cases_result
 from tests.test_data_design_lifecycle import flow_result, mapping_result, model_result
 from utils.v1.errors import ProviderUnavailableError
@@ -119,6 +123,46 @@ class CaseScopeTests(unittest.TestCase):
         self.assertEqual(packed.content.count("· Permission · Access"), 3)
         self.assertEqual(case_review_sources((source,), None, None), (packed,))
         self.assertEqual(source.content, text)
+
+    def test_balanced_assignments_keep_each_scenario_and_shared_rules(self):
+        counts = (7, 8, 6, 14, 21, 5, 8, 6, 6, 5, 9, 5)
+        scenarios = {
+            f"REQ-{i:03}": {f"REQ-{i:03}-SC-{j:02}" for j in range(1, n + 1)}
+            for i, n in enumerate(counts, 1)
+        }
+        text = "# Requirement Story Baseline\n" + "".join(
+            f"## {owner} · Controls\n- **Type:** functional\n"
+            "### Acceptance scenarios\n"
+            + "".join(
+                f"### {key} · Positive · Check\n\n"
+                "- **Coverage status:** specified\n"
+                "- **Coverage rationale:** Required\n"
+                f"- **Given:** {key[-2:]}\n- **When:** Submit\n- **Then:** Accept\n"
+                for key in sorted(ids)
+            )
+            for owner, ids in scenarios.items()
+        )
+        source = AISource(uuid4(), "BRD", "requirement_baseline", "text/markdown", text)
+        batches = _case_batches(set(scenarios), scenarios, simple=False, width=8)
+        jobs = _case_assignments(batches, scenarios, (source,), 8)
+        self.assertEqual(len(jobs), 8)
+        self.assertEqual(max(len(ids) for _, ids in jobs), 14)
+        self.assertCountEqual(
+            [key for _, ids in jobs for key in ids], set().union(*scenarios.values())
+        )
+        for owners, ids in jobs:
+            self.assertTrue(ids <= set().union(*(scenarios[k] for k in owners)))
+            if owners == ("REQ-005",):
+                (scoped,) = _case_sources((source,), set(owners), assigned=ids)
+                self.assertIn("Accept", scoped.content)
+                for key in ids:
+                    self.assertIn(f"### {key} · Positive · Check", scoped.content)
+                self.assertEqual(
+                    scoped.content.count('["specified"')
+                    + scoped.content.count("**Given:**"),
+                    len(ids),
+                )
+                self.assertLess(len(scoped.content), len(text))
 
     def test_pairing_small_stories_keeps_the_largest_draft_independent(self):
         scenarios = {
@@ -349,6 +393,20 @@ class CaseScopeTests(unittest.TestCase):
         inconsistent = sources(graph, mapping, model)
         self.assertIs(case_design_sources(inconsistent, {"REQ-001"}), inconsistent)
 
+    def test_legacy_architecture_keeps_scoped_data_and_reports_full_input(self):
+        source = AISource(
+            uuid4(), "Architecture", "architecture_design", "application/json", "{}"
+        )
+        original = (*sources(*designs()), source)
+        flow, mapping, er, architecture = case_design_sources(
+            original, {"REQ-001"}, observe=True
+        )
+        self.assertNotIn("REQ-002-SC-01", flow.content)
+        self.assertNotIn("MAP-002", mapping.content)
+        self.assertNotIn("unrelated_label", er.content)
+        self.assertEqual(architecture.content, source.content)
+        self.assertEqual(architecture.scope_fallback, "architecture_scope")
+
     def test_legacy_design_with_omitted_defaults_is_left_intact(self):
         graph, mapping, model = sources(*designs())
         data = json.loads(graph.content)
@@ -443,6 +501,138 @@ class CaseScopeTests(unittest.TestCase):
 
 
 class ParallelCaseReviewTests(unittest.IsolatedAsyncioTestCase):
+    async def test_interrupted_patch_resumes_only_changed_owner_with_exact_inputs(self):
+        draft = test_cases_result()
+        draft.output.cases = draft.output.cases[:3]
+        for i, case in enumerate(draft.output.cases, 1):
+            case.requirement_ids = [f"REQ-{i:03d}"]
+            case.scenario_ids = [f"REQ-{i:03d}-SC-01"]
+        owners = {c.requirement_ids[0] for c in draft.output.cases}
+        scenarios = {c.scenario_ids[0] for c in draft.output.cases}
+        source = AISource(
+            uuid4(), "approved", "requirement_baseline", "text/markdown", "Rules"
+        )
+        evidence = SimpleNamespace(
+            source=source,
+            system_version_id=uuid4(),
+            fingerprint="approved",
+            generation_messages=(),
+            review_messages=(),
+            additional=(),
+            prior=None,
+        )
+        fixed = draft.output.model_copy(deep=True)
+        fixed.cases[0].expected_result = "The contact is blocked before scheduling."
+        rejection = QualityReviewError(
+            ArtifactQualityReview(
+                coverage=[
+                    dict(
+                        evidence=c.scenario_ids[0],
+                        candidate_location=c.case_id,
+                        status="covered",
+                        explanation="Checked",
+                    )
+                    for c in draft.output.cases
+                ],
+                findings=[
+                    dict(
+                        item_key="TC-001",
+                        location="TC-001",
+                        issue="Missing timing",
+                        evidence="The check precedes scheduling.",
+                        correction="State when this is blocked.",
+                        confidence="high",
+                        severity="material",
+                    )
+                ],
+                decision_checks=[],
+            )
+        )
+        storage = MemoryArtifactStorage()
+        args = (uuid4(), uuid4(), SimpleNamespace(), storage, uuid4())
+
+        async def run():
+            return await gen.RequirementsGenerationService._compose(
+                *args, evidence, gen.TEST_CASES_SPEC, session=SimpleNamespace()
+            )
+
+        with (
+            patch.object(gen, "_approved_case_scope", return_value=(owners, scenarios)),
+            patch.object(gen, "approved_source_documents", return_value=None),
+            patch.object(gen, "generate_cases", return_value=draft) as writer,
+            patch.object(
+                gen, "repair_case_delta", return_value=replace(draft, output=fixed)
+            ),
+            patch.object(
+                gen,
+                "ensure_case_instructions",
+                return_value=replace(draft, output=fixed),
+            ),
+            patch.object(gen, "group_case_review", return_value=True),
+            patch.object(
+                gen,
+                "review_case_groups",
+                side_effect=[
+                    rejection,
+                    *[ProviderUnavailableError("provider_timeout") for _ in range(6)],
+                ],
+            ) as grouped,
+            patch.object(
+                gen,
+                "review_artifact",
+                side_effect=ProviderUnavailableError("provider_timeout"),
+            ) as check,
+        ):
+            with self.assertRaises(ProviderUnavailableError) as stopped:
+                await run()
+            self.assertEqual(stopped.exception.error_code, "provider_timeout")
+            self.assertEqual(
+                check.call_args.kwargs["required_coverage_ids"], {"REQ-001-SC-01"}
+            )
+            first = check.call_args.args[1].messages
+            check.side_effect = None
+            check.return_value = _agent_result(
+                ArtifactQualityReview(
+                    coverage=rejection.review.coverage[:1],
+                    findings=[],
+                    decision_checks=[],
+                ),
+                "pass",
+            )
+            _, result, key, saved = await run()
+            self.assertEqual(result.output, fixed)
+            self.assertEqual(check.call_args.args[1].messages, first)
+            self.assertEqual(check.call_args.kwargs["review_rows"], {"cases": {0}})
+            self.assertEqual(
+                check.call_args.kwargs["required_coverage_ids"], {"REQ-001-SC-01"}
+            )
+            for field in (
+                "draft",
+                "guidance",
+                "checklist",
+                "feedback",
+                "legacy",
+                "source",
+            ):
+                with self.subTest(field=field):
+                    modified = json.loads(json.dumps(saved))
+                    if field == "draft":
+                        modified["draft"]["cases"][2]["title"] += " changed"
+                    elif field == "legacy":
+                        del modified["patch_review_id"]
+                    elif field == "source":
+                        evidence.source = replace(source, content="Changed evidence")
+                    else:
+                        modified[field] += (
+                            " changed" if field == "guidance" else ["changed"]
+                        )
+                    storage.values[key] = json.dumps(modified).encode()
+                    with self.assertRaises(ProviderUnavailableError):
+                        await run()
+                    self.assertEqual(grouped.call_args.args[3], scenarios)
+                    evidence.source = source
+            writer.assert_awaited_once()
+
     async def test_scoped_reviews_overlap_without_rechecking_unaffected_owners(self):
         draft = test_cases_result().output
         template = draft.cases[0]

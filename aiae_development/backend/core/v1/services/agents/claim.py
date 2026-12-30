@@ -18,6 +18,16 @@ type Claim = tuple[UUID, str, int]
 current_claim: ContextVar[Claim | None] = ContextVar("current_claim", default=None)
 
 
+async def require_session_claim(session: AsyncSession, system_id: UUID) -> None:
+    """Fence worker transactions while allowing ordinary direct service calls."""
+    bound = session.info.get("agent_run_claim")
+    active = current_claim.get()
+    if active and bound and active != bound:
+        raise ConflictError("This run no longer owns the generation step.")
+    if claim := bound or active:
+        await require_claim(session, claim, system_id)
+
+
 async def require_claim(session: AsyncSession, claim: Claim, system_id: UUID) -> None:
     """Lock only for the final transaction, after any model or sandbox work."""
     run_id, owner, attempt = claim
@@ -32,6 +42,7 @@ async def require_claim(session: AsyncSession, claim: Claim, system_id: UUID) ->
             AgentRun.cancel_requested_at.is_(None),
         )
         .with_for_update()
+        .execution_options(autoflush=False)
     )
     if expiry is None or expiry <= datetime.now(UTC):
         raise ConflictError("This run no longer owns the generation step.")

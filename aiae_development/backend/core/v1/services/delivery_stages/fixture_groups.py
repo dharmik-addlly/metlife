@@ -6,9 +6,9 @@ the same source data and can be checked together before publication.
 
 import json
 import re
-from dataclasses import replace
+from dataclasses import dataclass, replace
 
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from core.v1.services.agents.prompts import render_prompt
 from core.v1.services.agents.runtime.contracts import (
@@ -29,7 +29,11 @@ from core.v1.services.agents.runtime.schemas import (
     StructuredOutput,
     TestCaseBaselineOutput,
 )
-from core.v1.services.data_design.evidence import packed_evidence
+from core.v1.services.data_design.evidence import (
+    design_prompt_sources,
+    entity_projection,
+    packed_evidence,
+)
 from core.v1.services.data_design.schemas import EntityRelationshipDesign
 from core.v1.services.delivery_stages.fixture_repair import (
     FixtureCatalogDraft,
@@ -78,6 +82,53 @@ class FixtureDirectory(StructuredOutput):
     title: str
     tables: list[TableAssignment]
     limitations: list[str]
+
+
+def _correct_group(request: AIRequest, error: ProviderUnavailableError) -> AIRequest:
+    """Retry only this group's assignment with its specific validation failure."""
+    return replace(
+        request,
+        recovery=True,
+        messages=(
+            *request.messages[:-1],
+            AIMessage("user", getattr(error, "detail", error.message)),
+            *request.messages[-1:],
+        ),
+    )
+
+
+def _table_evidence(
+    sources: tuple[AISource, ...],
+    model: EntityRelationshipDesign,
+    groups: list[list[str]],
+) -> list[tuple[AISource, ...]]:
+    """Verify the shared ER once and retain assigned tables and linked keys.
+
+    The directory and setup writers still see the complete ER. Do not narrow a
+    legacy, unresolved or differently serialized source using a separate model.
+    """
+    er = [s for s in sources if s.category == "entity_relationship_design"]
+    if len(er) != 1 or model.mapping_blockers or model.unresolved_questions:
+        return [sources] * len(groups)
+    original = replace(er[0], content=model.model_dump_json())
+    if er[0] != original and er[0] != design_prompt_sources((original,))[0]:
+        return [sources] * len(groups)
+    size = len(er[0].content.encode())
+    result = []
+    for group in groups:
+        try:
+            projection = entity_projection(model, set(group))
+        except ValueError:
+            result.append(sources)
+            continue
+        compact = design_prompt_sources(
+            (replace(original, content=projection.model_dump_json(), cacheable=False),)
+        )[0]
+        if len(compact.content.encode()) >= size:
+            result.append(sources)
+        else:
+            result.append(tuple(compact if item is er[0] else item for item in sources))
+    return result
 
 
 async def draft_catalog_groups(
@@ -140,7 +191,8 @@ async def draft_catalog_groups(
         groups[-1].append(key)
         weight += size
     requests = []
-    for group in groups:
+    evidence = _table_evidence(request.sources, model, groups)
+    for group, sources in zip(groups, evidence, strict=True):
         cases = {k for key in group for k in owners[key].test_ids}
         instruction = render_prompt(
             "synthetic_test_data/fixture_messages",
@@ -148,30 +200,48 @@ async def draft_catalog_groups(
             assigned=json.dumps(group),
             directory=directory,
         )
+        if cases:
+            sources = _repair_sources(
+                replace(request, sources=sources), cases, isolated=True
+            )
         requests.append(
             replace(
                 request,
                 prompt_version=request.prompt_version + "-tables",
-                sources=_repair_sources(request, cases, isolated=True)
-                if cases
-                else request.sources,
+                sources=sources,
                 messages=(*request.messages, AIMessage("user", instruction)),
             )
         )
-    results = await repair_groups(provider, requests, storage, scope)
-    if storage and scope:
-        await storage.delete(key_plan)
-    usage.extend(results)
-    tables = {}
-    limits = list(plan.limitations)
-    for group, response in zip(groups, results, strict=True):
-        part = FixtureCatalogDraft.model_validate(response.output).materialize()
+    assignments = dict(zip(requests, groups, strict=True))
+    parts: dict[AIRequest, SyntheticDataset] = {}
+
+    def check_tables(req: AIRequest, output: BaseModel) -> None:
+        """Validate ownership before any table group can enter its checkpoint."""
+        group = assignments[req]
+        part = FixtureCatalogDraft.model_validate(output).materialize()
         if (
             part.origin != "generated"
             or len(part.tables) != len(group)
             or {t.entity_id for t in part.tables} != set(group)
         ):
             raise InvalidFixtureRevisionError("Generate exactly the assigned tables.")
+        parts[req] = part
+
+    results = await repair_groups(
+        provider,
+        requests,
+        storage,
+        scope,
+        validate=check_tables,
+        correct=_correct_group,
+    )
+    if storage and scope:
+        await storage.delete(key_plan)
+    usage.extend(results)
+    tables = {}
+    limits = list(plan.limitations)
+    for req in requests:
+        part = parts[req]
         tables.update({t.entity_id: t for t in part.tables})
         limits.extend(part.limitations)
     return SyntheticDataset(
@@ -293,14 +363,26 @@ async def draft_case_setups(
                 messages=(*messages, AIMessage("user", catalog)),
             )
         )
-    results = await repair_groups(provider, requests, storage, scope)
-    usage.extend(results)
-    for req, result in zip(requests, results, strict=True):
-        entries = FixtureSetups.model_validate(result.output).scenario_coverage
+
+    def check_setups(req: AIRequest, output: BaseModel) -> None:
+        """Require every assigned case exactly once before checkpointing."""
+        entries = FixtureSetups.model_validate(output).scenario_coverage
         if len(entries) != len(req.fixture_case_ids) or {
             c.test_id for c in entries
         } != set(req.fixture_case_ids):
             raise InvalidFixtureRevisionError("Supply each assigned case exactly once.")
+
+    results = await repair_groups(
+        provider,
+        requests,
+        storage,
+        scope,
+        validate=check_setups,
+        correct=_correct_group,
+    )
+    usage.extend(results)
+    for result in results:
+        entries = FixtureSetups.model_validate(result.output).scenario_coverage
         setups.update((c.test_id, c) for c in entries)
     candidate = dataset.model_copy(
         update={"scenario_coverage": [setups[k] for k in cases]}
@@ -440,72 +522,105 @@ def _independent_cases(
     return buckets
 
 
+@dataclass(frozen=True)
+class _CheckedGroup:
+    """Keep verified fixture ownership and positions for the final merge."""
+
+    request: AIRequest
+    cases: set[str]
+    revision: SyntheticDatasetRevision
+    positions: set[tuple[str, int]]
+    lengths: dict[str, int]
+
+
+def _check_group(
+    candidate: SyntheticDataset,
+    request: AIRequest,
+    keys: set[str],
+    revision: SyntheticDatasetRevision,
+) -> _CheckedGroup:
+    """Apply one bounded patch against the original, before saving its draft."""
+    lengths = {t.entity_id: len(t.rows) for t in candidate.tables}
+    positions = {
+        (edit.entity_id, edit.row)
+        for edit in [*revision.row_edits, *revision.cell_edits]
+        if edit.row <= lengths.get(edit.entity_id, 0)
+    }
+    selected = {
+        (ref.entity_id, ref.row)
+        for case in candidate.scenario_coverage
+        if isinstance(case, CaseFixture) and case.test_id in keys
+        for ref in case.rows
+    }
+    if not positions <= selected:
+        raise InvalidFixtureRevisionError("Edit only rows assigned to this group.")
+    if (
+        revision.tables
+        or revision.remove_table_ids
+        or revision.remove_test_ids
+        or revision.title is not None
+        or revision.limitations is not None
+        or any(c.test_id not in keys for c in revision.scenario_coverage)
+    ):
+        raise InvalidFixtureRevisionError("Keep edits within the assigned cases.")
+    local = apply_fixture_revision(candidate, revision, request=request)
+    if local == candidate:
+        raise InvalidFixtureRevisionError("Supply changes for every affected group.")
+    local_lengths = {t.entity_id: len(t.rows) for t in local.tables}
+    if any(
+        ref.row > local_lengths.get(ref.entity_id, 0)
+        for case in revision.scenario_coverage
+        for ref in case.rows
+    ):
+        raise InvalidFixtureRevisionError("Cite rows in this group's seed.")
+    return _CheckedGroup(request, keys, revision, positions, local_lengths)
+
+
 def merge_fixture_groups(
     candidate: SyntheticDataset,
     parts: list[tuple[AIRequest, set[str], SyntheticDatasetRevision]],
 ) -> SyntheticDataset:
     """Validate each local patch and translate indices into combined positions."""
+    return _merge_checked_groups(
+        candidate, [_check_group(candidate, *part) for part in parts]
+    )
+
+
+def _merge_checked_groups(
+    candidate: SyntheticDataset, parts: list[_CheckedGroup]
+) -> SyntheticDataset:
+    """Reject cross-group collisions and apply the combined edits atomically."""
     lengths = {t.entity_id: len(t.rows) for t in candidate.tables}
     offsets = {key: 0 for key in lengths}
     merged = SyntheticDatasetRevision()
     assigned = set()
     written = set()
-    for request, keys, revision in parts:
-        if assigned & keys:
+    for part in parts:
+        if assigned & part.cases:
             raise InvalidFixtureRevisionError("A case can have only one repair owner.")
-        assigned.update(keys)
-        positions = {
-            (edit.entity_id, edit.row)
-            for edit in [*revision.row_edits, *revision.cell_edits]
-            if edit.row <= lengths.get(edit.entity_id, 0)
-        }
-        selected = {
-            (ref.entity_id, ref.row)
-            for case in candidate.scenario_coverage
-            if isinstance(case, CaseFixture) and case.test_id in keys
-            for ref in case.rows
-        }
-        if not positions <= selected:
-            raise InvalidFixtureRevisionError("Edit only rows assigned to this group.")
-        if written & positions:
+        assigned.update(part.cases)
+        if written & part.positions:
             raise InvalidFixtureRevisionError(
                 "Combine edits to a shared row in one patch."
             )
-        written.update(positions)
-        if (
-            revision.tables
-            or revision.remove_table_ids
-            or revision.remove_test_ids
-            or revision.title is not None
-            or revision.limitations is not None
-            or any(c.test_id not in keys for c in revision.scenario_coverage)
-        ):
-            raise InvalidFixtureRevisionError("Keep edits within the assigned cases.")
-        local = apply_fixture_revision(candidate, revision, request=request)
-        if local == candidate:
-            raise InvalidFixtureRevisionError(
-                "Supply changes for every affected group."
-            )
-        local_lengths = {t.entity_id: len(t.rows) for t in local.tables}
-        edits = revision.model_copy(deep=True)
+        written.update(part.positions)
+        edits = part.revision.model_copy(deep=True)
         for edit in edits.row_edits:
             if edit.row > lengths[edit.entity_id]:
                 edit.row += offsets[edit.entity_id]
         for case in edits.scenario_coverage:
             for ref in case.rows:
-                if ref.row > local_lengths.get(ref.entity_id, 0):
-                    raise InvalidFixtureRevisionError("Cite rows in this group's seed.")
                 if ref.row > lengths[ref.entity_id]:
                     ref.row += offsets[ref.entity_id]
         merged.row_edits.extend(edits.row_edits)
         merged.cell_edits.extend(edits.cell_edits)
         merged.scenario_coverage.extend(edits.scenario_coverage)
-        for key, size in local_lengths.items():
+        for key, size in part.lengths.items():
             offsets[key] += size - lengths[key]
     # The standard applicator rejects conflicting writes before publication.
     combined = replace(
-        parts[0][0],
-        fixture_case_ids=tuple(sorted({key for _, keys, _ in parts for key in keys})),
+        parts[0].request,
+        fixture_case_ids=tuple(sorted(assigned)),
     )
     return apply_fixture_revision(candidate, merged, request=combined)
 
@@ -532,21 +647,25 @@ async def repair_fixture_groups(
             cases=", ".join(sorted(keys)),
         )
         requests.append(
-            (
-                replace(
-                    scoped,
-                    recovery=True,
-                    system_instruction=scoped.system_instruction + "\n\n" + instruction,
-                ),
-                keys,
+            replace(
+                scoped,
+                recovery=True,
+                system_instruction=scoped.system_instruction + "\n\n" + instruction,
             )
         )
-    results = await repair_groups(provider, [r for r, _ in requests], storage, scope)
-    usage.extend(results)
-    return merge_fixture_groups(
-        candidate,
-        [
-            (req, keys, SyntheticDatasetRevision.model_validate(result.output))
-            for (req, keys), result in zip(requests, results, strict=True)
-        ],
+    checked: dict[AIRequest, _CheckedGroup] = {}
+
+    def validate(req: AIRequest, output: BaseModel) -> None:
+        """Check this revision against its assigned cases before saving it."""
+        checked[req] = _check_group(
+            candidate,
+            req,
+            set(req.fixture_case_ids),
+            SyntheticDatasetRevision.model_validate(output),
+        )
+
+    results = await repair_groups(
+        provider, requests, storage, scope, validate=validate, correct=_correct_group
     )
+    usage.extend(results)
+    return _merge_checked_groups(candidate, [checked[req] for req in requests])

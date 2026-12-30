@@ -24,11 +24,14 @@ keeps the existing catalog and checks it again after applying the updates.
   that real customer data or a sample dataset is available.
 - Distinguish `origin=existing` from `origin=application_created`. The latter applies
   only when supplied requirements explicitly authorize building that new application-owned store,
-  input contract or generated data. Include `creation_authority` as an EXACT quote
-  from the supplied evidence and cite that artifact ID in source_references. A future
-  integration with an external system is not application-created merely because its
-  connector will be new. Keep new stores' existence missing until executed; this does
-  not make their explicitly specified creation work an unresolved business decision.
+  input contract or generated data. For `creation_authority`, copy one continuous
+  passage of 20 to 1000 characters that authorizes this store. Keep every word
+  and punctuation mark. Check that the whole passage occurs in one supplied
+  artifact and cite that same artifact in the source's source_references.
+  Use the ID in the artifact header even when the passage cites another file.
+  A new connector alone does not make an external system application-created.
+  Mark new stores' existence missing until created. Keep explicitly authorized
+  creation work out of unresolved business decisions.
   Records provisioned for the new application by a deployment operator are also new
   application-owned records when the requirements authorize local provisioning. Classify
   them by the owning system and lifecycle even if provisioning is outside the user interface.
@@ -73,6 +76,9 @@ keeps the existing catalog and checks it again after applying the updates.
 
 - Preserve exact evidenced source, object, worksheet, field, owner, constraint, and
   conflict names. Every source and field needs a precise source reference.
+  Check each artifact ID against the supplied source headers. Keep the filename
+  and ID of the same artifact together. A reference inside another document
+  cannot establish that the referenced file was supplied.
 - Use `verified` for a field only when a technical record exposes that exact field, use
   `described` for a narrative mention, and use `unknown` when availability cannot be
   established. Physical presence does not prove business meaning.

@@ -6,7 +6,7 @@ downstream stages use its identifiers, section headings, and traceability links.
 import json
 import re
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from dataclasses import replace
 from datetime import datetime, timedelta
 from graphlib import CycleError, TopologicalSorter
@@ -96,6 +96,12 @@ _SCENARIO = re.compile(
 )
 
 
+def scenario_conditions(markdown: str) -> Iterator[tuple[str, str, str, str]]:
+    """Read complete Given, When and Then clauses from canonical approved cases."""
+    for row in _SCENARIO.finditer(markdown):
+        yield row[1].partition(" · ")[0], row[4], row[5], row[6]
+
+
 def compact_scenario_rows(source: AISource, *, keep_headings: bool = False) -> AISource:
     """Share field names on prompt copies. Preserve headings for later scoping."""
     text = source.content
@@ -127,28 +133,84 @@ def compact_scenario_rows(source: AISource, *, keep_headings: bool = False) -> A
     return replace(source, content=heading + "\n" + legend + body)
 
 
+def pack_review_scenarios(source: AISource) -> AISource:
+    """Share unanimous status across packed scenarios without losing any clause."""
+    compact = compact_scenario_rows(source, keep_headings=True)
+    if compact.category != "requirement_baseline" or not isinstance(
+        compact.content, str
+    ):
+        return compact
+    legend = (
+        "Scenario rows contain Coverage status, Coverage rationale, Given, When, Then."
+    )
+    if (
+        not compact.content.startswith(f"# Requirement Story Baseline\n{legend}\n")
+        or compact.content.count(legend) != 1
+    ):
+        return compact
+    # Keep per-row labels on mixed, incomplete or legacy baselines.
+    heading = r"(?m)^### REQ-\d+-SC-\d+\b"
+    text, count = re.subn(
+        heading + r'[^\n]+\n\["specified",',
+        lambda match: match[0].removesuffix('"specified",'),
+        compact.content,
+    )
+    if count < 16 or count != len(re.findall(heading, compact.content)):
+        return compact
+    return replace(
+        compact,
+        content=text.replace(
+            legend,
+            "All scenario rows have Coverage status specified. "
+            "Columns: Coverage rationale, Given, When, Then.",
+        ),
+    )
+
+
 def scope_scenarios(
-    sources: tuple[AISource, ...], owners: set[str], *, instructions_only: bool = False
+    sources: tuple[AISource, ...],
+    owners: set[str],
+    *,
+    instructions_only: bool = False,
+    assigned: set[str] | None = None,
 ) -> tuple[AISource, ...]:
     """Keep linked rules for generation. Local wording edits need only their owners."""
     primary = [s for s in sources if s.category == "requirement_baseline"]
     if len(primary) != 1 or not owners or not isinstance(primary[0].content, str):
         return sources
     source = primary[0]
-    parts = re.split(r"(?m)(?=^## )", source.content)
+    index_data = source.evidence_index
+    if index_data and index_data.sections and index_data.matches(source.content):
+        sections_by_start = index_data.sections
+        parts = [source.content[: sections_by_start[0].start]]
+        parts.extend(source.content[row.start : row.end] for row in sections_by_start)
+    else:
+        index_data = None
+        parts = re.split(r"(?m)(?=^## )", source.content)
     if parts[0].strip() != "# Requirement Story Baseline":
         return sources
     sections = {}
+    dependencies = {}
     keep = set(owners)
     shared = set()
-    for part in parts:
+    for i, part in enumerate(parts):
         if not (match := re.match(r"## (REQ-\d{3,}) · ", part)):
             continue
         key = match[1]
         if key in sections or part.count("### Acceptance scenarios\n") != 1:
             return sources
         sections[key] = part
-        if not re.search(r"(?m)^- \*\*Type:\*\* (functional|business)$", part):
+        row = index_data.sections[i - 1] if index_data and i else None
+        if row and row.owner != key:
+            return sources
+        if row:
+            dependencies[key] = row.dependencies
+        is_shared = (
+            row.shared
+            if row
+            else not re.search(r"(?m)^- \*\*Type:\*\* (functional|business)$", part)
+        )
+        if is_shared:
             shared.add(key)
     if instructions_only and owners <= sections.keys():
         text = "".join(
@@ -163,14 +225,48 @@ def scope_scenarios(
         current = pending.pop()
         if current not in sections:
             return sources
-        refs = set(re.findall(r"\bREQ-\d{3,}\b", sections[current]))
+        refs = set(
+            dependencies.get(current)
+            or re.findall(r"\bREQ-\d{3,}\b", sections[current])
+        )
         pending.extend(refs - keep)
         keep.update(refs)
     # Preserve shared controls without recursively pulling every story that
     # depends on one. Rules, exclusions and unresolved decisions stay visible.
+    references = {}
+    if assigned is not None:
+        references = (
+            index_data.scenario_counts
+            if index_data
+            else Counter(re.findall(r"\bREQ-\d+-SC-\d+\b", source.content))
+        )
     for index, part in enumerate(parts):
         match = re.match(r"## (REQ-\d{3,}) · ", part)
-        if match and match[1] not in keep | shared:
+        if (
+            match
+            and assigned is not None
+            and match[1] in keep
+            and match[1] not in shared
+        ):
+            # Keep the full rules, dependencies and outcomes for linked
+            # stories. Only routine, standalone scenarios can omit setup.
+            def sibling(row: re.Match[str]) -> str:
+                """Keep linked scenarios intact and retain routine outcomes."""
+                key, _, category = row[1].partition(" · ")
+                if (
+                    key in assigned
+                    or row[2] != "specified"
+                    or not category.startswith(
+                        ("Positive · ", "Negative · ", "Boundary · ", "Edge · ")
+                    )
+                    or references.get(key) != 1
+                    or re.search(r"\bREQ-\d+-SC-\d+\b", row[0].partition("\n")[2])
+                ):
+                    return row[0]
+                return f"### {row[1]}\n\n- **Then:** {row[6]}"
+
+            parts[index] = _SCENARIO.sub(sibling, part)
+        elif match and match[1] not in keep | shared:
             parts[index] = _shared_scenarios(part)
     return tuple(
         replace(s, content="".join(parts)) if s is source else s for s in sources
@@ -280,6 +376,7 @@ class StoryDependencyError(QualityReviewError):
         *,
         circular: bool,
     ) -> None:
+        """Retain the invalid baseline rows alongside their review findings."""
         super().__init__(review)
         self.invalid_rows = invalid_rows
         self.message = (

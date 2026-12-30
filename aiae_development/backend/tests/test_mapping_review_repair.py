@@ -30,15 +30,20 @@ from core.v1.services.data_design.generation import (
 from core.v1.services.data_design.mapping_repair import (
     MappingRepair,
     TargetFieldsPatch,
+    mapping_group_sources,
     mapping_scope,
 )
-from core.v1.services.data_design.mapping_review import review_mapping
+from core.v1.services.data_design.mapping_review import (
+    can_review_groups,
+    review_mapping,
+)
 from core.v1.services.data_design.rendering import DataDesignValidationError
 from core.v1.services.data_design.schemas import (
     MappingFeasibilityDesign,
     UnmappedSourceField,
 )
 from core.v1.services.data_design.specs import MAPPING_SPEC
+from core.v1.services.requirements.baseline_contract import compact_scenario_rows
 from tests.agent_stream_fakes import MemoryArtifactStorage
 from tests.agent_stream_results import _agent_result
 from tests.test_data_design_lifecycle import data_sources_result, mapping_result
@@ -75,6 +80,111 @@ def rejection(location):
 
 
 class ReviewRepairTests(unittest.IsolatedAsyncioTestCase):
+    def test_group_keeps_direct_scenarios_and_prerequisite_outcomes(self):
+        story = (
+            "## REQ-001 · First\n- **Type:** functional\n- Keep REQ-002.\n"
+            "### Acceptance scenarios\n### REQ-001-SC-01 · Positive · Save\n\n"
+            "- **Coverage status:** specified\n- **Coverage rationale:** Verify.\n"
+            "- **Given:** First record\n- **When:** Save\n- **Then:** Stored\n"
+        )
+        linked = (
+            story.replace("REQ-001", "REQ-002")
+            .replace("First record", "A separate record is selected for inspection.")
+            .replace("Stored", "Validated")
+        )
+        raw = AISource(
+            uuid4(),
+            "requirements.md",
+            "requirement_baseline",
+            "text/markdown",
+            "# Requirement Story Baseline\n" + story + linked,
+        )
+        original = compact_scenario_rows(raw, keep_headings=True)
+        catalog = data_sources_result().output
+        catalog.unresolved_questions.clear()
+        args = ((original,), {"REQ-001"}, {"REQ-001", "REQ-002"}, catalog)
+        (scoped,) = mapping_group_sources(*args, original=raw)
+        self.assertIn("First record", scoped.content)
+        self.assertIn("Validated", scoped.content)
+        self.assertNotIn("separate record", scoped.content)
+        self.assertIn("separate record", original.content)
+        stale = replace(raw, content=raw.content.replace("Validated", "Changed"))
+        self.assertEqual(mapping_group_sources(*args, original=stale), (original,))
+        catalog.unresolved_questions.append("Which record is valid?")
+        self.assertEqual(mapping_group_sources(*args, original=raw), (original,))
+
+    def test_mixed_groups_require_disjoint_owners_and_retain_shared_evidence(self):
+        catalog = data_sources_result().output
+        catalog.unresolved_questions.clear()
+        source = catalog.sources[0]
+        catalog.sources.append(
+            source.model_copy(
+                update={"source_id": "SRC-002", "origin": "application_created"}
+            )
+        )
+        draft = mapping_result().output
+        draft.unresolved_questions.clear()
+        draft.target_entities.append(
+            draft.target_entities[0].model_copy(update={"entity_id": "ENT-002"})
+        )
+        draft.mappings.append(
+            draft.mappings[0].model_copy(
+                update={
+                    "mapping_id": "MAP-002",
+                    "source_id": "SRC-002",
+                    "target_entity_id": "ENT-002",
+                    "requirement_ids": ["REQ-002"],
+                }
+            )
+        )
+        draft.feature_feasibility.append(
+            draft.feature_feasibility[0].model_copy(
+                update={"requirement_id": "REQ-002", "mapping_ids": ["MAP-002"]}
+            )
+        )
+        baseline = AISource(
+            uuid4(),
+            "requirements.md",
+            "requirement_baseline",
+            "text/markdown",
+            "## REQ-001 · First\n## REQ-002 · Second\n",
+        )
+        context = replace(
+            baseline,
+            artifact_id=uuid4(),
+            category="context_package",
+            content=(
+                "# Context Package\n\n## REQ-001 One\n\n"
+                "- **Supported:** REQ-001 first. [source 1]\n\n"
+                "## REQ-002 Two\n\n- **Supported:** REQ-002 second. [source 1]\n\n"
+                "## Shared\n\n- **Supported:** Shared rule. [source 1]\n\n"
+                f"## Source register\n- Source: [source 1] [input.md | {uuid4()}]"
+            ),
+        )
+        request = AIRequest(
+            "Review",
+            (),
+            (baseline, context),
+            MappingFeasibilityDesign,
+            "fake",
+            "v1",
+            "low",
+        )
+        ids = {"REQ-001", "REQ-002"}
+        self.assertTrue(can_review_groups(request, catalog, draft, ids))
+        scoped = mapping_group_sources(request.sources, {"REQ-001"}, ids, catalog)
+        self.assertNotIn("REQ-002", scoped[1].content)
+        self.assertIn("Shared rule", scoped[1].content)
+        self.assertIn("REQ-002", context.content)
+        linked = replace(baseline, content=baseline.content + "Requires REQ-001.")
+        self.assertFalse(
+            can_review_groups(
+                replace(request, sources=(linked, context)), catalog, draft, ids
+            )
+        )
+        catalog.unresolved_questions.append("Who supplies the records?")
+        self.assertFalse(can_review_groups(request, catalog, draft, ids))
+
     def test_wrapped_feasibility_location_requires_matching_owner(self):
         draft = mapping_result().output
         review = rejection("https://example.invalid/feature_feasibility/0").review
@@ -184,7 +294,10 @@ class ReviewRepairTests(unittest.IsolatedAsyncioTestCase):
                 {r.evidence for r in reviewed.output.coverage}, {"REQ-001", "REQ-002"}
             )
 
-        await run()
+        # Start the full consistency check immediately when reviews queue.
+        with patch.object(gemini_config, "GEMINI_EVIDENCE_MAX_CONCURRENCY", 2):
+            await run()
+        self.assertIn("shared", list(calls)[:2])
         other.fields = [
             *other.fields,
             other.fields[0].model_copy(update={"name": "snapshot"}),
@@ -346,7 +459,11 @@ class ReviewRepairTests(unittest.IsolatedAsyncioTestCase):
         verdict.feature_feasibility[0].feasible_scope = "Only verified permissions."
         assessment = replace(repair, fields=frozenset(), target_fields=frozenset())
         _, local = _mapping_review(request, options, assessment, verdict)
-        self.assertEqual(local["thinking_level"], gemini_config.GEMINI_THINKING_LEVEL)
+        self.assertNotIn("thinking_level", local)
+        _, explicit = _mapping_review(
+            request, {**options, "thinking_level": "high"}, assessment, verdict
+        )
+        self.assertEqual(explicit["thinking_level"], "high")
         verdict.unresolved_questions = ["Which source is authoritative?"]
         _, broad = _mapping_review(request, options, assessment, verdict)
         self.assertEqual(broad, options)

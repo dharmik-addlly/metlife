@@ -12,7 +12,11 @@ from uuid import uuid4
 from openpyxl import Workbook
 from pwdlib import PasswordHash
 
-from core.v1.services.agents.runtime.contracts import AIRequest, AISource
+from core.v1.services.agents.runtime.contracts import (
+    AIRequest,
+    AISource,
+    request_digest,
+)
 from core.v1.services.agents.runtime.quality_review import (
     ArtifactQualityReview,
     QualityReviewError,
@@ -27,6 +31,7 @@ from core.v1.services.delivery_stages.fixture_auth import (
 from core.v1.services.delivery_stages.fixture_groups import (
     FixtureDirectory,
     FixtureSetups,
+    _table_evidence,
     draft_case_setups,
     draft_catalog_groups,
     fixture_groups,
@@ -86,6 +91,33 @@ from utils.v1.errors import ProviderUnavailableError
 
 
 class DeliveryStageTests(unittest.TestCase):
+    def test_fixture_batch_scopes_only_verified_unassigned_fields(self):
+        model = er_model()
+        source = AISource(
+            uuid4(),
+            "ER",
+            "entity_relationship_design",
+            "application/json",
+            model.model_dump_json(),
+        )
+        request = AIRequest(
+            "Generate", (), (source,), SyntheticDataset, "test", "v1", "low"
+        )
+        packed = fixture_generation_request(request).sources
+        (scope,), fallback = _table_evidence(packed, model, [["ENT-001"], ["unknown"]])
+        self.assertIs(fallback, packed)
+        self.assertLess(len(scope.content), len(packed[0].content))
+        self.assertIn("owner_id", scope.content)
+        self.assertIn("Owner isolation", scope.content)
+        self.assertIn("email", scope.content)
+        self.assertNotIn('"name","string"', scope.content)
+        self.assertFalse(scope.cacheable)
+        legacy = (replace(source, content="{}"),)
+        self.assertIs(_table_evidence(legacy, model, [["ENT-001"]])[0], legacy)
+        model.relationships[0].to_field = "unknown"
+        invalid = (replace(source, content=model.model_dump_json()),)
+        self.assertIs(_table_evidence(invalid, model, [["ENT-001"]])[0], invalid)
+
     def test_catalog_sees_only_complete_approved_boundary_setup(self):
         source = AISource(
             uuid4(), "cases.md", "test_case_baseline", "text/markdown", "original"
@@ -494,6 +526,22 @@ class DeliveryStageTests(unittest.TestCase):
         self.assertEqual(
             named_preconditions(cases), {"draft-incomplete", "draft-fallback"}
         )
+
+    def test_missing_input_fields_do_not_create_named_seed_records(self):
+        from core.v1.services.delivery_stages.validation import named_preconditions
+
+        text = (
+            "## TC-001\n- **Preconditions:**\n"
+            "- Three intake rows are prepared: one missing enquiry_id, one missing "
+            "received_at, and one missing source.\n"
+            "- **Steps:**\n1. Preview the invalid inputs.\n"
+        )
+        self.assertEqual(named_preconditions(text), set())
+        validate_fixture_coverage(dataset(), {"TC-001": text})
+        with_record = text.replace("one missing source", "row intake_07 missing source")
+        self.assertEqual(named_preconditions(with_record), {"intake_07"})
+        with self.assertRaises(ProviderUnavailableError):
+            validate_fixture_coverage(dataset(), {"TC-001": with_record})
 
     def test_named_records_distinguish_permissions_and_session_state_from_ids(self):
         from core.v1.services.delivery_stages.validation import named_preconditions
@@ -1347,6 +1395,14 @@ class FixtureReviewTests(unittest.IsolatedAsyncioTestCase):
         wrong_owner = True
         with self.assertRaises(InvalidFixtureRevisionError):
             await run()
+        wrong_owner = False
+        self.provider.generate.reset_mock()
+        self.assertEqual((await run()).tables, [by_id[k] for k in keys])
+        self.provider.generate.assert_awaited_once()
+        retry = self.provider.generate.await_args.args[0]
+        self.assertIs(retry.response_schema, FixtureCatalogDraft)
+        self.assertIn(json.dumps([keys[-1]]), retry.messages[-1].text)
+        self.assertFalse(self.storage.values)
         directory.tables[-1].test_ids = ["TC-999"]
         with self.assertRaises(InvalidFixtureRevisionError):
             await run()
@@ -1443,6 +1499,75 @@ class FixtureReviewTests(unittest.IsolatedAsyncioTestCase):
         self.assertCountEqual(sent, self.ids[1:])
         self.assertEqual(result, self.data)
 
+    async def test_one_local_case_scope_error_retries_only_that_group(self):
+        seed = self.data.model_copy(update={"scenario_coverage": []})
+        calls = []
+
+        async def send(req):
+            group = req.fixture_case_ids
+            calls.append(group)
+            rows = [c for c in self.data.scenario_coverage if c.test_id in group]
+            if "TC-001" in group and not req.recovery:
+                rows[0] = self.data.scenario_coverage[-1]
+            if req.recovery:
+                self.assertIn("assigned case", "\n".join(m.text for m in req.messages))
+            return _agent_result(FixtureSetups(scenario_coverage=rows), "setups")
+
+        self.provider.generate.side_effect = send
+        usage = []
+        result = await draft_case_setups(
+            self.provider,
+            self.request,
+            seed,
+            er_model(),
+            set(self.ids),
+            usage,
+            self.storage,
+            "test",
+        )
+        self.assertEqual(result, self.data)
+        self.assertEqual(len(calls), 4)
+        self.assertEqual(sum("TC-001" in group for group in calls), 2)
+        self.assertEqual(sum(item.input_token_count for item in usage), 48)
+        self.assertFalse(self.storage.values)
+
+    async def test_invalid_setup_owner_keeps_valid_siblings_for_retry(self):
+        seed = self.data.model_copy(update={"scenario_coverage": []})
+        calls = []
+        invalid = True
+
+        async def send(req):
+            group = req.fixture_case_ids
+            calls.append(group)
+            rows = [c for c in self.data.scenario_coverage if c.test_id in group]
+            if invalid and "TC-001" in group:
+                rows[0] = self.data.scenario_coverage[-1]
+            return _agent_result(FixtureSetups(scenario_coverage=rows), "setups")
+
+        self.provider.generate.side_effect = send
+
+        async def run():
+            return await draft_case_setups(
+                self.provider,
+                self.request,
+                seed,
+                er_model(),
+                set(self.ids),
+                [],
+                self.storage,
+                "test",
+            )
+
+        with self.assertRaises(InvalidFixtureRevisionError):
+            await run()
+        failed = next(group for group in calls if "TC-001" in group)
+        self.assertEqual(len(calls), 4)
+        calls.clear()
+        invalid = False
+        self.assertEqual(await run(), self.data)
+        self.assertEqual(calls, [failed])
+        self.assertFalse(self.storage.values)
+
     async def test_interrupted_setups_resume_only_the_unfinished_group(self):
         seed = FixtureCatalogDraft.model_validate(
             self.data.model_copy(update={"scenario_coverage": []}).model_dump()
@@ -1507,6 +1632,114 @@ class FixtureReviewTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(groups), 4)
         self.assertIn("TC-049", groups[-1])
         self.assertEqual(len(self.batches), 3)
+
+    async def test_large_catalog_corrects_only_bad_table_before_full_review(self):
+        model = er_model()
+        for i in range(50, 73):
+            key = f"TC-{i:03}"
+            self.ids.append(key)
+            self.data.scenario_coverage.append(
+                CaseFixture(
+                    test_id=key,
+                    seed_mode="isolated",
+                    rows=[FixtureRow(entity_id="ENT-002", row=i)],
+                    execution_input=f"Open the approved product number {i}.",
+                )
+            )
+            if i > 50:
+                self.data.tables[1].rows.append([i, 1, f"Product {i}"])
+        self.source = replace(
+            self.source,
+            content="".join(f"## {key}\nCheck the product.\n" for key in self.ids),
+        )
+        self.request = replace(self.request, sources=(self.source,))
+        for case in self.data.scenario_coverage:
+            parent = self.data.tables[1].rows[case.rows[0].row - 1][1]
+            case.rows.append(FixtureRow(entity_id="ENT-001", row=parent))
+        for index in range(3, 7):
+            key = f"ENT-{index:03}"
+            model.entities.append(
+                model.entities[1].model_copy(
+                    update={"entity_id": key, "name": f"items_{index}"}
+                )
+            )
+            self.data.tables.append(
+                self.data.tables[1].model_copy(update={"entity_id": key})
+            )
+        tables = {table.entity_id: table for table in self.data.tables}
+        directory = FixtureDirectory(
+            title=self.data.title,
+            limitations=[],
+            tables=[
+                dict(entity_id=key, test_ids=self.ids, records=[]) for key in tables
+            ],
+        )
+        calls = []
+        checks = []
+
+        async def send(req):
+            if req.response_schema is FixtureDirectory:
+                calls.append("directory")
+                return _agent_result(directory, "directory")
+            if req.response_schema is FixtureCatalogDraft:
+                (key,) = (k for k in tables if json.dumps([k]) in req.messages[-1].text)
+                calls.append(key)
+                wrong = key == "ENT-003" and not req.recovery
+                return _agent_result(
+                    FixtureCatalogDraft(
+                        title=self.data.title,
+                        limitations=[],
+                        tables=[tables["ENT-001" if wrong else key]],
+                    ),
+                    "catalog",
+                )
+            if req.response_schema is FixtureSetups:
+                return _agent_result(
+                    FixtureSetups(
+                        scenario_coverage=[
+                            c
+                            for c in self.data.scenario_coverage
+                            if c.test_id in req.fixture_case_ids
+                        ]
+                    ),
+                    "setups",
+                )
+            return await self.review(req)
+
+        def validate(output):
+            checks.append(output)
+            report = validate_dataset(output, model)
+            self.assertTrue(report["ok"], report["errors"])
+            validate_fixture_coverage(output, set(self.ids))
+
+        self.provider.generate.side_effect = send
+        result = await reviewed_draft(
+            self.provider,
+            self.request,
+            validate,
+            "",
+            [],
+            None,
+            self.storage,
+            stage="synthetic_data",
+            fixture_model=model,
+            review_request=self.request,
+            required_coverage_ids=set(self.ids),
+        )
+        self.assertEqual(result, self.data)
+        self.assertEqual(checks, [self.data])
+        self.assertCountEqual(calls, ["directory", *tables, "ENT-003"])
+        requests = [call.args[0] for call in self.provider.generate.await_args_list]
+        self.assertEqual(
+            len({request_digest(req, self.provider) for req in requests}), len(requests)
+        )
+        self.assertCountEqual(
+            [key for batch in self.batches for key in batch["scenario_coverage"]],
+            self.ids,
+        )
+        self.assertFalse(
+            any(k.startswith("repair-groups/") for k in self.storage.values)
+        )
 
     async def test_split_generation_freezes_records_and_separates_catalog_review(self):
         model = er_model()
@@ -1846,6 +2079,49 @@ class FixtureReviewTests(unittest.IsolatedAsyncioTestCase):
         review.findings[0].issue += " Also changes TC-049."
         self.assertFalse(fixture_groups(self.data, [review.model_dump_json()]))
 
+    async def test_invalid_case_repair_retries_only_its_group(self):
+        groups = ["TC-001 needs a row", "TC-002 needs a row"]
+        invalid = True
+        calls = []
+
+        async def generate(req):
+            (owner,) = req.fixture_case_ids
+            calls.append(owner)
+            target = "TC-001" if invalid else owner
+            case = next(c for c in self.data.scenario_coverage if c.test_id == target)
+            change = case.model_copy(update={"execution_input": "Check the product."})
+            return _agent_result(
+                SyntheticDatasetRevision(scenario_coverage=[change]), "edit"
+            )
+
+        provider = AsyncMock()
+        provider.generate.side_effect = generate
+
+        async def run():
+            return await repair_fixture_groups(
+                provider,
+                self.request,
+                self.data,
+                groups,
+                [],
+                storage=self.storage,
+                scope="test",
+            )
+
+        with self.assertRaises(InvalidFixtureRevisionError):
+            await run()
+        self.assertCountEqual(calls, ["TC-001", "TC-002", "TC-002"])
+        calls.clear()
+        invalid = False
+        result = await run()
+        self.assertEqual(calls, ["TC-002"])
+        self.assertEqual(
+            result.scenario_coverage[0].execution_input, "Check the product."
+        )
+        self.assertEqual(
+            result.scenario_coverage[1].execution_input, "Check the product."
+        )
+
     def test_targeted_repair_preserves_records_referenced_by_other_cases(self):
         self.data.scenario_coverage[1].rows = [FixtureRow(entity_id="ENT-002", row=1)]
         request = fixture_revision_request(
@@ -2162,6 +2438,42 @@ class FixtureReviewTests(unittest.IsolatedAsyncioTestCase):
         self.batches.clear()
         await run()
         self.assertEqual(sum(len(b["scenario_coverage"]) for b in self.batches), 49)
+
+    async def test_resume_rechecks_obsolete_named_record_error_before_repair(self):
+        stale = "TC-021 must seed named prerequisite records: enquiry_id, received_at."
+
+        def obsolete_validator(_):
+            error = ProviderUnavailableError("provider_invalid_response")
+            error.detail = stale
+            raise error
+
+        async def run(check):
+            return await reviewed_draft(
+                self.provider,
+                self.request,
+                check,
+                "",
+                [],
+                None,
+                self.storage,
+                stage="synthetic_data",
+                initial_candidate=self.data,
+                review_request=self.request,
+                required_coverage_ids=set(self.ids),
+                max_attempts=1,
+            )
+
+        with self.assertRaises(ProviderUnavailableError):
+            await run(obsolete_validator)
+        key = next(k for k in self.storage.values if k.endswith(".repair.json"))
+        saved = json.loads(self.storage.values[key])
+        saved.pop("fixture_validation_failed")
+        self.storage.values[key] = json.dumps(saved).encode()
+        self.provider.generate.assert_not_awaited()
+        self.assertEqual(await run(lambda _: None), self.data)
+        self.assertEqual(sum(len(b["scenario_coverage"]) for b in self.batches), 49)
+        for call in self.provider.generate.await_args_list:
+            self.assertNotIn(stale, str(call.args[0].messages))
 
     async def test_review_survives_a_structurally_invalid_patch_and_worker_retry(self):
         self.missing = {"TC-015"}

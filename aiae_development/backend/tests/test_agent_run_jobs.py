@@ -16,6 +16,7 @@ from starlette.datastructures import Headers
 
 from config.v1.agent_run_config import agent_run_config
 from core.v1.api.agents.agent_run_api import router as agent_run_router
+from core.v1.services.agents.budget_store import stage_intervals
 from core.v1.services.agents.graph.streaming import AgentGraphStreaming
 from core.v1.services.agents.jobs import AgentRunService, AgentRunWorker
 from core.v1.services.agents.jobs.queue import AgentRunQueue
@@ -25,13 +26,15 @@ from core.v1.services.agents.jobs.worker_state import (
     AgentRunLeaseLost,
 )
 from core.v1.services.agents.runtime.schemas import ClarificationBatchOutput
+from core.v1.services.agents.runtime.stage_time import _usage, stage_clock
 from core.v1.services.agents.workflow import AgentWorkflowService
 from core.v1.services.lifecycle import load_lifecycle_summary
+from core.v1.services.lifecycle.execution_service import ExecutionService
 from core.v1.services.source.artifact_service import ArtifactService
 from core.v1.services.system import SystemService
 from model.api.v1.context import ChatAction, StartContextAction
 from model.api.v1.system import SystemCreateRequest
-from model.database.v1 import AgentRun, AgentRunEvent
+from model.database.v1 import AgentRun, AgentRunEvent, Execution, Message
 from tests.agent_lifecycle_fixture import AgentLifecycleCase
 from tests.agent_stream_results import LifecycleProvider, _agent_result, _package_result
 from utils.v1.connections import database
@@ -40,7 +43,7 @@ from utils.v1.constant import (
     SEPARATE_CONVERSATION_VIEW_KEY,
 )
 from utils.v1.enum import ArtifactClassification, LifecycleStage
-from utils.v1.errors import AuthorizationError, ConflictError
+from utils.v1.errors import AuthorizationError, ConflictError, ProviderUnavailableError
 from utils.v1.section_access import require_command_editor
 
 
@@ -116,6 +119,36 @@ class DurableAgentRunTests(AgentLifecycleCase):
                 await updates.aclose()
                 await session.rollback()
                 self.assertEqual(await session.scalar(text("SELECT 1")), 1)
+
+    async def test_cancelled_worker_cannot_commit_a_prepared_user_message(self):
+        message = f"Question {uuid4()}"
+        payload = ChatAction(
+            action="chat", conversation_id=self.conversation.id, message=message
+        )
+        await AgentRunService.submit(
+            self.session, self.principal, self.system.id, payload, uuid4()
+        )
+        run = await AgentRunQueue.claim(self.session, "worker-1", 120)
+        await AgentRunService.cancel(
+            self.session, self.principal, self.system.id, run.id
+        )
+        self.session.info["agent_run_claim"] = (run.id, "worker-1", run.attempt_count)
+        with self.assertRaisesRegex(ConflictError, "no longer owns"):
+            prepared = await AgentWorkflowService.prepare_stream(
+                session=self.session,
+                principal=self.principal,
+                system_id=self.system.id,
+                payload=payload,
+                provider=self.provider,
+                storage=self.storage,
+                graph=self.graph,
+                correlation_id=run.correlation_id,
+                agent_run_id=run.id,
+            )
+            await prepared.aclose()
+        self.assertIsNone(
+            await self.session.scalar(select(Message.id).where(Message.body == message))
+        )
 
     async def test_plain_chat_keeps_the_worker_payload_compatible(self) -> None:
         submitted = await AgentRunService.submit(
@@ -293,7 +326,7 @@ class DurableAgentRunTests(AgentLifecycleCase):
         )
         run = await self.session.get(AgentRun, result.id)
         start = datetime.now(UTC)
-        for stage, delay in (("context", 0), ("clarification", 50)):
+        for stage, delay in (("prepare_context", 0), ("clarification", 50)):
             left = start + timedelta(milliseconds=delay)
             row = dict(
                 id=str(uuid4()),
@@ -327,6 +360,10 @@ class DurableAgentRunTests(AgentLifecycleCase):
             (200, 150, 6, 50, 2, 2, 1),
         )
         self.assertIsNone(metrics["runs"][0]["claim_wait_ms"])
+        self.assertEqual(stage["background_requests"], 1)
+        self.assertEqual(stage["foreground_requests"], 1)
+        self.assertEqual(stage["model_elapsed_ms"], 150)
+        self.assertTrue(metrics["observations"][0]["background"])
 
     async def test_model_observation_preserves_visible_progress(self) -> None:
         submitted = await AgentRunService.submit(
@@ -675,6 +712,45 @@ class DurableAgentRunTests(AgentLifecycleCase):
             ["agent_run_queued", "agent_run_cancellation_requested"],
         )
 
+    async def test_stop_rechecks_the_section_after_locking_the_run(self):
+        submitted = await AgentRunService.submit(
+            self.session,
+            self.principal,
+            self.system.id,
+            StartContextAction(action="start_context"),
+            uuid4(),
+        )
+        run = await AgentRunQueue.claim(self.session, "worker-1", 120)
+        run.current_stage = "data_mapping"
+        self.system.review_gate_approvers = {
+            "data_mapping": [str(self.principal.user_id)],
+            "data_flow": [str(uuid4())],
+        }
+        await self.session.commit()
+        lock = AgentRunStore.lock
+
+        async def advance_before_lock(session, run_id):
+            await session.execute(
+                update(AgentRun)
+                .where(AgentRun.id == run_id)
+                .values(current_stage="data_flow")
+                .execution_options(synchronize_session=False)
+            )
+            return await lock(session, run_id)
+
+        # The mapping reviewer loses edit authority before Stop gets the row.
+        with (
+            patch.object(AgentRunStore, "lock", side_effect=advance_before_lock),
+            self.assertRaises(AuthorizationError),
+        ):
+            await AgentRunService.cancel(
+                self.session, self.principal, self.system.id, submitted.id
+            )
+        await self.session.refresh(run)
+        self.assertEqual(run.current_stage, "data_flow")
+        self.assertIsNone(run.cancel_requested_at)
+        self.assertEqual(run.event_sequence, 2)
+
     async def test_cancel_running_run_requests_cooperative_stop(self) -> None:
         submitted = await AgentRunService.submit(
             self.session,
@@ -752,12 +828,26 @@ class DurableAgentRunTests(AgentLifecycleCase):
             self.session, self.principal, self.system.id, submitted.id
         )
         claimed.lease_expires_at = datetime.now(UTC) - timedelta(seconds=1)
+        abandoned = Execution(
+            system_id=claimed.system_id,
+            system_version_id=claimed.system_version_id,
+            run_type="context_package",
+            status="running",
+            correlation_id=claimed.correlation_id,
+        )
+        self.session.add(abandoned)
         await self.session.commit()
 
         self.assertIsNone(await AgentRunQueue.claim(self.session, "worker-2", 120))
         await self.session.refresh(claimed)
         self.assertEqual(claimed.status, "cancelled")
         self.assertEqual(claimed.attempt_count, 1)
+        await self.session.refresh(abandoned)
+        self.assertEqual(abandoned.status, "cancelled")
+        # This synthetic start is later than the expired lease. Never persist
+        # a negative interval, even if two worker clocks differ.
+        self.assertEqual(abandoned.completed_at, abandoned.started_at)
+        self.assertEqual(abandoned.state_version, 1)
 
     async def test_same_conversation_rejects_concurrent_graph_run(self) -> None:
         """Keep checkpoint state single-writer across separate database connections."""
@@ -917,6 +1007,232 @@ class DurableAgentRunTests(AgentLifecycleCase):
             ["agent_run_queued", "agent_run_started", "agent_run_recovered"],
         )
 
+    async def test_reclaimed_requirements_stops_only_the_abandoned_execution(self):
+        """A lost worker must not leave a second running Requirements execution."""
+        await AgentRunService.submit(
+            self.session,
+            self.principal,
+            self.system.id,
+            StartContextAction(action="start_context"),
+            uuid4(),
+        )
+        run = await AgentRunQueue.claim(self.session, "worker-1", 120)
+        run.current_stage = "requirements"
+        run.lease_expires_at = datetime.now(UTC) - timedelta(seconds=1)
+        running = Execution(
+            system_id=run.system_id,
+            system_version_id=run.system_version_id,
+            run_type="requirement_baseline",
+            status="running",
+            correlation_id=run.correlation_id,
+        )
+        other = Execution(
+            system_id=run.system_id,
+            system_version_id=run.system_version_id,
+            run_type="requirement_baseline",
+            status="running",
+            correlation_id=uuid4(),
+        )
+        self.session.add_all([running, other])
+        await self.session.commit()
+        await AgentRunQueue.claim(self.session, "worker-2", 120)
+        await self.session.refresh(running)
+        await self.session.refresh(other)
+        self.assertEqual(
+            (running.status, running.error_code), ("failed", "worker_interrupted")
+        )
+        self.assertIsNotNone(running.completed_at)
+        self.assertEqual(other.status, "running")
+
+    async def test_benchmark_limit_survives_a_new_command_on_the_same_version(self):
+        """An exhausted stage cannot admit another writer after a human pause."""
+        system, version = self.system.id, self.system.working_version_id
+        start = datetime.now(UTC) - timedelta(hours=2)
+        for offset, duration in ((0, 210), (1200, 150)):
+            self.session.add(
+                Execution(
+                    system_id=system,
+                    system_version_id=version,
+                    run_type="requirement_baseline",
+                    status="failed",
+                    started_at=start + timedelta(seconds=offset),
+                    completed_at=start + timedelta(seconds=offset + duration),
+                    correlation_id=uuid4(),
+                )
+            )
+        await self.session.commit()
+        correlation = uuid4()
+        with patch.object(
+            agent_run_config, "AIAE_BENCHMARK_STAGE_SECONDS", {version: 360}
+        ):
+            with self.assertRaises(ProviderUnavailableError) as raised:
+                async with stage_clock():
+                    await ExecutionService.start(
+                        self.session,
+                        system_id=system,
+                        system_version_id=version,
+                        run_type="requirement_baseline",
+                        agent_key="requirements_agent",
+                        step_key="generate",
+                        input_hash="a" * 64,
+                        source_selection_text=None,
+                        thread_id=str(uuid4()),
+                        model_name="scripted",
+                        prompt_version="test",
+                        correlation_id=correlation,
+                    )
+            self.assertEqual(
+                raised.exception.error_code, "stage_recovery_budget_exhausted"
+            )
+        self.assertIsNone(
+            await self.session.scalar(
+                select(Execution.id).where(Execution.correlation_id == correlation)
+            )
+        )
+
+    async def test_open_benchmark_interval_counts_only_time_under_lease(self):
+        """Concurrent checks see live work but cannot charge an expired owner."""
+        await AgentRunService.submit(
+            self.session,
+            self.principal,
+            self.system.id,
+            StartContextAction(action="start_context"),
+            uuid4(),
+        )
+        owner = await AgentRunQueue.claim(self.session, "worker", 120)
+        system, version = owner.system_id, owner.system_version_id
+        now = await self.session.scalar(select(func.statement_timestamp()))
+        owner.started_at = now - timedelta(seconds=60)
+        self.session.add(
+            Execution(
+                system_id=system,
+                system_version_id=version,
+                run_type="requirement_baseline",
+                status="running",
+                correlation_id=owner.correlation_id,
+                started_at=now - timedelta(seconds=50),
+            )
+        )
+        await self.session.commit()
+
+        async def used_seconds():
+            rows = await stage_intervals(
+                self.session, system, version, frozenset({"requirement_baseline"})
+            )
+            return _usage(rows, "requirement_baseline")[1]
+
+        self.assertAlmostEqual(await used_seconds(), 50, delta=2)
+        owner.lease_expires_at = now - timedelta(seconds=30)
+        await self.session.commit()
+        self.assertEqual(await used_seconds(), 20)
+
+    async def test_recovery_excludes_time_after_worker_lease_expired(self):
+        """A long worker outage must not use up a foreground stage allowance."""
+        await AgentRunService.submit(
+            self.session,
+            self.principal,
+            self.system.id,
+            StartContextAction(action="start_context"),
+            uuid4(),
+        )
+        run = await AgentRunQueue.claim(self.session, "old", 120)
+        expired = datetime.now(UTC) - timedelta(hours=8)
+        run.lease_expires_at = expired
+        run.started_at = expired - timedelta(seconds=120)
+        interrupted = Execution(
+            system_id=run.system_id,
+            system_version_id=run.system_version_id,
+            run_type="requirement_baseline",
+            status="running",
+            started_at=expired - timedelta(seconds=70),
+            correlation_id=run.correlation_id,
+        )
+        self.session.add(interrupted)
+        await self.session.commit()
+
+        recovered = await AgentRunQueue.claim(self.session, "new", 120)
+        self.assertEqual(recovered.attempt_count, 2)
+        await self.session.refresh(interrupted)
+        self.assertEqual(interrupted.completed_at, expired)
+        self.assertEqual(interrupted.error_code, "worker_interrupted")
+
+    async def test_recovery_closes_only_unfinished_tasks_from_the_claimed_thread(self):
+        await AgentRunService.submit(
+            self.session,
+            self.principal,
+            self.system.id,
+            StartContextAction(action="start_context"),
+            uuid4(),
+        )
+        run = await AgentRunQueue.claim(self.session, "worker-1", 120)
+        run.conversation_id = self.conversation.id
+        run.current_stage = "build"
+        run.lease_expires_at = datetime.now(UTC) - timedelta(seconds=1)
+
+        def task(thread, status="running"):
+            return Execution(
+                system_id=run.system_id,
+                system_version_id=run.system_version_id,
+                run_type="task_build_candidate",
+                status=status,
+                thread_id=str(thread),
+                correlation_id=run.correlation_id,
+            )
+
+        tasks = [
+            task(run.conversation_id),
+            task(run.conversation_id),
+            task(run.conversation_id, "succeeded"),
+            task(uuid4()),
+        ]
+        self.session.add_all(tasks)
+        await self.session.commit()
+        await AgentRunQueue.claim(self.session, "worker-2", 120)
+        for row in tasks:
+            await self.session.refresh(row)
+        self.assertEqual(
+            [row.status for row in tasks], ["failed", "failed", "succeeded", "running"]
+        )
+        self.assertEqual([row.state_version for row in tasks], [1, 1, 0, 0])
+        self.assertTrue(
+            all(row.error_code == "worker_interrupted" for row in tasks[:2])
+        )
+
+    async def test_previous_attempt_cannot_admit_new_work_after_recovery(self):
+        await AgentRunService.submit(
+            self.session,
+            self.principal,
+            self.system.id,
+            StartContextAction(action="start_context"),
+            uuid4(),
+        )
+        run = await AgentRunQueue.claim(self.session, "owner", 120)
+        stale = run.id, "owner", run.attempt_count
+        run.lease_expires_at = datetime.now(UTC) - timedelta(seconds=1)
+        await self.session.commit()
+        run = await AgentRunQueue.claim(self.session, "owner", 120)
+        self.session.info["agent_run_claim"] = stale
+        correlation_id = run.correlation_id
+        with self.assertRaises(ConflictError):
+            await ExecutionService.start_tasks(
+                self.session,
+                task_ids=["1", "2"],
+                system_id=run.system_id,
+                system_version_id=run.system_version_id,
+                run_type="task_build_candidate",
+                agent_key="build_agent",
+                input_hash="a" * 64,
+                thread_id=str(self.conversation.id),
+                model_name="fixture",
+                prompt_version="test",
+                correlation_id=correlation_id,
+            )
+        self.assertIsNone(
+            await self.session.scalar(
+                select(Execution.id).where(Execution.correlation_id == correlation_id)
+            )
+        )
+
     async def test_graceful_release_allows_recovery_without_releasing_new_attempt(self):
         await AgentRunService.submit(
             self.session,
@@ -927,13 +1243,37 @@ class DurableAgentRunTests(AgentLifecycleCase):
         )
         first = await AgentRunQueue.claim(self.session, "worker", 120)
         assert first is not None
+
+        def task():
+            return Execution(
+                system_id=first.system_id,
+                system_version_id=first.system_version_id,
+                correlation_id=first.correlation_id,
+                run_type="context_package",
+                status="running",
+            )
+
+        interrupted = task()
+        self.session.add(interrupted)
+        await self.session.commit()
         self.session.expunge(first)
+        before = datetime.now(UTC)
         await AgentRunQueue.release(self.session, first, "worker")
+        after = datetime.now(UTC)
+        await self.session.refresh(interrupted)
+        self.assertEqual(interrupted.status, "failed")
+        self.assertLessEqual(before, interrupted.completed_at)
+        self.assertLessEqual(interrupted.completed_at, after)
         second = await AgentRunQueue.claim(self.session, "worker", 120)
         assert second is not None
         self.assertEqual(second.id, first.id)
         self.assertEqual(second.attempt_count, first.attempt_count + 1)
+        active = task()
+        self.session.add(active)
+        await self.session.commit()
         await AgentRunQueue.release(self.session, first, "worker")
+        await self.session.refresh(active)
+        self.assertEqual(active.status, "running")
         self.assertIsNone(await AgentRunQueue.claim(self.session, "other", 120))
 
     async def test_native_checkpoint_rejects_stale_attempt_under_same_worker_name(self):

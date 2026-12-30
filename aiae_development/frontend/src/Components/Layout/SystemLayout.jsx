@@ -20,7 +20,7 @@ import ClarificationQuestions from "../System/Context/ClarificationQuestions";
 import ProjectInputs from "../System/ProjectInputs";
 import { contextReviewState } from "../System/Context/contextReviewState";
 import LifecycleStage from "../System/Lifecycle/LifecycleStage";
-import { backendStages, isActiveRun, isApproved, isBuildExecution, lifecycleNavigation, openLifecycleModules, lifecycleViews, moduleBackendStages, needsContextAnswers, nextConversationStep, runStageTitle, workingRoute } from "../System/Lifecycle/stages";
+import { backendStages, isActiveRun, isApproved, isBuildExecution, lifecycleNavigation, openLifecycleModules, lifecycleViews, moduleBackendStages, needsContextAnswers, nextConversationStep, runStageTitle, withDesignProgress, workingRoute } from "../System/Lifecycle/stages";
 import { useCancelAgentRunMutation, useGetBuildTaskActivityQuery } from "../../features/context/contextApi";
 import useLifecycle from "../../features/context/useLifecycle";
 import { lifecycleProgress, reachedProgress } from "../System/Lifecycle/lifecycleProgress";
@@ -90,9 +90,10 @@ function SystemLayoutContent() {
   const principal = useSelector(selectAuthUser);
   const { system: apiSystem, isLoading: systemLoading } = useSystem(systemId);
   const workflow = useLifecycle(systemId, apiSystem?.status);
-  const liveState = workflow.currentData;
-  const activeWorkflow = liveState?.runs.find((run) => run.action !== "chat" && isActiveRun(run));
+  const activeWorkflow = workflow.currentData?.runs.find((run) => run.action !== "chat" && isActiveRun(run));
   const { steps: progressEvents, terminal } = useRunProgress(systemId, activeWorkflow);
+  const liveState = useMemo(() => withDesignProgress(workflow.currentData, activeWorkflow, progressEvents),
+    [workflow.currentData, activeWorkflow, progressEvents]);
   const connectedId = useConnectedRun(systemId);
   const [cancelWorkflow, cancelState] = useCancelAgentRunMutation();
   const [stopError, setStopError] = useState("");

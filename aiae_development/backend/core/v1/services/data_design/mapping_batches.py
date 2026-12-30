@@ -16,9 +16,10 @@ from functools import partial
 from itertools import batched
 from math import ceil
 from time import perf_counter
+from typing import Literal
 from uuid import uuid5
 
-from pydantic import Field, ValidationError
+from pydantic import ConfigDict, Field, ValidationError
 
 from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.prompts import (
@@ -47,6 +48,7 @@ from core.v1.services.data_design.evidence import (
 from core.v1.services.data_design.mapping_repair import (
     MappingRepair,
     TargetFieldsPatch,
+    mapping_group_sources,
     mapping_scope,
     slice_fields,
 )
@@ -62,7 +64,12 @@ from core.v1.services.data_design.schemas import (
     FieldMapping,
     MappingFeasibilityDesign,
     TargetEntity,
+    TargetField,
     UnmappedSourceField,
+)
+from core.v1.services.requirements.baseline_contract import (
+    compact_scenario_rows,
+    pack_review_scenarios,
 )
 from core.v1.storage.artifact_storage import ArtifactStorage
 from core.v1.storage.json_cache import read_json, save_json
@@ -109,6 +116,61 @@ class EntityMappingPlan(MappingPlan):
 
     routes: list[FieldRoute]
     unmapped_fields: list[UnmappedSourceField] = Field(default_factory=list)
+
+
+class QualifiedRoute(StructuredOutput):
+    """Use qualified names to preserve table prefixes and exact field identities."""
+
+    source: str = Field(pattern=r"^SRC-[0-9]{3}\..+")
+    target: str = Field(pattern=r"^ENT-[0-9]{3}\..+")
+    consumers: list[str] = Field(min_length=1)
+
+    def expand(self) -> FieldRoute:
+        """Split only the host-generated ID from each dotted field name."""
+        source, _, field = self.source.partition(".")
+        entity, _, target = self.target.partition(".")
+        return FieldRoute(
+            source_id=source,
+            source_field=field,
+            target_entity_id=entity,
+            target_field=target,
+            requirement_ids=self.consumers,
+        )
+
+
+class PlanField(TargetField):
+    """Short wire keys for large plans. Persist only canonical target fields."""
+
+    model_config = ConfigDict(validate_by_name=True, from_attributes=True)
+    business_meaning: str = Field(alias="meaning", min_length=1, max_length=500)
+    data_type: str = Field(alias="type", min_length=1, max_length=80)
+
+
+class PlanEntity(TargetEntity):
+    """Bind each planned target to the compact field shapes in the same response."""
+
+    model_config = ConfigDict(from_attributes=True)
+    fields: list[PlanField] = Field(min_length=1)
+
+
+class QualifiedPlan(MappingPlan):
+    """Keep the larger mixed catalog within the existing planning response budget."""
+
+    target_entities: list[PlanEntity]
+    routes: list[QualifiedRoute]
+    unmapped_fields: list[UnmappedSourceField] = Field(default_factory=list)
+
+    def expand(self) -> EntityMappingPlan:
+        """Return the common validation and storage representation."""
+        return EntityMappingPlan(
+            target_entities=[
+                TargetEntity.model_validate(entity.model_dump())
+                for entity in self.target_entities
+            ],
+            design_rationale=self.design_rationale,
+            routes=[r.expand() for r in self.routes],
+            unmapped_fields=self.unmapped_fields,
+        )
 
 
 class PlanPatch(StructuredOutput):
@@ -246,11 +308,147 @@ class MappingBatch(StructuredOutput):
     unmapped_fields: list[UnmappedSourceField]
 
 
+class IndexedBinding(StructuredOutput):
+    """Keep exact qualified field names while sharing repeated evidence IDs."""
+
+    source: str = Field(pattern=r"^SRC-[0-9]{3}\..+")
+    target: str = Field(pattern=r"^ENT-[0-9]{3}\..+")
+    transformation: str = Field(min_length=1, max_length=500)
+    null_handling: str = Field(min_length=1, max_length=500)
+    status: Literal["confirmed", "suggested", "conflict", "missing"]
+    requirement_ids: list[str]
+    source_references: list[str] = Field(min_length=1)
+
+
+class IndexedMappingBatch(StructuredOutput):
+    """Expand only references selected by this writer against its own catalog."""
+
+    mappings: list[IndexedBinding]
+    unmapped_fields: list[UnmappedSourceField]
+
+    def expand(self, citations: dict[str, str]) -> MappingBatch:
+        """Restore canonical bindings before checking, merging or reviewing them."""
+        rows = []
+        for index, choice in enumerate(self.mappings, 1):
+            source_id, _, source_field = choice.source.partition(".")
+            entity_id, _, target_field = choice.target.partition(".")
+            refs = []
+            for ref in choice.source_references:
+                if ref.startswith("[ref-") and ref not in citations:
+                    raise DataDesignValidationError(
+                        f"{choice.source}: use a complete citation_key entry or "
+                        "an exact original citation."
+                    )
+                refs.append(citations.get(ref, ref))
+            try:
+                rows.append(
+                    FieldMapping(
+                        mapping_id=f"MAP-{index:03}",
+                        source_id=source_id,
+                        source_field=source_field,
+                        target_entity_id=entity_id,
+                        target_field=target_field,
+                        transformation=choice.transformation,
+                        null_handling=choice.null_handling,
+                        status=choice.status,
+                        requirement_ids=choice.requirement_ids,
+                        source_references=refs,
+                    )
+                )
+            except ValidationError as exc:
+                raise DataDesignValidationError(
+                    f"Check the qualified source and target of binding {index}."
+                ) from exc
+        return MappingBatch(mappings=rows, unmapped_fields=self.unmapped_fields)
+
+
+class RouteDecision(StructuredOutput):
+    """Decide only the unresolved attributes of one frozen endpoint pair."""
+
+    route: int = Field(strict=True, ge=1)
+    transform: str = Field(min_length=1, max_length=500)
+    nulls: str = Field(min_length=1, max_length=500)
+    status: Literal["confirmed", "suggested", "conflict", "missing"]
+    citations: list[str] = Field(min_length=1)
+
+
+class RouteDecisions(StructuredOutput):
+    """Select each route exactly once. Never infer a match from field names."""
+
+    mappings: list[RouteDecision] = Field(min_length=1)
+
+    def expand(
+        self, routes: list[FieldRoute], citations: dict[str, str]
+    ) -> MappingBatch:
+        """Restore endpoints and consumers from this request's validated plan."""
+        selected = {choice.route: choice for choice in self.mappings}
+        if len(selected) != len(self.mappings) or selected.keys() != set(
+            range(1, len(routes) + 1)
+        ):
+            raise DataDesignValidationError(
+                "Address each supplied route number exactly once, without extra IDs."
+            )
+        rows = []
+        for n, r in enumerate(routes, 1):
+            choice = selected[n]
+            refs = choice.citations
+            if any(ref.startswith("[ref-") and ref not in citations for ref in refs):
+                raise DataDesignValidationError(
+                    f"Route {n}: use this catalog's citation key or a full citation."
+                )
+            rows.append(
+                FieldMapping(
+                    mapping_id=f"MAP-{n:03}",
+                    **r.model_dump(),
+                    transformation=choice.transform,
+                    null_handling=choice.nulls,
+                    status=choice.status,
+                    source_references=[citations.get(ref, ref) for ref in refs],
+                )
+            )
+        return MappingBatch(mappings=rows, unmapped_fields=[])
+
+
+def _route_prompt(routes: list[FieldRoute]) -> str:
+    """Give writers short local selectors backed by complete approved endpoints."""
+    table = pack_rows(
+        [{"route": n, **route.model_dump()} for n, route in enumerate(routes, 1)]
+    )
+    return render_prompt(
+        "data_design/mapping_batch_messages",
+        "bindings",
+        routes=json.dumps(table, ensure_ascii=False, separators=(",", ":")),
+    )
+
+
 class MappingAssessment(StructuredOutput):
     """Return requirement feasibility decisions and any remaining blockers."""
 
     feature_feasibility: list[FeatureFeasibility] = Field(min_length=1)
     unresolved_questions: list[str]
+
+
+def _expand_mapping_sets(
+    rows: list[FeatureFeasibility], mappings: list[FieldMapping]
+) -> list[FeatureFeasibility]:
+    """Expand an explicit ALL selection only to mappings naming that requirement."""
+    expanded = []
+    for row in rows:
+        if "ALL" in row.mapping_ids:
+            ids = [
+                m.mapping_id
+                for m in mappings
+                if row.requirement_id in m.requirement_ids
+            ]
+            if row.mapping_ids != ["ALL"] or not ids:
+                raise MappingValidationError(
+                    f"{row.requirement_id}: use ALL alone for a nonempty mapping set.",
+                    section="feasibility",
+                    requirements={row.requirement_id},
+                )
+            row = row.model_copy(update={"mapping_ids": ids})
+        expanded.append(row)
+    return expanded
 
 
 class AssessmentRevision(StructuredOutput):
@@ -281,6 +479,54 @@ class AssessmentRevision(StructuredOutput):
             ],
             unresolved_questions=self.unresolved_questions,
         )
+
+
+def _independent_assessments(
+    groups: list[set[str]],
+    catalog: DataSourceCatalog,
+    mappings: list[FieldMapping],
+    sources: tuple[AISource, ...],
+    required: set[str],
+) -> bool:
+    """Keep mixed imports together unless every group has its own complete evidence."""
+    if (
+        catalog.unresolved_questions
+        or catalog.non_data_requirements
+        or any(not source.fields for source in catalog.sources)
+        or any(row.status != "confirmed" or not row.requirement_ids for row in mappings)
+        or {key for row in mappings for key in row.requirement_ids} != required
+    ):
+        return False
+    seen_sources, seen_targets = set(), set()
+    for owners in groups:
+        rows = [row for row in mappings if owners.intersection(row.requirement_ids)]
+        source_ids = {row.source_id for row in rows}
+        targets = {row.target_entity_id for row in rows}
+        if seen_sources & source_ids or seen_targets & targets:
+            return False
+        seen_sources.update(source_ids)
+        seen_targets.update(targets)
+        # A linked prerequisite or an unrecognized baseline must keep the
+        # combined assessment, even when all field bindings are disjoint.
+        affected, scoped = mapping_scope(sources, owners, required)
+        if affected != owners or scoped == sources:
+            return False
+        baseline = next(s for s in scoped if s.category == "requirement_baseline")
+        if any(key in baseline.content for key in required - owners):
+            return False
+    return True
+
+
+def _request_bytes(request: AIRequest) -> int:
+    """Compare input costs for equivalent assessment schemas before dispatch."""
+    return (
+        len(request.system_instruction.encode())
+        + sum(len(m.text.encode()) for m in request.messages)
+        + sum(
+            len(s.content.encode() if isinstance(s.content, str) else s.content)
+            for s in request.sources
+        )
+    )
 
 
 def _balanced_groups(catalog: DataSourceCatalog) -> list[DataSourceCatalog]:
@@ -327,27 +573,35 @@ def _groups(
         yield catalog.model_copy(update={"sources": group})
 
 
-def _assessment_instruction(instruction: str) -> str:
-    """Drop target planning and field generation rules for a fixed mapping index."""
+def _phase_instruction(instruction: str, *, assessment: bool = False) -> str:
+    """Keep evidence and answer rules while separating drafting from feasibility."""
     mapping = load_agent_prompt(AgentPromptName.DATA_MAPPING)
+    if not instruction.startswith(mapping):
+        return instruction
     suffix = instruction.removeprefix(mapping)
     if suffix and suffix != "\n" + render_prompt(
         "data_design/generation_messages", "mapping_answer_contract"
     ):
         return instruction
-    _, heading, rules = mapping.partition("## Feasibility rules")
+    drafting, heading, rules = mapping.partition("## Feasibility rules")
     if not heading:
         return instruction
+    if not assessment:
+        return drafting.rstrip() + suffix
     contract = load_agent_prompt(AgentPromptName.SHARED_EVIDENCE_CONTRACT)
     return f"{contract}\n\n{heading}{rules.partition('## Final audit')[0]}{suffix}"
 
 
 def can_plan_entities(catalog: DataSourceCatalog) -> bool:
-    """Select large catalogs with multiple application-created sources."""
-    return (
-        len(catalog.sources) > 1
-        and sum(len(s.fields) for s in catalog.sources) > 24
-        and all(s.origin == "application_created" for s in catalog.sources)
+    """Plan large authorized application stores, including mixed import catalogs."""
+    stores = [s for s in catalog.sources if s.origin == "application_created"]
+    size = sum(len(s.fields) for s in catalog.sources)
+    return len(stores) > 1 and (
+        (len(stores) == len(catalog.sources) and size > 24)
+        or (
+            size > _BATCH_SIZE
+            and all((s.creation_authority or "").strip() for s in stores)
+        )
     )
 
 
@@ -393,21 +647,40 @@ def _target_request(request: AIRequest, catalog: DataSourceCatalog) -> AIRequest
         prompt += "\n" + render_prompt(
             "data_design/mapping_batch_messages", "shared_routes"
         )
-        if request.thinking_level == "low":
-            request = replace(
-                request, thinking_level=gemini_config.GEMINI_REVIEW_THINKING_LEVEL
-            )
+    schema = EntityMappingPlan
+    if can_plan_entities(catalog) and any(
+        s.origin == "existing" for s in catalog.sources
+    ):
+        schema = QualifiedPlan
+        prompt += "\n" + render_prompt(
+            "data_design/mapping_batch_messages", "qualified_routes"
+        )
     return replace(
         request,
-        response_schema=EntityMappingPlan,
-        sources=compact_flow_sources((*compact_mapping_sources(shared), source)),
-        system_instruction=load_agent_prompt(AgentPromptName.DATA_MAPPING)
+        response_schema=schema,
+        # Provisional plans start inside catalog review. Match the later
+        # mapping budget so both requests share the same checkpoint.
+        thinking_level="high"
+        if request.thinking_level == "high"
+        else gemini_config.GEMINI_DESIGN_THINKING_LEVEL,
+        # The source reviewer starts from Markdown, the approved mapping
+        # writer from compact rows. Fingerprint the same lossless projection.
+        sources=compact_flow_sources(
+            (
+                *(pack_review_scenarios(s) for s in compact_mapping_sources(shared)),
+                source,
+            ),
+            index_citations=True,
+        ),
+        system_instruction=_phase_instruction(
+            load_agent_prompt(AgentPromptName.DATA_MAPPING)
+        )
         + "\n\n"
         + render_prompt("data_design/mapping_batch_messages", "task"),
         messages=tuple(m for m in request.messages if m.decision_records)
         + (AIMessage("user", prompt),),
         prompt_version=gemini_config.GEMINI_DATA_MAPPING_PROMPT_VERSION
-        + "-EntityMappingPlan",
+        + f"-{schema.__name__}",
     )
 
 
@@ -676,7 +949,11 @@ async def prepare_plan(
         if await _cached_plan(provider, base, catalog, requirement_ids, storage):
             return
         result = await provider.generate(base)
-        plan = EntityMappingPlan.model_validate(result.output)
+        plan = (
+            result.output.expand()
+            if isinstance(result.output, QualifiedPlan)
+            else EntityMappingPlan.model_validate(result.output)
+        )
         _validate_plan(plan, catalog, requirement_ids)
         await _store_plan(
             storage,
@@ -714,6 +991,101 @@ class _MappingRun:
         init=False,
     )
 
+    async def repair_plan(
+        self, repair: MappingRepair, progress: ProgressReporter | None
+    ) -> tuple[MappingPlan, MappingRepair]:
+        """Patch target definitions before selecting the affected field groups."""
+        edited_targets: frozenset[tuple[str, str]] = frozenset()
+        entities = repair.draft.target_entities
+        if repair.target_fields:
+            scope = sorted(
+                repair.target_fields, key=lambda pair: (pair[0], pair[1] or "")
+            )
+            ids = {entity_id for entity_id, _ in scope}
+            report_progress(
+                progress,
+                stage="data_mapping",
+                step="repairing_mapping",
+                message=f"Revising field definitions in {len(ids)} target entities",
+            )
+            entities, fields, edited_targets = await self.checked(
+                self.batch_request(
+                    TargetFieldsPatch,
+                    render_prompt(
+                        "data_design/mapping_batch_messages",
+                        "target_field_patch",
+                        scope=json.dumps(scope),
+                        entities=json.dumps(
+                            [
+                                entity.model_dump()
+                                for entity in entities
+                                if entity.entity_id in ids
+                            ],
+                            ensure_ascii=False,
+                        ),
+                    ),
+                    compact_flow_sources(
+                        repair.target_sources(
+                            self.request.sources,
+                            self.requirement_ids,
+                            self.request.messages,
+                        )
+                    ),
+                ),
+                lambda patch: repair.apply_target_patch(patch, self.catalog),
+            )
+            repair = replace(repair, fields=fields)
+        plan = MappingPlan(
+            target_entities=entities,
+            design_rationale=repair.draft.design_rationale,
+        )
+        if repair.fields or not edited_targets:
+            report_progress(
+                progress,
+                stage="data_mapping",
+                step="repairing_mapping",
+                message=(
+                    f"Revising {len(repair.fields)} source fields"
+                    if repair.fields
+                    else "Revising the feasibility assessment"
+                ),
+            )
+        return plan, repair
+
+    def assessment_requests(
+        self,
+        mappings: list[FieldMapping],
+        common: tuple[AISource, ...],
+        *,
+        mixed: bool,
+        has_exclusions: bool,
+        scoped: Callable[[set[str]], AIRequest],
+        combined: Callable[[], AIRequest],
+    ) -> tuple[list[tuple[set[str], AIRequest]], AIRequest | None]:
+        """Split only independent mixed imports with a smaller peak request."""
+        groups = [
+            set(ids) for ids in batched(sorted(self.requirement_ids), 3, strict=False)
+        ]
+        if mixed and (
+            has_exclusions
+            or gemini_config.GEMINI_EVIDENCE_MAX_CONCURRENCY <= 1
+            or not _independent_assessments(
+                groups, self.catalog, mappings, common, self.requirement_ids
+            )
+        ):
+            return [], None
+        parallel = [(group, scoped(group)) for group in groups]
+        if not mixed:
+            return parallel, None
+        # Limit duplicated instructions to 10% of the combined request.
+        # Split only when the largest job drops by at least one third.
+        sizes = [_request_bytes(req) for _, req in parallel]
+        full = combined()
+        total = _request_bytes(full)
+        if sum(sizes) > total * 1.1 or max(sizes) > total * 2 / 3:
+            return [], full
+        return parallel, full
+
     def batch_request(
         self, schema: type[StructuredOutput], prompt: str, sources: tuple[AISource, ...]
     ) -> AIRequest:
@@ -727,10 +1099,8 @@ class _MappingRun:
             request,
             response_schema=schema,
             sources=sources,
-            system_instruction=(
-                _assessment_instruction(request.system_instruction)
-                if assessment
-                else request.system_instruction
+            system_instruction=_phase_instruction(
+                request.system_instruction, assessment=assessment
             )
             + "\n\n"
             + render_prompt("data_design/mapping_batch_messages", "task"),
@@ -753,7 +1123,7 @@ class _MappingRun:
         provider, storage = self.provider, self.storage
         catalog, requirement_ids = self.catalog, self.requirement_ids
         key = None
-        if schema is EntityMappingPlan:
+        if schema in (EntityMappingPlan, QualifiedPlan):
             if storage is not None:
                 cached = await _cached_plan(
                     provider, base, catalog, requirement_ids, storage
@@ -784,7 +1154,10 @@ class _MappingRun:
             """Save a validated mapping result under its request fingerprint."""
             if storage is not None and key is not None:
                 try:
-                    if schema is EntityMappingPlan and "output" in value:
+                    if (
+                        schema in (EntityMappingPlan, QualifiedPlan)
+                        and "output" in value
+                    ):
                         await _store_plan(
                             storage,
                             key,
@@ -808,12 +1181,22 @@ class _MappingRun:
                             current,
                             recovery=self.repair is not None or attempt > 0,
                             thinking_level=gemini_config.GEMINI_REVIEW_THINKING_LEVEL
-                            if attempt
+                            if attempt and current.thinking_level != "high"
                             else current.thinking_level,
                         )
                     )
                 self.calls.append(result)
                 candidate = merge(result.output) if merge else result.output
+                if isinstance(candidate, QualifiedPlan):
+                    candidate = candidate.expand()
+                if assessment_rows is not None:
+                    candidate = candidate.model_copy(
+                        update={
+                            "feature_feasibility": _expand_mapping_sets(
+                                candidate.feature_feasibility, assessment_rows[0]
+                            )
+                        }
+                    )
                 approved = check(candidate)
                 if key is not None:
                     await checkpoint({"output": candidate.model_dump(mode="json")})
@@ -887,6 +1270,74 @@ def _assign_mapping_ids(
     ]
 
 
+def _writer_groups(
+    catalog: DataSourceCatalog,
+    plan: MappingPlan,
+    requirement_ids: set[str],
+    repair: MappingRepair | None,
+) -> tuple[list[DataSourceCatalog], bool]:
+    """Keep existing source batches together and exclude unassigned fields."""
+    selection = repair.catalog_slice(catalog) if repair else catalog
+    mixed_plan = isinstance(plan, EntityMappingPlan) and any(
+        s.origin == "existing" for s in selection.sources
+    )
+    if mixed_plan:
+        groups = _balanced_groups(
+            slice_fields(
+                selection, frozenset((r.source_id, r.source_field) for r in plan.routes)
+            )
+        )
+    elif isinstance(plan, EntityMappingPlan):
+        groups = _entity_groups(selection, plan, requirement_ids)
+    elif repair:
+        groups = _repair_groups(selection, repair)
+    else:
+        groups = _balanced_groups(selection)
+    return groups, mixed_plan
+
+
+def _route_context(
+    routes: list[FieldRoute],
+    common: tuple[AISource, ...],
+    requirement_ids: set[str],
+    group: DataSourceCatalog,
+    original: AISource | None,
+    shared_plan: AISource,
+    plan: MappingPlan,
+    prompt: str,
+    *,
+    repair: bool,
+) -> tuple[tuple[AISource, ...], AISource, str]:
+    """Select the target entities and owner evidence for a single assigned batch."""
+    if not routes:
+        return common, shared_plan, prompt
+    ids = {key for r in routes for key in r.requirement_ids}
+    context = mapping_group_sources(
+        common, ids, requirement_ids, group, original=original
+    )
+    if not repair:
+        context = tuple(pack_review_scenarios(s) for s in context)
+    entities = {r.target_entity_id for r in routes}
+    target_plan = replace(
+        shared_plan,
+        content=json.dumps(
+            pack_rows(
+                {
+                    "target_entities": [
+                        e.model_dump()
+                        for e in plan.target_entities
+                        if e.entity_id in entities
+                    ],
+                }
+            ),
+            ensure_ascii=False,
+            separators=(",", ":"),
+        ),
+    )
+    prompt = _route_prompt(routes)
+    return context, target_plan, prompt
+
+
 async def generate_mapping(
     provider: AIProvider,
     request: AIRequest,
@@ -900,11 +1351,19 @@ async def generate_mapping(
     checkpoint_scope: str | None = None,
 ) -> AIResult:
     """Repair individual groups before spending an attempt on full quality review."""
+    if repair:
+        # Repairs restart from the original baseline. Share the lossless scenario
+        # representation across the field, binding and feasibility writers.
+        request = replace(
+            request,
+            sources=tuple(
+                compact_scenario_rows(s, keep_headings=True) for s in request.sources
+            ),
+        )
     catalog_source = next(
         s for s in request.sources if s.category == "data_source_catalog"
     )
     catalog = DataSourceCatalog.model_validate_json(catalog_source.content)
-    edited_targets: frozenset[tuple[str, str]] = frozenset()
     size = sum(len(s.fields) for s in catalog.sources)
     by_entity = (
         repair is None
@@ -926,54 +1385,7 @@ async def generate_mapping(
         return _validate_plan(plan, catalog, requirement_ids)
 
     if repair:
-        entities = repair.draft.target_entities
-        if repair.target_fields:
-            scope = sorted(
-                repair.target_fields, key=lambda pair: (pair[0], pair[1] or "")
-            )
-            ids = {entity_id for entity_id, _ in scope}
-            report_progress(
-                progress,
-                stage="data_mapping",
-                step="repairing_mapping",
-                message=f"Revising field definitions in {len(ids)} target entities",
-            )
-            entities, fields, edited_targets = await run.checked(
-                run.batch_request(
-                    TargetFieldsPatch,
-                    render_prompt(
-                        "data_design/mapping_batch_messages",
-                        "target_field_patch",
-                        scope=json.dumps(scope),
-                        entities=json.dumps(
-                            [
-                                entity.model_dump()
-                                for entity in entities
-                                if entity.entity_id in ids
-                            ],
-                            ensure_ascii=False,
-                        ),
-                    ),
-                    compact_flow_sources(request.sources),
-                ),
-                lambda patch: repair.apply_target_patch(patch, catalog),
-            )
-            repair = replace(repair, fields=fields)
-        plan = MappingPlan(
-            target_entities=entities,
-            design_rationale=repair.draft.design_rationale,
-        )
-        if repair.fields or not edited_targets:
-            report_progress(
-                progress,
-                stage="data_mapping",
-                step="repairing_mapping",
-                message=(
-                    f"Revising {len(repair.fields)} source fields"
-                    if repair.fields
-                    else "Revising the feasibility assessment"
-                ),
-            )
+        plan, repair = await run.repair_plan(repair, progress)
     else:
         planning = (
             _target_request(request, catalog)
@@ -981,18 +1393,13 @@ async def generate_mapping(
             else run.batch_request(
                 MappingPlan,
                 render_prompt("data_design/mapping_batch_messages", "plan"),
-                compact_flow_sources(request.sources),
+                # The plan defines targets only. Its reader can resolve local
+                # citation keys without returning aliases in a field mapping.
+                compact_flow_sources(request.sources, index_citations=True),
             )
         )
         plan = await run.checked(planning, check_plan)
-    selection = repair.catalog_slice(catalog) if repair else catalog
-    groups = (
-        _entity_groups(selection, plan, requirement_ids)
-        if isinstance(plan, EntityMappingPlan)
-        else _repair_groups(selection, repair)
-        if repair
-        else _balanced_groups(selection)
-    )
+    groups, mixed_plan = _writer_groups(catalog, plan, requirement_ids, repair)
     # Keep approved context and stories together with a slice of the catalog.
     # The complete original evidence remains available at planning and review.
     common = tuple(
@@ -1001,6 +1408,10 @@ async def generate_mapping(
         if s.category in {"context_package", "requirement_baseline"}
         or (repair is not None and s.category in SUPPLEMENTAL_DOCUMENTS)
     )
+    # The group writer receives compact rows. The original approved Markdown
+    # supplies canonical scenario boundaries for the local projection.
+    baselines = [s for s in evidence_sources if s.category == "requirement_baseline"]
+    original = baselines[0] if len(baselines) == 1 and not repair else None
     # Share the target vocabulary with the stable evidence prefix. Each changing
     # catalog slice and its repair instructions stay outside the provider cache.
     plan_json = json.dumps(
@@ -1031,8 +1442,14 @@ async def generate_mapping(
             else []
         )
 
-        def check_group(batch: MappingBatch) -> MappingBatch:
+        def check_group(
+            batch: MappingBatch | IndexedMappingBatch | RouteDecisions,
+        ) -> MappingBatch:
             """Require the returned mappings to cover the assigned fields."""
+            if isinstance(batch, RouteDecisions):
+                batch = batch.expand(routes, citations)
+            elif isinstance(batch, IndexedMappingBatch):
+                batch = batch.expand(citations)
             DataDesignRenderer.mapping_fields(
                 plan.target_entities,
                 batch.mappings,
@@ -1062,33 +1479,27 @@ async def generate_mapping(
             catalog_source, content=group.model_dump_json(), cacheable=False
         )
         prompt = render_prompt("data_design/mapping_batch_messages", "fields")
-        context = common
-        target_plan = shared_plan
-        if routes:
-            ids = {key for r in routes for key in r.requirement_ids}
-            _, context = mapping_scope(common, ids, requirement_ids, propagate=False)
-            entities = {r.target_entity_id for r in routes}
-            target_plan = replace(
-                shared_plan,
-                content=json.dumps(
-                    pack_rows(
-                        {
-                            "target_entities": [
-                                e.model_dump()
-                                for e in plan.target_entities
-                                if e.entity_id in entities
-                            ],
-                        }
-                    ),
-                    ensure_ascii=False,
-                    separators=(",", ":"),
-                ),
-            )
-            prompt += "\n" + render_prompt(
-                "data_design/mapping_batch_messages",
-                "bindings",
-                routes=json.dumps([r.model_dump() for r in routes], ensure_ascii=False),
-            )
+        citations = {}
+        if not repair:
+            (packed,) = compact_flow_sources((scoped,), index_citations=True)
+            citations = json.loads(packed.content).get("citation_key", {})
+            if citations:
+                scoped = packed
+                if not routes:
+                    prompt += "\n" + render_prompt(
+                        "data_design/mapping_batch_messages", "indexed_bindings"
+                    )
+        context, target_plan, prompt = _route_context(
+            routes,
+            common,
+            requirement_ids,
+            group,
+            original,
+            shared_plan,
+            plan,
+            prompt,
+            repair=repair is not None,
+        )
         if repair:
             prior = MappingBatch(
                 mappings=[
@@ -1146,7 +1557,13 @@ async def generate_mapping(
             return [
                 await run.checked(
                     run.batch_request(
-                        MappingBatch, prompt, (*context, target_plan, scoped)
+                        RouteDecisions
+                        if routes
+                        else IndexedMappingBatch
+                        if citations
+                        else MappingBatch,
+                        prompt,
+                        (*context, target_plan, scoped),
                     ),
                     check_group,
                     can_split=can_split,
@@ -1313,21 +1730,20 @@ async def generate_mapping(
     ) -> str:
         """Build a feasibility prompt from selected requirements and prior answers."""
         index = [
-            m.model_dump(exclude={"source_references"})
-            | (
-                {"source_references": refs}
-                if (
-                    refs := [
-                        ref
-                        for ref in m.source_references
-                        if ref.startswith("Recorded answer: ")
-                    ]
-                )
-                else {}
-            )
+            m.model_dump()
             for m in mappings
             if owners == requirement_ids or owners.intersection(m.requirement_ids)
         ]
+        # A single recorded answer must not prevent the other rows from packing.
+        for row in index:
+            row["source_references"] = [
+                ref
+                for ref in row["source_references"]
+                if ref.startswith("Recorded answer: ")
+            ]
+        if not any(row["source_references"] for row in index):
+            for row in index:
+                del row["source_references"]
         prompt = render_prompt(
             "data_design/mapping_batch_messages",
             "assessment",
@@ -1418,15 +1834,14 @@ async def generate_mapping(
 
         return scoped, merge
 
-    async def assess(owners: set[str]) -> MappingAssessment:
+    def assessment_request(owners: set[str]) -> AIRequest:
         """Read only the final, validated bindings for the assigned requirements."""
         selected = [m for m in mappings if owners.intersection(m.requirement_ids)]
         fields = frozenset((m.source_id, m.source_field) for m in selected)
-        sliced = replace(
-            catalog_source, content=slice_fields(catalog, fields).model_dump_json()
-        )
-        _, sources = mapping_scope(
-            (*common, sliced), owners, requirement_ids, propagate=False
+        group = slice_fields(catalog, fields)
+        sliced = replace(catalog_source, content=group.model_dump_json())
+        sources = mapping_group_sources(
+            (*common, sliced), owners, requirement_ids, group
         )
         targets = {m.target_entity_id for m in selected}
         target_json = json.dumps(
@@ -1442,6 +1857,16 @@ async def generate_mapping(
             ensure_ascii=False,
             separators=(",", ":"),
         )
+
+        return run.batch_request(
+            MappingAssessment,
+            assessment_prompt(owners, target_json=target_json),
+            compact_flow_sources(sources, index_citations=True),
+        )
+
+    async def assess(owners: set[str], scoped: AIRequest) -> MappingAssessment:
+        """Validate each independent result against its assigned bindings."""
+        selected = [m for m in mappings if owners.intersection(m.requirement_ids)]
 
         def check(part: MappingAssessment) -> MappingAssessment:
             """Require one verdict per assigned requirement and verify its mappings."""
@@ -1466,22 +1891,41 @@ async def generate_mapping(
             return part
 
         return await run.checked(
-            run.batch_request(
-                MappingAssessment,
-                assessment_prompt(owners, target_json=target_json),
-                compact_flow_sources(sources, index_citations=True),
-            ),
+            scoped,
             check,
             assessment_rows=(mappings, retained_feasibility),
             assessment_patch=assessment_patch,
         )
 
+    def combined_request() -> AIRequest:
+        """Keep the full assessment for overlapping or expensive partitions."""
+        prompt = assessment_prompt(assessment_ids)
+        if reusable:
+            prompt += "\n" + render_prompt(
+                "data_design/mapping_batch_messages",
+                "assessment_revision",
+                eligible=json.dumps(sorted(reusable)),
+            )
+        return run.batch_request(
+            AssessmentRevision if reusable else MappingAssessment,
+            prompt,
+            compact_flow_sources(assessment_sources, index_citations=True),
+        )
+
+    combined = None
+    parallel = []
     if by_entity and len(assessment_ids) > 3:
-        groups_by_owner = [
-            set(ids) for ids in batched(sorted(assessment_ids), 3, strict=False)
-        ]
+        parallel, combined = run.assessment_requests(
+            mappings,
+            common,
+            mixed=mixed_plan,
+            has_exclusions=bool(excluded),
+            scoped=assessment_request,
+            combined=combined_request,
+        )
+    if parallel:
         parts = await run_independent(
-            partial(assess, group) for group in groups_by_owner
+            partial(assess, group, req) for group, req in parallel
         )
         design = assemble(
             MappingAssessment(
@@ -1494,19 +1938,8 @@ async def generate_mapping(
             )
         )
     else:
-        prompt = assessment_prompt(assessment_ids)
-        if reusable:
-            prompt += "\n" + render_prompt(
-                "data_design/mapping_batch_messages",
-                "assessment_revision",
-                eligible=json.dumps(sorted(reusable)),
-            )
         design = await run.checked(
-            run.batch_request(
-                AssessmentRevision if reusable else MappingAssessment,
-                prompt,
-                compact_flow_sources(assessment_sources, index_citations=True),
-            ),
+            combined or combined_request(),
             assemble,
             assessment_rows=(mappings, retained_feasibility),
             assessment_patch=assessment_patch,

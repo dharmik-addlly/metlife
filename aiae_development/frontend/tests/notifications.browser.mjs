@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 
 const origin = "http://localhost:8000";
-const dist = fileURLToPath(new URL("../dist", import.meta.url));
+const dist = resolve(process.env.AIAE_BROWSER_DIST ?? fileURLToPath(new URL("../dist", import.meta.url)));
 const project = "728c27ff-e884-4133-9be3-70ef7e2fc9d4";
 const base = `/systems/${project}`;
 const notice = (id, version, state, read = false) => ({
@@ -35,6 +35,20 @@ async function verifyLiveNotificationReads(page, reads) {
   await page.evaluate(() => window.dispatchEvent(new Event("aiae:workflow-changed")));
   await page.clock.runFor(65000);
   assert.deepEqual(reads(), expected, "a healthy stream needs no workflow or idle refresh");
+  const setHidden = (hidden) => page.evaluate((value) => {
+    Object.defineProperty(document, "hidden", { configurable: true, value });
+    document.dispatchEvent(new Event("visibilitychange"));
+  }, hidden);
+  const connections = await page.evaluate(() => window.notificationConnections);
+  await setHidden(true);
+  await page.evaluate(() => window.dispatchEvent(new Event("aiae:workflow-changed")));
+  await page.clock.runFor(65000);
+  assert.equal(await page.evaluate(() => window.notificationStream.readyState), 2);
+  assert.equal(await page.evaluate(() => window.notificationConnections), connections);
+  assert.deepEqual(reads(), expected, "a hidden tab does not poll or reconnect");
+  await setHidden(false);
+  await expectRefresh(500, "returning to the tab reconciles missed notices once");
+  assert.equal(await page.evaluate(() => window.notificationConnections), connections + 1);
   await page.evaluate(() => {
     for (let i = 0; i < 5; i++) window.notificationStream.dispatchEvent(new Event("notifications-changed"));
   });
@@ -64,16 +78,18 @@ test("notification inbox updates live and opens a current review directly", asyn
     page.setDefaultTimeout(10000);
     await page.clock.install();
     await page.addInitScript(() => {
+      window.notificationConnections = 0;
       window.EventSource = class extends EventTarget {
         static CLOSED = 2;
         constructor(url, options) {
           super();
           window.notificationStream = this;
+          window.notificationConnections++;
           this.url = url;
           this.options = options;
           queueMicrotask(() => this.dispatchEvent(new Event("notifications-ready")));
         }
-        close() {}
+        close() { this.readyState = this.constructor.CLOSED; }
       };
     });
     const errors = [];
@@ -340,7 +356,9 @@ test("notification inbox updates live and opens a current review directly", asyn
     buildAlerts = [{ system_id: project, project: "Restricted project", run_id: "build-2" }];
     const callsBeforeBusinessVisit = buildAlertsCalls;
     await page.reload();
-    await page.getByRole("tab", { name: "People & access" }).waitFor();
+    await page.waitForURL(origin + "/systems");
+    await page.locator("#app-sidebar").getByRole("link", { name: "Approvals" }).waitFor();
+    assert.equal(await page.getByRole("link", { name: "Workspace settings" }).count(), 0);
     assert.equal(await activeBuilds.count(), 0);
     assert.equal(buildAlertsCalls, callsBeforeBusinessVisit);
     assert.deepEqual(errors, []);

@@ -28,13 +28,15 @@ function questionStatus(jobs, active) {
 function suggestionFor(request, note, used) {
   if (!request?.body) return null;
   if (used[note.id] === request.key) return { used: true };
-  return { text: suggestedReviewAnswer(request.body, note.text), body: request.body };
+  const text = suggestedReviewAnswer(request.body, note.text);
+  if (!text || text.length > 2000 || unresolved.test(text)) return { unavailable: true };
+  return { text, reason: request.body.match(/^Reason: (.+)$/m)?.[1] };
 }
 
-function QuestionStatus({ draft, saving, request }) {
+function QuestionStatus({ draft, saving, request, suggestion }) {
   const status = saving ? "Saving…" : request?.pending ? request.status
     : request?.error ? "Suggestion failed" : draft?.trim() ? (unresolved.test(draft.trim()) ? "Needs a decision" : "Draft ready")
-    : request?.body ? "Suggestion ready" : null;
+    : suggestion?.text ? "Suggestion ready" : suggestion?.unavailable ? "Try again" : null;
   return status && <span className="mt-1 block text-xs text-primary-ink">{status}</span>;
 }
 
@@ -115,9 +117,7 @@ export default function ConversationReviewNotes({
     }
   };
 
-  const form = (note) => {
-    const request = suggestions.get(note.id);
-    const suggestion = suggestionFor(request, note, used);
+  const form = (note, request = suggestions.get(note.id), suggestion = suggestionFor(request, note, used)) => {
     const locked = blocked || saving.has(note.id);
     const draft = drafts[note.id] ?? note.answer?.text ?? "";
     const invalid = unresolved.test(draft.trim());
@@ -133,7 +133,12 @@ export default function ConversationReviewNotes({
       {invalid && <p className="text-xs text-danger-700">Enter a decision or leave this question blank.</p>}
       <div className="flex flex-wrap items-center gap-3">
         <button type="button" className="link min-h-8 text-ui" disabled={locked || request?.pending}
-          onClick={() => onSubmit([{ note: bound(note), text: "" }], "suggest")}>Ask AIAE</button>
+          onClick={() => onSubmit([{ note: bound(note), text: "" }], "suggest")}>{suggestion?.unavailable ? "Ask AIAE again" : "Ask AIAE"}</button>
+        {suggestion?.text && <button type="button" className="btn btn--primary btn--sm" disabled={locked} onClick={() => {
+          setDrafts((current) => ({ ...current, [note.id]: suggestion.text }));
+          setUsed((current) => ({ ...current, [note.id]: request.key }));
+          document.getElementById(answerId)?.focus();
+        }}>Use suggestion</button>}
         {note.answer && <button type="button" className="btn btn--primary btn--sm"
           disabled={locked || !draft.trim() || invalid || draft.trim() === note.answer.text}
           onClick={() => submit([note])}>Save update</button>}
@@ -145,17 +150,14 @@ export default function ConversationReviewNotes({
       {suggestion?.used && <p role="status" className="text-xs text-ink-2">
         Suggestion added. Review it before saving.
       </p>}
-      {suggestion?.text && !suggestion.used && <div className="rounded-ctl border border-line bg-n-25 p-3 text-ui">
+      {suggestion?.text && <div className="rounded-ctl border border-line bg-n-25 p-3 text-ui">
         <p className="text-xs font-semibold text-ink-2">Suggested answer</p>
         <p className="mt-1 break-words text-ink">{suggestion.text}</p>
-        <button type="button" className="link mt-2 min-h-8 text-xs" disabled={locked || suggestion.text.length > 2000} onClick={() => {
-          setDrafts((current) => ({ ...current, [note.id]: suggestion.text }));
-          setUsed((current) => ({ ...current, [note.id]: request.key }));
-          document.getElementById(answerId)?.focus();
-        }}>Use suggestion</button>
+        {suggestion.reason && <p className="mt-1 text-xs text-ink-2">{suggestion.reason}</p>}
       </div>}
-      {suggestion?.body && !suggestion.text &&
-        <p className="whitespace-pre-wrap break-words text-ui text-ink-2">{suggestion.body}</p>}
+      {suggestion?.unavailable && <p role="status" className="text-xs text-ink-2">
+        No editable suggestion was returned. Ask again or enter your answer.
+      </p>}
     </div>;
   };
 
@@ -181,6 +183,8 @@ export default function ConversationReviewNotes({
     <ul className="divide-y divide-line border-b border-line">
       {openRows.map((note) => {
         const expanded = note.id === selectedId;
+        const request = suggestions.get(note.id);
+        const suggestion = suggestionFor(request, note, used);
         const id = `${listId}-${note.id}`;
         return <li key={note.id}>
           <button type="button" id={id} aria-expanded={expanded} aria-controls={`${id}-answer`}
@@ -190,10 +194,10 @@ export default function ConversationReviewNotes({
             <span className="min-w-0">
               <span className={`[overflow-wrap:anywhere] ${expanded ? "block whitespace-pre-wrap font-semibold" : "line-clamp-2"}`}>{note.text}</span>
               {!expanded && <QuestionStatus draft={drafts[note.id]} saving={saving.has(note.id)}
-                request={suggestions.get(note.id)} />}
+                request={request} suggestion={suggestion} />}
             </span>
           </button>
-          <div id={`${id}-answer`} hidden={!expanded}>{expanded && form(note)}</div>
+          <div id={`${id}-answer`} hidden={!expanded}>{expanded && form(note, request, suggestion)}</div>
         </li>;
       })}
     </ul>

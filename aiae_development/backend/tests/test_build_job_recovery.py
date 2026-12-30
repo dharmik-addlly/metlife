@@ -550,9 +550,7 @@ class BuildJobRecoveryTests(BuildLifecycleCase):
         system_id, run_id = self.system.id, run.id
         self.assertFalse(await self.worker.run_once())
         self.assertEqual(self.draft.await_count, 1)
-        await AgentRunService.cancel(
-            self.session, self.principal, system_id, run_id
-        )
+        await AgentRunService.cancel(self.session, self.principal, system_id, run_id)
         await self.session.refresh(run)
         self.assertEqual(run.status, "cancelled")
         self.assertFalse(await self.worker.run_once())

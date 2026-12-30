@@ -5,7 +5,7 @@ Keep admission policy independent of the database transaction used to persist it
 
 import asyncio
 import json
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from functools import lru_cache
@@ -31,6 +31,18 @@ class BudgetExhausted(ProviderUnavailableError):
             "lifecycle_budget_exhausted",
             message=f"Project budget reached ({reason}). Saved work is preserved.",
         )
+
+
+def charged_output(row: Mapping, incoming: int, outgoing: int) -> int:
+    """Normalize provider usage once for both the workflow and project limits."""
+    reasoning = (
+        0 if row.get("output_includes_reasoning") else row.get("reasoning_tokens")
+    )
+    return max(
+        outgoing + (reasoning or 0),
+        (row.get("provider_total_tokens") or 0) - incoming,
+        outgoing,
+    )
 
 
 type Pool = Literal["primary", "recovery", "final", "extension"]
@@ -201,11 +213,7 @@ class Ledger(BaseModel):
             return
         if incoming < 0 or outgoing < 0:
             return
-        outgoing = max(
-            outgoing + (row.get("reasoning_tokens") or 0),
-            (row.get("provider_total_tokens") or 0) - incoming,
-            outgoing,
-        )
+        outgoing = charged_output(row, incoming, outgoing)
         if incoming > charge.incoming or outgoing > charge.outgoing:
             self.overrun = True
         charge.incoming, charge.outgoing = incoming, outgoing

@@ -22,7 +22,7 @@ from core.v1.services.agents.runtime.quality_review_models import (
     ReviewFinding,
 )
 from core.v1.services.agents.runtime.schemas import StructuredOutput
-from core.v1.services.data_design.evidence import compact_flow_sources
+from core.v1.services.data_design.evidence import design_prompt_sources
 from core.v1.services.data_design.schemas import EntityRelationshipDesign
 from core.v1.services.delivery_stages.schemas import (
     MAX_DATASET_ROWS_PER_TABLE,
@@ -34,6 +34,7 @@ from core.v1.services.delivery_stages.schemas import (
     SyntheticTable,
 )
 from core.v1.services.requirements.baseline_contract import (
+    compact_scenario_rows,
     executable_cases,
     scope_scenarios,
 )
@@ -497,8 +498,8 @@ def fixture_generation_request(
     return replace(
         request,
         sources=tuple(
-            executable_cases(s)
-            for s in compact_flow_sources(request.sources, include_er=True)
+            compact_scenario_rows(executable_cases(s), keep_headings=True)
+            for s in design_prompt_sources(request.sources)
         ),
         system_instruction=request.system_instruction
         + "\n\n"

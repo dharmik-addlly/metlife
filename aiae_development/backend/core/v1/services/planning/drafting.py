@@ -321,7 +321,9 @@ def _fixture_index(source: AISource, dataset: SyntheticDataset) -> AISource:
 
 
 def _planning_fixtures(
-    sources: tuple[AISource, ...], cases: dict[str, str]
+    sources: tuple[AISource, ...],
+    cases: dict[str, str],
+    holds: dict[str, str] | None = None,
 ) -> tuple[tuple[AISource, ...], tuple[AISource, ...]]:
     """Validate against full rows once. Keep raw evidence for unresolved setups."""
     from core.v1.services.delivery_stages.validation import validate_fixture_coverage
@@ -344,8 +346,36 @@ def _planning_fixtures(
         for t in dataset.tables
     ):
         return sources, ()
+    # The fixture generator appends held cases after validating the active suite.
+    # Only project those holds if the IDs and reasons match the approved baseline.
+    holds = holds or {}
+    blocked = [
+        item for item in dataset.scenario_coverage if item.disposition == "blocked"
+    ]
+    if (
+        len(blocked) != len(holds)
+        or {item.test_id: item.reason for item in blocked} != holds
+        or not holds.keys() <= cases.keys()
+        or any(
+            item.rows
+            or item.execution_input is not None
+            or item.count_checks
+            or item.read_scope
+            for item in blocked
+        )
+    ):
+        return sources, ()
+    active = {key: body for key, body in cases.items() if key not in holds}
+    if not active:
+        return sources, ()
+    executable = dataset
+    if blocked:
+        assignments = [
+            item for item in dataset.scenario_coverage if item.disposition != "blocked"
+        ]
+        executable = dataset.model_copy(update={"scenario_coverage": assignments})
     try:
-        validate_fixture_coverage(dataset, cases)
+        validate_fixture_coverage(executable, active)
     except ProviderUnavailableError as error:
         content = error.detail
         return sources, (
@@ -357,10 +387,6 @@ def _planning_fixtures(
                 content,
             ),
         )
-    if not cases or any(
-        item.disposition == "blocked" for item in dataset.scenario_coverage
-    ):
-        return sources, ()
     return tuple(_fixture_index(s, dataset) if s is source else s for s in sources), ()
 
 
@@ -488,6 +514,7 @@ async def _draft_tasks(
     preparation_usage: list[AIResult] | None = None,
     prepared_outcomes: PlanningObligations | None = None,
 ) -> AIResult | None:
+    """Draft tasks and check prerequisites against approved inputs."""
     started = perf_counter()
     sources = (evidence.source, *(item.source for item in evidence.additional))
     requirement_ids = set(requirement_sections(str(evidence.source.content)))
@@ -498,7 +525,7 @@ async def _draft_tasks(
     holds = deferred_tests(test_text)
     fixture = next((s for s in sources if s.category == "synthetic_dataset"), None)
     require_named_fixtures(test_text, str(fixture.content) if fixture else "")
-    sources, fixture_checks = _planning_fixtures(sources, cases)
+    sources, fixture_checks = _planning_fixtures(sources, cases, holds)
     if not requirement_ids:
         invalid("The approved baseline contains no requirement IDs.")
     # Limit the lower reasoning budget to small first passes. Revisions and
@@ -578,6 +605,32 @@ async def _draft_tasks(
             thinking_level=gemini_config.GEMINI_THINKING_LEVEL,
         )
 
+    def provisional_key(candidate: AIRequest) -> str | None:
+        """Bind private work to the screen contract, full fixture hash and inputs."""
+        if (
+            storage is None
+            or not screens
+            or fixture_checks
+            or evidence.prior
+            or evidence.review_messages
+            or not any(s.category == "planning_fixture_index" for s in approved)
+        ):
+            return None
+        # These two unpublished inputs receive their artifact IDs after approval.
+        provisional_sources = tuple(
+            replace(s, artifact_id=uuid5(NAMESPACE_URL, s.content))
+            if s.category in {"html_prototype", "planning_fixture_index"}
+            else s
+            for s in candidate.sources
+        )
+        key = request_digest(
+            replace(candidate, sources=provisional_sources),
+            provider,
+            version=str(evidence.system_version_id),
+            small=small,
+        )
+        return f"prototype-cache/{key}.tasks.json"
+
     parallel = (
         preparation_usage is None
         and len(test_ids) >= 64
@@ -588,15 +641,24 @@ async def _draft_tasks(
     speculation: asyncio.Task | None = None
     frozen = {}
 
+    async def draft_or_resume(candidate: AIRequest) -> AIResult:
+        """Avoid dispatching another writer while the outcome review runs."""
+        key = provisional_key(candidate)
+        if key and storage is not None:
+            saved = await read_draft(storage, key, candidate)
+            if saved is not None:
+                return saved
+        return await provider.generate(
+            _first_implementation_pass(candidate, source_documents)
+        )
+
     def speculate(value: PlanningObligations) -> None:
         """Start one unpublished draft after exact citation checks, before review."""
         nonlocal speculation, frozen
         if speculation is None:
             frozen = _outcomes(value)
-            pending = _first_implementation_pass(
-                task_request(_ledger_text(frozen)), source_documents
-            )
-            speculation = asyncio.create_task(provider.generate(pending))
+            pending = task_request(_ledger_text(frozen))
+            speculation = asyncio.create_task(draft_or_resume(pending))
 
     first_plan = None
     changed_owners = set()
@@ -635,7 +697,8 @@ async def _draft_tasks(
         request = task_request(_ledger_text(outcomes))
         if speculation is not None:
             result = await speculation
-            usage.append(result)
+            if result.provider != "saved-draft":
+                usage.append(result)
             first_plan = TaskPlan.model_validate(result.output)
             changed_owners = {
                 item[0] for item in set(frozen.values()) ^ set(outcomes.values())
@@ -664,32 +727,7 @@ async def _draft_tasks(
         len(test_ids) >= 64 and gemini_config.GEMINI_EVIDENCE_MAX_CONCURRENCY >= 2
     )
 
-    # The two unpublished inputs receive real artifact IDs only after approval.
-    # Bind their exact prompt bytes, the full fixture hash and all upstream IDs.
-    draft_key = None
-    if (
-        storage is not None
-        and screens
-        and not holds
-        and not fixture_checks
-        and not evidence.prior
-        and not evidence.review_messages
-        and not split_reviews
-        and any(s.category == "planning_fixture_index" for s in approved)
-    ):
-        provisional_sources = tuple(
-            replace(s, artifact_id=uuid5(NAMESPACE_URL, s.content))
-            if s.category in {"html_prototype", "planning_fixture_index"}
-            else s
-            for s in request.sources
-        )
-        key = request_digest(
-            replace(request, sources=provisional_sources),
-            provider,
-            version=str(evidence.system_version_id),
-            small=small,
-        )
-        draft_key = f"prototype-cache/{key}.tasks.json"
+    draft_key = provisional_key(request)
 
     def review_subset(value: TaskPlan, subjects: dict) -> dict:
         """Consume a placement review once for the very next merged candidate."""
@@ -783,7 +821,7 @@ async def _draft_tasks(
                 case_ids=scope,
                 light_first_pass=small and len(value.tasks) <= 8,
             )
-            if split_reviews and len(value.tasks) >= 4:
+            if split_reviews and preparation_usage is None and len(value.tasks) >= 4:
                 reviewed_tasks = value.model_copy(deep=True)
                 jobs = group_review_jobs(
                     provider,

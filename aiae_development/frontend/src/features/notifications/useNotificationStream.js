@@ -13,6 +13,7 @@ export default function useNotificationStream(userKey) {
     if (!userKey) return;
     let source;
     let reconnect;
+    let timeout;
     let disposed = false;
     let started = false;
     let live = false;
@@ -22,8 +23,6 @@ export default function useNotificationStream(userKey) {
       live = false;
       setStatus("offline");
     };
-    // A stalled handshake must not hide the badge or prevent session renewal.
-    const timeout = setTimeout(offline, 1000);
     const ready = () => {
       if (disposed) return;
       clearTimeout(timeout);
@@ -41,36 +40,62 @@ export default function useNotificationStream(userKey) {
       else ready();
     };
     const fallback = () => {
-      if (!live) refreshNotifications(dispatch);
+      if (!live && !document.hidden) refreshNotifications(dispatch);
     };
     const connect = () => {
-      source = new EventSource(axiosClient.getUri({ url: "/notifications/events" }), { withCredentials: true });
-      source.addEventListener("notifications-ready", ready);
-      source.addEventListener("notifications-offline", offline);
-      source.addEventListener("notifications-changed", changed);
-      source.onerror = () => {
+      if (disposed || document.hidden) return;
+      // A stalled handshake must not hide the badge or prevent session renewal.
+      clearTimeout(timeout);
+      timeout = setTimeout(offline, 1000);
+      const stream = new EventSource(axiosClient.getUri({ url: "/notifications/events" }), { withCredentials: true });
+      source = stream;
+      stream.addEventListener("notifications-ready", ready);
+      stream.addEventListener("notifications-offline", offline);
+      stream.addEventListener("notifications-changed", changed);
+      stream.onerror = () => {
+        if (stream !== source) return;
         offline();
         // Native EventSource retries transient errors. REST can renew an expired session.
-        if (!disposed && source.readyState === EventSource.CLOSED) reconnect = setTimeout(connect, 30000);
+        if (stream.readyState === EventSource.CLOSED) reconnect = setTimeout(connect, 30000);
       };
     };
-    window.addEventListener("aiae:workflow-changed", fallback);
-    if (typeof EventSource !== "undefined") connect();
-    return () => {
-      disposed = true;
+    const disconnect = () => {
       clearTimeout(timeout);
       clearTimeout(reconnect);
+      source?.removeEventListener("notifications-ready", ready);
+      source?.removeEventListener("notifications-offline", offline);
+      source?.removeEventListener("notifications-changed", changed);
       source?.close();
+      source = undefined;
+    };
+    const visibilityChanged = () => {
+      if (document.hidden) {
+        disconnect();
+        live = false;
+        setStatus("hidden");
+      } else if (!source) {
+        connect();
+      }
+    };
+    window.addEventListener("aiae:workflow-changed", fallback);
+    if (typeof EventSource !== "undefined") {
+      document.addEventListener("visibilitychange", visibilityChanged);
+      visibilityChanged();
+    }
+    return () => {
+      disposed = true;
+      document.removeEventListener("visibilitychange", visibilityChanged);
       window.removeEventListener("aiae:workflow-changed", fallback);
+      disconnect();
     };
   }, [dispatch, userKey]);
   const live = status === "live";
   return {
     skip: !userKey || status === "starting",
-    pollingInterval: live ? retryFailedRead : 30000,
+    pollingInterval: status === "hidden" ? 0 : live ? retryFailedRead : 30000,
     skipPollingIfUnfocused: true,
-    refetchOnFocus: !live,
-    refetchOnReconnect: !live,
+    refetchOnFocus: status === "offline",
+    refetchOnReconnect: status === "offline",
     refetchOnMountOrArgChange: true,
   };
 }

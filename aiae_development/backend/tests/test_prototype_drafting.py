@@ -3,6 +3,8 @@
 import asyncio
 import hashlib
 import json
+import shutil
+import subprocess
 import unittest
 from dataclasses import replace
 from unittest.mock import AsyncMock, patch
@@ -32,9 +34,11 @@ from core.v1.services.prototype.application_revision import (
     apply_plan_revision,
     apply_revision,
     apply_revision_with_anchor_repair,
+    revision_request,
     syntax_repair_span,
 )
 from core.v1.services.prototype.browser_review import verify_rendered_navigation
+from core.v1.services.prototype.controls import assemble_controls
 from core.v1.services.prototype.draft_cache import (
     _application_repair,
     _current_review_feedback,
@@ -188,6 +192,197 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("previewDecision", result.html)
         self.assertNotIn("<!--aiae:", result.html)
         provider.generate.assert_awaited_once()
+
+    @unittest.skipUnless(shutil.which("node"), "Requires Node for inline controls")
+    def test_intake_contract_on_revision_isolates_recovery(self):
+        candidate = PrototypeApplication(
+            html="<html><body>Preview" + " <p>Demo</p>" * 10 + "</body></html>"
+        )
+        slot = "<!--aiae:intake-->"
+        revision = html_patch(candidate, "Preview", slot + slot).output
+        app = apply_revision(candidate, revision)
+        self.assertEqual(app.html.count('data-aiae-control="intake"'), 1)
+        self.assertEqual(assemble_controls(app), app)
+        request = AIRequest(
+            "Preview", (), (), PrototypeApplication, "fixture", "v1", "low"
+        )
+        repair = revision_request(request, app).messages[-1].text
+        self.assertIn(slot, repair)
+        self.assertNotIn("const originals = new Map()", repair)
+        self.assertIn(hashlib.sha256(app.html.encode()).hexdigest(), repair)
+        changed = app.model_copy(
+            update={"html": app.html.replace("new Map()", "new Map([])")}
+        )
+        self.assertIn(
+            "new Map([])", revision_request(request, changed).messages[-1].text
+        )
+        script = app.html.partition('data-aiae-control="intake">')[2]
+        script = script.partition("</script>")[0]
+        subprocess.run(
+            ["node", "-"],
+            input="const window = {};\n"
+            + script
+            + """
+            const assert = require("node:assert/strict");
+            const create = () => window.previewIntake({
+              fields: ["id", "person", "permission", "details"],
+              key: "id", subject: "person", withdrawn: row => row.permission === "stop"
+            });
+            const recovery = create(), normal = create();
+            const input = {id: "a", person: "one", permission: "yes", details: ""};
+            recovery.accept({...input, details: "fault"});
+            const first = normal.accept(input);
+            assert.equal(first.kind, "new");
+            input.details = "different";
+            assert.equal(normal.accept(input).kind, "conflict");
+            assert.equal(first.original.details, "");
+            const copy = {...first.original, status: "changed"};
+            assert.equal(normal.accept(copy).kind, "repeat");
+            assert.equal(normal.accept({...copy, permission: "stop"}).blocked, true);
+            assert.equal(normal.accept(first.original).blocked, true);
+            assert.equal(normal.accept({...first.original, id: "b"}).blocked, true);
+            const other = {...copy, id: "c", person: "two"};
+            assert.equal(normal.accept(other).blocked, false);
+            assert.equal(normal.conflicts().length, 2);
+            assert.equal(recovery.conflicts().length, 0);
+            assert.throws(() => normal.accept({...first.original, id: ""}));
+            """,
+            text=True,
+            check=True,
+            timeout=10,
+        )
+
+    @unittest.skipUnless(shutil.which("node"), "Requires Node for inline controls")
+    async def test_connected_runtime_keeps_navigation_guarded_and_reset_isolated(self):
+        request = AIRequest(
+            "Preview", (), (), PrototypeApplication, "fixture", "v1", "low"
+        )
+        draft = PrototypeApplication(
+            html=(
+                "<!doctype html><html><head><title>Demo</title></head><body>"
+                '<section data-screen-id="home">Example</section>'
+                '<section data-screen-id="private" hidden></section>'
+                "<!--aiae:intake--><!--aiae:runtime--></body></html>"
+            )
+        )
+        provider = AsyncMock()
+        provider.generate.return_value = _agent_result(draft, "draft")
+        app = await reviewed_draft(provider, request, lambda _: None, None, [], None)
+        edit = html_patch(app, "Example", "New demo<!--aiae:runtime-->").output
+        revised = apply_revision(app, edit)
+        self.assertEqual(revised.html.count('data-aiae-control="runtime"'), 1)
+        repair = revision_request(request, revised).messages[-1].text
+        self.assertIn("<!--aiae:runtime-->", repair)
+        self.assertNotIn("const screens = new Map()", repair)
+        script = revised.html.partition('data-aiae-control="runtime">')[2]
+        script = script.partition("</script>")[0]
+        intake = revised.html.partition('data-aiae-control="intake">')[2]
+        intake = intake.partition("</script>")[0]
+        subprocess.run(
+            ["node", "-"],
+            input="const window = {scrollTo() {}};\n"
+            + intake
+            + script
+            + """
+            const assert = require("node:assert/strict");
+            const entry = {dataset: {screenId: "home"}, hidden: false};
+            const privatePage = {dataset: {screenId: "private"}, hidden: true};
+            const screens = [entry, privatePage];
+            const heading = {focus() { this.focused = true; }};
+            for (const page of screens) page.querySelector = () => heading;
+            const link = {dataset: {screenTarget: "private"},
+                          setAttribute(k, v) { this[k] = v; }};
+            const document = {querySelectorAll(selector) {
+              return selector === "[data-screen-id]" ? screens : [link];
+            }};
+            let rendered;
+            const app = window.previewRuntime({
+              create: mode => ({
+                allowed: false, rows: mode === "failure" ? ["fault"] : []
+              }),
+              canVisit: (state, id) => id === "home" || state.allowed,
+              render: (state, id) => { rendered = [id, state.rows.length]; }
+            });
+            assert.deepEqual(rendered, ["home", 0]);
+            assert.equal(window.prototypePreview.navigate("private"), false);
+            assert.equal(privatePage.hidden, true);
+            app.state.allowed = true;
+            assert.equal(app.navigate("other"), false);
+            assert.equal(app.navigate("private"), true);
+            assert.equal(entry.hidden, true);
+            assert.equal(link["aria-current"], "page");
+            assert.equal(heading.focused, true);
+            app.state.rows.push("item");
+            app.refresh();
+            assert.deepEqual(rendered, ["private", 1]);
+            app.state.allowed = false;
+            app.refresh();
+            assert.deepEqual(rendered, ["home", 1]);
+            assert.equal(privatePage.hidden, true);
+            app.reset("failure");
+            assert.deepEqual(app.state.rows, ["fault"]);
+            app.reset();
+            assert.deepEqual(rendered, ["home", 0]);
+            assert.deepEqual(Object.keys(window.prototypePreview), ["navigate"]);
+            const input = {key: "shared", value: "original"};
+            const demo = window.previewRuntime({
+              intake: {fields: ["key", "value"], key: "key"},
+              create: (mode, intake) => {
+                if (mode === "recovery") intake.accept(input);
+                return {intake};
+              },
+              canVisit: (_, id) => id === "home",
+              render() {}
+            });
+            demo.reset("recovery");
+            const recovery = demo.state.intake;
+            assert.equal(recovery.accept(input).kind, "repeat");
+            recovery.withdraw(input.key);
+            assert.equal(recovery.accept(input).blocked, true);
+            demo.reset();
+            const clean = demo.state.intake;
+            const first = clean.accept(input);
+            assert.equal(first.kind, "new");
+            assert.equal(first.blocked, false);
+            demo.refresh();
+            assert.equal(clean.accept(input).kind, "repeat");
+            assert.equal(clean.accept({...input, value: "changed"}).kind, "conflict");
+            assert.equal(clean.conflicts().length, 1);
+            assert.equal(recovery.conflicts().length, 0);
+            assert.equal(recovery.accept(input).blocked, true);
+            """,
+            check=True,
+            text=True,
+            timeout=10,
+        )
+
+    def test_shell_repair_preserves_exact_styles_and_full_hash(self):
+        request = AIRequest(
+            "Preview", (), (), PrototypeApplication, "fixture", "v1", "low"
+        )
+        draft = PrototypeApplication(
+            html=(
+                "<!doctype html><html><head><!--aiae:layout-->"
+                "<!--aiae:shell--><!--aiae:shell-->"
+                "<style>.card {padding: 32px}</style></head>"
+                '<body><main class="card">Original</main></body></html>'
+            )
+        )
+        app = assemble_controls(draft)
+        self.assertEqual(app.html.count('data-aiae-control="shell"'), 1)
+        self.assertEqual(assemble_controls(app), app)
+        repair = revision_request(request, app)
+        prompt = repair.messages[-1].text
+        self.assertIn("<!--aiae:shell-->", prompt)
+        self.assertIn(".card {padding: 32px}", prompt)
+        self.assertNotIn("--shell-width: 72rem", prompt)
+        self.assertIn(hashlib.sha256(app.html.encode()).hexdigest(), prompt)
+        updated = apply_revision(app, html_patch(app, "Original", "New").output)
+        self.assertEqual(updated.html, app.html.replace("Original", "New"))
+        changed = app.model_copy(update={"html": app.html.replace("72rem", "60rem")})
+        self.assertIn(
+            "--shell-width: 60rem", revision_request(request, changed).messages[-1].text
+        )
 
     async def test_timeout_resumes_verified_routes_and_checks_without_false_pass(self):
         options = dict(

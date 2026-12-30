@@ -12,6 +12,7 @@ from core.v1.services.agents.runtime.quality_review import (
     QualityReviewError,
 )
 from core.v1.services.agents.runtime.quality_review_models import ArtifactQualityReview
+from core.v1.services.agents.runtime.structured_response import validation_summary
 from core.v1.services.build.runtime_selection import initial_request
 from core.v1.services.build.structured_generation import generate_checked
 from core.v1.services.lifecycle.execution_service import ExecutionHandle
@@ -27,6 +28,21 @@ from utils.v1.errors import ProviderUnavailableError
 
 
 class GenerationFailureTests(unittest.IsolatedAsyncioTestCase):
+    def test_evidence_pause_exposes_only_consistent_requirement_coordinates(self):
+        finding = SimpleNamespace(
+            item_key="REQ-005",
+            issue="PRIVATE_ISSUE",
+            location="/requirements/4/implementation_details/3/detail",
+        )
+        error = ProviderUnavailableError("provider_invalid_response")
+        error.review = SimpleNamespace(findings=[finding])
+        self.assertIn("REQ-005 (implementation details)", validation_summary(error))
+        self.assertNotIn("PRIVATE_ISSUE", validation_summary(error))
+        finding.item_key = "REQ-999"
+        self.assertNotIn("REQ-", validation_summary(error))
+        finding.location = "/requirements/998/PRIVATE_ISSUE"
+        self.assertNotIn("PRIVATE_ISSUE", validation_summary(error))
+
     async def test_story_failure_keeps_specific_message_and_hides_writer_feedback(self):
         story = requirements_result(uuid4()).output.requirements[0]
         for target, reason in (

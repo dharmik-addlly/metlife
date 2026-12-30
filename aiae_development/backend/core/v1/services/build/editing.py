@@ -53,6 +53,7 @@ class MissingTaskLinks(ValueError):
     """A task names a file absent from the proposed project."""
 
     def __init__(self, message: str, paths: set[str]) -> None:
+        """Retain the affected file paths for a targeted repair."""
         super().__init__(message)
         self.paths = paths
 
@@ -435,6 +436,7 @@ async def _parallel_feature(
     """Build disjoint patches from one snapshot and combine their task links."""
 
     async def write(side: str) -> FeaturePatch:
+        """Generate the assigned side of the feature patch."""
         instruction = render_prompt(
             "build/drafting_messages", "feature_side", side=side
         )
@@ -632,6 +634,7 @@ async def repair_project(
     def check_patch(
         value: ProjectRepair | MissingFeatureFiles,
     ) -> Awaitable[None] | None:
+        """Assemble missing files and validate the merged project."""
         nonlocal rejected_feature, candidate
         if isinstance(value, MissingFeatureFiles):
             paths = [file.path for file in value.new_files]
@@ -657,6 +660,7 @@ async def repair_project(
         return validate(candidate)
 
     def retry_patch(error: Exception) -> AIRequest | None:
+        """Limit a retry to omitted files or invalid source anchors where possible."""
         nonlocal scoped_retry_used, missing_paths
         if missing_paths:
             missing_paths = set()
@@ -671,7 +675,12 @@ async def repair_project(
                     *current.messages,
                     *proposal,
                     AIMessage(
-                        role="user", text=f"Correct the full feature patch: {error}"
+                        role="user",
+                        text=render_prompt(
+                            "build/drafting_messages",
+                            "correct_full_feature_patch",
+                            error=str(error),
+                        ),
                     ),
                 ),
             )

@@ -90,14 +90,18 @@ def creation_gaps(
     gaps = []
     for step in flow.steps:
         for write in step.record_writes:
-            if write.operation != "create":
+            if write.operation == "delete":
                 continue
             entity = write.entity_id
             if entity not in fields:
                 raise ModelValidationError(
                     f"{step.step_id}: unknown write target {entity}.", {entity}
                 )
-            missing = required[entity] - set(write.fields)
+            missing = (
+                required[entity] - set(write.fields)
+                if write.operation == "create"
+                else set()
+            )
             if missing:
                 gaps.append(
                     f"{step.step_id} creates {entity} without {sorted(missing)}."

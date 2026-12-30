@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.services.agents.jobs.build_runs import build_runs, is_build_execution
 from core.v1.services.lifecycle.execution_service import ExecutionService
+from core.v1.services.lifecycle.review_draft import review_metadata
 from model.database.v1 import (
     AgentRun,
     Approval,
@@ -211,6 +212,8 @@ async def artifact_review_records(
             "conversation_id": execution.thread_id if execution else None,
             "approvals": approvals[artifact.id],
         }
+        if artifact.kind == "data_flow_design" and execution is not None:
+            record.update(review_metadata(execution.result_summary))
         if artifact.kind == "data_source_catalog" and execution is not None:
             selection = execution.source_selection_text
             if selection is not None and "," not in selection:

@@ -1,6 +1,7 @@
 """Check that an ER draft prepared during flow review stays provisional."""
 
 import asyncio
+import json
 import unittest
 from dataclasses import replace
 from unittest.mock import AsyncMock, patch
@@ -15,6 +16,7 @@ from core.v1.services.data_design.generation import (
     _design_request,
     _DesignInputs,
     _DesignUsage,
+    _prepare_model,
 )
 from core.v1.services.data_design.specs import FLOW_SPEC, MODEL_SPEC
 from tests.agent_stream_fakes import MemoryArtifactStorage
@@ -83,7 +85,7 @@ class ModelPreparationTests(unittest.IsolatedAsyncioTestCase):
         await asyncio.wait_for(self.generated.wait(), 2)
         return flow_result()
 
-    async def prepare(self, review):
+    async def prepare(self, review, *, resumed=False):
         with (
             patch.object(gemini_config, "GEMINI_EVIDENCE_MAX_CONCURRENCY", 4),
             patch(
@@ -99,6 +101,7 @@ class ModelPreparationTests(unittest.IsolatedAsyncioTestCase):
                 repair=None,
                 model_repair=None,
                 retrying_flow=False,
+                resumed=resumed,
                 validation_error=None,
                 progress=None,
                 storage=self.storage,
@@ -160,6 +163,45 @@ class ModelPreparationTests(unittest.IsolatedAsyncioTestCase):
         self.failure = False
         await self.model()
         self.assertEqual(len(self.calls), 2)
+
+    async def test_repeated_preparation_reuses_only_a_verified_matching_draft(self):
+        async def prepare():
+            await _prepare_model(self.provider, self.inputs, self.flow, self.storage)
+
+        await prepare()
+        await prepare()
+        self.assertEqual(len(self.calls), 1)
+        self.assertEqual((await self.model()).provider, "saved-draft")
+        (key,) = self.storage.values
+        entry = json.loads(self.storage.values[key])
+        entry["output"]["design_rationale"] += " Changed without updating digest."
+        self.storage.values[key] = json.dumps(entry).encode()
+        await prepare()
+        self.assertEqual(len(self.calls), 2)
+        self.flow.steps[0].description += " Additional behavior."
+        await prepare()
+        self.assertEqual(len(self.calls), 3)
+
+    async def test_large_flow_keeps_review_slots_free_until_the_graph_is_settled(self):
+        self.inputs.scenario_ids = {f"REQ-001-SC-{i:02}" for i in range(1, 119)}
+
+        async def reject(*_args, **_kwargs):
+            await asyncio.sleep(0)
+            raise ProviderUnavailableError("provider_invalid_response")
+
+        with self.assertRaises(ProviderUnavailableError):
+            await self.prepare(reject)
+        self.assertFalse(self.calls)
+        self.assertFalse(self.storage.values)
+
+    async def test_resumed_flow_does_not_dispatch_speculative_er_draft(self):
+        async def cached(*_args, **_kwargs):
+            await asyncio.sleep(0)
+            return flow_result()
+
+        await self.prepare(cached, resumed=True)
+        self.assertEqual(self.calls, [])
+        self.assertFalse(self.storage.values)
 
     async def test_flow_failure_cancels_background_generation(self):
         drained = asyncio.Event()

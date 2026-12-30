@@ -13,6 +13,7 @@ from core.v1.services.agents.runtime.quality_review_models import ArtifactQualit
 from core.v1.services.planning.schemas import TestPrerequisite, TestPrerequisites
 from core.v1.services.planning.test_dependencies import (
     TEST_PLACEMENT_FEEDBACK,
+    _audit_parts,
     affected_test_dependencies,
     audit_test_dependencies,
     connect_test_prerequisites,
@@ -574,6 +575,41 @@ class TestDependencyAuditTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.cases, cases)
         self.assertLess(max(sizes), (len(text) + len(rules)) / 2)
         self.assertLess(sum(sizes), (len(text) + len(rules)) * 1.2)
+
+    def test_structured_audit_limits_shared_evidence_at_batch_boundaries(self):
+        with patch.object(gemini_config, "GEMINI_EVIDENCE_MAX_CONCURRENCY", 8):
+            for count in (63, 64, 65, 100):
+                with self.subTest(count=count):
+                    text = "".join(
+                        f"## TC-{i:03} · Review\n- **Requirements:** REQ-001\n"
+                        "- **Expected result:** Verify the approved condition.\n"
+                        for i in range(1, count + 1)
+                    )
+                    source = AISource(
+                        uuid4(), "cases.md", "test_case_baseline", "text/markdown", text
+                    )
+                    shared = replace(
+                        source,
+                        category="implementation_task_outcomes",
+                        content="条件" * 11_000,
+                    )
+                    request = AIRequest(
+                        "Plan",
+                        (),
+                        (source, shared),
+                        TestPrerequisites,
+                        "test",
+                        "v1",
+                        "medium",
+                    )
+                    sections = case_sections(text)
+                    parts = _audit_parts(request, text, sections, True)
+                    self.assertEqual(len(parts), 1 if count <= 64 else 2)
+                    self.assertEqual(
+                        [key for _, body in parts for key in case_sections(body)],
+                        list(sections),
+                    )
+                    self.assertTrue(all(part.sources[1] == shared for part, _ in parts))
 
     async def test_large_plan_audit_limits_repeated_evidence_to_two_batches(self):
         cases = [

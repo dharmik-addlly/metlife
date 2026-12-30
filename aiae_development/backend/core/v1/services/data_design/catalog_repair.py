@@ -27,11 +27,20 @@ from core.v1.services.agents.runtime.contracts import (
 )
 from core.v1.services.agents.runtime.quality_review import QualityReviewError
 from core.v1.services.agents.runtime.schemas import StructuredOutput
+from core.v1.services.data_design.evidence import compact_mapping_sources
 from core.v1.services.data_design.rendering import (
     DataDesignRenderer,
     DataDesignValidationError,
 )
 from core.v1.services.data_design.schemas import DataSource, DataSourceCatalog
+from core.v1.services.data_design.tabular_evidence import (
+    catalog_sample,
+    compact_csv_sample,
+)
+from core.v1.services.requirements.baseline_contract import pack_review_scenarios
+
+_LABEL = "@artifact-"
+_BARE_ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", re.I)
 
 
 class AuthorityUpdate(StructuredOutput):
@@ -42,10 +51,18 @@ class AuthorityUpdate(StructuredOutput):
     artifact_id: UUID
 
 
+class ReferenceUpdate(StructuredOutput):
+    """Replace one invalid bare artifact ID without editing the associated claim."""
+
+    number: int = Field(ge=1)
+    artifact_id: UUID
+
+
 class AuthorityRevision(StructuredOutput):
-    """Supply corrected quotes for the sources flagged by validation."""
+    """Supply corrected quotes and any independently flagged artifact IDs."""
 
     updates: list[AuthorityUpdate] = Field(min_length=1)
+    references: list[ReferenceUpdate] = Field(default_factory=list)
 
 
 class CatalogRevision(StructuredOutput):
@@ -66,6 +83,96 @@ def _merged(
     )
 
 
+def compact_catalog_sources(
+    sources: tuple[AISource, ...], *, profile_samples: bool = False
+) -> tuple[AISource, ...]:
+    """Share repeated labels and use profiles only on eligible initial drafts."""
+    approved = [
+        s for s in sources if s.category in {"context_package", "requirement_baseline"}
+    ]
+    if (
+        profile_samples
+        and len(approved) == 2
+        and approved[0].category != approved[1].category
+        and all(
+            isinstance(s.content, str)
+            and s.content
+            and "decision_required" not in s.content
+            and "**Open item:**" not in s.content
+            for s in approved
+        )
+    ):
+        evidence = tuple(s.content for s in approved)
+        sources = tuple(catalog_sample(s, evidence) for s in sources)
+    return tuple(
+        pack_review_scenarios(compact_csv_sample(source))
+        for source in compact_mapping_sources(sources)
+    )
+
+
+def _citation_key(request: AIRequest) -> tuple[dict[str, str], AIMessage | None]:
+    """Bind short references to the exact ordered artifact IDs in this request."""
+    # Uploaded text and recorded decisions can contain literal marker strings.
+    # Keep full citations when a label could change their meaning.
+    if any(
+        _LABEL in s.display_name or isinstance(s.content, str) and _LABEL in s.content
+        for s in request.sources
+    ) or any(m.decision_records and _LABEL in m.text for m in request.messages):
+        return {}, None
+    labels = {
+        f"{_LABEL}{index}": str(source.artifact_id)
+        for index, source in enumerate(request.sources, 1)
+    }
+    prompt = render_prompt(
+        "data_design/generation_messages",
+        "catalog_citations",
+        labels=json.dumps(labels, separators=(",", ":")),
+    )
+    return labels, AIMessage(role="user", text=prompt)
+
+
+def catalog_draft_request(request: AIRequest) -> AIRequest:
+    """Offer a compact citation key only while drafting a new catalog."""
+    if not request.sources:
+        return request
+    _, key = _citation_key(request)
+    if key is None or key in request.messages:
+        return request
+    return replace(
+        request,
+        sources=compact_catalog_sources(
+            request.sources, profile_samples=not request.recovery
+        ),
+        messages=(*request.messages, key),
+    )
+
+
+def restore_catalog_references(result: AIResult, request: AIRequest) -> AIResult:
+    """Expand only complete labels from the current key before validation and review."""
+    catalog = result.output
+    if (
+        not isinstance(catalog, DataSourceCatalog)
+        or _LABEL not in catalog.model_dump_json()
+    ):
+        return result
+    labels, key = _citation_key(request)
+    if key is None:
+        return result
+    if key not in request.messages:
+        raise DataDesignValidationError("Cite only the supplied artifact IDs.")
+    output = catalog.model_copy(deep=True)
+    for source in output.sources:
+        for item in (source, *source.fields):
+            item.source_references = [
+                labels.get(ref, ref) for ref in item.source_references
+            ]
+    if _LABEL in output.model_dump_json():
+        raise DataDesignValidationError(
+            "Use only complete supplied citation labels in source_references."
+        )
+    return _merged(result, catalog, output.sources)
+
+
 async def repair_authorities(
     provider: AIProvider,
     request: AIRequest,
@@ -77,6 +184,28 @@ async def repair_authorities(
     issues = DataDesignRenderer.invalid_authorities(catalog, evidence)
     if not issues:
         return result
+    # Fix bare IDs during an already necessary quote repair. Compound citations
+    # and filename mismatches need the normal, jointly reviewed catalog patch.
+    catalog = catalog.model_copy(deep=True)
+    supplied = {s.artifact_id for s in request.sources}
+    known = {str(s.artifact_id) for s in evidence}
+    targets = []
+    references = []
+    for source in catalog.sources:
+        for item in (source, *source.fields):
+            for index, ref in enumerate(item.source_references):
+                if ref.lower() in known or not _BARE_ID.fullmatch(ref):
+                    continue
+                targets.append((item.source_references, index))
+                references.append(
+                    dict(
+                        number=len(targets),
+                        source_id=source.source_id,
+                        source=source.name,
+                        field=None if item is source else item.name,
+                        invalid_id=ref,
+                    )
+                )
     rows = [
         dict(source_id=s.source_id, name=s.name, fields=[f.name for f in s.fields])
         for s in catalog.sources
@@ -85,7 +214,8 @@ async def repair_authorities(
     prompt = render_prompt(
         "data_design/generation_messages",
         "catalog_authority",
-        rows=json.dumps(rows, ensure_ascii=False),
+        rows=json.dumps(rows, ensure_ascii=False, separators=(",", ":")),
+        references=json.dumps(references, ensure_ascii=False, separators=(",", ":")),
     )
     response = await provider.generate(
         replace(
@@ -100,26 +230,40 @@ async def repair_authorities(
         )
     )
     try:
-        updates = AuthorityRevision.model_validate(response.output).updates
+        revision = AuthorityRevision.model_validate(response.output)
     except ValidationError as exc:
         raise DataDesignValidationError(
             "Return valid creation quotes and artifact IDs."
         ) from exc
-    by_id = {u.source_id: u for u in updates}
-    if len(by_id) != len(updates) or by_id.keys() != issues.keys():
+    by_id = {u.source_id: u for u in revision.updates}
+    if len(by_id) != len(revision.updates) or by_id.keys() != issues.keys():
         raise DataDesignValidationError(
             "Correct each flagged creation quote exactly once."
         )
+    replacements = {r.number: r.artifact_id for r in revision.references}
+    # Keep the invalid IDs for the ordinary validation path on incomplete,
+    # duplicate, out-of-scope or ungrounded edits. Never accept a partial patch.
+    if (
+        len(replacements) == len(revision.references) == len(targets)
+        and replacements.keys() == set(range(1, len(targets) + 1))
+        and all(key in supplied and str(key) in known for key in replacements.values())
+    ):
+        for number, (refs, index) in enumerate(targets, 1):
+            refs[index] = str(replacements[number])
     sources = []
     for row in catalog.sources:
         update = by_id.get(row.source_id)
         if update:
             quote = " ".join(update.creation_authority.split())
-            if not quote or not any(
-                s.artifact_id == update.artifact_id
-                and isinstance(s.content, str)
-                and quote in " ".join(s.content.split())
-                for s in request.sources
+            if (
+                not quote
+                or update.artifact_id not in supplied
+                or not any(
+                    s.artifact_id == update.artifact_id
+                    and isinstance(s.content, str)
+                    and quote in " ".join(s.content.split())
+                    for s in evidence
+                )
             ):
                 raise DataDesignValidationError(issues[row.source_id])
             refs = list(row.source_references)

@@ -5,26 +5,58 @@ and recovery data. The original artifacts remain available for full review.
 """
 
 import json
+from collections.abc import Callable
 from dataclasses import replace
+from functools import cache
 
 from pydantic import BaseModel
 
 from core.v1.services.agents.runtime.contracts import AISource
+from core.v1.services.data_design.evidence import entity_projection
 from core.v1.services.data_design.schemas import (
     DataFlowDesign,
     EntityRelationshipDesign,
     MappingFeasibilityDesign,
 )
 from core.v1.services.delivery_stages.schemas import ArchitectureDesign
+from core.v1.services.lifecycle.evidence_index import ProjectReferences
+
+
+def _linked_rows[T](
+    rows: list[T],
+    project: ProjectReferences | None,
+    kind: str,
+    group: str,
+    owners: set[str],
+    owner_of: Callable[[T], str],
+) -> list[T]:
+    """Treat index positions as hints, preserving exact ownership and source order."""
+    if project is not None:
+        positions = project.positions(kind, group, owners)
+        # A partial index must never hide another path for the same requirement.
+        if (
+            positions
+            and max(positions) < len(rows)
+            and all(
+                i in positions for i, row in enumerate(rows) if owner_of(row) in owners
+            )
+        ):
+            rows = [rows[i] for i in sorted(positions)]
+    return [row for row in rows if owner_of(row) in owners]
 
 
 def _flow_scope(
-    graph: DataFlowDesign, owners: set[str]
+    graph: DataFlowDesign, owners: set[str], project: ProjectReferences | None
 ) -> tuple[DataFlowDesign, set[str]]:
     """Keep assigned paths, shared rules and their immediate boundary conditions."""
-    paths = [
-        p for p in graph.scenario_paths if p.scenario_id.partition("-SC-")[0] in owners
-    ]
+    paths = _linked_rows(
+        graph.scenario_paths,
+        project,
+        "data_flow_design",
+        "scenario_paths",
+        owners,
+        lambda path: path.scenario_id.partition("-SC-")[0],
+    )
     if {p.scenario_id.partition("-SC-")[0] for p in paths} != owners:
         raise ValueError("Missing scenario paths")
     steps = {
@@ -35,14 +67,6 @@ def _flow_scope(
     }
     if not steps <= {s.step_id for s in graph.steps}:
         raise ValueError("Unknown scenario step")
-    bindings = {
-        key
-        for s in graph.steps
-        if s.step_id in steps
-        or not s.requirement_ids
-        or owners.intersection(s.requirement_ids)
-        for key in (*s.input_ids, *s.output_ids)
-    }
     selected = steps | {
         s.step_id
         for s in graph.steps
@@ -50,6 +74,18 @@ def _flow_scope(
     }
     if graph.start_step_id:
         selected.add(graph.start_step_id)
+    bindings = {
+        key
+        for s in graph.steps
+        if s.step_id in selected
+        for key in (*s.input_ids, *s.output_ids)
+    }
+    bindings.update(
+        write.entity_id
+        for s in graph.steps
+        if s.step_id in selected
+        for write in s.record_writes
+    )
     known = {s.step_id for s in graph.steps}
     if any(t.to_step_id not in known for s in graph.steps for t in s.transitions):
         raise ValueError("Unknown transition")
@@ -103,10 +139,20 @@ def _flow_scope(
 
 
 def _mapping_scope(
-    design: MappingFeasibilityDesign, owners: set[str], bindings: set[str]
+    design: MappingFeasibilityDesign,
+    owners: set[str],
+    bindings: set[str],
+    project: ProjectReferences | None = None,
 ) -> tuple[MappingFeasibilityDesign, set[str]]:
     """Include shared, unsettled and explicitly referenced mappings."""
-    features = [f for f in design.feature_feasibility if f.requirement_id in owners]
+    features = _linked_rows(
+        design.feature_feasibility,
+        project,
+        "data_mapping_feasibility",
+        "feature_feasibility",
+        owners,
+        lambda feature: feature.requirement_id,
+    )
     if len(features) != len(owners) or {f.requirement_id for f in features} != owners:
         raise ValueError("Ambiguous feasibility")
     required = {key for f in features for key in f.mapping_ids} | {
@@ -143,34 +189,6 @@ def _mapping_scope(
     ), entities
 
 
-def _entity_scope(
-    model: EntityRelationshipDesign, entities: set[str]
-) -> EntityRelationshipDesign:
-    """Retain every relationship endpoint and every uniqueness and recovery key."""
-    if not entities <= {e.entity_id for e in model.entities}:
-        raise ValueError("Unknown entity")
-    keys = {(r.from_entity_id, r.from_field) for r in model.relationships}
-    keys.update((r.to_entity_id, r.to_field) for r in model.relationships)
-    full = entities | {r.entity_id for r in model.recovery_records}
-    selected = []
-    for entity in model.entities:
-        if entity.entity_id in full or entity.unique_rules:
-            selected.append(entity)
-            continue
-        fields = [
-            f
-            for f in entity.fields
-            if f.primary_key
-            or f.unique
-            or (entity.entity_id, f.name) in keys
-            or f.evidence_status == "unresolved"
-        ]
-        selected.append(
-            entity.model_copy(update={"fields": fields}) if fields else entity
-        )
-    return model.model_copy(update={"entities": selected})
-
-
 def _read_design[T: BaseModel](schema: type[T], content: str) -> T:
     """Avoid silently rewriting legacy fields or filling in missing defaults."""
     value = schema.model_validate_json(content)
@@ -179,12 +197,24 @@ def _read_design[T: BaseModel](schema: type[T], content: str) -> T:
     return value
 
 
-def _architecture_scope(source: AISource, owners: set[str]) -> AISource:
+def _architecture_scope(
+    source: AISource,
+    owners: set[str],
+    read: Callable = _read_design,
+    project: ProjectReferences | None = None,
+) -> AISource:
     """Keep relevant components and neighbors alongside all shared controls."""
     if source.media_type != "application/json" or not isinstance(source.content, str):
         return source
-    design = _read_design(ArchitectureDesign, source.content)
-    coverage = [row for row in design.coverage if row.requirement_id in owners]
+    design = read(ArchitectureDesign, source.content)
+    coverage = _linked_rows(
+        design.coverage,
+        project,
+        "architecture_design",
+        "coverage",
+        owners,
+        lambda row: row.requirement_id,
+    )
     selected = {key for row in coverage for key in row.node_ids}
     known = {node.node_id for view in design.views for node in view.nodes}
     if (
@@ -225,15 +255,31 @@ def _architecture_scope(source: AISource, owners: set[str]) -> AISource:
 
 
 def case_design_sources(
-    sources: tuple[AISource, ...], owners: set[str]
+    sources: tuple[AISource, ...],
+    owners: set[str],
+    *,
+    observe: bool = False,
+    read: Callable = _read_design,
 ) -> tuple[AISource, ...]:
-    """Fall back as a unit when any linked design cannot be safely interpreted."""
+    """Keep full evidence when a dependency cannot be verified."""
     kinds = {
         "data_flow_design",
         "data_mapping_feasibility",
         "entity_relationship_design",
     }
     designs = [s for s in sources if s.category in kinds]
+
+    def restore(reason: str) -> tuple[AISource, ...]:
+        """Keep original inputs when the dependency chain is incomplete."""
+        if not observe:
+            return sources
+        return tuple(
+            replace(s, scope_fallback=reason)
+            if s.category in kinds or s.category == "architecture_design"
+            else s
+            for s in sources
+        )
+
     if (
         not owners
         or len(designs) != len(kinds)
@@ -242,27 +288,50 @@ def case_design_sources(
             for s in designs
         )
     ):
-        return sources
+        return restore("incomplete_design")
     data = {s.category: s.content for s in designs}
+    indexed = tuple(
+        s for s in sources if s.category in kinds or s.category == "architecture_design"
+    )
+    project = ProjectReferences.bind(indexed)
+    if project is None and all(s.evidence_index is not None for s in indexed):
+        return restore("incompatible_design_indexes")
+    reason = "flow_scope"
     try:
         graph, bindings = _flow_scope(
-            _read_design(DataFlowDesign, data["data_flow_design"]), owners
+            read(DataFlowDesign, data["data_flow_design"]), owners, project
         )
+        reason = "mapping_scope"
         mapping, entities = _mapping_scope(
-            _read_design(MappingFeasibilityDesign, data["data_mapping_feasibility"]),
+            read(MappingFeasibilityDesign, data["data_mapping_feasibility"]),
             owners,
             bindings,
+            project,
         )
-        model = _entity_scope(
-            _read_design(EntityRelationshipDesign, data["entity_relationship_design"]),
+        reason = "entity_scope"
+        model = entity_projection(
+            read(EntityRelationshipDesign, data["entity_relationship_design"]),
             entities,
         )
-        sources = tuple(
-            _architecture_scope(s, owners) if s.category == "architecture_design" else s
-            for s in sources
-        )
     except KeyError, ValueError, RecursionError:
-        return sources
+        return restore(reason)
+
+    # Architecture is a separate projection. A legacy representation can
+    # remain complete without expanding the already verified data chain.
+    def architecture(source: AISource) -> AISource:
+        """Project architecture independently of the verified data design."""
+        if source.category != "architecture_design":
+            return source
+        try:
+            return _architecture_scope(source, owners, read, project)
+        except KeyError, ValueError, RecursionError:
+            return (
+                replace(source, scope_fallback="architecture_scope")
+                if observe
+                else source
+            )
+
+    sources = tuple(map(architecture, sources))
     scoped = {
         "data_flow_design": graph.model_dump_json(),
         "data_mapping_feasibility": mapping.model_dump_json(),
@@ -274,3 +343,12 @@ def case_design_sources(
         else s
         for s in sources
     )
+
+
+def case_design_index() -> Callable:
+    """Share validated designs only within one generation or review.
+
+    The cache key includes the schema and exact approved content. Each owner
+    gets its own projection. No project data persists in a process-wide cache.
+    """
+    return cache(_read_design)

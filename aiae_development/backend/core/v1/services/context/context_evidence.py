@@ -95,53 +95,29 @@ class ContextEvidence:
             raise ConflictError(
                 "Complete the current clarification questions before drafting Context."
             )
+        # This gate only needs proof that a response exists. The grounding
+        # reader below still selects the latest authoritative body per question.
+        answered = select(Message.reply_to_message_id).where(
+            Message.conversation_id == conversation.id,
+            Message.message_kind == MessageKind.CLARIFICATION_ANSWER,
+            Message.reply_to_message_id.is_not(None),
+        )
         questions = list(
-            (
-                await session.scalars(
-                    select(Message)
-                    .where(
-                        Message.conversation_id == conversation.id,
-                        Message.generated_by_execution_id == execution.id,
-                        Message.message_kind == MessageKind.CLARIFICATION_QUESTION,
-                    )
-                    .order_by(Message.sequence_no, Message.id)
+            await session.execute(
+                select(Message.id, Message.is_required, Message.id.in_(answered))
+                .where(
+                    Message.conversation_id == conversation.id,
+                    Message.generated_by_execution_id == execution.id,
+                    Message.message_kind == MessageKind.CLARIFICATION_QUESTION,
                 )
-            ).all()
-        )
-        question_ids = tuple(question.id for question in questions)
-        if not question_ids:
-            return _ClarificationState(execution, ())
-        answer_rank = (
-            select(
-                Message.id.label("answer_id"),
-                func.row_number()
-                .over(
-                    partition_by=Message.reply_to_message_id,
-                    order_by=(Message.sequence_no.desc(), Message.id.desc()),
-                )
-                .label("answer_rank"),
+                .order_by(Message.sequence_no, Message.id)
             )
-            .where(
-                Message.conversation_id == conversation.id,
-                Message.message_kind == MessageKind.CLARIFICATION_ANSWER,
-                Message.reply_to_message_id.in_(question_ids),
-            )
-            .subquery()
         )
-        answers = tuple(
-            (
-                await session.scalars(
-                    select(Message)
-                    .join(answer_rank, answer_rank.c.answer_id == Message.id)
-                    .where(answer_rank.c.answer_rank == 1)
-                    .order_by(Message.sequence_no, Message.id)
-                )
-            ).all()
-        )
-        required_ids = {
-            question.id for question in questions if question.is_required is not False
-        }
-        if not required_ids.issubset(answer.reply_to_message_id for answer in answers):
+        question_ids = tuple(qid for qid, _, _ in questions)
+        if any(
+            required_flag is not False and not replied
+            for _, required_flag, replied in questions
+        ):
             if not required:
                 return None
             raise ConflictError(

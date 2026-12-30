@@ -188,10 +188,10 @@ class DataFlowCitation(StructuredOutput):
 
 
 class RecordWrite(StructuredOutput):
-    """Identify fields set on a creation or the record removed by a delete."""
+    """Identify a record mutation and the fields it sets."""
 
     entity_id: str = Field(pattern=r"^ENT-[0-9]{3}$")
-    operation: Literal["create", "delete"]
+    operation: Literal["create", "update", "delete"]
     fields: list[str] = Field(default_factory=list)
 
 
@@ -215,6 +215,8 @@ class _StepFields(StructuredOutput):
 
 
 class DataFlowStep(_StepFields):
+    """Bind one workflow step to its supporting evidence."""
+
     evidence: list[DataFlowCitation] = Field(min_length=1)
 
 
@@ -337,6 +339,7 @@ class FlowGraph(_GraphFields[IndexedStep]):
 
     @model_validator(mode="after")
     def check_citations(self) -> FlowGraph:
+        """Require every indexed citation to be used and every index to exist."""
         used = {ref for step in self.steps for ref in step.evidence}
         if used != set(range(1, len(self.citations) + 1)):
             raise ValueError(

@@ -8,6 +8,7 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
+from functools import partial
 from hashlib import sha256
 from time import perf_counter
 from uuid import NAMESPACE_URL, UUID, uuid5
@@ -26,6 +27,7 @@ from core.v1.services.agents.runtime.model_work import (
     preparation_scope,
 )
 from core.v1.services.agents.runtime.progress import ProgressReporter, report_progress
+from core.v1.services.context.source_context_builder import SourceContext
 from core.v1.services.lifecycle.approved_source_documents import (
     approved_source_documents,
 )
@@ -50,7 +52,7 @@ from core.v1.services.prototype.drafting import draft_prototype
 from core.v1.services.prototype.schemas import PrototypeBundle, PrototypePlan
 from core.v1.services.requirements.case_baseline import (
     case_sections,
-    optional_case_holds,
+    deferred_tests,
 )
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.auth import CurrentPrincipal
@@ -96,7 +98,7 @@ def _settled_case_count(evidence: ApprovedEvidence) -> int:
         "",
     )
     try:
-        return 0 if optional_case_holds(baseline) else len(case_sections(baseline))
+        return len(case_sections(baseline).keys() - deferred_tests(baseline).keys())
     except ValueError:
         # The owning stage reports baseline errors. Never block the prototype.
         return 0
@@ -108,13 +110,15 @@ async def _draft_in_parallel(
     progress: ProgressReporter | None,
     storage: ArtifactStorage,
     documents: tuple[AISource, ...],
+    *,
+    source_context: SourceContext | None = None,
 ) -> AIResult:
     """Use only the prototype's available time and already approved evidence."""
     usage: list[AIResult] = []
     tasks: list[asyncio.Task[object | None]] = []
     planning_calls: list[AIResult] = []
     inventory: PrototypePlan | None = None
-    deferred = False
+    deferred: set[str] = set()
 
     async def prepare(
         step: str, label: str, draft: Callable[..., Awaitable[object]]
@@ -140,7 +144,7 @@ async def _draft_in_parallel(
             message = f"Finished preparing {label}"
             return result
         finally:
-            if not deferred:
+            if step not in deferred:
                 usage.extend(calls)
                 report_progress(
                     progress,
@@ -158,8 +162,18 @@ async def _draft_in_parallel(
         nonlocal inventory
         inventory = plan
 
-        async def prepare_tasks(evidence, provider, storage, documents, calls):
-            fixtures, outcomes = await asyncio.gather(*inputs)
+        async def prepare_tasks(
+            evidence: ApprovedEvidence,
+            provider: AIProvider,
+            storage: ArtifactStorage,
+            documents: tuple[AISource, ...],
+            calls: list[AIResult],
+        ) -> None:
+            """Prepare tasks once fixtures and verification inputs are available."""
+            # The worker owns the input tasks after handoff. A cancelled
+            # planning waiter must not cancel either independent preparation.
+            await asyncio.wait(inputs)
+            fixtures, outcomes = (task.result() for task in inputs)
             if fixtures is None or outcomes is None:
                 return
             preview = PrototypeBundle(
@@ -208,9 +222,15 @@ async def _draft_in_parallel(
         if count and agent_run_config.AIAE_PREPARE_SYNTHETIC_DATA:
             from core.v1.services.delivery_stages.service import draft_dataset
 
+            prepare_dataset = (
+                partial(draft_dataset, source_context=source_context)
+                if source_context is not None
+                else draft_dataset
+            )
             tasks.append(
                 asyncio.create_task(
-                    prepare("prepare_synthetic_data", "test data", draft_dataset)
+                    prepare("prepare_synthetic_data", "test data", prepare_dataset),
+                    name="prepare_synthetic_data",
                 )
             )
         if (
@@ -230,7 +250,8 @@ async def _draft_in_parallel(
                             "prepare_planning_outcomes",
                             "planning outcomes",
                             draft_planning_outcomes,
-                        )
+                        ),
+                        name="prepare_planning_outcomes",
                     )
                 )
         inputs = tuple(tasks)
@@ -240,10 +261,22 @@ async def _draft_in_parallel(
             progress,
             storage=storage,
             source_documents=documents,
-            on_inventory=on_inventory if len(inputs) == 2 and count < 64 else None,
+            on_inventory=on_inventory if len(inputs) == 2 else None,
         )
-        # A late browser repair can change the contract. Only the matching task
-        # audit may outlive this stage, and only with a worker to own its lifetime.
+        # Fixtures and outcomes depend on approved inputs only. The worker can
+        # finish an admitted call and save its checkpoint after preview delivery.
+        # Any task draft still needs the exact reviewed screen inventory.
+        for task in inputs:
+            if defer_preparation(task):
+                deferred.add(task.get_name())
+                tasks.remove(task)
+                report_progress(
+                    progress,
+                    stage="prototype",
+                    step=task.get_name(),
+                    status="completed",
+                    message="Saving completed preparation in the background",
+                )
         if (
             inventory is not None
             and isinstance(result.output, PrototypeBundle)
@@ -252,7 +285,7 @@ async def _draft_in_parallel(
             and not tasks[-1].done()
             and defer_preparation(tasks[-1])
         ):
-            deferred = True
+            deferred.add("prepare_planning_tasks")
             tasks.pop()
             # The execution summary includes work completed up to handoff.
             # The worker records later observations separately.
@@ -356,6 +389,7 @@ class PrototypeGenerationService:
                 progress,
                 storage,
                 original.sources if original is not None else (),
+                source_context=original,
             )
         except BaseException as exc:
             await fail_provider(session, handle, exc)

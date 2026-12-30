@@ -163,6 +163,79 @@ class BrowserProbeStartupTests(TestCase):
             [("Manager", revisit[:-1])],
         )
 
+    def test_local_route_uses_only_planned_actors_allowed_on_both_screens(self):
+        api = MagicMock(Error=RuntimeError, TimeoutError=TimeoutError)
+        with patch.dict(sys.modules, {"playwright.sync_api": api}):
+            options = runpy.run_module("core.v1.services.prototype.browser_probe")[
+                "route_options"
+            ]
+        journeys = [
+            ("Clerk", ["Login", "Home", "List"]),
+            ("Reviewer", ["Login", "Home", "Approvals"]),
+            ("Viewer", ["Login", "Home", "List"]),
+            ("Auditor", ["Login", "Home", "Approvals"]),
+        ]
+        roles = {
+            "List": ["Clerk", "Reviewer", "Viewer"],
+            "Approvals": ["Reviewer", "Auditor"],
+        }
+        self.assertEqual(
+            options(journeys, "List", "Approvals", screen_roles=roles),
+            [("Reviewer", ["List"])],
+        )
+        journeys.append(("Clerk", ["Login", "Home", "List", "Approvals"]))
+        # A conflicting explicit journey must not be hidden by a reviewer login.
+        self.assertEqual(options(journeys, "List", "Approvals", screen_roles=roles), [])
+        journeys.pop()
+        roles["Approvals"] = ["Auditor"]
+        self.assertEqual(options(journeys, "List", "Approvals", screen_roles=roles), [])
+
+    def test_repeated_visible_fields_keep_exact_count_assertions(self):
+        api = MagicMock(Error=RuntimeError, TimeoutError=TimeoutError)
+        with patch.dict(sys.modules, {"playwright.sync_api": api}):
+            check = runpy.run_module("core.v1.services.prototype.browser_probe")[
+                "verify_business_check"
+            ]
+        frame = MagicMock()
+        target = frame.locator.return_value.filter.return_value
+        selector = '[data-field="reference"]'
+        steps = [
+            {"action": "visible", "selector": selector},
+            {"action": "count", "selector": selector, "value": "0"},
+        ]
+        api.expect.return_value.to_have_count.side_effect = AssertionError()
+        with self.assertRaisesRegex(RuntimeError, "step 2"):
+            check(frame, {"title": "Records", "steps": steps}, [])
+        frame.locator.return_value.filter.assert_called_with(visible=True)
+        api.expect.assert_any_call(target.first)
+        api.expect.return_value.to_be_visible.assert_called_once_with(timeout=2500)
+        api.expect.assert_called_with(target)
+        api.expect.return_value.to_have_count.assert_called_once_with(0, timeout=2500)
+
+    def test_phone_layout_checks_the_final_result_after_the_desktop_action(self):
+        api = MagicMock(Error=RuntimeError, TimeoutError=TimeoutError)
+        with patch.dict(sys.modules, {"playwright.sync_api": api}):
+            probe = runpy.run_module("core.v1.services.prototype.browser_probe")
+        page, frame = MagicMock(), MagicMock()
+        frame.evaluate.return_value = {
+            "id": "SCR-001",
+            "activeRows": [],
+            "lostRows": [],
+            "clipped": False,
+            "offscreen": False,
+            "closed": False,
+            "overflow": 0,
+        }
+        result = frame.locator.return_value.filter.return_value
+        result.count.return_value = 0
+        selector = '[data-field="status"]'
+        issues = probe["viewport_issues"](page, frame, outcome=selector)
+        self.assertIn("Phone layout hides the final checked result", issues[0])
+        frame.locator.assert_called_once_with(f"css={selector}")
+        result.count.return_value = 1
+        self.assertEqual(probe["viewport_issues"](page, frame, outcome=selector), [])
+        self.assertEqual(probe["viewport_issues"](page, frame), [])
+
     def test_screen_links_are_derived_without_dropping_browser_contracts(self):
         fields = PrototypePlan.model_json_schema()["$defs"]
         self.assertNotIn("screen_ids", fields["PrototypeCoverage"]["properties"])

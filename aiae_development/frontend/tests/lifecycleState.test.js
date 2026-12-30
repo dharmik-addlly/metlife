@@ -40,6 +40,28 @@ test("only a current review accepts a decision from a named reviewer", () => {
   assert.equal(stageReview({ ...input, historical: true }).canApprove, false);
 });
 
+test("a flagged Data Flow draft allows corrections but withholds approval until a clean revision", () => {
+  const artifact = {
+    conversation_id: "design", approvals: [{ status: "pending", role: "data_owner" }],
+    review_findings: [{ item_key: "STEP-001", issue: "Missing evidence", correction: "Check the source" }],
+  };
+  const input = {
+    state: { current_stage: "data_design", artifacts: {} },
+    view: { stage: "data_design", action: "data_design", kind: "data_flow_design" },
+    artifact, system: { currentUserRoles: ["data_owner"] }, user: { user_id: "owner" },
+  };
+  const review = stageReview(input);
+  assert.equal(review.canDecide, true);
+  assert.equal(review.canApprove, false);
+  assert.equal(review.waitingOn, null);
+  assert.equal(reviewStatus(review, {}).label, "Approval on hold");
+  assert.equal(stageReview({ ...input, historical: true }).canDecide, false);
+  assert.equal(stageReview({ ...input, system: { currentUserRoles: ["viewer"] } }).canDecide, false);
+  assert.equal(stageReview({ ...input, artifact: { ...artifact, approvals: [{ status: "approved", review_waived: true }] } }).approved, false);
+  assert.equal(stageReview({ ...input, artifact: { ...artifact, review_findings: [], review_incomplete: true } }).canApprove, false);
+  assert.equal(stageReview({ ...input, artifact: { ...artifact, review_findings: [] } }).canApprove, true);
+});
+
 test("failed Build checks and pending verification have distinct labels", () => {
   const review = { pending: [], decisions: [] };
   assert.equal(reviewStatus(review, { isBuild: true, checkStatus: "checks_failed" }).label, "Build checks failed");
@@ -47,10 +69,12 @@ test("failed Build checks and pending verification have distinct labels", () => 
   assert.equal(reviewStatus(review, { historical: true, isBuild: true }).label, "Previous draft");
 });
 
-test("help follows market navigation without retaining the previous glossary", () => {
-  assert.equal(glossaryFor("/systems/sys-001/context/package").at(-1).title, "India");
-  assert.equal(glossaryFor("/systems/jp-newsletter").at(-1).title, "Japan");
-  assert.equal(glossaryFor("/systems/sys-0012").at(-1).title, "Japan");
+test("help uses the same workflow glossary across projects", () => {
+  const glossary = glossaryFor();
+  assert.deepEqual(glossaryFor("/systems/sys-001/context/package"), glossary);
+  assert.deepEqual(glossaryFor("/systems/jp-newsletter"), glossary);
+  assert.equal(glossary.at(-1).title, "Notifications and conversation");
+  assert.ok(glossary.at(-1).terms.some(([term]) => term === "Current project"));
 });
 
 test("reopening clarification clears later context steps only for that project", () => {

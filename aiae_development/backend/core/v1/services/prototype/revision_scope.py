@@ -5,6 +5,7 @@ edits preserve content and behavior outside the requested change.
 
 import re
 from html.parser import HTMLParser
+from itertools import pairwise
 
 from core.v1.services.agents.prompts import render_prompt
 from core.v1.services.agents.runtime.contracts import AIMessage
@@ -173,6 +174,27 @@ class _ScreenMarkup(HTMLParser):
             cursor = end
         outside.append(self.html[cursor:])
         return outside, self.executable
+
+
+def retain_protected_markup(previous: str, current: str, protected: set[str]) -> str:
+    """Carry protected containers forward exactly before validating a scoped draft."""
+    if not protected or previous == current:
+        return current
+    old, new = _ScreenMarkup(previous), _ScreenMarkup(current)
+    if (
+        not protected <= old.screens.keys() & new.screens.keys()
+        or len(new.spans) != len(new.screens)
+        or len(old.spans) != len(old.screens)
+    ):
+        return current
+    # Nested or repeated containers have no safe independent splice. The
+    # normal structural checks handle them without changing the candidate.
+    if any(a[1] > b[0] for a, b in pairwise(new.spans)):
+        return current
+    for key, (start, end) in reversed(list(zip(new.screens, new.spans, strict=True))):
+        if key in protected and old.screens[key] != new.screens[key]:
+            current = current[:start] + old.screens[key] + current[end:]
+    return current
 
 
 def validate_markup_scope(previous: str, current: str, unaffected: set[str]) -> bool:

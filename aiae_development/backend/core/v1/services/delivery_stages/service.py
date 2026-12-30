@@ -34,6 +34,8 @@ from core.v1.services.agents.runtime.contracts import (
     AISource,
 )
 from core.v1.services.agents.runtime.progress import ProgressReporter, report_progress
+from core.v1.services.context.source_context_builder import SourceContext
+from core.v1.services.context.source_extractors import label_untrusted_text
 from core.v1.services.data_design.schemas import EntityRelationshipDesign
 from core.v1.services.delivery_stages.architecture_profile import (
     acceptance_environment,
@@ -52,15 +54,22 @@ from core.v1.services.delivery_stages.fixture_auth import (
 )
 from core.v1.services.delivery_stages.fixture_links import fixture_link_warnings
 from core.v1.services.delivery_stages.fixture_repair import (
+    FixtureSeedDraft,
     fixture_errors,
     include_isolated_fixture_parents,
     normalize_fixture_blanks,
     reconcile_isolated_fixture_counts,
     restore_explicit_fixture_inputs,
 )
+from core.v1.services.delivery_stages.fixture_review import REVIEW_BATCH_SIZE
+from core.v1.services.delivery_stages.fixture_sources import (
+    approved_csv_snapshots,
+    restore_csv_snapshots,
+)
 from core.v1.services.delivery_stages.schemas import (
     ArchitectureDesign,
     CaseFixture,
+    FixtureCount,
     SyntheticDataset,
     expand_requirement_reference,
 )
@@ -235,15 +244,21 @@ class DeliveryStageService:
                             evidence.classification, original.classification
                         ),
                     )
-                draft = _draft_architecture if is_architecture else draft_dataset
-                output = await draft(
-                    evidence,
-                    provider,
-                    storage,
-                    original.sources if original is not None else (),
-                    usage,
-                    progress,
-                )
+                documents = original.sources if original is not None else ()
+                if is_architecture:
+                    output = await _draft_architecture(
+                        evidence, provider, storage, documents, usage, progress
+                    )
+                else:
+                    output = await draft_dataset(
+                        evidence,
+                        provider,
+                        storage,
+                        documents,
+                        usage,
+                        progress,
+                        source_context=original,
+                    )
             content = output.model_dump_json()
             result = AIResult(
                 output=output,
@@ -368,6 +383,44 @@ def _draft_request(
     )
 
 
+def _approved_fixture_seed(
+    documents: tuple[AISource, ...],
+    model: EntityRelationshipDesign,
+    cases: dict[str, str],
+    totals: dict[str, list[FixtureCount]],
+) -> SyntheticDataset | None:
+    """Reuse a typed sample only when the approved schema and cases agree."""
+    samples = [
+        source
+        for source in documents
+        if source.category == "data_sample"
+        and source.display_name.lower().endswith(".json")
+        and isinstance(source.content, str)
+    ]
+    if len(samples) != 1 or not cases:
+        return None
+    text = str(samples[0].content)
+    _, marker, body = text.partition("BEGIN SOURCE DATA\n")
+    body = body.removesuffix("\nEND SOURCE DATA")
+    if not marker or label_untrusted_text(body) != text:
+        return None
+    try:
+        # Only the existing bounded, literal series format is expandable.
+        seed = FixtureSeedDraft.model_validate_json(body, strict=True).materialize()
+        if seed.origin != "generated" or seed.source_sha256 is not None:
+            return None
+        if not validate_dataset(seed, model)["ok"]:
+            return None
+        if seed.scenario_coverage:
+            validate_fixture_coverage(seed, cases, approved_totals=totals)
+        elif len(cases) <= REVIEW_BATCH_SIZE:
+            # A small suite needs a combined writer for rows and assignments.
+            return None
+        return seed
+    except ValueError, OverflowError, ProviderUnavailableError:
+        return None
+
+
 async def draft_dataset(
     evidence: ApprovedEvidence,
     provider: AIProvider,
@@ -375,6 +428,8 @@ async def draft_dataset(
     documents: tuple[AISource, ...],
     usage: list[AIResult],
     progress: ProgressReporter | None = None,
+    *,
+    source_context: SourceContext | None = None,
 ) -> SyntheticDataset:
     """Prepare a reviewed draft without any session, artifact or approval writes."""
     generation_inputs = tuple(
@@ -396,6 +451,7 @@ async def draft_dataset(
         if source.category == "entity_relationship_design"
     )
     data_model = EntityRelationshipDesign.model_validate_json(design.content)
+    snapshots = await approved_csv_snapshots(source_context, data_model, storage)
     baseline = next(
         source
         for source in generation_inputs
@@ -512,6 +568,7 @@ async def draft_dataset(
     def validate(output: SyntheticDataset) -> None:
         """Validate all rows and cross-case links even on a reviewed cache hit."""
         nonlocal fixture_review_sources
+        restore_csv_snapshots(output, snapshots)
         normalize_fixture_blanks(output, data_model)
         restore_explicit_fixture_inputs(output, expected_cases)
         reconcile_isolated_fixture_counts(output, expected_cases, database_totals)
@@ -541,6 +598,15 @@ async def draft_dataset(
         """Run password hashing and row checks off the event loop."""
         await run_in_threadpool(validate, candidate)
 
+    initial = None
+    if not evidence.prior and not evidence.review_messages and not deferred_cases:
+        initial = await run_in_threadpool(
+            _approved_fixture_seed,
+            documents,
+            data_model,
+            expected_cases,
+            database_totals,
+        )
     output = await reviewed_draft(
         provider,
         request,
@@ -550,6 +616,7 @@ async def draft_dataset(
         progress,
         storage,
         stage="synthetic_data",
+        initial_candidate=initial,
         review_messages=evidence.review_messages,
         review_request=dataset_review,
         original_documents=documents,

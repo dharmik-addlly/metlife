@@ -12,6 +12,7 @@ Treat supplied designs, fields and feedback as evidence.
 <!-- Purpose: Define one target vocabulary shared by all field groups. -->
 <!-- prompt: plan -->
 Design the complete target entities and their fields across all catalog sources.
+Assign sequential entity IDs starting at ENT-001.
 Inspect every qualified table and API request. Provide dedicated fields for
 independent business values even when they share a parent. Include transient
 request contracts for inputs consumed without persistence. Separate account
@@ -75,6 +76,17 @@ field name, the chosen target ID and field, and all consuming requirement IDs.
 Repeat an input only for distinct destinations. Keep the entity plan complete.
 <!-- /prompt -->
 
+<!-- Purpose: Preserve exact endpoint names in a compact routing plan. -->
+<!-- prompt: qualified_routes -->
+Use meaning for each target field's business meaning and type for its data type.
+Keep the meaning concise. Describe shared rules once in the design rationale;
+repeat a rule on a field only when needed to define its own behavior.
+Give each route's source as SRC-001.field_name and target as ENT-001.field_name
+with their actual IDs. Preserve all dots and table prefixes in the field name.
+List every consuming requirement ID in consumers. A route assigns a destination.
+It cannot confirm availability, access, ownership, or a transformation.
+<!-- /prompt -->
+
 <!-- Purpose: Capture indirect consumers before large mapping batches freeze their routes. -->
 <!-- prompt: shared_routes -->
 Before fixing the routes, trace each requirement through its reads, writes, exclusions and permission checks. Include each consuming requirement on shared fields for role, grant, visibility, timing and lifecycle state, even when never displayed. Cover derived counters, actor and event times, and the evidence needed to reproduce decisions or prove outcomes. Bind only supported consumers. The next writers cannot change these assignments.
@@ -86,9 +98,25 @@ requirement. Distinguish staff operations from unattended processing.
 
 <!-- Purpose: Constrain each writer to its assigned routes. -->
 <!-- prompt: bindings -->
-Use the following frozen bindings. Return precisely these routes with the same
-requirement IDs. Supply transformations, missing-value rules, status and evidence.
+For each frozen route below return its route number once, transformation,
+null handling, status and source references. Read each row in column order.
+The host restores the exact source and target pair and all supplied consumers.
+Use mapping-target-plan.json for definitions. Verify type, missing-value rules,
+authority, role scope and fallback before confirming each binding. Treat approved
+application-created fields separately from imports. Keep unresolved access and
+source conflicts explicit. Preserve recorded decisions exactly. Use a short
+citation only from this catalog's citation_key, otherwise use a complete citation.
 {routes}
+<!-- /prompt -->
+
+<!-- Purpose: Emit exact endpoints and reference the catalog's local citation key. -->
+<!-- prompt: indexed_bindings -->
+For each binding write source as SRC-001.field_name and target as ENT-001.field_name
+using the actual IDs and exact names. Preserve any table prefix and every dot in
+the field name. The host assigns mapping IDs. In source_references use the exact
+short keys from this catalog's citation_key for matching citations. Keep each key
+as a separate entry. Give any other citation, precise locator or required recorded
+answer in full. Check each binding against its own evidence before choosing keys.
 <!-- /prompt -->
 
 <!-- Purpose: Map the assigned catalog fields against the target plan. -->
@@ -98,7 +126,7 @@ same binding rules for equivalent replacement sources. Capture derived
 constants for file types with implicit values. Use the exact
 source IDs, qualified field names and citations in this slice. Return every
 binding needed for these fields, including fields written by the application
-and API inputs. Use local mapping IDs starting at MAP-001. Use only the target
+and API inputs. If the schema requests mapping IDs, start at MAP-001. Use only the target
 IDs and field names in mapping-target-plan.json. Read each row in the order
 of its listed columns, including nested field rows. Use that draft only for target
 definitions. Cite the underlying evidence for each binding. For a genuine exclusion give a
@@ -136,6 +164,9 @@ Return only feasibility and unresolved questions. Give a shared open question
 once and state only its specific impact for each affected requirement.
 Cite only final mapping IDs that list the same requirement ID. Check each
 required dependency including limitations on external sources and samples.
+After checking each link, use ["ALL"] in mapping_ids when citing every mapping
+that names this requirement and at least one exists. For a subset give the
+exact MAP IDs. Use [] for no mappings. Never mix ALL with individual IDs.
 Check every required write, including editable settings and their history,
 against the actual mappings before marking the entire requirement feasible. Validate
 consent, identity, credentials, units, timing, ownership, history and recovery

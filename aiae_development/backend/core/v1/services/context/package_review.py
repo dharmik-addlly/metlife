@@ -7,6 +7,8 @@ Only reuse earlier checks for statements that remain unchanged.
 import re
 from dataclasses import dataclass, replace
 
+from pydantic import ValidationError
+
 from core.v1.services.agents.runtime.contracts import AIRequest
 from core.v1.services.agents.runtime.evidence_scope import repair_sources
 from core.v1.services.agents.runtime.quality_review import (
@@ -16,11 +18,12 @@ from core.v1.services.agents.runtime.quality_review import (
     candidate_pointer,
     source_need_inventory,
 )
+from core.v1.services.agents.runtime.quality_review_models import ScopedRepairReview
 from core.v1.services.agents.runtime.schemas import (
     ContextPackageOutput,
     ContextPackageStatementOutput,
 )
-from core.v1.services.context.package_revision import present_case_ids
+from core.v1.services.context.source_inventory import owning_paths
 
 _LOCATION = re.compile(r"/sections/(\d{1,6})(?:/statements(?:/(\d{1,6})(?:/text)?)?)?")
 _IDENTIFIER = re.compile(r"\b[A-Z][A-Z0-9_]*(?:-[A-Z0-9]+)*-?\d+\b")
@@ -31,7 +34,22 @@ _MAX_LOCAL_EDITS = 6
 def _section(package: ContextPackageOutput, location: str) -> int | None:
     """Accept equivalent pointers or one exact, unambiguous section heading."""
     headings = {i for i, s in enumerate(package.sections) if s.heading == location}
-    pointer = candidate_pointer(location, ContextPackageOutput.__name__)
+    # A reviewer may give both the exact heading and a pointer, with
+    # optional closing punctuation. Require independent agreement.
+    title, separator, suffix = location.rpartition(" (")
+    if separator and suffix.startswith("/sections/"):
+        pointer = suffix.removesuffix(")")
+        named = {i for i, s in enumerate(package.sections) if s.heading == title}
+        if (
+            not _LOCATION.fullmatch(pointer)
+            or len(named) != 1
+            or headings
+            or any(s.heading == pointer for s in package.sections)
+        ):
+            return None
+        headings = named
+    else:
+        pointer = candidate_pointer(location, ContextPackageOutput.__name__)
     if match := _LOCATION.fullmatch(pointer):
         i = int(match[1])
         if headings - {i}:
@@ -79,6 +97,38 @@ def _statements(
         for i, section in enumerate(package.sections)
         for j, row in enumerate(section.statements)
     }
+
+
+def grant_retention_checks(
+    findings: list[str], package: ContextPackageOutput
+) -> dict[str, str]:
+    """Bind each disputed grant to a fresh check of its remaining obligations.
+
+    Only host-created permission checks carry the grant ID, statement text and
+    conflicting status together. Prior wording supplies a comparison target,
+    never authority. The reviewer must resolve meaning against original sources.
+    """
+    checks: dict[str, str] = {}
+    reserved = {item.identifier for item in package.source_inventory}
+    for detail in findings:
+        try:
+            review = ScopedRepairReview.model_validate_json(detail)
+        except ValidationError:
+            continue
+        for row in review.coverage:
+            if (
+                row.status != "conflict"
+                or not row.candidate_quote
+                or not row.candidate_quote.startswith("Permission · ")
+                or not re.fullmatch(r"GRANT[0-9]+", row.evidence.partition(" ")[0])
+                or row.candidate_quote in checks.values()
+            ):
+                continue
+            key = f"PRIOR-GRANT-{len(checks) + 1}"
+            while key in reserved:
+                key += "_"
+            checks[key] = row.candidate_quote
+    return checks
 
 
 @dataclass(frozen=True)
@@ -141,14 +191,20 @@ class PatchReview:
     candidate: ContextPackageOutput
     checks: dict[str, dict[str, str]]
     previous_sections: list[dict | None]
+    answer_append: bool = False
 
-    def verified(self, result: ArtifactQualityReview) -> bool:
-        """Require proof at the changed field, even if another quote is valid."""
-        edited = {
+    @property
+    def edited_paths(self) -> set[str]:
+        """Only an actual edit can close a FIX or EDIT proof."""
+        return {
             check["path"]
             for key, check in self.checks.items()
             if key.startswith("EDIT")
         }
+
+    def verified(self, result: ArtifactQualityReview) -> bool:
+        """Require proof at the changed field, even if another quote is valid."""
+        edited = self.edited_paths
         verified = set()
         for row in result.coverage:
             match = COVERAGE_ID.match(row.evidence)
@@ -204,7 +260,99 @@ class RepairScope:
         """Expose only the affected statements at their original section indices."""
         return _visible(package, self.sections)
 
-    def evidence(self, request: AIRequest, view: ContextPackageOutput) -> AIRequest:
+    def _answer_evidence(
+        self,
+        request: AIRequest,
+        package: ContextPackageOutput,
+        edits: tuple[Edit, ...] = (),
+    ) -> AIRequest | None:
+        """Omit unlinked samples for one independently identified answer omission.
+
+        Keep all policy documents, answers and related examples. An answer is
+        selected only by a typed review ID, never by text in an uploaded file.
+        """
+        if (
+            len(self.sections) != 1
+            or request.revision_binding
+            or not request.messages
+            or any(len(m.decision_records) != 1 for m in request.messages)
+            or not any(s.category == "data_sample" for s in request.sources)
+        ):
+            return None
+        answers = {m.decision_records[0][0] for m in request.messages}
+        docs = {str(s.artifact_id) for s in request.sources}
+        selected = {
+            key for f in self.review.findings for key in f.repair_source_ids or ()
+        }
+        if (
+            len(answers) != len(request.messages)
+            or len(docs) != len(request.sources)
+            or answers & docs
+            or len(selected) != 1
+            or not selected <= answers
+            or not _references(package) <= answers | docs
+            or not selected <= _references(self.repair_view(package))
+            or any(
+                old is not None or set(row.source_references) != selected
+                for _, old, row in edits
+            )
+        ):
+            return None
+        answer = next(iter(selected))
+        # The review gate can synthesize a second finding from a missing
+        # coverage row. It must identify this same answer unambiguously.
+        aliases = {answer}
+        if sum(key.startswith(answer[:8]) for key in answers | docs) == 1:
+            aliases.add(answer[:8])
+        for finding in self.review.findings:
+            if finding.repair_source_ids:
+                continue
+            refs = {
+                key
+                for key in re.findall(r"[\w-]+", finding.evidence)
+                if _REFERENCE_ID.fullmatch(key)
+                or re.fullmatch(r"[0-9a-f]{8}", key, re.I)
+            }
+            if finding.repair_source_ids == [] or not refs or not refs <= aliases:
+                return None
+            if not any(
+                check.status == "missing"
+                and check.candidate_location == finding.location
+                and check.explanation == finding.issue
+                and check.coverage_correction == finding.correction
+                and check.evidence == finding.evidence
+                for check in self.review.coverage
+            ):
+                return None
+        affected = self.sections | _related_sections(package, list(edits), selected)
+        keep = _references(_visible(package, affected))
+        keep.update(
+            ref
+            for section in package.sections
+            for row in section.statements
+            if row.permission or row.classification != "supported"
+            for ref in row.source_references
+        )
+        sources = tuple(
+            s
+            for s in request.sources
+            if s.category != "data_sample" or str(s.artifact_id) in keep
+        )
+        return (
+            replace(request, sources=sources)
+            if sources and sources != request.sources
+            else None
+        )
+
+    def evidence(self, request: AIRequest, package: ContextPackageOutput) -> AIRequest:
+        """Resolve links against the entire package before hiding unrelated sections."""
+        return self._answer_evidence(request, package) or self._document_evidence(
+            request, self.repair_view(package)
+        )
+
+    def _document_evidence(
+        self, request: AIRequest, view: ContextPackageOutput
+    ) -> AIRequest:
         """Keep answers, notes and all evidence when selection is uncertain."""
         selected = set()
         for finding in self.review.findings:
@@ -230,11 +378,34 @@ class RepairScope:
         edits = _local_edits(before, after, self.sections)
         if not edits:
             return None
-        inventory = source_need_inventory(request.sources, include_context_tables=True)
-        if not inventory.keys() <= present_case_ids(after):
+        if before.source_inventory != after.source_inventory:
             return None
-        affected = self.sections | _related_sections(after, edits, request)
-        if len(affected) == len(after.sections):
+        inventory = source_need_inventory(
+            request.sources, source_inventory=after.source_inventory
+        )
+        if not inventory.keys() <= owning_paths(after, inventory).keys():
+            return None
+        # The original reviewer selects the evidence and related rules. A
+        # missing or unknown source set cannot justify a narrower comparison.
+        available = {str(source.artifact_id) for source in request.sources}
+        selected = set()
+        for finding in self.review.findings:
+            if not finding.repair_source_ids or not available.issuperset(
+                finding.repair_source_ids
+            ):
+                # A coverage-only omission has no source selection. Keep all
+                # evidence and every statement visible for append-only checks.
+                affected = set(range(len(after.sections)))
+                break
+            selected.update(finding.repair_source_ids)
+        else:
+            affected = self.sections | _related_sections(after, edits, selected)
+        # When all sections share a document, an append-only correction
+        # leaves every prior proof intact. Show the reviewer the entire
+        # package to check interactions with the additions.
+        # Replacements with package-wide dependencies still need a full audit.
+        whole = len(affected) == len(after.sections)
+        if whole and any(old is not None for _, old, _ in edits):
             return None
         candidate = _visible(after, affected)
         checks = {
@@ -261,8 +432,15 @@ class RepairScope:
             old.model_dump(mode="json") if old != new else None
             for old, new in zip(before.sections, after.sections, strict=True)
         ]
+        scoped = self._answer_evidence(request, after, tuple(edits)) if whole else None
         return PatchReview(
-            self.evidence(request, candidate), candidate, checks, previous
+            (scoped or request)
+            if whole
+            else self._document_evidence(request, candidate),
+            candidate,
+            checks,
+            previous,
+            answer_append=scoped is not None,
         )
 
 
@@ -319,24 +497,23 @@ def _local_edits(
 
 
 def _related_sections(
-    package: ContextPackageOutput, edits: list[Edit], request: AIRequest
+    package: ContextPackageOutput, edits: list[Edit], selected: set[str]
 ) -> set[int]:
-    """Follow rule and scenario identifiers and shared formal answers."""
-    documents = {str(source.artifact_id) for source in request.sources}
+    """Follow sources chosen by review and actual shared citations across sections."""
 
     def links(row: ContextPackageStatementOutput) -> set[str]:
-        """Find shared rules and answers without linking the entire source file."""
-        refs = set(row.source_references) - documents
+        """Use evidence identity even when the source has no numbered rules."""
+        refs = set(row.source_references)
         # A rendered conversation citation and its bare ID name the same answer.
         # Preserve existing links even when an unfamiliar label contains an ID.
         ids = {uid.lower() for ref in refs for uid in _REFERENCE_ID.findall(ref)}
-        return set(_IDENTIFIER.findall(row.text)) | refs | (ids - documents)
+        return refs | ids
 
     # Follow the affected statements, not every rule in their section.
     # An unchanged case can connect an edited rule to a downstream exception.
-    changed = {key for _, _, row in edits for key in links(row)}
+    changed = selected | {key for _, _, row in edits for key in links(row)}
     pending = [
-        (i, links(row) | set(_IDENTIFIER.findall(section.heading)))
+        (i, links(row))
         for i, section in enumerate(package.sections)
         for row in section.statements
     ]

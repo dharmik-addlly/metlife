@@ -4,13 +4,15 @@ Keep validated scenario verdicts for unchanged routes and require a consistency
 review of the complete graph before returning a result.
 """
 
+import asyncio
 import hashlib
 import json
 import re
 from collections import Counter
 from collections.abc import Iterator
-from dataclasses import replace
-from functools import partial
+from contextlib import suppress
+from dataclasses import dataclass, replace
+from functools import cached_property, partial
 from time import perf_counter
 
 from pydantic import ValidationError
@@ -21,12 +23,14 @@ from core.v1.services.agents.prompts import (
     load_agent_prompt,
     render_prompt,
 )
+from core.v1.services.agents.prompts.loader import artifact_review_prompt
 from core.v1.services.agents.runtime.concurrency import run_independent
 from core.v1.services.agents.runtime.contracts import (
     AIProvider,
     AIRequest,
     AIResult,
     AISource,
+    _schema_contract,
     request_digest,
     source_identity,
 )
@@ -46,12 +50,13 @@ from core.v1.services.data_design.complexity import routine_flow
 from core.v1.services.data_design.evidence import (
     FLOW_SCENARIO_SECTIONS,
     compact_review_mapping,
-    flow_mapping_evidence,
     flow_prompt_sources,
     flow_table_prompt,
     indexed_flow_prompt,
     scope_flow_baseline,
+    scope_flow_baselines,
 )
+from core.v1.services.data_design.flow_scope import flow_section_evidence
 from core.v1.services.data_design.flow_views import (
     INLINE_SCENARIOS,
     GraphAndRouteError,
@@ -63,12 +68,42 @@ from core.v1.services.data_design.rendering import (
     WorkflowValidationError,
 )
 from core.v1.services.data_design.schemas import DataFlowDesign, DataFlowStep
+from core.v1.services.requirements.baseline_contract import (
+    pack_review_scenarios as _global_baseline,
+)
 from core.v1.storage.artifact_storage import ArtifactStorage
 from core.v1.storage.json_cache import read_json, save_json
+from utils.v1.errors import DomainError, ProviderUnavailableError
 
 
 class ScenarioReviewError(QualityReviewError):
     """Scenario checks blocked this draft without a known global defect."""
+
+
+def unresolved_flow_items(error: QualityReviewError) -> list[dict]:
+    """Expose remedies once per issue, omitting source quotes and private prompts."""
+    review = error.review
+    explicit = [
+        f
+        for f in _explicit_findings(review)
+        if f.severity != "minor" and f.confidence != "low"
+    ]
+    locations = {(row.item_key, row.location) for row in explicit}
+    explicit_ids = {id(row) for row in explicit}
+    items = {}
+    for row in review.findings:
+        if row.severity == "minor" or row.confidence == "low":
+            continue
+        if (row.item_key, row.location) in locations and id(row) not in explicit_ids:
+            continue
+        key = (row.item_key, row.location, row.issue, row.correction)
+        items[key] = {
+            "item_key": row.item_key[:128] if row.item_key else None,
+            "location": row.location[:256],
+            "issue": row.issue[:2000],
+            "correction": row.correction[:2000],
+        }
+    return list(items.values())
 
 
 def required_route_ids(graph: DataFlowDesign, error: Exception) -> frozenset[str]:
@@ -105,6 +140,7 @@ def required_route_ids(graph: DataFlowDesign, error: Exception) -> frozenset[str
 
 
 _BATCH_SIZE = 16
+_MAX_SHARED_CASES = 24
 LARGE_FLOW_EDIT_STEPS = 48
 
 
@@ -154,6 +190,51 @@ def _route_groups(
         return counts
 
     return clustered if copies(clustered) < copies(groups) else groups
+
+
+def _shared_path_groups(
+    graph: DataFlowDesign,
+    pending: list[str],
+    groups: list[set[str]],
+    routes: dict[str, set[str]],
+) -> list[set[str]]:
+    """Fit short, overlapping routes under the existing peak review workload."""
+    runs = {p.scenario_id: 1 + len(p.additional_runs) for p in graph.scenario_paths}
+    owners = {key: key.partition("-SC-")[0] for key in pending}
+    owner_limit = max(len({owners[k] for k in group}) for group in groups)
+    limit = max(
+        len({s for k in group for s in routes.get(k, ())})
+        + len({owners[k] for k in group})
+        + sum(runs.get(k, 1) for k in group)
+        for group in groups
+    )
+    # For each prefix, minimize calls first, then peak and total rows. Bound
+    # the search and the number of required citations even for identical paths.
+    costs = [(0, 0, 0, 0)]
+    for end in range(1, len(pending) + 1):
+        steps, stories = set(), set()
+        executions = 0
+        candidates = []
+        for start in range(end - 1, max(-1, end - _MAX_SHARED_CASES - 1), -1):
+            key = pending[start]
+            steps.update(routes.get(key, ()))
+            stories.add(owners[key])
+            executions += runs.get(key, 1)
+            rows = len(steps) + len(stories) + executions
+            if rows > limit or len(stories) > owner_limit:
+                break
+            calls, peak, total, _ = costs[start]
+            candidates.append((calls + 1, max(peak, rows), total + rows, start))
+        costs.append(min(candidates))
+    if costs[-1][0] >= len(groups):
+        return []
+    packed = []
+    end = len(pending)
+    while end:
+        start = costs[end][3]
+        packed.append(set(pending[start:end]))
+        end = start
+    return packed[::-1]
 
 
 def _step_at(graph: DataFlowDesign, location: str) -> DataFlowStep | None:
@@ -266,8 +347,18 @@ def _repair_owners(
                 return set()
             affected.update(step.requirement_ids)
     for finding in review.findings:
-        if finding.item_key:
-            affected.add(finding.item_key.partition("-SC-")[0])
+        key = finding.item_key
+        if not key:
+            continue
+        # A global review can name a step alongside a scenario finding.
+        # Trust its owners only if the field points to that same current step.
+        if key.startswith("STEP-"):
+            step = _step_at(graph, finding.location)
+            if not step or step.step_id != key or not step.requirement_ids:
+                return set()
+            affected.update(step.requirement_ids)
+        else:
+            affected.add(key.partition("-SC-")[0])
     return affected if affected <= owners else set()
 
 
@@ -302,9 +393,27 @@ def _parent_repair(
         touched.add(graph.steps[int(index)].step_id)
     if not touched.issubset(step.step_id for step in graph.steps):
         return set(), sources
-    for step in graph.steps:
-        if step.step_id in touched:
-            affected.update(step.requirement_ids)
+    # A cited step may be a common entry point, not an edit to every
+    # requirement that uses it. Keep every route crossing a cited step
+    # below. Expand to all sibling cases for actual repair targets only
+    # when every finding has an exact, current location.
+    anchored = all(
+        (_step_at(graph, f.location) is not None)
+        or (
+            f.item_key
+            and f.location.strip("/").split("/")[:2] == ["scenario_paths", f.item_key]
+            and any(p.scenario_id == f.item_key for p in graph.scenario_paths)
+        )
+        for f in findings
+    )
+    if anchored:
+        for finding in findings:
+            if step := _step_at(graph, finding.location):
+                affected.update(step.requirement_ids)
+    else:
+        for step in graph.steps:
+            if step.step_id in touched:
+                affected.update(step.requirement_ids)
     if not affected or not affected <= owners:
         return set(), sources
     keys = {
@@ -454,16 +563,16 @@ def flow_patch_prompt(
     candidate: DataFlowDesign, read_only: set[str], *, route_plan: bool = False
 ) -> str:
     """Keep positions and branch IDs stable for citations in the correction."""
-    text = candidate.prompt_json()
     if not read_only:
-        # Use the same ordered tables as large reviews. Leave source UUIDs
-        # literal for edits.
+        # Only index the full graph. A scoped edit must not reveal a source
+        # referenced solely by a locked step.
         return (
-            flow_table_prompt(text)
+            indexed_flow_prompt(candidate, tables=True, editing=True)
             if len(candidate.steps) >= LARGE_FLOW_EDIT_STEPS
-            else text
+            or len(candidate.scenario_paths) > _BATCH_SIZE
+            else candidate.prompt_json()
         )
-    data = json.loads(text)
+    data = json.loads(candidate.prompt_json())
     fields = (
         "description",
         "rules",
@@ -474,7 +583,7 @@ def flow_patch_prompt(
         "output_ids",
         "record_writes",
     )
-    if route_plan:
+    if route_plan or len(candidate.steps) >= LARGE_FLOW_EDIT_STEPS:
         # Preserve every condition, destination, branch number and view.
         # Nulls in locked rows are omissions, never proposed field values.
         for step in data["steps"]:
@@ -636,7 +745,21 @@ class FlowRepairBudget:
             dependencies.update(
                 p.scenario_id.partition("-SC-")[0] for p in candidate.scenario_paths
             )
-            evidence = flow_mapping_evidence(evidence, originals, dependencies)
+            contexts = {
+                s.artifact_id for s in evidence if s.category == "context_package"
+            }
+            evidence = flow_section_evidence(
+                evidence,
+                originals,
+                dependencies,
+                references={
+                    ref.locator
+                    for step in graph.steps
+                    if step.step_id not in self.read_only
+                    for ref in step.evidence
+                    if ref.artifact_id in contexts
+                },
+            )
         local = candidate is not graph
         review = error.review
         count = _remaining_defects(graph, review)
@@ -710,11 +833,14 @@ def shared_route_focus(graph: DataFlowDesign) -> str:
     )
 
 
-def _routes(
-    graph: DataFlowDesign,
-) -> Iterator[tuple[str, set[str], set[tuple[str, str]]]]:
+type _Route = tuple[str, set[str], set[tuple[str, str]]]
+
+
+def _routes(graph: DataFlowDesign) -> Iterator[_Route]:
     """Limit review evidence to the shared graph between trigger and outcomes."""
     if not any(v.scenario_ids for v in graph.workflows or ()):
+        if not graph.scenario_paths:
+            return
         steps_by_id = {s.step_id: s for s in graph.steps}
         routes: dict[str, tuple[set[str], set[tuple[str, str]]]] = {}
         for path, forward, backward in scenario_regions(graph, stop_at_menu_entry=True):
@@ -763,7 +889,11 @@ def _step_digest(step: DataFlowStep, *, behavior_only: bool = False) -> str:
 
 
 def flow_fields(
-    graph: DataFlowDesign, *, for_prompt: bool = True, scenario: bool = False
+    graph: DataFlowDesign,
+    *,
+    for_prompt: bool = True,
+    scenario: bool = False,
+    routes: tuple[_Route, ...] | None = None,
 ) -> ReviewFieldIndex:
     """Use stable step identity and content, never a guessed array offset."""
     refs = {}
@@ -787,7 +917,7 @@ def flow_fields(
             fields[step.step_id][pointer] = condition
             for key in step.requirement_ids:
                 eligible.setdefault(key, set()).add(pointer)
-    for case, steps, branches in _routes(graph):
+    for case, steps, branches in routes if routes is not None else _routes(graph):
         owner = eligible.get(case.partition("-SC-")[0], set())
         eligible[case] = {
             path
@@ -825,10 +955,12 @@ def _scenario_fields(
     )
 
 
-def _route_index(graph: DataFlowDesign) -> dict[str, set[str]]:
+def _route_index(
+    graph: DataFlowDesign, paths: tuple[_Route, ...] | None = None
+) -> dict[str, set[str]]:
     """Traverse the graph once for all excerpts in a review."""
     routes = {}
-    for case, steps, _ in _routes(graph):
+    for case, steps, _ in paths if paths is not None else _routes(graph):
         routes.setdefault(case, set()).update(steps)
     return routes
 
@@ -929,7 +1061,11 @@ def _checksum(snapshot: dict) -> str:
 
 
 def _case_signatures(
-    graph: DataFlowDesign, cases: set[str], *, legacy: bool = False
+    graph: DataFlowDesign,
+    cases: set[str],
+    *,
+    legacy: bool = False,
+    paths: tuple[_Route, ...] | None = None,
 ) -> dict[str, str]:
     """Bind each verdict to its route, plan, shared steps and exclusion evidence."""
     # Step IDs and contents identify the route. Rebind positions on reuse.
@@ -966,7 +1102,7 @@ def _case_signatures(
             sorted((steps[s], k.partition("-SC-")[0] in owners[s]) for s in selected),
             sorted(branches),
         )
-        for k, selected, branches in _routes(graph)
+        for k, selected, branches in (paths if paths is not None else _routes(graph))
     }
     excluded = {
         e.scenario_id: (i, e.reason) for i, e in enumerate(graph.non_flow_scenarios)
@@ -1136,6 +1272,230 @@ def _merge_reviews(
     )
 
 
+def _split_checks(cases: set[str], required_ids: set[str]) -> bool:
+    """Separate graph, state and permission checks for large multi-story flows."""
+    return len(cases) > 32 and len(required_ids - cases) > 1
+
+
+def _referenced_cases(baseline: AISource, selected: set[str]) -> AISource:
+    """Keep every story, exclusion and shared rule alongside the requested cases."""
+    return replace(
+        baseline,
+        content=FLOW_SCENARIO_SECTIONS.sub(
+            lambda m: m[0] if m[1] in selected else "", baseline.content
+        ),
+    )
+
+
+def _consistency_request(
+    request: AIRequest,
+    baseline: AISource,
+    pack_tables: bool,
+    graph: DataFlowDesign | None,
+    cases: set[str],
+) -> AIRequest:
+    """Retain the approved evidence for questions and external classifications."""
+    selected = {row.scenario_id for row in graph.non_flow_scenarios} if graph else set()
+    for question in graph.unresolved_questions if graph else ():
+        ids = set(re.findall(r"\bREQ-\d+(?:-SC-\d+)?\b", question))
+        if not ids or not ids <= cases:
+            # Free-form, story-wide or unknown references cannot safely be scoped.
+            selected = cases
+            break
+        selected.update(ids)
+    sources = request.sources
+    if selected < cases:
+        scoped = _referenced_cases(baseline, selected)
+        sources = tuple(scoped if s is baseline else s for s in sources)
+    consistency_sources = flow_prompt_sources(sources)
+    if pack_tables:
+        consistency_sources = tuple(
+            _global_baseline(compact_review_mapping(s)) for s in consistency_sources
+        )
+    return replace(request, sources=consistency_sources)
+
+
+def _scenario_baseline(
+    request: AIRequest, cases: set[str]
+) -> tuple[AISource | None, list[str]]:
+    """Require one complete, uniquely headed baseline before splitting a review."""
+    sources = [
+        s
+        for s in request.sources
+        if s.category == "requirement_baseline" and isinstance(s.content, str)
+    ]
+    if not cases or len(sources) != 1:
+        return None, []
+    headings = re.findall(r"^### (REQ-\d+-SC-\d+)\b", sources[0].content, re.M)
+    if len(headings) != len(cases) or set(headings) != cases:
+        return None, []
+    return sources[0], headings
+
+
+def _write_contract() -> str:
+    """Use the same record-writing contract in every independent review."""
+    return (
+        render_prompt("data_design/generation_messages", "flow_write_contract") + "\n\n"
+    )
+
+
+def _dimension_instructions(contract: str) -> dict[str, str]:
+    """Keep review guidance identical during and after view selection."""
+    return {
+        "permissions": contract
+        + render_prompt("data_design/generation_messages", "flow_permission_review"),
+        "state": contract
+        + render_prompt("data_design/generation_messages", "flow_state_review")
+        + "\n\n"
+        + render_prompt("data_design/generation_messages", "flow_state_evidence"),
+    }
+
+
+@dataclass(frozen=True)
+class _GraphChecks:
+    """Bind both checks to the exact graph and evidence outside workflow views."""
+
+    provider: AIProvider
+    request: AIRequest
+    baseline: AISource
+    permissions: bool
+    candidate: DataFlowDesign
+    storage: ArtifactStorage | None
+    options: dict
+    instructions: dict[str, str]
+
+    @cached_property
+    def index(self) -> ReviewFieldIndex:
+        """Share the immutable graph projection between state and permission checks."""
+        return replace(
+            flow_fields(self.candidate, for_prompt=False),
+            prompt_content=indexed_flow_prompt(self.candidate, tables=True),
+        )
+
+    async def check(self, name: str) -> AIResult | QualityReviewError:
+        """Return blocking findings to the same merge as the full graph review."""
+        baseline = None
+        if name == "permissions" and self.permissions:
+            baseline = self.baseline
+        elif name == "state":
+            # Include every citation in conditions, guards, external reasons and
+            # pending decisions. Unknown references require the full baseline.
+            refs = set(
+                re.findall(r"\bREQ-\d+-SC-\d+\b", self.candidate.model_dump_json())
+            )
+            known = {
+                m[1] for m in FLOW_SCENARIO_SECTIONS.finditer(self.baseline.content)
+            }
+            baseline = (
+                _referenced_cases(self.baseline, refs)
+                if refs < known
+                else self.baseline
+            )
+        evidence = tuple(
+            _global_baseline(baseline)
+            if baseline is not None and source.category == "requirement_baseline"
+            else source
+            for source in self.request.sources
+            if source.category
+            in {"context_package", "requirement_baseline", "data_mapping_feasibility"}
+        )
+        try:
+            return await review_artifact(
+                self.provider,
+                replace(self.request, sources=evidence),
+                self.candidate,
+                required_coverage_ids=set(),
+                field_index=self.index,
+                storage=self.storage,
+                review_instruction=load_agent_prompt(
+                    AgentPromptName.SHARED_EVIDENCE_CONTRACT
+                )
+                + "\n\n"
+                + self.instructions[name],
+                **self.options,
+            )
+        except QualityReviewError as exc:
+            return exc
+
+
+def _without_views(graph: DataFlowDesign) -> DataFlowDesign:
+    """Omit view selections and case plans owned by separate checks."""
+    return graph.model_copy(
+        update={
+            "scenario_paths": [],
+            "workflows": None,
+            "required_views": [],
+        }
+    )
+
+
+class FlowChecks:
+    """Own the two graph checks that can start when view selection needs a model."""
+
+    def __init__(self) -> None:
+        """Keep tasks and results private to a single generation attempt."""
+        self.tasks: dict[str, asyncio.Task] = {}
+        self.inputs: _GraphChecks | None = None
+        self.request: AIRequest | None = None
+
+    def start(
+        self,
+        provider: AIProvider,
+        request: AIRequest,
+        graph: DataFlowDesign,
+        storage: ArtifactStorage,
+        *,
+        required_coverage_ids: set[str],
+        **options: bool,
+    ) -> None:
+        """Only an actual selector call can start these checks. Retries share them."""
+        if self.tasks:
+            return
+        cases = {key for key in required_coverage_ids if "-SC-" in key}
+        if not _split_checks(cases, required_coverage_ids):
+            return
+        source, _ = _scenario_baseline(request, cases)
+        if source is None:
+            return
+        self.request = request
+        self.inputs = _GraphChecks(
+            provider,
+            _consistency_request(request, source, True, graph, cases),
+            source,
+            bool(_permission_sections(request.sources)),
+            _without_views(graph).model_copy(deep=True),
+            storage,
+            options,
+            _dimension_instructions(_write_contract()),
+        )
+        for name in self.inputs.instructions:
+            self.tasks[name] = asyncio.create_task(self.inputs.check(name))
+
+    def prepared_request(
+        self, request: AIRequest, graph: DataFlowDesign
+    ) -> AIRequest | None:
+        """Reuse the immutable evidence projection only for the exact same inputs."""
+        if (
+            self.inputs
+            and self.request
+            and self.inputs.candidate.unresolved_questions == graph.unresolved_questions
+            and self.inputs.candidate.non_flow_scenarios == graph.non_flow_scenarios
+            and request.work_key() == self.request.work_key()
+        ):
+            return self.inputs.request
+        return None
+
+    async def close(self) -> None:
+        """Drain every task before propagating a failure or retrying."""
+        if self.tasks:
+            for job in self.tasks.values():
+                job.cancel()
+            await asyncio.gather(*self.tasks.values(), return_exceptions=True)
+            self.tasks.clear()
+        self.inputs = None
+        self.request = None
+
+
 async def review_flow(
     provider: AIProvider,
     request: AIRequest,
@@ -1146,34 +1506,31 @@ async def review_flow(
     storage: ArtifactStorage | None,
     progress: ProgressReporter | None = None,
     retrying: bool = False,
+    early_checks: FlowChecks | None = None,
+    write_focus: str = "",
     **options: bool,
 ) -> AIResult:
     """Require a full evidence pass before accepting any draft."""
     started = perf_counter()
-    write_contract = (
-        render_prompt("data_design/generation_messages", "flow_write_contract") + "\n\n"
-    )
+    write_contract = _write_contract()
+    if write_focus:
+        write_focus = "\n\n" + write_focus
     cases = {k for k in required_coverage_ids if "-SC-" in k}
-    baselines = [
-        s
-        for s in request.sources
-        if s.category == "requirement_baseline" and isinstance(s.content, str)
-    ]
-    baseline = baselines[0].content if len(baselines) == 1 else ""
-    headings = re.findall(r"^### (REQ-\d+-SC-\d+)\b", baseline, re.M)
-    if not cases or len(headings) != len(cases) or set(headings) != cases:
+    baseline_source, headings = _scenario_baseline(request, cases)
+    if baseline_source is None:
         # An unfamiliar baseline must still get the original complete review.
         return await review_artifact(
             provider,
             request,
             graph,
-            focus=write_contract + focus,
+            focus=write_contract + focus + write_focus,
             required_coverage_ids=required_coverage_ids,
             field_index=flow_fields(graph),
             storage=storage,
             **options,
         )
 
+    baseline = baseline_source.content
     completed = 0
     permissions = _permission_sections(request.sources)
     instructions = (
@@ -1183,46 +1540,53 @@ async def review_flow(
         + render_prompt("data_design/generation_messages", "flow_scenario_review")
     )
 
-    # The case batches own the scenario plans and external classifications.
-    # The full review sees the actual graph and selectable branches.
+    # The case batches own executable plans. Keep external classifications
+    # visible to prevent false omissions in the complete design review.
     consistency_focus = render_prompt(
         "data_design/generation_messages", "flow_consistency_review"
     )
-    consistency_sources = flow_prompt_sources(
-        tuple(
-            replace(source, content=FLOW_SCENARIO_SECTIONS.sub("", baseline))
-            if source is baselines[0]
-            else source
-            for source in request.sources
-        )
-    )
+    split_checks = _split_checks(cases, required_coverage_ids)
     consistency_graph = graph.model_copy(
-        update={"scenario_paths": [], "non_flow_scenarios": []}
+        update={
+            "scenario_paths": [],
+            "non_flow_scenarios": graph.non_flow_scenarios if split_checks else [],
+        }
     )
-    split_checks = len(cases) > 32 and len(required_coverage_ids - cases) > 1
+    # Pending questions cannot grant permissions or prove an outcome. A partial
+    # baseline cannot audit a question referring to a sibling batch. Split only
+    # when the independent graph, state and permission checks are mandatory.
+    separate_questions = split_checks and not any(
+        view.scenario_ids for view in graph.workflows or ()
+    )
+    scenario_graph = graph
+    if separate_questions:
+        scenario_graph = graph.model_copy(update={"unresolved_questions": []})
+        instructions += "\n\n" + render_prompt(
+            "data_design/generation_messages", "flow_scenario_decisions"
+        )
     # A long graph can have few scenarios. Pack the same evidence without
     # changing the number or scope of independent reviews.
     pack_tables = split_checks or len(graph.steps) > _BATCH_SIZE
     dimensions_by_name = {}
-    if pack_tables:
-        consistency_sources = tuple(map(compact_review_mapping, consistency_sources))
+    prepared = (
+        early_checks.prepared_request(request, graph)
+        if early_checks and split_checks
+        else None
+    )
+    consistency_request = prepared or _consistency_request(
+        request, baseline_source, pack_tables, graph if split_checks else None, cases
+    )
+    consistency_sources = consistency_request.sources
     if split_checks:
         consistency_focus = render_prompt(
             "data_design/generation_messages", "flow_links_review"
         )
-        dimensions_by_name = {
-            "permissions": render_prompt(
-                "data_design/generation_messages", "flow_permission_review"
-            ),
-            "state": render_prompt(
-                "data_design/generation_messages", "flow_state_review"
-            ),
-        }
-    consistency_focus = write_contract + consistency_focus
-    dimensions_by_name = {
-        name: write_contract + text for name, text in dimensions_by_name.items()
-    }
-    consistency_request = replace(request, sources=consistency_sources)
+        dimensions_by_name = _dimension_instructions(write_contract)
+    if separate_questions and graph.unresolved_questions:
+        consistency_focus += "\n\n" + render_prompt(
+            "data_design/generation_messages", "flow_pending_decisions"
+        )
+    consistency_focus = write_contract + consistency_focus + write_focus
     defer_global = False
     local_retry = False
     previously_passed: set[str] = set()
@@ -1233,21 +1597,39 @@ async def review_flow(
     signatures = {}
     step_ids = [s.step_id for s in graph.steps]
     draft_id = None
+    interrupted = False
+    paths = None
     if storage is not None and options.get("require_candidate_quotes"):
-        # Permission changes invalidate case verdicts even when the scenario
-        # wording and graph have not changed.
+        # Older scopes could hide story exclusions whenever the last case
+        # was outside a batch. Only unaffected baselines can reuse them.
+        contract = (
+            "flow-scenarios-v10"
+            if "- **Exclusions:**" in baseline
+            else "flow-scenarios-v9"
+        )
+        scenario_sources = (baseline_source, *permissions)
+        if separate_questions:
+            # Mapping and catalog evidence belong to the global checks. Keep
+            # the full request in draft_id to bind failures to exact inputs.
+            contract = "flow-scenarios-v11"
+            scenario_sources = tuple(
+                source
+                for source in request.sources
+                if source.category
+                not in {"data_source_catalog", "data_mapping_feasibility"}
+            )
         scope = request_digest(
-            replace(request, sources=(baselines[0], *permissions)),
+            replace(request, sources=scenario_sources),
             provider,
-            contract="flow-scenarios-v9",
+            contract=contract,
             scenario_thinking=gemini_config.GEMINI_THINKING_LEVEL,
             model=gemini_config.GEMINI_REVIEW_MODEL,
             thinking=gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
             instruction=instructions,
             options=options,
             ids=sorted(required_coverage_ids),
-            review_schema=ArtifactQualityReview.model_json_schema(),
-            shared=graph.model_dump(
+            review_schema=_schema_contract(ArtifactQualityReview),
+            shared=scenario_graph.model_dump(
                 mode="json",
                 exclude={
                     "steps",
@@ -1259,7 +1641,6 @@ async def review_flow(
             ),
         )
         checkpoint = f"review-cache/flow-{scope}.json"
-        signatures = _case_signatures(graph, cases)
         saved = await read_json(storage, checkpoint, 5_000_000)
         if saved and saved.pop("checksum", None) != _checksum(saved):
             saved = None
@@ -1288,6 +1669,10 @@ async def review_flow(
                     else ScenarioReviewError
                 )
                 raise error(failure)
+        # Reachability depends only on this candidate. Reuse the same routes
+        # for signatures, coverage validation and the scenario batch plan.
+        paths = tuple(_routes(graph))
+        signatures = _case_signatures(graph, cases, paths=paths)
         shared = graph.model_copy(
             update={
                 "scenario_paths": [],
@@ -1296,15 +1681,17 @@ async def review_flow(
         )
         shared_id = hashlib.sha256(shared.model_dump_json().encode()).hexdigest()
         if saved:
+            interrupted = saved.get("interrupted_draft") == draft_id
             retrying = retrying or bool(saved.get("failed_draft"))
             reused, retained = _passed_cases(
                 saved,
                 signatures
                 if saved.get("behavior_signatures")
-                else _case_signatures(graph, cases, legacy=True),
+                else _case_signatures(graph, cases, legacy=True, paths=paths),
                 flow_fields(
                     graph,
                     for_prompt=False,
+                    routes=paths,
                     scenario=bool(saved.get("scenario_references"))
                     and not any(w.scenario_ids for w in graph.workflows or ()),
                 ),
@@ -1358,7 +1745,7 @@ async def review_flow(
         candidate: DataFlowDesign,
         keys: set[str],
         field_index: ReviewFieldIndex,
-        **guidance: str,
+        **guidance: str | bool,
     ) -> AIResult[ArtifactQualityReview] | QualityReviewError:
         """Run a review under the shared limit and return findings for the merge."""
         try:
@@ -1386,10 +1773,9 @@ async def review_flow(
     consistency_complete = False
     pending = [k for k in headings if k not in reused]
     groups = list(_scenario_groups(pending))
-    routes = None
+    routes = _route_index(graph, paths) if pending else None
     keep_review_level = set()
     if len(groups) > 1 and not any(v.scenario_ids for v in graph.workflows or ()):
-        routes = _route_index(graph)
         clustered = _route_groups(pending, groups, routes)
         if clustered != groups:
             # Preserve the original budget for complex cases. Avoid a regrouping
@@ -1407,31 +1793,83 @@ async def review_flow(
             ) <= len(complex_groups):
                 groups = clustered
 
+    completed_batches = {}
+
+    def scenario_inputs(
+        keys: set[str], scoped: str
+    ) -> tuple[DataFlowDesign, dict[str, str], AISource, ReviewFieldIndex]:
+        """Give each reviewer only the evidence for its current group."""
+        excerpt, pointers = _excerpt(scenario_graph, keys, routes)
+        fields = _scenario_fields(excerpt, tables=pack_tables)
+        source = replace(baseline_source, content=scoped, cacheable=False)
+        return (
+            excerpt,
+            pointers,
+            _global_baseline(source) if pack_tables else source,
+            fields,
+        )
+
     async def check_scenarios(
         keys: set[str],
-    ) -> AIResult[ArtifactQualityReview] | QualityReviewError:
+        excerpt: DataFlowDesign,
+        pointers: dict[str, str],
+        source: AISource,
+        fields: ReviewFieldIndex,
+        *,
+        split_child: bool = False,
+    ) -> list[tuple[set[str], AIResult[ArtifactQualityReview] | QualityReviewError]]:
         """Review a batch against its approved cases and restore graph citations."""
         nonlocal completed
-        excerpt, pointers = _excerpt(graph, keys, routes)
-        # Shared routers can link every requirement. Parent stories provide the
-        # case contract. The independent full review checks cross-story rules.
-        scoped = scope_flow_baseline(baseline, keys)
-        source = replace(baselines[0], content=scoped, cacheable=False)
         guidance = {}
-        if not keys.intersection(keep_review_level) and routine(keys, excerpt):
+        if (
+            not split_child
+            and not keys.intersection(keep_review_level)
+            and routine(keys, excerpt)
+        ):
             guidance["thinking_level"] = gemini_config.GEMINI_THINKING_LEVEL
-        result = await audit(
-            replace(request, sources=(source, *permissions)),
-            excerpt,
-            keys,
-            _scenario_fields(excerpt, tables=pack_tables),
-            review_instruction=instructions + shared_route_focus(excerpt),
-            **guidance,
-        )
+        wide = len(keys) > _BATCH_SIZE and options.get("retry_invalid_response", True)
+        try:
+            result = await audit(
+                replace(
+                    request,
+                    sources=(source, *permissions),
+                    recovery=request.recovery or split_child,
+                ),
+                excerpt,
+                keys,
+                fields,
+                review_instruction=instructions + shared_route_focus(excerpt),
+                split_on_truncation=wide,
+                **guidance,
+            )
+        except ProviderUnavailableError as exc:
+            if (
+                not wide
+                or exc.retry_stopped
+                or exc.error_code != "provider_output_truncated"
+            ):
+                raise
+            # Stay within this worker slot. Each half is under the original
+            # batch limit and goes through all citation and decision checks.
+            ordered = [key for key in pending if key in keys]
+            mid = len(ordered) // 2
+            halves = [set(ordered[:mid]), set(ordered[mid:])]
+            results = []
+            for half, text in zip(
+                halves, scope_flow_baselines(baseline, halves), strict=True
+            ):
+                results.extend(
+                    await check_scenarios(
+                        half, *scenario_inputs(half, text), split_child=True
+                    )
+                )
+            return results
         review = (
             result.review if isinstance(result, QualityReviewError) else result.output
         )
         _restore_locations(review, pointers)
+        if checkpoint:
+            completed_batches[frozenset(keys)] = result
         completed += len(keys)
         report_progress(
             progress,
@@ -1448,13 +1886,20 @@ async def review_flow(
                 step="checking_workflows",
                 message="Checking consistency across all workflows",
             )
-        return result
+        return [(keys, result)]
 
     async def check_consistency() -> (
         AIResult[ArtifactQualityReview] | QualityReviewError
     ):
         """Review consistency across workflows and mark that review complete."""
         nonlocal consistency_complete
+        # The typed graph has already passed schema validation. Give the
+        # reviewer the identical instructions without an extra schema copy.
+        instruction = (
+            artifact_review_prompt(DataFlowDesign.__name__)
+            if split_checks and options.get("include_generation_contract") is False
+            else None
+        )
         result = await audit(
             consistency_request,
             consistency_graph,
@@ -1465,56 +1910,134 @@ async def review_flow(
                     consistency_graph, tables=pack_tables
                 ),
             ),
+            review_instruction=instruction,
             focus=consistency_focus,
         )
         consistency_complete = True
         return result
 
-    async def check_dimension(name: str) -> AIResult | QualityReviewError:
-        """Share the graph, but keep the full source bundle on the global check."""
-        focus = dimensions_by_name[name]
-        evidence = tuple(
-            baselines[0]
-            if name == "permissions"
-            and permissions
-            and source.category == "requirement_baseline"
-            else source
-            for source in consistency_request.sources
-            if source.category
-            in {"context_package", "requirement_baseline", "data_mapping_feasibility"}
+    if split_checks:
+        graph_checks = _GraphChecks(
+            provider,
+            consistency_request,
+            baseline_source,
+            bool(permissions),
+            _without_views(graph),
+            storage,
+            options,
+            dimensions_by_name,
         )
-        candidate = consistency_graph.model_copy(
-            update={"workflows": None, "required_views": []}
-        )
-        index = replace(
-            flow_fields(candidate, for_prompt=False),
-            prompt_content=indexed_flow_prompt(candidate, tables=True),
-        )
-        return await audit(
-            replace(consistency_request, sources=evidence),
-            candidate,
-            set(),
-            index,
-            review_instruction=load_agent_prompt(
-                AgentPromptName.SHARED_EVIDENCE_CONTRACT
+        # A changed graph, prompt or evidence cannot inherit a pending verdict.
+        if (
+            early_checks
+            and early_checks.tasks
+            and (
+                prepared is None or early_checks.inputs != graph_checks or defer_global
             )
-            + "\n\n"
-            + focus,
-        )
+        ):
+            await early_checks.close()
+
+    async def check_dimension(name: str) -> AIResult | QualityReviewError:
+        """Join the matching early check in its normal place in the review order."""
+        if early_checks and name in early_checks.tasks:
+            return await early_checks.tasks[name]
+        return await graph_checks.check(name)
 
     checks = [] if defer_global else [check_consistency]
     if split_checks and not defer_global:
         checks.extend(
             [partial(check_dimension, "permissions"), partial(check_dimension, "state")]
         )
-    checks.extend(partial(check_scenarios, group) for group in groups)
-    scenarios = await run_independent(checks)
+    # Keep global checks first. If batches must wait, start the largest
+    # excerpts early so smaller checks can fill the remaining slots.
+    jobs = []
+    sizes = []
+    packed = (
+        _shared_path_groups(graph, pending, groups, routes)
+        if separate_questions and len(groups) > 1 and not interrupted
+        else []
+    )
+    plans = groups + packed
+    scopes = scope_flow_baselines(baseline, plans)
+    complex_cases = keep_review_level.copy()
+    deep = []
+    for keys, scoped in zip(plans, scopes, strict=True):
+        excerpt, pointers, source, fields = scenario_inputs(keys, scoped)
+        if packed:
+            deep.append(
+                not keys.isdisjoint(complex_cases) or not routine(keys, excerpt)
+            )
+            if len(deep) <= len(groups) and deep[-1]:
+                complex_cases.update(keys)
+        sizes.append(len(source.content.encode()) + fields.batch_bytes(excerpt, keys))
+        jobs.append(partial(check_scenarios, keys, excerpt, pointers, source, fields))
+    if packed:
+        # Text length is independent of route count. Keep the smaller plan
+        # only when the actual prompts fit and no deep check is downgraded.
+        n = len(groups)
+        if (
+            max(sizes[n:]) <= max(sizes[:n])
+            and sum(sizes[n:]) < sum(sizes[:n])
+            and sum(deep[n:]) <= sum(deep[:n])
+        ):
+            groups = packed
+            sizes, jobs = sizes[n:], jobs[n:]
+            keep_review_level.update(complex_cases)
+        else:
+            sizes, jobs = sizes[:n], jobs[:n]
+    order = list(range(len(groups)))
+    if len(checks) + len(groups) > gemini_config.GEMINI_EVIDENCE_MAX_CONCURRENCY:
+        order.sort(key=sizes.__getitem__, reverse=True)
+    checks.extend(jobs[i] for i in order)
+    previous = [retained] if retained is not None else []
+    snapshot = {
+        "shared_id": shared_id,
+        "signatures": signatures,
+        "behavior_signatures": True,
+        "scenario_references": True,
+        "step_ids": step_ids,
+    }
+    try:
+        scenarios = await run_independent(checks)
+    except Exception, asyncio.CancelledError:
+        # The per-request cache already handles exact retries. Retain the
+        # completed routes too, so a changed batch boundary can reuse them.
+        # A partial checkpoint can never stand in for the global verdict.
+        if interrupted or any(len(group) > _BATCH_SIZE for group in groups):
+            # After an interrupted wider review, resume pending rows in the
+            # original smaller batches without discarding completed verdicts.
+            snapshot["interrupted_draft"] = draft_id
+        if (
+            checkpoint
+            and storage is not None
+            and (completed_batches or "interrupted_draft" in snapshot)
+        ):
+            positions = {key: i for i, group in enumerate(groups) for key in group}
+            partial_groups = sorted(
+                completed_batches, key=lambda batch: (positions[min(batch)], min(batch))
+            )
+            partial_results = [completed_batches[group] for group in partial_groups]
+            snapshot["review"] = _checkpoint_reviews(
+                graph, previous, partial_groups, partial_results, cases
+            )
+            snapshot["checksum"] = _checksum(snapshot)
+            with suppress(DomainError, OSError):
+                await save_json(storage, checkpoint, snapshot)
+        raise
     final = None if defer_global else scenarios.pop(0)
     dimensions = (
         [scenarios.pop(0), scenarios.pop(0)]
         if split_checks and not defer_global
         else []
     )
+    # Checkpoints and the merged verdict follow the original group order.
+    batches = [
+        pair
+        for _, parts in sorted(zip(order, scenarios, strict=True))
+        for pair in parts
+    ]
+    groups = [keys for keys, _ in batches]
+    scenarios = [result for _, result in batches]
     if final is None and not any(isinstance(r, QualityReviewError) for r in scenarios):
         if split_checks:
             final, *dimensions = await run_independent(
@@ -1527,7 +2050,6 @@ async def review_flow(
         else:
             final = await check_consistency()
     results = [*scenarios, *dimensions, final] if final is not None else scenarios
-    previous = [retained] if retained is not None else []
     blocked = [r.review for r in results if isinstance(r, QualityReviewError)]
     reviews = blocked or previous + [r.output for r in results]
     merged = _merge_reviews(graph, reviews)
@@ -1535,14 +2057,9 @@ async def review_flow(
     if checkpoint and storage is not None and (scenarios or global_failed):
         # The full verdict blocks approval. Independent case reviews can still
         # be reused when their evidence and paths match a revised draft.
-        snapshot = {
-            "shared_id": shared_id,
-            "signatures": signatures,
-            "behavior_signatures": True,
-            "scenario_references": True,
-            "step_ids": step_ids,
-            "review": _checkpoint_reviews(graph, previous, groups, scenarios, cases),
-        }
+        snapshot["review"] = _checkpoint_reviews(
+            graph, previous, groups, scenarios, cases
+        )
         if blocked:
             snapshot["failed_batch_count"] = sum(
                 isinstance(result, QualityReviewError) for result in scenarios

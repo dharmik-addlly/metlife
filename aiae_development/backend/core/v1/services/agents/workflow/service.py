@@ -11,6 +11,7 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from config.v1.agent_run_config import agent_run_config
+from core.v1.services.agents.claim import require_session_claim
 from core.v1.services.agents.graph import AgentGraphManager
 from core.v1.services.agents.runtime.budget import ProjectBudget
 from core.v1.services.agents.runtime.contracts import AIProvider
@@ -156,6 +157,7 @@ class AgentWorkflowService(
             if conversation_resolved is not None:
                 conversation_resolved(conversation_id)
             if refresh and refresh.unchanged:
+                await require_session_claim(session, system_id)
                 await session.commit()
 
                 async def unchanged() -> AsyncIterator[AgentStreamEvent]:
@@ -346,6 +348,8 @@ class AgentWorkflowService(
                 or conversation_created
                 or accepted_message_id is not None
             ):
+                if agent_run_id is not None:
+                    await require_session_claim(session, system_id)
                 await session.commit()
         except BaseException:
             try:
@@ -395,7 +399,7 @@ class AgentWorkflowService(
                             observations.progress(event.data)
                         yield event
                 if pending:
-                    await pending.drain(completed=True)
+                    await observations.drain(pending, completed=True)
                     for data in pending.events:
                         if late := progress_event(
                             {"__progress__": data}, system_id, conversation_id
@@ -403,7 +407,7 @@ class AgentWorkflowService(
                             yield late
             except BaseException:
                 if pending:
-                    await pending.drain(completed=False)
+                    await observations.drain(pending, completed=False)
                 # The graph can still be running a node when an event is yielded.
                 # Close it before touching the transaction it shares with this stream.
                 await session.rollback()

@@ -1,12 +1,15 @@
 """Exercise screen review and browser prechecks for interactive prototypes."""
 
 import asyncio
+import hashlib
+import json
 import unittest
 from dataclasses import replace
 from unittest.mock import AsyncMock, patch
+from uuid import NAMESPACE_URL, uuid4, uuid5
 
 from core.v1.services.agents.prompts import render_prompt
-from core.v1.services.agents.runtime.contracts import AIMessage, AIRequest
+from core.v1.services.agents.runtime.contracts import AIMessage, AIRequest, AISource
 from core.v1.services.agents.runtime.quality_review import (
     ArtifactQualityReview,
     QualityReviewError,
@@ -14,13 +17,14 @@ from core.v1.services.agents.runtime.quality_review import (
 from core.v1.services.prototype.browser_review import precheck_failed_journeys
 from core.v1.services.prototype.patch_review import application_fixes
 from core.v1.services.prototype.revision_scope import keep_screen_plan
-from core.v1.services.prototype.schemas import PrototypePlan
+from core.v1.services.prototype.schemas import PrototypeApplication, PrototypePlan
 from core.v1.services.prototype.screen_review import (
     _local_reminders,
     _screen_repairs,
     plan_checklist_screens,
     review_screens,
 )
+from tests.agent_stream_fakes import MemoryArtifactStorage
 from tests.agent_stream_results import _agent_result
 from tests.prototype_fixture import prototype_plan
 
@@ -164,11 +168,9 @@ class SpecTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_group_cache_preserves_scoped_bytes_and_respects_opt_out(self):
         from types import SimpleNamespace
-        from uuid import uuid4
 
         from core.v1.integrations.gemini.prompt_cache import GeminiPromptCache
         from core.v1.integrations.gemini.provider import GeminiAIProvider
-        from core.v1.services.agents.runtime.contracts import AISource
         from core.v1.services.prototype.screen_review import screen_evidence
 
         baseline = AISource(
@@ -277,6 +279,124 @@ class SpecTests(unittest.IsolatedAsyncioTestCase):
             keep_screen_plan((request_html, AIMessage("user", "Add a screen.")))
         )
         self.assertFalse(keep_screen_plan((AIMessage("user", "Is it HTML only?"),)))
+
+    async def test_local_html_reuses_only_equivalent_verified_browser_observations(
+        self,
+    ):
+        plan = prototype_plan()
+        plan.screens = [
+            plan.screens[0].model_copy(update={"screen_id": f"SCR-{i:03}"})
+            for i in range(1, 7)
+        ]
+        inventory = AISource(
+            uuid4(),
+            "plan.json",
+            "prototype_screen_plan",
+            "application/json",
+            plan.model_dump_json(),
+        )
+        storage = MemoryArtifactStorage()
+        provider = AsyncMock()
+        shared = AsyncMock(return_value=verdict("REQ-001", "Review"))
+        seen = []
+
+        async def send(req):
+            html = json.loads(req.sources[-1].content)["html"]
+            ids = [
+                s.screen_id
+                for s in plan.screens
+                if f'data-screen-id="{s.screen_id}"' in html
+            ]
+            result = verdict("SCR-001", "Review")
+            result.output.coverage = [
+                verdict(key, key).output.coverage[0] for key in ids
+            ]
+            seen.append(ids[0])
+            return result
+
+        provider.generate.side_effect = send
+
+        async def review(text, *, checks=(), stale=False):
+            app = PrototypeApplication(
+                html="<html><body>"
+                + "".join(
+                    f'<section data-screen-id="{s.screen_id}">'
+                    + (text if i == 0 else "Stable")
+                    + "A" * 550
+                    + "</section>"
+                    for i, s in enumerate(plan.screens)
+                )
+                + "</body></html>"
+            )
+            report = json.dumps(
+                {
+                    "html_sha256": "stale"
+                    if stale
+                    else hashlib.sha256(app.html.encode()).hexdigest(),
+                    "result": "passed",
+                    "business_checks": checks,
+                }
+            )
+            evidence = AISource(
+                uuid5(NAMESPACE_URL, report),
+                "navigation-check.json",
+                "prototype_browser_evidence",
+                "application/json",
+                report,
+                cacheable=False,
+            )
+            current = replace(request(), sources=(inventory, evidence))
+            seen.clear()
+            await review_screens(provider, current, app, storage, [], shared)
+            self.assertEqual(current.sources[-1].content, report)
+            return sorted(seen)
+
+        both = ["SCR-001", "SCR-004"]
+        self.assertEqual(await review("Original"), both)
+        self.assertEqual(await review("Changed"), ["SCR-001"])
+        self.assertEqual(await review("Changed", checks=("New check",)), both)
+        self.assertEqual(await review("Changed", stale=True), both)
+        self.assertEqual(shared.await_count, 4)
+
+    async def test_added_screen_keeps_exact_reviews_for_unchanged_groups(self):
+        plan = prototype_plan()
+        template = plan.screens[0]
+        plan.screens = [
+            template.model_copy(update={"screen_id": f"SCR-{i:03}"})
+            for i in range(1, 7)
+        ]
+        storage = MemoryArtifactStorage()
+        provider = AsyncMock()
+        shared = AsyncMock(return_value=verdict("REQ-001", "Review"))
+        seen = []
+
+        async def send(req):
+            rows = json.loads(req.sources[-1].content)["screens"]
+            result = verdict("SCR-001", "Review")
+            result.output.coverage.clear()
+            group = []
+            for i, screen in enumerate(rows):
+                if screen is None:
+                    continue
+                group.append(i)
+                row = verdict(screen["screen_id"], screen["title"]).output.coverage[0]
+                row.candidate_location = f"/screens/{i}/title"
+                result.output.coverage.append(row)
+            seen.append(group)
+            return result
+
+        provider.generate.side_effect = send
+        await review_screens(provider, request(), plan, storage, [], shared)
+        self.assertEqual(sorted(seen), [[0, 1, 2], [3, 4, 5]])
+        seen.clear()
+        plan.screens.append(template.model_copy(update={"screen_id": "SCR-007"}))
+        await review_screens(provider, request(), plan, storage, [], shared)
+        self.assertEqual(seen, [[6]])
+        seen.clear()
+        plan.screens[0].title = "Changed protected title"
+        await review_screens(provider, request(), plan, storage, [], shared)
+        self.assertEqual(seen, [[0, 1, 2]])
+        self.assertEqual(shared.await_count, 3)
 
     async def test_local_plan_reminder_keeps_other_review_inputs_stable(self):
         plan = prototype_plan()
@@ -456,11 +576,6 @@ class SpecTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(_screen_repairs(review, plan), review.findings)
 
     async def test_shared_html_review_traces_effects_without_redrafting_the_plan(self):
-        from uuid import uuid4
-
-        from core.v1.services.agents.runtime.contracts import AISource
-        from core.v1.services.prototype.schemas import PrototypeApplication
-
         plan = prototype_plan()
         inventory = AISource(
             uuid4(),
@@ -559,9 +674,6 @@ class SpecTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(run.call_args.args[0]["skip_checks"], [0, 2])
 
     def test_local_evidence_keeps_complete_linked_cases(self):
-        from uuid import uuid4
-
-        from core.v1.services.agents.runtime.contracts import AISource
         from core.v1.services.prototype.screen_review import screen_evidence
 
         baseline = AISource(

@@ -4,6 +4,7 @@ Combine local checks with a separate review of relationships and workflow consis
 """
 
 import json
+import re
 from dataclasses import replace
 from functools import partial
 from itertools import batched
@@ -14,7 +15,12 @@ from core.v1.services.agents.prompts import (
     render_prompt,
 )
 from core.v1.services.agents.runtime.concurrency import run_independent
-from core.v1.services.agents.runtime.contracts import AIProvider, AIRequest, AIResult
+from core.v1.services.agents.runtime.contracts import (
+    AIProvider,
+    AIRequest,
+    AIResult,
+    AISource,
+)
 from core.v1.services.agents.runtime.quality_review import (
     QualityReviewError,
     review_artifact,
@@ -25,11 +31,80 @@ from core.v1.services.data_design.evidence import (
     scope_flow_baseline,
 )
 from core.v1.services.data_design.mapping_repair import mapping_scope
+from core.v1.services.data_design.prompt_scope import scope_context
 from core.v1.services.data_design.schemas import (
+    DataFlowDesign,
     EntityRelationshipDesign,
     MappingFeasibilityDesign,
 )
 from core.v1.storage.artifact_storage import ArtifactStorage
+
+
+def _written_entity_sources(
+    sources: tuple[AISource, ...],
+    originals: tuple[AISource, ...],
+    flow: DataFlowDesign,
+    fields: dict[str, set[str]],
+    required: set[str],
+) -> tuple[AISource, ...]:
+    """Give application-created tables their explicit writer evidence and rules."""
+    steps = [
+        s
+        for s in flow.steps
+        if fields.keys() & set(s.input_ids + s.output_ids)
+        or any(w.entity_id in fields for w in s.record_writes)
+    ]
+    owners = {key for step in steps for key in step.requirement_ids}
+    writes = [
+        w
+        for s in steps
+        for w in s.record_writes
+        if w.entity_id in fields and w.operation == "create"
+    ]
+    docs = [s for s in originals if s.category == "data_flow_design"]
+    if (
+        len(docs) != 1
+        or flow.unresolved_questions
+        or not owners <= required
+        or any(not s.requirement_ids for s in steps)
+        or {w.entity_id for w in writes} != fields.keys()
+        or any(set(w.fields) != fields[w.entity_id] for w in writes)
+    ):
+        return sources
+    linked = {s.step_id for s in steps}
+    unrelated = {
+        case.scenario_id
+        for case in flow.scenario_paths
+        if case.scenario_id.partition("-SC-")[0] in required - owners
+        and not any(
+            linked.intersection(
+                [run.trigger_step_id, *run.required_step_ids, *run.result_step_ids]
+            )
+            for run in case.runs()
+        )
+    }
+    # Keep every rule, heading, exclusion and sensitive control. Only omit a
+    # routine scenario's packed details when its approved route is unrelated.
+    compact = []
+    for source in sources:
+        if source.category == "requirement_baseline" and isinstance(
+            source.content, str
+        ):
+            text = re.sub(
+                r"^(### (REQ-\d+-SC-\d+) · (?:Positive|Negative|Boundary|Edge) · "
+                r'[^\n]+\n)\["specified",[^\n]+\]$',
+                lambda m: m[1] if m[2] in unrelated else m[0],
+                source.content,
+                flags=re.M,
+            )
+            source = replace(source, content=text, cacheable=False)
+        compact.append(source)
+    content = json.dumps(
+        {"steps": [s.model_dump(mode="json") for s in steps]},
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+    return (*compact, replace(docs[0], content=content, cacheable=False))
 
 
 async def review_model(
@@ -38,11 +113,22 @@ async def review_model(
     output: EntityRelationshipDesign,
     *,
     mapping: MappingFeasibilityDesign,
+    flow: DataFlowDesign | None = None,
     **options: str | bool | set[str] | ArtifactStorage | None,
 ) -> AIResult:
     """Keep the complete graph review independent from the local entity verdicts."""
     required = options["required_coverage_ids"]
     groups = list(batched(range(len(output.entities)), 4, strict=False))
+    entity_ids = {entity.entity_id for entity in output.entities}
+    recovery_ids = {row.entity_id for row in output.recovery_records}
+    scoped_recovery = (
+        len(groups) > 1
+        and len(entity_ids) == len(output.entities)
+        and len(recovery_ids) == len(output.recovery_records)
+        and recovery_ids <= entity_ids
+        and not output.mapping_blockers
+        and not output.unresolved_questions
+    )
 
     async def audit(indices: tuple[int, ...] | None) -> AIResult | QualityReviewError:
         """Check one entity group or review relationships across the whole model."""
@@ -59,6 +145,15 @@ async def review_model(
                 }
             )
             ids = {output.entities[i].entity_id for i in indices}
+            rows = {"entities": set(indices), "relationships": set()}
+            if scoped_recovery and recovery_ids:
+                # Preserve original citation positions. Each entity reviewer
+                # checks its records while the global pass sees all recovery rules.
+                rows["recovery_records"] = {
+                    i
+                    for i, row in enumerate(output.recovery_records)
+                    if row.entity_id in ids
+                }
             bindings = [m for m in mapping.mappings if m.target_entity_id in ids]
             owners = {key for m in bindings for key in m.requirement_ids}
             _, sources = mapping_scope(
@@ -96,6 +191,38 @@ async def review_model(
                     "data_mapping_feasibility",
                 }
             )
+            if flow is not None and not bindings and not output.mapping_blockers:
+                fields = {
+                    output.entities[i].entity_id: {
+                        f.name for f in output.entities[i].fields
+                    }
+                    for i in indices
+                }
+                sources = _written_entity_sources(
+                    sources, request.sources, flow, fields, required
+                )
+            if (
+                owners
+                and owners <= required
+                and not output.mapping_blockers
+                and not output.unresolved_questions
+            ):
+                references = set()
+                if flow is not None:
+                    contexts = {
+                        s.artifact_id
+                        for s in sources
+                        if s.category == "context_package"
+                    }
+                    references.update(
+                        ref.locator
+                        for step in flow.steps
+                        if ids.intersection(step.input_ids + step.output_ids)
+                        or any(write.entity_id in ids for write in step.record_writes)
+                        for ref in step.evidence
+                        if ref.artifact_id in contexts
+                    )
+                sources = scope_context(sources, owners=owners, references=references)
             scoped = replace(
                 request,
                 sources=compact_flow_sources(sources, index_citations=True),
@@ -104,7 +231,7 @@ async def review_model(
             settings.update(
                 required_coverage_ids=set(),
                 focus=None,
-                review_rows={"entities": set(indices), "relationships": set()},
+                review_rows=rows,
                 coverage_subjects={
                     output.entities[i].entity_id: (
                         f"/entities/{i}/purpose",

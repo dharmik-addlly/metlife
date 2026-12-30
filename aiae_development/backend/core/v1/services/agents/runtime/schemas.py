@@ -32,10 +32,20 @@ class ClarificationQuestionOutput(StructuredOutput):
     recommended_answer: str | None = Field(default=None, max_length=2000)
 
 
+class ClarificationDecisionOutput(StructuredOutput):
+    """Tie a submitted decision to its supporting evidence or remaining question."""
+
+    question_id: str = Field(min_length=1)
+    status: Literal["resolved", "partial", "unknown", "conflicting"]
+    resolution_evidence_ids: list[str] = Field(default_factory=list)
+    follow_up_number: int | None = Field(default=None, ge=1)
+
+
 class ClarificationBatchOutput(StructuredOutput):
-    """Validate the model output for clarification batch."""
+    """Return the ordered questions and reviews of submitted decisions."""
 
     questions: list[ClarificationQuestionOutput] = Field(default_factory=list)
+    decision_reviews: list[ClarificationDecisionOutput] = Field(default_factory=list)
 
 
 class RequirementChangeProposalOutput(StructuredOutput):
@@ -90,6 +100,15 @@ class GroundedChatOutput(StructuredOutput):
     )
 
 
+class ReviewSuggestion(StructuredOutput):
+    """One editable recommendation, with no fields for saving or changing work."""
+
+    evidence_basis: Literal["conversation", "documents", "formal_records", "mixed"]
+    proposed_answer: str = Field(min_length=1, max_length=2000)
+    reason: str = Field(min_length=1, max_length=600)
+    source_references: list[str] = Field(default_factory=list)
+
+
 class SavedAnswerAssessment(GroundedChatOutput):
     """Separate an answer's actual effect from ordinary conversational intent."""
 
@@ -105,10 +124,19 @@ class ContextPermission(StructuredOutput):
     role: str = Field(min_length=1, max_length=100, pattern=r"^[^·\r\n]+$")
     action: str = Field(min_length=1, max_length=80, pattern=r"^[^·\r\n]+$")
     scope: str = Field(min_length=1, max_length=240, pattern=r"^[^·\r\n]+$")
+    rule_id: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=240,
+        pattern=r"^[^·\r\n]+$",
+        exclude_if=lambda value: value is None,
+        description="Exact source requirement ID governing this grant, if identified.",
+    )
 
     def as_text(self) -> str:
         """Render the canonical role, action and scope for a permission row."""
-        return f"Permission · {self.role} · {self.action} · {self.scope}"
+        grant = f"Permission · {self.role} · {self.action} · {self.scope}"
+        return f"{grant} · {self.rule_id}" if self.rule_id else grant
 
 
 class ContextPackageStatementOutput(StructuredOutput):
@@ -126,10 +154,13 @@ class ContextPackageStatementOutput(StructuredOutput):
         """Use one canonical row for review, display and later revision."""
         if self.permission is None and self.text.startswith("Permission · "):
             parts = self.text.split(" · ")
-            if len(parts) != 4:
-                raise ValueError("Expected one role, action and scope.")
+            if len(parts) not in (4, 5):
+                raise ValueError("Expected role, action, scope and optional rule ID.")
             self.permission = ContextPermission(
-                role=parts[1], action=parts[2], scope=parts[3]
+                role=parts[1],
+                action=parts[2],
+                scope=parts[3],
+                rule_id=parts[4] if len(parts) == 5 else None,
             )
         if self.permission is not None:
             if self.classification != "supported" or not self.source_references:
@@ -147,10 +178,33 @@ class ContextPackageSectionOutput(StructuredOutput):
     statements: list[ContextPackageStatementOutput] = Field(default_factory=list)
 
 
+class SourceInventoryItem(StructuredOutput):
+    """An independently named source obligation with its original evidence."""
+
+    model_config = ConfigDict(frozen=True)
+
+    source_reference: str = Field(min_length=1)
+    kind: Literal["need", "case"]
+    identifier: str = Field(min_length=1, max_length=240)
+    quote: str = Field(min_length=1, max_length=2000)
+
+
 class ContextPackageOutput(StructuredOutput):
     """Validate the model output for context package."""
 
     sections: list[ContextPackageSectionOutput] = Field(min_length=1)
+    source_inventory: list[SourceInventoryItem] = Field(
+        default_factory=list, exclude_if=lambda items: not items
+    )
+
+    def statement_json(self) -> str:
+        """Send canonical statement anchors once. Keep source quotes in evidence."""
+        return self.model_dump_json(
+            exclude={
+                "source_inventory": True,
+                "sections": {"__all__": {"statements": {"__all__": {"permission"}}}},
+            }
+        )
 
 
 class RequirementImplementationDetailOutput(StructuredOutput):
@@ -170,20 +224,23 @@ class RequirementImplementationDetailOutput(StructuredOutput):
     status: Literal["specified", "decision_required"]
 
 
+type RequirementScenarioType = Literal[
+    "positive",
+    "negative",
+    "boundary",
+    "edge",
+    "failure",
+    "consent",
+    "permission",
+    "recovery",
+]
+
+
 class RequirementScenarioOutput(StructuredOutput):
     """Describe one observable scenario belonging to a requirement story."""
 
     scenario_id: str = Field(pattern=r"^REQ-[0-9]{3,}-SC-[0-9]{2,}$")
-    scenario_type: Literal[
-        "positive",
-        "negative",
-        "boundary",
-        "edge",
-        "failure",
-        "consent",
-        "permission",
-        "recovery",
-    ]
+    scenario_type: RequirementScenarioType
     coverage_status: Literal["specified", "decision_required"]
     coverage_rationale: str = Field(min_length=1)
     title: str = Field(min_length=1)

@@ -2,6 +2,20 @@
 
 # Drafting prompts
 
+<!-- Purpose: Generate a single independent module for the reviewed host shell. -->
+<!-- prompt: independent_screen -->
+Return only the assigned screen. The host supplies the document, navigation,
+heading and section, including data-screen-id, initial visibility and focus.
+Use the shared shell styles (.field, .btn, .btn-primary, .btn-row, .feedback)
+and previewErrors(form, messagesByInputName). Implement all local actions and
+visible outcomes. Omit shared navigation from markup. Use unique IDs prefixed
+with the assigned screen ID. Return inner HTML only and plain JavaScript for
+the body of a function receiving the section element as root. Query only root,
+use addEventListener and keep state local to this screen. Avoid global state,
+shared storage, cross-screen navigation and duplicate script or style tags.
+Use the assigned selectors and behavior. No demo shortcuts or test-only code.
+<!-- /prompt -->
+
 ## Identify the user s goals and journeys
 
 <!-- Purpose: Derives the required screen inventory from approved user goals, journeys, and requirements. -->
@@ -119,7 +133,10 @@ assignment through the final effect. Where relevant, try another subject's
 destination, a revoked grant, zero eligible members and a negated success
 such as "did not pass". Check the authoritative record independently of
 editable copies. Verify that successful examples contain the required linked
-approvals and versions. Reject fallback IDs, misleading success and stale enabled
+approvals and versions. Trace the first intake of a recovery fixture's ID.
+If preloaded fault state changes its clean outcome, require separate setup
+with isolated history. Preserve intentional repeats in the active demo.
+Reject fallback IDs, misleading success and stale enabled
 writes. Give each finding its REQ ID and needed supplemental artifact IDs
 in repair_source_ids. Use [] when none are needed and null when uncertain.
 <!-- /prompt -->
@@ -145,6 +162,13 @@ never prove behavior and are not repair_source_ids. Preserve working routes.
 Trace alternate routes, manual and batch actions, blocked records, duplicate
 effects, exports and record/version changes through the handlers. Report
 release-blocking defects only when supported by the candidate and in scope:
+
+For deduplicated intake, trace form and import through the same full input
+comparison. Vary one field outside the identity key. Check immutable originals,
+conflict preservation and any withdrawal priority across linked outstanding
+work. Check whether a recovery seed preloads a clean import ID and changes its
+outcome. Require isolated state for incompatible fixtures. On a revision, fix
+the affected handler and seed only. Preserve working screens and shared rules.
 
 For each local defect supply its exact owning REQ identifier in item_key
 and cite the SCR identifier and control in findings[].location. For every
