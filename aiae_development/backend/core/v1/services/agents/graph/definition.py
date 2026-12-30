@@ -73,11 +73,21 @@ async def _save_answers(
         context.correlation_id,
     )
     context.results.set("answers", response)
+    choices = {
+        answer.question_id for answer in request.answers if answer.exact_selection
+    }
     if state.get("permission_scope_follow_up"):
         # The focused batch answers a new question about the interrupted draft.
         # Keep any pending replacement target from the original edit.
         return {"phase": "context_draft_started"}
     return {
+        "exact_choice_reply_ids": [
+            str(row.id)
+            for row in response.answers
+            if row.reply_to_message_id in choices
+        ]
+        if choices
+        else [],
         "phase": "clarification_started"
         if context.agent_run_id is not None
         and request.replaces_package_id is None

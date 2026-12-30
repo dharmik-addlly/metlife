@@ -60,6 +60,16 @@ function normalizeAnswer(draft) {
   return text.toLowerCase() === "not sure" ? "Not sure" : text;
 }
 
+const conditionSeparator = "\n\nCondition: ";
+
+export function savedChoiceText(choices, condition = "") {
+  return choices.join("\n") + (condition.trim() ? conditionSeparator + condition.trim() : "");
+}
+
+function draftText(draft) {
+  return draft?.choices ? savedChoiceText(draft.choices, draft.condition) : draft;
+}
+
 export function answerOptions(message) {
   const mode = message.question_answer_mode ?? message.answer_mode;
   const values = readClarificationList(message.suggested_answers_text, message.suggested_answers);
@@ -73,39 +83,49 @@ export function answerOptions(message) {
 export function fillRecommendations(questions, drafts) {
   const next = { ...drafts };
   for (const question of questions) {
-    if (question.recommended && !next[question.id]?.trim()) {
-      next[question.id] = question.recommended;
+    if (question.recommended && !draftText(next[question.id])?.trim()) {
+      next[question.id] = editableDraft(question, question.recommended);
     }
   }
   return next;
 }
 
-export function selectedOptions(question, draft) {
-  if (!question.options?.length || !draft?.trim()) return [];
-  const lines = draft.trim().split(/\r?\n/);
-  if (!question.multiple && lines.length !== 1) return [];
-  if (new Set(lines).size !== lines.length || !lines.every((line) => question.options.includes(line))) return [];
-  return lines;
+export function editableDraft(question, saved = "") {
+  if (!question.options?.length || !saved) return saved;
+  const split = saved.indexOf(conditionSeparator);
+  const labels = split < 0 ? saved : saved.slice(0, split);
+  const choices = labels.trim().split(/\r?\n/);
+  if ((!question.multiple && choices.length !== 1) || new Set(choices).size !== choices.length ||
+    !choices.every((choice) => question.options.includes(choice))) return saved;
+  return { choices, condition: split < 0 ? "" : saved.slice(split + conditionSeparator.length) };
 }
 
-export function toggleOption(question, draft, option) {
-  const selected = new Set(selectedOptions(question, draft));
+export function toggleChoiceDraft(question, draft, option) {
+  const selected = new Set(draft?.choices);
   if (selected.has(option)) selected.delete(option);
-  else if (!question.multiple) return option;
-  else selected.add(option);
-  return question.options.filter((value) => selected.has(value)).join("\n");
+  else {
+    if (!question.multiple) selected.clear();
+    selected.add(option);
+  }
+  const choices = question.options.filter((value) => selected.has(value));
+  const condition = typeof draft === "string"
+    ? (normalizeAnswer(draft) === "Not sure" ? "" : draft)
+    : draft?.condition ?? "";
+  return choices.length ? { choices, condition } : condition;
 }
 
 export function updatedAnswer(question, draft, savedDraft) {
-  return normalizeAnswer(draft) === normalizeAnswer(savedDraft) ? null : answerFromDraft(question, draft);
+  return normalizeAnswer(draftText(draft)) === normalizeAnswer(savedDraft) ? null : answerFromDraft(question, draft);
 }
 
 export function answerFromDraft(question, draft) {
+  if (draft?.choices?.length) {
+    const condition = draft.condition?.trim();
+    return { question_id: question.id, selected_answers: draft.choices,
+      ...(condition ? { selection_condition: condition } : {}) };
+  }
   const text = normalizeAnswer(draft);
   if (!text) return null;
   if (text === "Not sure") return { question_id: question.id, not_sure: true };
-  const selected = selectedOptions(question, text);
-  return selected.length
-    ? { question_id: question.id, selected_answers: selected }
-    : { question_id: question.id, custom_answer: text };
+  return { question_id: question.id, custom_answer: text };
 }

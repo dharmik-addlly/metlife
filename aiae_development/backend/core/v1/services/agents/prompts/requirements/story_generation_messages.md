@@ -174,6 +174,16 @@ Keep all question and answer bindings. Never invent a key.
 {keys}
 <!-- /prompt -->
 
+<!-- Purpose: Bind each decision to the exact citation used on its approved Context bullets. -->
+<!-- prompt: inventory_decision_citations -->
+Decision citations in the Context: {markers}
+Read every bullet carrying the indicated citation. In each affected outcome
+retain who acts, when, in what scope and with what result, including what
+staff can see. A reference alone cannot describe the decision. Split distinct
+triggers within one bullet and route their conditions and effects to each
+responsible story. Preserve the order when checks compete.
+<!-- /prompt -->
+
 <!-- Purpose: Bind each single-package story to the supplied approved artifact. -->
 <!-- prompt: context_reference -->
 Set source_references to ["CTX"]. This key identifies the sole approved
@@ -515,6 +525,18 @@ each applicable mode, role and exception, including branches absent from
 the worksheet examples. To prove ordering, set up at least two competing
 items and verify which advances and which waits. Keep shared prerequisites
 with the action they constrain. Add missing steps before claiming coverage.
+<!-- /prompt -->
+
+<!-- Purpose: Ground each writer in its assigned approved policy rows and decisions without repeating their text. -->
+<!-- prompt: writer_policy_rows -->
+Assigned or shared policy rows in the numbered drafting copy: {rows}
+Formal decision citations to follow in the Context: {answers}
+Read the complete bullets, including each sentence after the first outcome.
+For every distinct trigger, show its authorized actor, prerequisites, order
+and observable effects in the applicable Given, When and Then. If a change
+invalidates earlier work, exercise what is cancelled and what may happen next.
+Use shared rows for the prerequisites and effects this capability actually sees.
+The rest of the approved Context still applies. Omit routing labels from the output.
 <!-- /prompt -->
 
 <!-- Purpose: Contrast adjacent outcomes without assigning a second owner. -->

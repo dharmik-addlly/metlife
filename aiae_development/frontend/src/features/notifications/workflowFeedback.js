@@ -1,5 +1,6 @@
 import { waitForRun } from "../context/streamHealth.js";
 import { unwrapApi as unwrap } from "../auth/authUtils.js";
+import { savedChoiceText } from "../../Components/System/Context/clarificationFields.js";
 
 // Feedback belongs to the initiating account, never to background query refreshes.
 const listeners = new Set();
@@ -155,7 +156,7 @@ async function followRun(client, config, submission, readQuery) {
         if (command.answers?.length && command.answers.every((answer) => {
           const message = latestAnswers.get(answer.question_id);
           const expected = answer.not_sure ? "Not sure" : answer.custom_answer?.trim()
-            ?? answer.selected_answers?.join("\n") ?? "Answer provided in attached document.";
+            ?? (answer.selected_answers?.length ? savedChoiceText(answer.selected_answers, answer.selection_condition) : "Answer provided in attached document.");
           return message?.sender_id === account && message.body.trim() === expected &&
             (!run.created_at || Date.parse(message.created_at) >= Date.parse(run.created_at));
         })) {

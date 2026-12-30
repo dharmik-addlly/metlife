@@ -29,6 +29,11 @@ class ClarificationQuestionOutput(StructuredOutput):
     source_references: list[str] = Field(default_factory=list)
     answer_mode: QuestionAnswerMode
     suggested_answers: list[str] = Field(default_factory=list, max_length=7)
+    role_column: str | None = Field(
+        default=None,
+        max_length=120,
+        description="Exact role column heading for a role-selection question.",
+    )
     recommended_answer: str | None = Field(default=None, max_length=2000)
 
 

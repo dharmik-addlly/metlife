@@ -132,6 +132,7 @@ from core.v1.services.requirements.story_review import (
 from core.v1.services.requirements.story_revision import StoryRevision
 from core.v1.services.requirements.story_scope import (
     WORKSHEET_CASE,
+    answer_citations,
     bounded_context_draft,
     compact_sources,
     covers_inventory,
@@ -141,6 +142,7 @@ from core.v1.services.requirements.story_scope import (
     small_story_inventory,
     statement_headings,
     unchanged_assumptions,
+    writer_rule_labels,
     writer_sources,
 )
 from core.v1.storage.artifact_storage import ArtifactStorage
@@ -371,6 +373,7 @@ def _story_sources(
             if (
                 len(assigned) == 1
                 and uid not in handoff.rules
+                and uid not in handoff.references
                 and not assigned & keep
                 and heading in needed
                 and heading not in shared
@@ -1831,6 +1834,8 @@ def _pair_writers(
     requests: list[tuple[PlannedStory, AIRequest]],
     source: AISource,
     worksheet: dict[str, set[str]],
+    *,
+    rule_labels: dict[tuple[str, str], int] | None = None,
 ) -> list[tuple[PlannedStory, AIRequest, PlannedStory, AIRequest, AIRequest]]:
     """Pair light assignments only when one ordered source copy serves both."""
     if not isinstance(source.content, str):
@@ -1875,7 +1880,7 @@ def _pair_writers(
         messages = tuple(dict.fromkeys((*left.messages[:-1], *right.messages[:-1])))
         combined = replace(
             left,
-            sources=writer_sources((merged,)),
+            sources=writer_sources((merged,), labels=rule_labels),
             response_schema=RequirementsBaselineOutput,
             prompt_version="story-pair-v2",
             system_instruction=left.system_instruction
@@ -1936,7 +1941,7 @@ def _initial_writers(
 
 
 async def _drain_superseded(
-    obsolete: set[asyncio.Task[AIResult | None]], planning_results: list[AIResult]
+    obsolete: set[asyncio.Task], planning_results: list[AIResult]
 ) -> None:
     """Charge completed drafts and propagate shared provider or budget failures."""
     for job in obsolete:
@@ -1955,7 +1960,9 @@ async def _drain_superseded(
             # Discard only failures local to a superseded request.
             # Budget, quota and infrastructure errors still propagate.
             continue
-        elif outcome is not None and not isinstance(outcome, asyncio.CancelledError):
+        elif isinstance(outcome, BaseException) and not isinstance(
+            outcome, asyncio.CancelledError
+        ):
             raise outcome
 
 
@@ -2119,6 +2126,19 @@ def _inventory_request(
             "inventory_answer_keys",
             keys=json.dumps(answer_keys),
         )
+        if len(plan_request.sources) == 1:
+            citations = answer_citations(plan_request.sources[0])
+            markers = {
+                alias: citations[key]
+                for alias, key in answer_keys.items()
+                if key in citations
+            }
+            if markers:
+                labels += "\n" + render_prompt(
+                    "requirements/story_generation_messages",
+                    "inventory_decision_citations",
+                    markers=json.dumps(markers, ensure_ascii=False),
+                )
         inventory_request = replace(
             plan_request, messages=(*plan_request.messages, AIMessage("user", labels))
         )
@@ -2170,25 +2190,42 @@ def _peer_context(
         if row.requirement_id in handoff.peers
     )
     if (
-        baseline_review
-        # For decision-bearing plans, keep handoffs only for explicitly
-        # linked peers. The formal answers stay with their own readers.
-        and (not has_decisions or story.related_story_ids)
-        and not snapshot.open_questions
-        and not snapshot.assumptions
-        and len(sources) == 1
-        and sources != full_sources
+        not baseline_review
+        or snapshot.open_questions
+        or snapshot.assumptions
+        or len(sources) != 1
+        or sources == full_sources
     ):
-        # A sliced writer cannot see exceptions owned by a different story.
-        # Substitute short handoff summaries only within the saved input bytes.
-        summaries = {
-            item.requirement_id: item.outcome
-            for item in snapshot.stories
-            if item.requirement_id in peers
-        }
-        saved = len(full_sources[0].content.encode()) - len(sources[0].content.encode())
-        if len(json.dumps(summaries, ensure_ascii=False).encode()) <= min(saved, 4096):
-            peers = summaries
+        return peers
+    # Other readers keep their titles. Decision-bearing stories receive
+    # summaries only for explicitly named dependencies and shared handoffs.
+    direct = (
+        set(story.related_story_ids or ())
+        | set(_OUTCOME_ID.findall(story.outcome))
+        | handoff.peers
+    )
+    if story.related_story_ids is None and not has_decisions:
+        direct.update(peers)
+    # The slice and case assignment already contain the approved rules,
+    # examples and peer identities for these handoffs.
+    linked = direct.intersection(peers)
+    if handoff.rules:
+        linked.difference_update(handoff.peers)
+    if not linked:
+        return peers
+    saved = len(full_sources[0].content.encode()) - len(sources[0].content.encode())
+    remaining = min(saved, 4096) - len(json.dumps(peers, ensure_ascii=False).encode())
+    if remaining <= 0:
+        return peers
+    allowance = remaining // len(linked)
+    for item in snapshot.stories:
+        key = item.requirement_id
+        if key not in linked:
+            continue
+        size = len(json.dumps(item.outcome, ensure_ascii=False).encode())
+        title = len(json.dumps(peers[key], ensure_ascii=False).encode())
+        if size - title <= allowance:
+            peers[key] = item.outcome
     return peers
 
 
@@ -2275,6 +2312,7 @@ async def _draft_pair(
     validate: Callable[..., None],
     storage: ArtifactStorage | None,
     checkpoint_scope: str | None,
+    usage: list[AIResult],
 ) -> dict[str, AIResult]:
     """Keep a valid sibling when one story needs a separate correction."""
     expected = {first.requirement_id: first, second.requirement_id: second}
@@ -2296,6 +2334,9 @@ async def _draft_pair(
             ):
                 raise
             return {}
+    # Count the shared call even if its first consumer is superseded or neither
+    # returned story is valid. Each surviving consumer carries only its output.
+    usage.append(result)
     output = result.output
     ids = [item.requirement_id for item in output.requirements]
     if (
@@ -2311,9 +2352,7 @@ async def _draft_pair(
             validate(item, story=expected[item.requirement_id])
         except ProviderUnavailableError:
             continue
-        valid[item.requirement_id] = replace(
-            result.shared_copy() if valid else result, output=item
-        )
+        valid[item.requirement_id] = replace(result, output=item).shared_copy()
     return valid
 
 
@@ -2394,7 +2433,7 @@ async def generate_stories(
             plan_prompt=plan_prompt,
         ),
         response_schema=StoryPlan,
-        prompt_version="story-plan-v23",
+        prompt_version="story-plan-v24",
         thinking_level="high"
         if not (inventory or bounded or combined)
         and gemini_config.GEMINI_REVIEW_THINKING_LEVEL == "high"
@@ -2428,7 +2467,7 @@ async def generate_stories(
     )
 
     async def verify_plan(
-        on_patch: Callable[[StoryPlan], object] | None = None,
+        on_patch: Callable[[StoryPlan, bool], Awaitable[object]] | None = None,
     ) -> StoryPlan:
         """Check capability coverage and repair gaps before accepting the plan."""
         nonlocal plan, feedback
@@ -2605,14 +2644,6 @@ async def generate_stories(
             plan = _merge_plan(plan, patch.output, scope)
             # Use the same bounded writer queue during the independent recheck.
             # Only the accepted plan selects results for assembly below.
-            if (
-                on_patch is not None
-                and attempt == 0
-                and plan.assumptions == initial_plan.assumptions
-                and not plan.open_questions
-                and not any(s.unresolved_decisions for s in plan.stories)
-            ):
-                on_patch(plan)
             if storage is not None and checkpoint is not None:
                 payload = _PlanRevision(
                     plan=plan, attempt=attempt + 1, feedback=feedback
@@ -2624,6 +2655,15 @@ async def generate_stories(
                         "revision": payload,
                         "hash": hashlib.sha256(payload.encode()).hexdigest(),
                     },
+                )
+
+            if on_patch is not None:
+                await on_patch(
+                    plan,
+                    attempt == 0
+                    and plan.assumptions == initial_plan.assumptions
+                    and not plan.open_questions
+                    and not any(s.unresolved_decisions for s in plan.stories),
                 )
 
         return plan
@@ -2690,6 +2730,14 @@ async def generate_stories(
         if decisions and len(draft_sources_for_plan) == 1
         else {}
     )
+    citations = answer_citations(draft_sources_for_plan[0]) if answer_sections else {}
+    rule_labels = writer_rule_labels(draft_sources_for_plan, rule_index)
+    numbered_policies = set(rule_labels.values())
+    full_writer_sources = (
+        writer_sources(draft_sources_for_plan, labels=rule_labels, compact_status=False)
+        if rule_labels or citations
+        else request.sources
+    )
 
     def writer_request(story: PlannedStory, snapshot: StoryPlan) -> AIRequest:
         """Carry handoff rules across slices without forwarding unrelated answers."""
@@ -2727,14 +2775,29 @@ async def generate_stories(
             if local_review
             else request.messages
         )
+        # The plan's inventory numbers refer to this exact Context. Keep the
+        # original statements in place and point at them from the assignment.
+        policy_ids = numbered_policies & (
+            set(story.context_statement_ids) | handoff.rules | handoff.references
+        )
+        markers = [citations[key] for key in story.answer_ids if key in citations]
         answer_rules = tuple(
             dict.fromkeys(
                 rule
                 for key in story.answer_ids
+                if key not in citations
                 for section in answer_sections.get(key, {}).values()
                 for rule in section
             )
         )
+        examples = _example_assignment(cases, handoff, answer_rules)
+        if policy_ids or markers:
+            examples += "\n" + render_prompt(
+                "requirements/story_generation_messages",
+                "writer_policy_rows",
+                rows=json.dumps(sorted(policy_ids)),
+                answers=json.dumps(markers),
+            )
         if snapshot.assumptions or snapshot.open_questions:
             # These fields participate in the request and checkpoint keys.
             # Changing a shared premise invalidates every dependent draft.
@@ -2761,9 +2824,7 @@ async def generate_stories(
                                 exclude=routing_fields,
                             ),
                             assigned_ids=json.dumps(sorted(assigned_ids - cases)),
-                            case_assignment=_example_assignment(
-                                cases, handoff, answer_rules
-                            ),
+                            case_assignment=examples,
                             plan_stories=json.dumps(
                                 peers, ensure_ascii=False, separators=(",", ":")
                             ),
@@ -2805,6 +2866,7 @@ async def generate_stories(
         ),
         storage=storage,
         checkpoint_scope=checkpoint_scope,
+        usage=planning_results,
     )
 
     async def expand(
@@ -2854,14 +2916,18 @@ async def generate_stories(
                 "expand_only_this_planned_story_into_complete",
             ),
         )
-        result = (await shared).get(story.requirement_id) if shared else None
+        # The pair belongs to both writers. The scheduler cancels it when
+        # neither surviving assignment uses it, or the stage exits.
+        result = (
+            (await asyncio.shield(shared)).get(story.requirement_id) if shared else None
+        )
         if result is None:
             async with slots:
                 result = await generate_chunk(
                     batch,
                     replace(
                         writing,
-                        sources=writer_sources(writing.sources),
+                        sources=writer_sources(writing.sources, labels=rule_labels),
                         messages=(
                             *writing.messages[:-1],
                             guidance,
@@ -2870,7 +2936,7 @@ async def generate_stories(
                     ),
                     routine=not story.unresolved_decisions
                     and (closed_context or local_review),
-                    fallback_sources=request.sources,
+                    fallback_sources=full_writer_sources,
                     validate=validate,
                     storage=storage,
                     checkpoint_scope=checkpoint_scope,
@@ -2890,7 +2956,14 @@ async def generate_stories(
                 async with slots:
                     return await _review_story(
                         batch,
-                        writing,
+                        replace(
+                            writing,
+                            sources=writer_sources(
+                                writing.sources,
+                                labels=rule_labels,
+                                compact_status=False,
+                            ),
+                        ),
                         story,
                         calls,
                         validate,
@@ -2951,17 +3024,28 @@ async def generate_stories(
         return result
 
     if parallel:
+        shared_writers: dict[asyncio.Task, set[tuple]] = {}
 
-        def writers(
-            snapshot: StoryPlan, *, verified: bool = False
+        async def writers(
+            snapshot: StoryPlan, can_start: bool = True, *, verified: bool = False
         ) -> list[asyncio.Task[AIResult | None]]:
             """Reuse only identical writer inputs after the plan review."""
-            if not verified and not assigned(snapshot):
-                return []
             by_id = {}
             requests = [
                 (story, writer_request(story, snapshot)) for story in snapshot.stories
             ]
+            if jobs:
+                wanted = {writing.work_key() for _, writing in requests}
+                obsolete = {jobs.pop(key) for key in jobs.keys() - wanted}
+                for task, keys in list(shared_writers.items()):
+                    keys.intersection_update(wanted)
+                    if not keys:
+                        obsolete.add(task)
+                        del shared_writers[task]
+                if obsolete:
+                    await _drain_superseded(obsolete, planning_results)
+            if not can_start or (not verified and not assigned(snapshot)):
+                return []
             if not verified and snapshot is initial_plan and baseline_review:
                 requests = _initial_writers(
                     requests,
@@ -2982,10 +3066,11 @@ async def generate_stories(
             ):
                 ready = [(s, w) for s, w in requests if w.work_key() not in jobs]
                 for first, left, second, right, paired in _pair_writers(
-                    ready, draft_sources_for_plan[0], worksheet
+                    ready, draft_sources_for_plan[0], worksheet, rule_labels=rule_labels
                 ):
                     task = asyncio.create_task(draft_pair(first, second, paired))
                     pairs[left.work_key()] = pairs[right.work_key()] = task
+                    shared_writers[task] = {left.work_key(), right.work_key()}
             for story, writing in requests:
                 key = writing.work_key()
                 if key not in jobs:
@@ -3005,24 +3090,22 @@ async def generate_stories(
             # Reserve a slot for the review. Its result may supersede queued
             # drafts or a slow writer, even if that writer has already failed.
             async with slots:
-                active = writers(initial_plan)
+                active = await writers(initial_plan)
                 plan = await verify_plan(writers)
-            # Ready reviewers can start before later batches of writers. On
-            # a changed plan, first discard every superseded writer below.
+            # Release completed writers once their exact plan has been verified.
             if approved is not None and plan is initial_plan:
                 approved.set()
             if plan is not initial_plan or len(active) != len(plan.stories):
-                active = writers(plan, verified=True)
-                obsolete = set(jobs.values()).difference(active)
-                await _drain_superseded(obsolete, planning_results)
+                active = await writers(plan, verified=True)
             if approved is not None and plan is not initial_plan:
                 approved.set()
             results = await asyncio.gather(*active)
         finally:
-            for job in jobs.values():
+            remaining = {*jobs.values(), *shared_writers}
+            for job in remaining:
                 if not job.done():
                     job.cancel()
-            await asyncio.gather(*jobs.values(), return_exceptions=True)
+            await asyncio.gather(*remaining, return_exceptions=True)
     else:
         # Queue one more wave of drafts ahead of returning reviewers. Only
         # `slots` permits model calls, so the provider cap stays unchanged.

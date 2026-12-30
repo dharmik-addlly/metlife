@@ -99,6 +99,12 @@ class ClarificationAnswerItem(StrictRequest):
         default_factory=list,
         max_length=MAX_QUESTION_SUGGESTED_ANSWERS,
     )
+    selection_condition: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=2000,
+        exclude_if=lambda value: value is None,
+    )
     custom_answer: str | None = Field(
         default=None,
         min_length=1,
@@ -120,7 +126,14 @@ class ClarificationAnswerItem(StrictRequest):
         )
         if mechanism_count != 1:
             raise ValueError("Exactly one answer mechanism must be supplied.")
+        if self.selection_condition and not self.selected_answers:
+            raise ValueError("A selection condition requires a listed answer.")
         return self
+
+    @property
+    def exact_selection(self) -> bool:
+        """An unqualified set of listed choices can be validated locally."""
+        return bool(self.selected_answers) and self.selection_condition is None
 
 
 class ClarificationAnswersRequest(StrictRequest):

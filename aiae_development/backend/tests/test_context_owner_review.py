@@ -1,0 +1,277 @@
+"""Exercise owner revision review with the published record and real proof caches."""
+
+from dataclasses import replace
+from unittest import IsolatedAsyncioTestCase
+from unittest.mock import AsyncMock
+from uuid import uuid4
+
+from core.v1.services.agents.runtime.contracts import AISource
+from core.v1.services.agents.runtime.quality_review_models import ArtifactQualityReview
+from core.v1.services.agents.runtime.schemas import (
+    ContextPackageOutput,
+    ContextPackageSectionOutput,
+    ContextPackageStatementOutput,
+    ContextPermission,
+)
+from core.v1.services.context.context_evidence import GroundingRecord
+from core.v1.services.context.context_package_service import (
+    ContextPackageService,
+    _ContextUsage,
+)
+from core.v1.services.context.context_records import save_context_record
+from core.v1.services.context.package_revision import (
+    PackageRevision,
+    StatementEdit,
+    saved_package,
+)
+from core.v1.services.context.permission_evidence import PermissionReview
+from core.v1.services.context.source_context_builder import SourceContext
+from tests.agent_stream_fakes import MemoryArtifactStorage
+from tests.agent_stream_results import _agent_result
+from utils.v1.enum import MessageSenderType
+
+PATH = "/sections/0/statements/0/text"
+
+
+class OwnerReviewTests(IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.old = "Use a blue sidebar."
+        self.new = "Use a navy sidebar."
+        self.rule = "Members can read their own records."
+        self.source = AISource(
+            uuid4(),
+            "Brief.txt",
+            "source_document",
+            "text/plain",
+            self.old + "\n" + self.rule,
+        )
+        self.sources = SourceContext(
+            uuid4(),
+            "test",
+            (self.source.artifact_id,),
+            (self.source,),
+            (),
+            (),
+            None,
+            (),
+        )
+        self.note = GroundingRecord(uuid4(), 1, self.new, MessageSenderType.USER)
+        self.permission = ContextPermission(
+            role="Member", action="read", scope="own records"
+        )
+        self.draft = ContextPackageOutput(
+            sections=[
+                ContextPackageSectionOutput(
+                    heading="Design", statements=[self.row(self.old)]
+                ),
+                ContextPackageSectionOutput(
+                    heading="Permissions",
+                    statements=[self.row("Permission", permission=self.permission)],
+                ),
+            ]
+        )
+        self.storage = MemoryArtifactStorage()
+        self.artifact = uuid4()
+        self.calls = []
+        self.markdown = None
+        self.append = False
+        self.workflow_detail = None
+        self.provider = AsyncMock()
+        self.provider.generate.side_effect = self.generate
+        self.meter = _ContextUsage(self.provider)
+        _, self.markdown = await ContextPackageService._generate_markdown(
+            self.meter,
+            self.sources,
+            self.sources,
+            (),
+            storage=self.storage,
+        )
+        await self.publish()
+        self.assertCountEqual(self.calls, ["draft", "access", "coverage"])
+        self.calls.clear()
+
+    def row(self, text, **extra):
+        return ContextPackageStatementOutput(
+            text=text,
+            classification="supported",
+            source_references=[str(self.source.artifact_id)],
+            **extra,
+        )
+
+    async def publish(self, grounding=()):
+        await save_context_record(
+            self.storage,
+            self.artifact,
+            self.markdown,
+            self.sources,
+            (),
+            grounding,
+            [],
+            self.meter.review,
+            owner_review=self.meter.owner_review,
+        )
+
+    async def generate(self, request):
+        if request.response_schema is PermissionReview:
+            phase = "access"
+            output = PermissionReview(
+                decisions=[
+                    dict(
+                        grant_id="GRANT1",
+                        status="supported",
+                        authority=self.permission,
+                        evidence=[
+                            dict(
+                                reference=str(self.source.artifact_id), quote=self.rule
+                            )
+                        ],
+                        reason="The role and scope are explicit.",
+                    )
+                ]
+            )
+        elif request.response_schema is PackageRevision:
+            phase = "edit"
+            row = self.row(self.new)
+            if not self.append:
+                original = saved_package(self.markdown).sections[0].statements[0]
+                row.source_references = list(original.source_references)
+            row.source_references.append(str(self.note.id))
+            output = PackageRevision(
+                edits=[
+                    StatementEdit(
+                        heading="UI inspiration" if self.append else "Design",
+                        old_text=None if self.append else self.old,
+                        statement=row,
+                    )
+                ]
+            )
+            if self.workflow_detail:
+                workflow = self.row(self.workflow_detail)
+                workflow.source_references.append(str(self.note.id))
+                output.edits.append(
+                    StatementEdit(heading="Design", old_text=None, statement=workflow)
+                )
+        elif request.response_schema is ContextPackageOutput:
+            phase, output = "draft", self.draft
+        else:
+            phase = (
+                "focused"
+                if "For every EDIT" in request.system_instruction
+                else "coverage"
+            )
+            quote = self.new if self.markdown else self.old
+            ids = ["Sidebar"]
+            if self.markdown:
+                ids = (
+                    ["CONTEXT-CHANGE", "EDIT1"]
+                    if phase == "focused"
+                    else ["CONTEXT-CHANGE"]
+                )
+            output = ArtifactQualityReview(
+                coverage=[
+                    dict(
+                        evidence=key,
+                        status="covered",
+                        candidate_quote=quote,
+                        candidate_location="/sections/2/statements/0/text"
+                        if self.append
+                        else PATH,
+                        explanation="Verified against the evidence.",
+                    )
+                    for key in ids
+                ],
+                findings=[],
+                decision_checks=[],
+            )
+        self.calls.append(phase)
+        return _agent_result(output, phase)
+
+    async def revise(self, *older):
+        _, markdown = await ContextPackageService._generate_markdown(
+            self.meter,
+            self.sources,
+            self.sources,
+            (),
+            grounding=(*older, self.note),
+            prior_artifact_id=self.artifact,
+            prior_markdown=self.markdown,
+            feedback_id=self.note.id,
+            storage=self.storage,
+        )
+        self.assertIn(self.new, markdown)
+        self.assertIn(self.permission.as_text(), markdown)
+        return markdown
+
+    async def test_unchanged_grants_and_full_coverage_are_reused_only_once(self):
+        self.markdown = await self.revise()
+        self.assertEqual(self.calls, ["edit", "focused"])
+        self.assertEqual(
+            {row.evidence for row in self.meter.review.coverage},
+            {"CONTEXT-CHANGE", "EDIT1"},
+        )
+        old_note = self.note
+        self.artifact = uuid4()
+        await self.publish((old_note,))
+        self.old, self.new = self.new, "Use a green sidebar."
+        self.note = replace(self.note, id=uuid4(), sequence_no=2, body=self.new)
+        self.calls.clear()
+        await self.revise(old_note)
+        self.assertCountEqual(self.calls, ["edit", "coverage", "access"])
+
+    async def test_clean_full_mixed_revision_becomes_the_next_visual_baseline(self):
+        self.workflow_detail = "Show agent activity and who may approve release."
+        mixed_note = replace(self.note, body=self.new + " " + self.workflow_detail)
+        self.note = mixed_note
+        self.markdown = await self.revise()
+        self.assertIn(self.workflow_detail, self.markdown)
+        self.assertCountEqual(self.calls, ["edit", "coverage", "access"])
+        self.assertEqual(self.meter.owner_review.feedback_id, mixed_note.id)
+        self.artifact = uuid4()
+        await self.publish((mixed_note,))
+        self.workflow_detail = None
+        self.old, self.new = self.new, "Use a green sidebar."
+        self.note = replace(self.note, id=uuid4(), sequence_no=2, body=self.new)
+        self.calls.clear()
+        await self.revise(mixed_note)
+        self.assertEqual(self.calls, ["edit", "focused"])
+        self.assertIsNone(self.meter.owner_review)
+        self.calls.clear()
+        amended = replace(mixed_note, body=mixed_note.body + " Supervisors only.")
+        await self.revise(amended)
+        self.assertCountEqual(self.calls, ["edit", "coverage", "access"])
+
+    async def test_changed_policy_in_candidate_requires_full_review_even_for_style_note(
+        self,
+    ):
+        self.new = self.new + " Viewers may release email."
+        await self.revise()
+        self.assertCountEqual(self.calls, ["edit", "coverage", "access"])
+
+    async def test_added_decision_does_not_match_prior_review(self):
+        decision = replace(self.note, id=uuid4(), body="Only Supervisors may approve.")
+        await self.revise(decision)
+        self.assertCountEqual(self.calls, ["edit", "coverage", "access"])
+
+    async def test_missing_permission_proof_requires_full_review(self):
+        (key,) = [
+            k
+            for k, v in self.storage.values.items()
+            if k.startswith("review-cache/") and b'"grant_id"' in v
+        ]
+        del self.storage.values[key]
+        await self.revise()
+        self.assertCountEqual(self.calls, ["edit", "coverage", "access"])
+
+    async def test_appended_design_section_is_independently_checked(self):
+        self.append = True
+        markdown = await self.revise()
+        self.assertIn("## UI inspiration", markdown)
+        self.assertEqual(self.calls, ["edit", "focused"])
+
+    async def test_stale_source_bytes_require_full_review(self):
+        changed = replace(
+            self.source, content=self.source.content + "\nReview updated."
+        )
+        self.sources = replace(self.sources, sources=(changed,))
+        await self.revise()
+        self.assertCountEqual(self.calls, ["edit", "coverage", "access"])

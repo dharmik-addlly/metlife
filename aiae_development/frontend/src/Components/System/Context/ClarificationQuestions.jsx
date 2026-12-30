@@ -20,7 +20,7 @@ import FilePreview from "../FilePreview";
 import { finishContextView } from "./contextProgress";
 import {
   answerFromDraft, answerOptions, clarificationSourceFiles, readClarificationList,
-  fillRecommendations, selectedOptions, toggleOption, updatedAnswer,
+  editableDraft, fillRecommendations, toggleChoiceDraft, updatedAnswer,
 } from "./clarificationFields";
 import { clarificationSubmissionKey } from "../../../features/context/submissionKeys";
 import {
@@ -409,7 +409,7 @@ function ClarificationQuestionsContent({
   const savedDrafts = Object.fromEntries([...(batch?.answers ?? [])]
     .sort((a, b) => (a.sequence_no ?? 0) - (b.sequence_no ?? 0))
     .map((answer) => [answer.reply_to_message_id || answer.question_id, answer.body]));
-  const canFill = activeQuestions.some((q) => q.recommended && !drafts[q.id]?.trim());
+  const canFill = activeQuestions.some((q) => q.recommended && !answerFromDraft(q, drafts[q.id]));
   const unanswered = activeQuestions.filter((q) =>
     (q.required || (editing && savedDrafts[q.id])) && !answerFromDraft(q, drafts[q.id]));
   const edits = editing ? activeQuestions.map((q) => updatedAnswer(q, drafts[q.id], savedDrafts[q.id])).filter(Boolean) : [];
@@ -417,7 +417,7 @@ function ClarificationQuestionsContent({
     conversationId === contextConversationId && Boolean(authUser?.user_id && authUser.user_id === conversationAuthor);
 
   const startEditing = () => {
-    setDrafts(savedDrafts);
+    setDrafts(Object.fromEntries(activeQuestions.map((q) => [q.id, editableDraft(q, savedDrafts[q.id])])));
     setAttempted(false);
     setError("");
     setEditingBatch(batch.batchId);
@@ -693,7 +693,7 @@ function SourcesChangedNotice({ editing, editable, onPrepare }) {
 
 function AnswerOptions({ question, labelledBy, draft, onChange, disabled }) {
   if (!question.options.length) return null;
-  const selected = selectedOptions(question, draft);
+  const selected = draft?.choices ?? [];
   return (
     <fieldset disabled={disabled} className="mb-2 min-w-0" aria-labelledby={labelledBy}>
       <legend className="mb-2 text-ui text-ink-2">
@@ -705,7 +705,7 @@ function AnswerOptions({ question, labelledBy, draft, onChange, disabled }) {
             key={option}
             type="button"
             aria-pressed={selected.includes(option)}
-            onClick={() => onChange(toggleOption(question, draft, option))}
+            onClick={() => onChange(toggleChoiceDraft(question, draft, option))}
             className="flex max-w-full items-center gap-2 rounded-ctl border border-line bg-surface px-3 py-2 text-left text-ui text-ink hover:border-ai-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ai-600 aria-pressed:border-ai-600 aria-pressed:bg-ai-50 aria-pressed:text-ai-700"
           >
             {selected.includes(option) && <CheckCircleIcon aria-hidden="true" className="h-4 w-4 shrink-0" />}
@@ -722,6 +722,7 @@ function AnswerOptions({ question, labelledBy, draft, onChange, disabled }) {
 
 function AnswerControl({ name, question, labelledBy, draft, onChange, invalid, reviewing, disabled }) {
   const errorId = `cq-${name}-error`;
+  const hasSelection = Boolean(draft?.choices?.length);
   return (
     <div className="mt-3">
       {!reviewing && !question.options.length && question.recommended && (
@@ -735,6 +736,14 @@ function AnswerControl({ name, question, labelledBy, draft, onChange, invalid, r
         <p className="type-paragraph rounded-ctl border border-line bg-surface px-3 py-2.5 whitespace-pre-wrap text-ink">
           {draft || "Left blank"}
         </p>
+      ) : hasSelection ? (
+        <label className="block text-ui text-ink-2">
+          <span id={`cq-${name}-condition-label`}>Condition (optional)</span>
+          <textarea maxLength={2000} rows={2} className="field mt-1 w-full resize-y"
+            aria-labelledby={`${labelledBy} cq-${name}-condition-label`}
+            value={draft.condition} disabled={disabled}
+            onChange={(event) => onChange({ ...draft, condition: event.target.value })} />
+        </label>
       ) : (
         <textarea maxLength={2000}
           id={`cq-${name}-detail`}

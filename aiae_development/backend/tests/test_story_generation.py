@@ -1336,6 +1336,9 @@ class StoryGenerationTests(unittest.IsolatedAsyncioTestCase):
             if req.response_schema is ArtifactQualityReview:
                 reviewed.append(json.loads(req.sources[-1].content))
                 if len(reviewed) == 2:
+                    self.assertTrue(
+                        drained.is_set(), "Obsolete work must stop before rechecking."
+                    )
                     await revised_started.wait()
                 if len(reviewed) == 1:
                     await stalled.wait()
@@ -1397,7 +1400,7 @@ class StoryGenerationTests(unittest.IsolatedAsyncioTestCase):
             baseline.output.requirements.append(item)
         return request, baseline
 
-    async def test_writer_assignment_lists_each_applicable_answer_rule_once(self):
+    async def test_writer_assignment_points_to_its_complete_formal_rules_in_place(self):
         from core.v1.services.requirements.story_scope import package_decisions
 
         request, baseline = self._stories_with_decision()
@@ -1422,7 +1425,7 @@ class StoryGenerationTests(unittest.IsolatedAsyncioTestCase):
         )
         provider = LifecycleProvider([baseline])
         generate = provider.generate
-        assignments = {}
+        assignments, sources = {}, {}
 
         async def track(sent):
             result = await generate(sent)
@@ -1432,15 +1435,19 @@ class StoryGenerationTests(unittest.IsolatedAsyncioTestCase):
                 second.answer_ids = [queue]
             if sent.response_schema is RequirementOutput:
                 assignments[result.output.requirement_id] = sent.messages[-1].text
+                sources[result.output.requirement_id] = sent.sources[0].content
             return result
 
         provider.generate = track
         await generate_stories(provider, request)
-        for grant_rule in rules[:2]:
-            self.assertEqual(assignments["REQ-001"].count(grant_rule), 1)
-            self.assertNotIn(grant_rule, assignments["REQ-002"])
-        self.assertNotIn(rules[2], assignments["REQ-001"])
-        self.assertEqual(assignments["REQ-002"].count(rules[2]), 1)
+        self.assertIn('"[source 1]"', assignments["REQ-001"])
+        self.assertNotIn('"[source 1]"', assignments["REQ-002"])
+        self.assertIn(f'"[Conversation answer | {queue}]"', assignments["REQ-002"])
+        for rule, story_id in zip(
+            rules, ("REQ-001", "REQ-001", "REQ-002"), strict=True
+        ):
+            self.assertEqual(sources[story_id].count(rule), 1)
+            self.assertNotIn(rule, assignments[story_id])
 
     async def test_waiting_drafts_share_the_budget_with_reviews_after_plan_approval(
         self,

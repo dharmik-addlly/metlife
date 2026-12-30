@@ -27,7 +27,8 @@ original batch missed. A reply settles only the question it answers. Add
 an independently required question for each uncovered decision, even when
 every submitted reply is resolved. Do not link unrelated gaps to an answer.
 
-In decision_reviews copy each required reply's question_id exactly once.
+In decision_reviews copy each required reply's question_id exactly once, except
+for validated selections explicitly listed in these instructions.
 - resolved means the evidence settles it. Omit follow_up_number. For direct
   answers omit resolution_evidence_ids. Otherwise cite exact artifact UUIDs
   or current batch reply IDs there. An answer_not_sure flag or attachment
@@ -45,15 +46,27 @@ preference only when the reply makes it relevant. Never repeat skipped ones.
 Check each submitted decision in batch {batch_id} using selected source passages and all saved
 replies. Preserve the original question's scope. Check every affected actor,
 resource, visible or hidden field, exception and downstream consequence.
-Return questions=[] on this focused pass. In decision_reviews use each
-submitted question_id exactly once. The reply id is a different identifier.
+Return questions=[] unless a retained complete source reveals an additional
+material decision. In decision_reviews use each submitted question_id exactly
+once, except for validated selections explicitly listed in these instructions.
+The reply id is a different identifier.
 Use resolved for a complete direct answer that agrees with the evidence.
 For direct replies leave resolution_evidence_ids empty. If resolution needs
 independent evidence, cite only the full UUID of a supplied source or a reply
 in this batch. Never infer permission from omitted text. If an answer changes
 scope, conflicts with a rule, leaves a condition open or needs more evidence,
 mark that decision unknown or conflicting for a full check. Do not invent a
-follow_up_number. The wider pass will ask any necessary questions.
+follow_up_number.
+<!-- /prompt -->
+
+<!-- Purpose: Keep validated choices available to check mixed answers for conflicts. -->
+<!-- prompt: mixed_selection_check -->
+The owner explicitly selected listed answers for these question IDs: {question_ids}.
+Their selections are recorded in the replies. Review all other submitted answers
+together with these choices and the evidence. Omit decision_reviews for a listed
+selection that agrees with the other answers and sources. If they conflict or
+leave a material condition unresolved, report the affected question IDs,
+including any selected answer, under the usual review rules.
 <!-- /prompt -->
 
 ## Present reviewed questions
@@ -80,7 +93,14 @@ question per independent decision even on a shared topic. Mark changes to scope,
 behavior or acceptance required. Give the impact or optional fallback in the reason.
 Cite each upload once in source_references as @ plus its first eight artifact ID
 characters, or the full UUID if ambiguous.
-Offer two to four distinct neutral options only for evidenced alternatives.
+For a decision selecting authorized roles for one action, copy the exact
+role column heading of the cited table into role_column and leave
+suggested_answers empty. Use multiple_choice unless exactly one role is
+required. When an explicit restriction excludes some roles for that action,
+put the remaining exact labels in suggested_answers. Include no recommended
+grant. Use free_text for an incomplete or disputed roster. Keep role_column empty for other decisions,
+including record visibility and masking.
+For other choices offer two to four distinct neutral options only for evidenced alternatives.
 Use single_choice for exclusive options, multiple_choice for compatible ones
 and free_text for open values. Omit possible answers from both the question and
 the reason for free_text. No preselection or catch-all or uncertainty options.

@@ -40,6 +40,13 @@ class ClarificationFollowUpTests(unittest.IsolatedAsyncioTestCase):
         chosen = ClarificationAnswerItem(question_id=uuid4(), selected_answers=["X"])
         for fields, expect in (
             ({"selected_answers": ["A", "B"]}, False),
+            (
+                {
+                    "selected_answers": ["A"],
+                    "selection_condition": "Assigned cases only",
+                },
+                True,
+            ),
             ({"custom_answer": "A"}, True),
             ({"not_sure": True}, True),
             ({"artifact_ids": [uuid4()]}, True),
@@ -158,7 +165,9 @@ class ClarificationFollowUpTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("unrelated", self.source.content)
         self.assertFalse(scoped.sources[0].cacheable)
 
-    async def test_uncited_upload_requires_a_complete_decision_check(self):
+    async def test_uncited_upload_retains_its_full_content_alongside_cited_passages(
+        self,
+    ):
         extra = replace(
             self.source,
             artifact_id=uuid4(),
@@ -173,7 +182,10 @@ class ClarificationFollowUpTests(unittest.IsolatedAsyncioTestCase):
             selected_artifact_ids=(self.source.artifact_id, extra.artifact_id),
         )
         await self.save()
-        self.assertIsNone(await self.focused())
+        scoped = await self.focused()
+        self.assertIsNotNone(scoped)
+        self.assertLess(len(scoped.sources[0].content), len(self.source.content))
+        self.assertEqual(scoped.sources[1], extra)
 
     async def test_unbound_stale_or_ambiguous_evidence_uses_full_request(self):
         self.assertIsNone(await self.focused())
@@ -283,6 +295,27 @@ class ClarificationFollowUpTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(resolved(result, ids, {str(self.source.artifact_id)}))
         result.decision_reviews = []
         self.assertFalse(resolved(result, ids, set()))
+
+    def test_mixed_review_keeps_cross_answer_conflicts_and_missing_open_answers(self):
+        choice, written = str(uuid4()), str(uuid4())
+        output = ClarificationBatchOutput(
+            decision_reviews=[
+                ClarificationDecisionOutput(question_id=written, status="resolved")
+            ]
+        )
+        self.assertTrue(
+            resolved(output, {choice, written}, set(), exact_questions={choice})
+        )
+        output.decision_reviews.append(
+            ClarificationDecisionOutput(question_id=choice, status="conflicting")
+        )
+        self.assertFalse(
+            resolved(output, {choice, written}, set(), exact_questions={choice})
+        )
+        output.decision_reviews = []
+        self.assertFalse(
+            resolved(output, {choice, written}, set(), exact_questions={choice})
+        )
 
     async def test_attachment_placeholder_preserves_full_evidence(self):
         await self.save()

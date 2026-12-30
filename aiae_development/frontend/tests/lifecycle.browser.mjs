@@ -53,7 +53,7 @@ test("upload, approve, observe automatic build recovery, and open handover", asy
     const answers = [
       { id: scopeId, reply_to_message_id: "scope", body: "All related records" },
       { id: ownerId, reply_to_message_id: question.id, body: "A sales manager." },
-      { id: "6b55ad71-627e-4f7f-a529-5a328bec3294", reply_to_message_id: "channels", body: "Email\nPhone" },
+      { id: "6b55ad71-627e-4f7f-a529-5a328bec3294", reply_to_message_id: "channels", body: "Email\nPhone\n\nCondition: During office hours" },
     ].map((answer, index) => ({ ...answer, sequence_no: index + 4, sender_type: "user",
       question_batch_id: question.question_batch_id, message_kind: "clarification_answer" }));
     const buildMessage = "Check run 1 hit a temporary error. Rerunning checks on the saved code";
@@ -250,9 +250,10 @@ test("upload, approve, observe automatic build recovery, and open handover", asy
     await select("All related records").press("Enter");
     assert.equal(await select("One record").getAttribute("aria-pressed"), "false");
     assert.equal(await select("All related records").getAttribute("aria-pressed"), "true");
-    assert.equal(await page.getByRole("textbox", { name: /Which records/ }).inputValue(), "All related records");
+    assert.equal(await page.getByRole("textbox", { name: /Which records.*Condition/ }).inputValue(), "");
     await select("Email").click();
     await select("Phone").click();
+    await page.getByRole("textbox", { name: /Which channels.*Condition/ }).fill("During office hours");
     const destinations = [];
     page.on("framenavigated", (frame) => {
       if (frame === page.mainFrame()) destinations.push(new URL(frame.url()).pathname);
@@ -272,7 +273,7 @@ test("upload, approve, observe automatic build recovery, and open handover", asy
     assert.deepEqual(commands.at(-1).answers, [
       { question_id: "context-question", custom_answer: "A sales manager." },
       { question_id: "scope", selected_answers: ["All related records"] },
-      { question_id: "channels", selected_answers: ["Email", "Phone"] },
+      { question_id: "channels", selected_answers: ["Email", "Phone"], selection_condition: "During office hours" },
     ]);
     assert.ok(page.url().endsWith("/context/clarification"));
     answerRunVisible = true;

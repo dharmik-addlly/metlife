@@ -128,6 +128,17 @@ class ConversationContractTests(unittest.TestCase):
             )
 
     def test_answer_contract_requires_exactly_one_mechanism(self) -> None:
+        for condition in ("", "x" * 2001):
+            with self.assertRaises(ValidationError):
+                ClarificationAnswerItem(
+                    question_id=uuid4(),
+                    selected_answers=["A"],
+                    selection_condition=condition,
+                )
+        with self.assertRaises(ValidationError):
+            ClarificationAnswerItem(
+                question_id=uuid4(), custom_answer="A", selection_condition="Scoped"
+            )
         with self.assertRaises(ValidationError):
             ClarificationAnswerItem(question_id=uuid4())
         with self.assertRaises(ValidationError):

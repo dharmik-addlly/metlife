@@ -65,7 +65,18 @@ When a few passages fully define the decision, cite each in this format
 `@12345678 :: short unique verbatim excerpt`. Include every governing
 exception. For broader or uncertain scope keep the document IDs alone.
 
-Offer two to four neutral options only for evidenced alternatives.
+When the decision is which roles may perform a specific action, use
+`multiple_choice` for any applicable roles (`single_choice` only if one is
+required). If a cited role table defines the complete candidate list, copy
+its exact role column heading into `role_column` and leave `suggested_answers`
+empty. The application reads the labels from that table. If an explicit
+rule rules out particular roles for that action, supply the remaining exact
+candidate labels in `suggested_answers`. Leave the recommendation empty.
+Listing a role does not grant permission. Use free text if the roster is
+partial or disputed. Keep `role_column` empty for questions about a role's visible
+records, fields, scope conditions, or other open policy.
+
+For other choices, offer two to four neutral options only for evidenced alternatives.
 Use `single_choice` for exclusive answers, `multiple_choice` for compatible
 ones. For open decisions use `free_text` and set `suggested_answers` to `[]`.
 Never preselect or add catch-all choices. Explain any evidence-backed

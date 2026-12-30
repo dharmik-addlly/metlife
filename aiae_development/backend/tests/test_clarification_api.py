@@ -3,6 +3,7 @@ import hashlib
 import re
 import unittest
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from io import BytesIO
 from unittest.mock import patch
@@ -38,10 +39,12 @@ from core.v1.services.context.clarification_service import (
     ClarificationService,
     _SubmittedReply,
 )
+from core.v1.services.context.large_source_evidence import LargeSourceEvidence
 from core.v1.services.context.source_context_builder import (
     SourceContext,
     SourceContextBuilder,
 )
+from core.v1.services.context.source_inventory import PreparedSource
 from core.v1.services.foundation import FoundationSeedService
 from core.v1.services.source.artifact_service import ArtifactService
 from core.v1.services.source.source_category_seed_service import (
@@ -899,6 +902,65 @@ class ClarificationServiceTests(
         )
         self.assertEqual(provider.requests[0].messages[0].role, "user")
 
+    async def test_action_choices_use_only_the_cited_role_catalogue(self) -> None:
+        source, _ = await self._add_source(
+            b"Table 8\nRole\tAllowed actions\nIntake\tStart\nCase lead\tReview\n"
+            b"Supervisor\tAssign\n\nHold until manual release."
+        )
+        await self._add_source(b"Role\tActions\nUnrelated\tRead\nEditor\tEdit")
+        question = self._question(
+            "Release authority",
+            "Which roles may release an approved message?",
+            QuestionAnswerMode.MULTIPLE_CHOICE,
+        ).model_copy(
+            update={
+                "source_references": [
+                    f"@{str(source.id)[:8]} :: Hold until manual release."
+                ],
+                "role_column": "Role",
+                "recommended_answer": "Intake",
+            }
+        )
+        masking = self._question(
+            "Visibility",
+            "Which fields must be masked for Intake?",
+            QuestionAnswerMode.FREE_TEXT,
+        )
+        provider = InspectingProvider(self.session, self._result(question, masking))
+        response = await self._generate(provider)
+        self.assertEqual(len(provider.requests), 1)
+        role, fields = response.questions
+        self.assertEqual(role.answer_mode, QuestionAnswerMode.MULTIPLE_CHOICE)
+        self.assertEqual(role.suggested_answers, ["Intake", "Case lead", "Supervisor"])
+        self.assertIsNone(role.recommended_answer)
+        self.assertEqual(fields.answer_mode, QuestionAnswerMode.FREE_TEXT)
+        self.assertEqual(fields.suggested_answers, [])
+
+    async def test_summarized_role_table_keeps_authority_question_open(self):
+        source, _ = await self._add_source(b"Role\tRights\nA\tRead\nB\tEdit\nC\tRun")
+        question = self._question(
+            "Assignment", "Who may assign?", QuestionAnswerMode.MULTIPLE_CHOICE
+        ).model_copy(
+            update={"source_references": [str(source.id)], "role_column": "Role"}
+        )
+
+        async def prepare(context, *args, **kwargs):
+            digest = PreparedSource(
+                artifact_id=source.id,
+                display_name="requirements.txt",
+                category="general_document",
+                media_type="text/plain",
+                content="Role\tRights\nA\tRead\nB\tEdit",
+            )
+            return replace(context, sources=(digest,))
+
+        with patch.object(LargeSourceEvidence, "prepare", side_effect=prepare):
+            result = await self._generate(
+                InspectingProvider(self.session, self._result(question))
+            )
+        self.assertEqual(result.questions[0].answer_mode, QuestionAnswerMode.FREE_TEXT)
+        self.assertEqual(result.questions[0].suggested_answers, [])
+
     async def test_citations_reference_each_supplied_document_once(self) -> None:
         source, _ = await self._add_source(b"Section 6: Rules\nTable 2: Roles")
         question = self._question(
@@ -1367,6 +1429,7 @@ class ClarificationServiceTests(
                 ClarificationAnswerItem(
                     question_id=batch.questions[1].id,
                     selected_answers=["Email", "SMS"],
+                    selection_condition="Only for assigned cases",
                 ),
                 ClarificationAnswerItem(
                     question_id=batch.questions[2].id,
@@ -1381,7 +1444,7 @@ class ClarificationServiceTests(
             [item.body for item in first.answers],
             [
                 "CRM",
-                "Email\nSMS",
+                "Email\nSMS\n\nCondition: Only for assigned cases",
                 "Track consultation bookings.",
             ],
         )

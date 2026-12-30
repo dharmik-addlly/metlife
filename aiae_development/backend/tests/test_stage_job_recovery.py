@@ -377,6 +377,8 @@ class StageJobRecoveryTests(AgentLifecycleCase):
             )
 
         window = question("booking window", "How many days ahead can staff book?")
+        window.answer_mode = QuestionAnswerMode.SINGLE_CHOICE
+        window.suggested_answers = ["30 days", "45 days"]
         approver = question("exceptions", "Who can approve booking exceptions?")
         regional = question(
             "exceptions", "Can regional supervisors approve exceptions?"
@@ -447,9 +449,6 @@ class StageJobRecoveryTests(AgentLifecycleCase):
         batch, questions = await latest_questions()
         self.provider.results[0].output.decision_reviews = [
             ClarificationDecisionOutput(
-                question_id=str(questions[window.question]), status="resolved"
-            ),
-            ClarificationDecisionOutput(
                 question_id=str(questions[approver.question]),
                 status="unknown",
                 follow_up_number=1,
@@ -459,7 +458,7 @@ class StageJobRecoveryTests(AgentLifecycleCase):
             batch,
             [
                 ClarificationAnswerItem(
-                    question_id=questions[window.question], custom_answer="45 days"
+                    question_id=questions[window.question], selected_answers=["45 days"]
                 ),
                 ClarificationAnswerItem(
                     question_id=questions[approver.question], not_sure=True
@@ -518,6 +517,7 @@ class StageJobRecoveryTests(AgentLifecycleCase):
         ]
         self.assertIn("same observable behavior", clarification[0])
         self.assertIn("privately try to write an acceptance test", clarification[0])
+        self.assertIn("The owner explicitly selected listed answers", clarification[1])
         for recheck in clarification[1:]:
             self.assertIn("including downstream requirements and tests", recheck)
             self.assertIn("Leave routine design choices to engineering", recheck)
