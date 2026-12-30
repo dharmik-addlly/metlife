@@ -484,6 +484,10 @@ class ClarificationRequestTests(unittest.TestCase):
             self.assertIn("each human action", prompt)
             self.assertIn("records and fields", prompt)
             self.assertIn("second distinct event", prompt)
+            self.assertIn("two separate question objects", prompt)
+            self.assertIn("record visibility and field masking", prompt)
+            self.assertIn("conditions borrowed from a different path", prompt)
+            self.assertIn("both the question and the reason", prompt)
             self.assertIn("object", prompt)
             self.assertIn("free_text", prompt)
         self.assertIn("standalone verb", initial.system_instruction)
@@ -1006,6 +1010,23 @@ class ClarificationServiceTests(
     ):
         run = uuid4()
         correlation = uuid4()
+        lease = AgentRun(
+            id=run,
+            system_id=self.system_id,
+            system_version_id=self.version_id,
+            conversation_id=self.conversation_id,
+            created_by_id=self.principal.user_id,
+            action="start_context",
+            request_payload={},
+            request_hash="a" * 64,
+            correlation_id=correlation,
+            status="running",
+            lease_owner="first-worker",
+            attempt_count=1,
+            lease_expires_at=datetime.now(UTC) + timedelta(minutes=2),
+        )
+        self.session.add(lease)
+        await self.session.commit()
         provider = InspectingProvider(self.session, self._result())
 
         async def reject_review():
@@ -1024,6 +1045,10 @@ class ClarificationServiceTests(
             )
         )
         await self._add_source(b"Require a decision on who may approve changes.")
+        lease.lease_owner = "replacement-worker"
+        lease.attempt_count = 2
+        lease.lease_expires_at = datetime.now(UTC) + timedelta(minutes=2)
+        await self.session.commit()
         with current_claim.set((run, "replacement-worker", 2)):
             await self._generate(provider, correlation_id=correlation)
         first, review, updated, rechecked = provider.requests

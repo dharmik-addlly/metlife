@@ -7,6 +7,7 @@ receives a separate requirements review, scoped to a verified control edit when 
 import hashlib
 import json
 import re
+from collections import Counter
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
 from functools import partial
@@ -26,6 +27,7 @@ from core.v1.services.agents.runtime.contracts import (
     AIRequest,
     AIResult,
     AISource,
+    _schema_contract,
     request_digest,
 )
 from core.v1.services.agents.runtime.decision_evidence import answered_question_keys
@@ -37,10 +39,12 @@ from core.v1.services.agents.runtime.quality_review import (
 from core.v1.services.data_design.complexity import simple_design
 from core.v1.services.data_design.evidence import (
     FLOW_SCENARIO_SECTIONS,
-    compact_review_mapping,
     design_prompt_sources,
     scope_flow_baseline,
 )
+from core.v1.services.data_design.flow_scope import approved_paths, scoped_path_baseline
+from core.v1.services.data_design.mapping_repair import mapping_scope
+from core.v1.services.data_design.prompt_scope import scope_context
 from core.v1.services.delivery_stages.architecture_profile import (
     workspace_architecture_policy,
 )
@@ -54,7 +58,7 @@ from core.v1.services.delivery_stages.schemas import (
     ArchitectureView,
     ArchitectureViewPatch,
 )
-from core.v1.services.requirements.baseline_contract import compact_scenario_rows
+from core.v1.services.requirements.baseline_contract import pack_review_scenarios
 from core.v1.storage.artifact_storage import ArtifactStorage
 from core.v1.storage.json_cache import read_json, save_json
 from utils.v1.errors import ProviderUnavailableError
@@ -98,8 +102,7 @@ def architecture_sources_for_prompt(
 ) -> tuple[AISource, ...]:
     """Keep stable inputs first for prefix caching."""
     packed = (
-        compact_scenario_rows(compact_review_mapping(s), keep_headings=True)
-        for s in design_prompt_sources(sources, messages)
+        pack_review_scenarios(s) for s in design_prompt_sources(sources, messages)
     )
     # The same prefix survives a change in the supplemental documents required
     # by a repair. Only the suffix varies from one request to the next.
@@ -729,6 +732,19 @@ async def check_permissions(
     usage: list[AIResult],
 ) -> ArtifactQualityReview | None:
     """Check the authority behind controls against original decisions."""
+    # Only scheduled alongside the full cross-view review. Keep original control
+    # positions, decisions, scope, assumptions and open questions. Rechecking
+    # links and provisioning here would also invalidate an unchanged permission
+    # verdict whenever a citation or diagram connection is corrected.
+    controls = draft.model_copy(
+        update={
+            "views": [
+                view.model_copy(update={"nodes": [], "edges": []})
+                for view in draft.views
+            ],
+            "technology_stack": [],
+        }
+    )
     subjects = {
         f"ARCH-{view.kind.upper()}-CONTROL-{index + 1:03d}": (
             f"/views/{position}/controls/{index}",
@@ -749,14 +765,14 @@ async def check_permissions(
                 "prior_architecture_design",
             }
         ),
-        prompt_version=request.prompt_version + "-permissions",
+        prompt_version=request.prompt_version + "-permissions-v2",
     )
     try:
         usage.append(
             await review_artifact(
                 provider,
                 scoped,
-                draft,
+                controls,
                 coverage_subjects=subjects,
                 review_instruction=load_agent_prompt(
                     AgentPromptName.SHARED_EVIDENCE_CONTRACT
@@ -777,6 +793,183 @@ async def check_permissions(
     except QualityReviewError as exc:
         return exc.review
     return None
+
+
+def _claim_mapping(source: AISource, quotes: set[str]) -> AISource:
+    """Retain the full feasibility assessment for claims citing only its rows."""
+    if not quotes or not isinstance(source.content, str):
+        return source
+    try:
+        packed = json.loads(source.content)
+        design = packed["evidence"]
+        table = design["feature_feasibility"]
+        if (
+            set(packed) - {"format", "evidence", "citation_key"}
+            or set(design)
+            != {
+                "target_entities",
+                "design_rationale",
+                "mappings",
+                "unmapped_fields",
+                "feature_feasibility",
+                "unresolved_questions",
+            }
+            or set(table) != {"columns", "rows"}
+            or "requirement_id" not in table["columns"]
+            or len(set(table["columns"])) != len(table["columns"])
+            or any(
+                not isinstance(row, list) or len(row) != len(table["columns"])
+                for row in table["rows"]
+            )
+        ):
+            return source
+        rows = json.dumps(table["rows"], ensure_ascii=False, separators=(",", ":"))
+        if not all(quote in rows for quote in quotes):
+            return source
+        del design["target_entities"], design["mappings"]
+        packed.pop("citation_key", None)
+        packed["format"] = "Read each row in the order of the listed columns."
+        text = json.dumps(packed, ensure_ascii=False, separators=(",", ":"))
+    except KeyError, TypeError, ValueError, RecursionError:
+        return source
+    return replace(source, content=text, cacheable=False)
+
+
+def _dependency_cases(
+    request: AIRequest,
+    draft: ArchitectureDesign,
+    baseline: AISource,
+    required: set[str],
+    direct: set[str],
+) -> AISource:
+    """Keep dependent rules and remove only unreferenced, graph-covered examples."""
+    flows = [s for s in request.sources if s.category == "data_flow_design"]
+    if len(flows) != 1 or direct == required or not isinstance(baseline.content, str):
+        return baseline
+    pattern = r"\bREQ-\d+-SC-\d+\b"
+    counts = Counter(re.findall(pattern, baseline.content))
+    linked = set(re.findall(pattern, draft.model_dump_json()))
+    for message in request.messages:
+        linked.update(re.findall(pattern, message.text))
+    try:
+        paths = approved_paths(flows[0], require_outcomes=True)
+        cases = set(FLOW_SCENARIO_SECTIONS.findall(baseline.content))
+        if not (paths | linked) <= cases:
+            return baseline
+        removable = {
+            key
+            for key in paths - linked
+            if counts[key] == 1 and key.partition("-SC-")[0] not in direct
+        }
+        return (
+            scoped_path_baseline(baseline, required, removable)
+            if removable
+            else baseline
+        )
+    except KeyError, TypeError, IndexError, ValueError, RecursionError, AttributeError:
+        return baseline
+
+
+def _claim_sources(
+    request: AIRequest,
+    draft: ArchitectureDesign,
+    visible: list[ArchitectureNode | ArchitectureEdge],
+    *,
+    global_check: bool,
+) -> tuple[AISource, ...]:
+    """Scope cited claims only when a whole-design review sees all inputs."""
+    cited = {
+        ref if isinstance(ref, str) else ref.reference_id
+        for item in visible
+        for ref in item.evidence
+    }
+    sources = tuple(
+        s if s.category in _CORE else replace(s, cacheable=False)
+        for s in request.sources
+        if s.category in _CORE or str(s.artifact_id) in cited
+    )
+    if not global_check:
+        return sources
+    if not visible or not all(item.evidence for item in visible):
+        return request.sources
+    required = {row.requirement_id for row in draft.coverage}
+    known = {str(s.artifact_id): s for s in sources}
+    if len(known) != len(sources) or not cited <= required | known.keys():
+        return request.sources
+    quotes: dict[str, set[str]] = {}
+    for item in visible:
+        for ref in item.evidence:
+            key = ref if isinstance(ref, str) else ref.reference_id
+            if key in known:
+                text = known[key].content
+                if (
+                    isinstance(ref, str)
+                    or not ref.quote
+                    or not isinstance(text, str)
+                    or ref.quote not in text
+                ):
+                    return request.sources
+                quotes.setdefault(key, set()).add(ref.quote)
+    baselines = [s for s in sources if s.category == "requirement_baseline"]
+    if len(baselines) != 1 or not isinstance(baselines[0].content, str):
+        return sources
+    baseline = baselines[0]
+    if str(baseline.artifact_id) in cited or "decision_required" in baseline.content:
+        return sources
+    headings = re.findall(r"(?m)^## (REQ-\d+)\b", baseline.content)
+    if sorted(headings) != sorted(required):
+        return sources
+    owners = cited & required
+    if not owners:
+        return sources
+    # Include coverage for each assigned component and its connection endpoints.
+    nodes = {n.node_id for n in visible if isinstance(n, ArchitectureNode)}
+    for edge in visible:
+        if isinstance(edge, ArchitectureEdge):
+            nodes.update((edge.source, edge.target))
+    owners.update(
+        row.requirement_id for row in draft.coverage if nodes.intersection(row.node_ids)
+    )
+    message_refs = {
+        key
+        for message in request.messages
+        for key in re.findall(r"\bREQ-\d+(?:-SC-\d+)?\b", message.text)
+    }
+    owners.update(message_refs & required)
+    for section in re.split(r"(?m)(?=^## )", baseline.content):
+        match = re.match(r"## (REQ-\d+)\b", section)
+        if not match:
+            continue
+        # Cross-cutting obligations and open decisions belong to every reviewer.
+        if not re.search(r"(?m)^- \*\*Type:\*\* (functional|business)$", section):
+            owners.add(match[1])
+    if not owners <= required:
+        return sources
+    compact = _dependency_cases(request, draft, baseline, required, owners)
+    owners.update(key.partition("-SC-")[0] for key in message_refs)
+    if not owners <= required:
+        return sources
+    selected = tuple(compact if s is baseline else s for s in sources)
+    _, scoped = mapping_scope(selected, owners, required, propagate=False)
+    owners.update(
+        key
+        for s in scoped
+        if s.category == "requirement_baseline"
+        for key in _REQUIREMENT.findall(str(s.content))
+    )
+    anchors = {
+        quote
+        for source in sources
+        if source.category == "context_package"
+        for quote in quotes.get(str(source.artifact_id), ())
+    }
+    scoped = scope_context(scoped, owners=owners, references=anchors, cited_only=True)
+    return tuple(
+        _claim_mapping(s, quotes.get(str(s.artifact_id), set()))
+        if s.category == "data_mapping_feasibility"
+        else s
+        for s in scoped
+    )
 
 
 async def review_architecture_claims(
@@ -803,13 +996,13 @@ async def review_architecture_claims(
     scope = request_digest(
         request,
         provider,
-        contract="architecture-claims-v3",
+        contract="architecture-claims-v4",
         global_check=cross_review is not None,
         local_thinking=gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
         focus=focus,
         instruction=instruction,
         workspace_policy=policy,
-        schema=ArtifactQualityReview.model_json_schema(),
+        schema=_schema_contract(ArtifactQualityReview),
         reviewer=gemini_config.GEMINI_REVIEW_MODEL,
         thinking=gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
     )
@@ -844,15 +1037,8 @@ async def review_architecture_claims(
             for i, item in enumerate(getattr(view, name))
             if rows is None or i in rows[name]
         ]
-        cited = {
-            ref if isinstance(ref, str) else ref.reference_id
-            for item in visible
-            for ref in item.evidence
-        }
-        sources = tuple(
-            s if s.category in _CORE else replace(s, cacheable=False)
-            for s in request.sources
-            if s.category in _CORE or str(s.artifact_id) in cited
+        sources = _claim_sources(
+            request, draft, visible, global_check=cross_review is not None
         )
         local = replace(
             request, sources=sources, prompt_version=request.prompt_version + "-claims"
@@ -917,5 +1103,12 @@ async def review_architecture_claims(
             partial(check_permissions, provider, request, draft, storage, usage)
         )
     if cross_review is not None:
-        checks.append(partial(check_connections, cross_review))
-    QualityReviewError.raise_for_failures(await run_independent(checks))
+        # The cross-view check reads the entire architecture. Give it a slot
+        # immediately, then keep the canonical diagnostic order for repairs.
+        shared, *outcomes = await run_independent(
+            [partial(check_connections, cross_review), *checks]
+        )
+        outcomes.append(shared)
+    else:
+        outcomes = await run_independent(checks)
+    QualityReviewError.raise_for_failures(outcomes)

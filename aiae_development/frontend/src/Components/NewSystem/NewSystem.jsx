@@ -8,6 +8,7 @@ import {
 import ReviewPolicy from "../System/ReviewPolicy";
 import { reviewStages } from "../System/reviewPolicyStages";
 import ProjectDetails from "./ProjectDetails";
+import ProjectPreparation from "./ProjectPreparation";
 import { DefaultReviewer, ReviewerModeChoices, SetupChoice } from "./ProjectApprovalOptions";
 import Repository from "./Repository";
 import {
@@ -65,6 +66,11 @@ function slugifySystemKey(value) {
 }
 
 export default function NewSystem() {
+  const [prepared, setPrepared] = useState(false);
+  return prepared ? <ProjectSetup /> : <ProjectPreparation onContinue={() => setPrepared(true)} />;
+}
+
+function ProjectSetup() {
   const navigate = useNavigate();
   const { regionCode } = useWorkspaceInfo();
   const [createSystem] = useCreateSystemMutation();
@@ -75,7 +81,7 @@ export default function NewSystem() {
   const [step, setStep] = useState(0);
   const sectionTitle = useRef(null);
   useEffect(() => {
-    if (step > 0) sectionTitle.current?.focus({ preventScroll: true });
+    sectionTitle.current?.focus({ preventScroll: true });
   }, [step]);
 
   const [name, setName] = useState("");

@@ -23,7 +23,11 @@ from core.v1.services.agents.runtime.quality_review import (
 )
 from core.v1.services.agents.runtime.quality_review_models import ArtifactQualityReview
 from core.v1.services.data_design.evidence import compact_flow_sources
-from core.v1.services.data_design.mapping_repair import mapping_scope, slice_fields
+from core.v1.services.data_design.mapping_repair import (
+    mapping_group_sources,
+    mapping_scope,
+    slice_fields,
+)
 from core.v1.services.data_design.schemas import (
     DataSourceCatalog,
     MappingFeasibilityDesign,
@@ -52,6 +56,44 @@ def review_groups(
     if remaining:
         groups.append(remaining)
     return groups
+
+
+def can_review_groups(
+    request: AIRequest,
+    catalog: DataSourceCatalog,
+    output: MappingFeasibilityDesign,
+    required: set[str],
+) -> bool:
+    """Mixed inputs need complete binding ownership before a local verdict is safe."""
+    if all(s.origin == "application_created" for s in catalog.sources):
+        return True
+    if (
+        catalog.unresolved_questions
+        or output.unresolved_questions
+        or output.unmapped_fields
+        or any(not s.fields for s in catalog.sources)
+        or any(not row.requirement_ids for row in output.mappings)
+    ):
+        return False
+    fields = {(s.source_id, f.name) for s in catalog.sources for f in s.fields}
+    bindings = {(m.source_id, m.source_field) for m in output.mappings}
+    owners = {key for row in output.mappings for key in row.requirement_ids}
+    if (
+        fields != bindings
+        or owners != required
+        or any(not row.mapping_ids for row in output.feature_feasibility)
+    ):
+        return False
+    # Replaying the same stories in every local review adds requests and input
+    # without reducing the critical path. Keep a single complete review instead.
+    for group in review_groups(output, required):
+        _, sources = mapping_scope(request.sources, group, required, propagate=False)
+        if sources is request.sources:
+            return False
+        baseline = next(s for s in sources if s.category == "requirement_baseline")
+        if any(key in baseline.content for key in required - group):
+            return False
+    return True
 
 
 def scoped_request(
@@ -145,9 +187,6 @@ async def review_mapping(
                 ),
             )
         else:
-            _, sources = mapping_scope(
-                request.sources, owners, required, propagate=False
-            )
             rows = {
                 "mappings": {
                     i
@@ -166,6 +205,13 @@ async def review_mapping(
                 for i, e in enumerate(output.target_entities)
                 if e.entity_id in targets
             }
+            fields = frozenset(
+                (output.mappings[i].source_id, output.mappings[i].source_field)
+                for i in rows["mappings"]
+            )
+            sources = mapping_group_sources(
+                request.sources, owners, required, slice_fields(catalog, fields)
+            )
             # The shared consistency check accounts for the revised review
             # round. Each changed group gets one initial assessment. Repeated
             # request digests and citation retries still consume retry budget.
@@ -197,7 +243,12 @@ async def review_mapping(
         except QualityReviewError as error:
             return error
 
-    results = await run_independent(partial(check, group) for group in [*groups, None])
+    # The shared check reads the full design. Let it overlap the first
+    # owner checks and preserve the original merge order for diagnostics.
+    shared, *results = await run_independent(
+        partial(check, group) for group in [None, *groups]
+    )
+    results.append(shared)
     reviews = [
         r.review if isinstance(r, QualityReviewError) else r.output for r in results
     ]

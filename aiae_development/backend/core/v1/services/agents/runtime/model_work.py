@@ -25,10 +25,12 @@ class PendingPreparations:
     """Keep admitted work inside the owning worker's provider and journal lifetime."""
 
     def __init__(self) -> None:
+        """Track active preparations and their deferred progress events."""
         self.tasks: dict[str, asyncio.Task] = {}
         self.events: list[dict] = []
 
     async def drain(self, *, completed: bool) -> None:
+        """Bound the final wait and cancel any remaining speculative work."""
         if not self.tasks:
             return
         tasks = list(self.tasks.values())
@@ -84,31 +86,47 @@ class ModelWork:
         request: AIRequest,
         send: Callable[[AIRequest], Awaitable[AIResult]],
     ) -> AIResult:
-        """Recover one interrupted member of a batch without restarting its peers."""
+        """Retry one transient failure outside the model and worker slots."""
         try:
             result = await send(request)
         except ProviderUnavailableError as exc:
-            if request.recovery:
+            if (
+                request.timeout_seconds is not None
+                or exc.retry_stopped
+                or exc.retry_after_seconds > 5
+            ):
                 raise
             peer_finished = self._completed.get(scope, 0) > completed
-            if exc.error_code == "provider_timeout":
-                # Only recover the straggler when a peer succeeded. Keep
-                # explicit per-request deadlines and avoid retrying outages.
-                if request.timeout_seconds is not None or not peer_finished:
-                    raise
-            elif exc.error_code != "provider_unavailable" or not (
-                peer_finished
-                or any(
-                    key[0] == scope
-                    and op.task is not asyncio.current_task()
-                    and not op.task.done()
-                    for key, op in self._calls.items()
-                )
+            # A repaired batch can lose one response before any frames arrive.
+            # Retry just that member while its completed peers remain available.
+            # A semantic retry, a stalled stream or an isolated request must
+            # still return to its caller. Admission checks the shared budget.
+            if request.recovery and not (
+                request.recovery_task and exc.first_frame_timeout and peer_finished
             ):
+                raise
+            # Without a transport diagnosis, require evidence of a healthy peer.
+            peer_available = peer_finished or any(
+                key[0] == scope
+                and op.task is not asyncio.current_task()
+                and not op.task.done()
+                for key, op in self._calls.items()
+            )
+            if not (
+                exc.retry_locally
+                or (exc.error_code == "provider_timeout" and peer_finished)
+                or (exc.error_code == "provider_unavailable" and peer_available)
+            ):
+                raise
+            if request.split_on_first_frame_timeout and exc.first_frame_timeout:
+                # The caller can split this review without losing a verdict.
+                # Keep the same retry eligibility and backoff as transport retry.
+                await asyncio.sleep(max(exc.retry_after_seconds, uniform(1, 2)))
+                exc.retry_locally = True
                 raise
             # Release workflow and worker slots during backoff. Re-enter
             # normal admission and metering, including the recovery limit.
-            await asyncio.sleep(uniform(1, 2))
+            await asyncio.sleep(max(exc.retry_after_seconds, uniform(1, 2)))
             result = await send(replace(request, recovery=True))
         self._completed[scope] = self._completed.get(scope, 0) + 1
         return result
@@ -118,9 +136,17 @@ class ModelWork:
         node: str,
         request: AIRequest,
         send: Callable[[AIRequest], Awaitable[AIResult]],
+        *,
+        share: bool = True,
     ) -> AIResult:
         """Isolate readers and allow cancellation without abandoning other callers."""
         scope = (node, request.recovery_task)
+        if not share:
+            # A chat stream belongs to its single subscriber. A visible answer
+            # permanently stops recovery, even if the terminal frame is lost.
+            return await self._invoke(
+                scope, self._completed.get(scope, 0), request, send
+            )
         key = (scope, request.work_key())
         pending = self._calls.get(key)
         if pending is None or pending.task.done():

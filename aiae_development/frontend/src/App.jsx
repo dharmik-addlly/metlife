@@ -21,8 +21,8 @@ const WorkspaceSettings = lazy(
   () => import("./Components/settings/WorkspaceSettings"),
 );
 
-function Protected({ children }) {
-  return <RequireAuth>{children}</RequireAuth>;
+function Protected({ children, workspaceAdminOnly = false }) {
+  return <RequireAuth workspaceAdminOnly={workspaceAdminOnly}>{children}</RequireAuth>;
 }
 
 function App() {
@@ -76,7 +76,7 @@ function App() {
           ) : (
             <Route path="/boards/*" element={<Navigate to="/systems" replace />} />
           )}
-          <Route path="/settings" element={<Protected><DashboardLayout fillViewport><WorkspaceSettings /></DashboardLayout></Protected>} />
+          <Route path="/settings" element={<Protected workspaceAdminOnly><DashboardLayout fillViewport><WorkspaceSettings /></DashboardLayout></Protected>} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </ToastProvider>

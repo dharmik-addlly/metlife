@@ -8,7 +8,7 @@ from dataclasses import dataclass, replace
 
 from pydantic import Field
 
-from core.v1.services.agents.runtime.contracts import AISource
+from core.v1.services.agents.runtime.contracts import AIMessage, AISource
 from core.v1.services.agents.runtime.decision_evidence import question_key
 from core.v1.services.agents.runtime.evidence_scope import repair_sources
 from core.v1.services.agents.runtime.quality_review import COVERAGE_ID
@@ -17,6 +17,7 @@ from core.v1.services.agents.runtime.quality_review_models import (
     ReviewFinding,
 )
 from core.v1.services.agents.runtime.schemas import StructuredOutput
+from core.v1.services.data_design.prompt_scope import scope_context
 from core.v1.services.data_design.rendering import (
     DataDesignValidationError,
     MappingValidationError,
@@ -29,6 +30,12 @@ from core.v1.services.data_design.schemas import (
     TargetEntity,
     TargetField,
     UnmappedSourceField,
+)
+from core.v1.services.requirements.baseline_contract import (
+    compact_scenario_rows,
+    pack_review_scenarios,
+    scenario_heading_ids,
+    scope_scenarios,
 )
 
 FieldKey = tuple[str, str]
@@ -135,6 +142,58 @@ def mapping_scope(
     return affected, tuple(
         replace(s, content=content, cacheable=False) if s is baseline else s
         for s in sources
+    )
+
+
+def mapping_group_sources(
+    sources: tuple[AISource, ...],
+    owners: set[str],
+    required: set[str],
+    catalog: DataSourceCatalog,
+    *,
+    original: AISource | None = None,
+) -> tuple[AISource, ...]:
+    """Keep prerequisite stories and source-specific authority in a local request."""
+    affected, scoped = mapping_scope(sources, owners, required, propagate=False)
+    if affected == required or catalog.unresolved_questions:
+        return scoped
+    baseline = next(s for s in scoped if s.category == "requirement_baseline")
+    # A prerequisite can carry a shared constraint even when no binding in
+    # the batch cites it directly. Use the actual retained story headings.
+    retained = set(re.findall(r"(?m)^## (REQ-\d+)\b", baseline.content))
+    if original is not None and owners < retained:
+        _, (raw,) = mapping_scope((original,), owners, required, propagate=False)
+        local = _binding_baseline(baseline, raw, owners)
+        scoped = tuple(local if s is baseline else s for s in scoped)
+    references = {
+        source.creation_authority
+        for source in catalog.sources
+        if source.creation_authority
+    }
+    return scope_context(scoped, owners=retained, references=references)
+
+
+def _binding_baseline(baseline: AISource, raw: AISource, owners: set[str]) -> AISource:
+    """Keep all outcomes and rules. Abbreviate only unrelated prerequisite setup."""
+    if (
+        raw.artifact_id != baseline.artifact_id
+        or not isinstance(raw.content, str)
+        or "decision_required" in raw.content
+        or compact_scenario_rows(raw, keep_headings=True).content
+        != compact_scenario_rows(baseline, keep_headings=True).content
+    ):
+        return baseline
+    assigned = {
+        key for owner in owners for key in scenario_heading_ids(raw.content, owner)
+    }
+    if not assigned:
+        return baseline
+    (reduced,) = scope_scenarios((raw,), owners, assigned=assigned)
+    packed = pack_review_scenarios(reduced)
+    if len(packed.content) >= len(baseline.content):
+        return baseline
+    return replace(
+        baseline, content=packed.content, cacheable=False, evidence_index=None
     )
 
 
@@ -261,6 +320,45 @@ class MappingRepair:
     def patch_sources(self, sources: tuple[AISource, ...]) -> tuple[AISource, ...]:
         """Trim supplemental originals only on explicit, valid reviewer selections."""
         return repair_sources(sources, self.supplemental_ids)
+
+    def target_sources(
+        self,
+        sources: tuple[AISource, ...],
+        required: set[str],
+        messages: tuple[AIMessage, ...],
+    ) -> tuple[AISource, ...]:
+        """Select stories for a target definition edit only, never for review."""
+        if (
+            self.whole_assessment
+            or self.recheck_shared
+            or not self.verified_ids
+            or not self.feasibility_ids
+            or self.draft.unmapped_fields
+        ):
+            return sources
+        targets = {key for key, _ in self.target_fields}
+        owners = (required - self.verified_ids) | self.feasibility_ids
+        # A missing field may have consumers named only in the review feedback.
+        for message in messages:
+            owners.update(re.findall(r"\bREQ-\d+\b", message.text))
+        bindings = set()
+        for row in self.draft.mappings:
+            if (
+                row.target_entity_id in targets
+                or (row.source_id, row.source_field) in self.fields
+            ):
+                if not row.requirement_ids:
+                    return sources
+                bindings.add(row.mapping_id)
+                owners.update(row.requirement_ids)
+        owners.update(
+            row.requirement_id
+            for row in self.draft.feature_feasibility
+            if bindings.intersection(row.mapping_ids)
+        )
+        # Keep every prerequisite, the full catalog and explicit decisions.
+        # The assessment independently follows changes to downstream consumers.
+        return mapping_scope(sources, owners, required, propagate=False)[1]
 
     @classmethod
     def from_validation(

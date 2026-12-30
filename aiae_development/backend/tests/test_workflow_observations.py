@@ -10,22 +10,29 @@ from unittest.mock import AsyncMock, Mock, patch
 from uuid import uuid4
 
 from core.v1.services.agents.runtime.concurrency import gather_ordered, run_independent
-from core.v1.services.agents.runtime.contracts import AIRequest
+from core.v1.services.agents.runtime.contracts import AIRequest, AISource
 from core.v1.services.agents.runtime.model_work import (
     PendingPreparations,
     defer_preparation,
     pending_preparations,
     preparation_scope,
 )
-from core.v1.services.agents.runtime.quality_review_models import ReviewCoveragePatch
+from core.v1.services.agents.runtime.preparation import ModelSlots
+from core.v1.services.agents.runtime.quality_review_models import (
+    IndexedReview,
+    ReviewCoveragePatch,
+)
 from core.v1.services.agents.runtime.structured_response import StructuredResponseError
+from core.v1.services.agents.runtime.transitions import Step, current_step
 from core.v1.services.delivery_stages.schemas import ArchitectureDesign
 from core.v1.services.telemetry.observations import (
     ObservedProvider,
     WorkflowObservations,
     canonical_stage,
+    record_preparation_reuse,
     workflow_slots,
 )
+from model.database.v1 import Execution
 from tests.agent_stream_results import _agent_result
 from tests.delivery_stage_results import architecture
 from utils.v1.errors import ProviderUnavailableError
@@ -128,6 +135,118 @@ class OrderedCallTests(unittest.IsolatedAsyncioTestCase):
 
 
 class ObservationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_fallback_cost_and_planning_preparation_attribution(self):
+        source = AISource(
+            uuid4(),
+            "flow",
+            "data_flow_design",
+            "application/json",
+            "private π",
+            scope_fallback="flow_scope",
+        )
+        request = AIRequest(
+            "Review", (), (source,), ArchitectureDesign, "test", "v1", "low"
+        )
+        client = AsyncMock()
+        client.generate.return_value = _agent_result(architecture(), "ok")
+        journal = WorkflowObservations()
+        with (
+            current_step.set(Step(None, "data_sources_agent", lambda _: None, None)),
+            preparation_scope.set("prepare_planning_outcomes"),
+        ):
+            await ObservedProvider(client, journal).generate(request)
+        row = journal.rows[-1]
+        self.assertEqual(row["execution_stage"], "data_design")
+        self.assertEqual(row["consuming_stage"], "planning")
+        self.assertEqual(
+            row["evidence_fallbacks"],
+            [{"reason": "flow_scope", "bytes": len(source.content.encode())}],
+        )
+        self.assertNotIn(source.content, json.dumps(row))
+
+    def test_large_story_does_not_inherit_shorter_peer_opening_limit(self):
+        journal = WorkflowObservations()
+        request = AIRequest("Draft", (), (), ArchitectureDesign, "test", "v1", "low")
+        row = dict(
+            kind="model_request",
+            stage="requirements",
+            step="RequirementOutput",
+            model="test",
+            status="completed",
+            thinking_level="low",
+            source_bytes=20784,
+            message_bytes=12723,
+            instruction_bytes=6000,
+        )
+        for i in range(5):
+            journal._record_timing(
+                dict(
+                    row,
+                    id=str(i),
+                    source_bytes=12000,
+                    latency_ms=20000,
+                    first_frame_ms=10000,
+                )
+            )
+        journal.deadline(request, row)
+        self.assertNotIn("expected_first_frame_ms", row)
+        for i in range(5):
+            journal._record_timing(
+                dict(row, id=f"large-{i}", latency_ms=50000, first_frame_ms=32000)
+            )
+        journal.deadline(request, row)
+        self.assertEqual(row["expected_first_frame_ms"], 40000)
+
+    async def test_repeated_defect_stops_only_identical_recovery_on_resume(self):
+        request = AIRequest("check", (), (), IndexedReview, "test", "v1", "low")
+        review = IndexedReview(
+            gaps=[
+                dict(
+                    status="missing",
+                    issue="Missing owner",
+                    location="/requirements/0",
+                    evidence="CHECK_1",
+                    correction="Assign an owner",
+                    severity="material",
+                    confidence="high",
+                )
+            ],
+            matches=[dict(evidence="CHECK_2", ref="P0")],
+            decision_checks=[],
+        )
+        source = AsyncMock()
+        source.generate.return_value = _agent_result(review, "review")
+        journal = WorkflowObservations()
+        provider = ObservedProvider(source, journal)
+        await provider.generate(request)
+        review.gaps[0].issue = "Owner is absent"
+        review.gaps[0].correction = "Identify the responsible role"
+        await provider.generate(replace(request, recovery=True))
+        self.assertEqual(journal.rows[-1]["review_items"], 2)
+        self.assertEqual(journal.rows[-1]["covered_items"], 1)
+        self.assertNotIn("Missing owner", json.dumps(journal.rows))
+        self.assertNotIn("Owner is absent", json.dumps(journal.rows))
+        resumed = ObservedProvider(source, WorkflowObservations(journal.rows))
+        with self.assertRaisesRegex(ProviderUnavailableError, "identical defects"):
+            await resumed.generate(replace(request, recovery=True))
+        self.assertEqual(source.generate.await_count, 2)
+        await resumed.generate(
+            replace(request, system_instruction="Changed candidate", recovery=True)
+        )
+        self.assertEqual(source.generate.await_count, 3)
+
+    def test_reuse_is_recorded_without_a_provider_call_or_token_charge(self):
+        events = []
+        journal = WorkflowObservations()
+        with current_step.set(Step(None, "requirements_agent", events.append, None)):
+            record_preparation_reuse("requirements")
+        journal.progress(events[0])
+        journal.progress(events[0])
+        self.assertEqual(len(journal.rows), 1)
+        self.assertEqual(journal.rows[0]["kind"], "reuse")
+        self.assertEqual(journal.tokens, 0)
+        self.assertEqual(canonical_stage("prepare_context"), "context")
+
     async def test_worker_drains_only_admitted_calls_and_records_their_usage(self):
         started, release = asyncio.Event(), asyncio.Event()
         pending = PendingPreparations()
@@ -152,12 +271,19 @@ class ObservationTests(unittest.IsolatedAsyncioTestCase):
             await asyncio.wait_for(started.wait(), 2)
             self.assertTrue(defer_preparation(task))
             release.set()
-            await pending.drain(completed=True)
+            await journal.drain(pending, completed=True)
+        self.assertEqual(
+            [r["kind"] for r in journal.rows], ["model_request", "preparation_drain"]
+        )
+        self.assertEqual(journal.rows[1]["active_at_start"], 1)
+        self.assertEqual(journal.rows[1]["mode"], "join")
+        self.assertNotIn("input_tokens", journal.rows[1])
         self.assertTrue(task.cancelled())
         self.assertEqual(source.generate.await_count, 1)
         self.assertEqual(len(pending.events), 1)
         self.assertIs(pending.events[0]["observation"], journal.rows[0])
         self.assertEqual(journal.rows[0]["status"], "completed")
+        self.assertTrue(journal.rows[0]["background"])
         self.assertGreater(journal.tokens, 0)
 
     async def test_failed_workflow_cancels_preparation_and_waits_for_cleanup(self):
@@ -177,7 +303,12 @@ class ObservationTests(unittest.IsolatedAsyncioTestCase):
             task = asyncio.create_task(prepare(), name="prepare_planning_tasks")
             await started.wait()
             self.assertTrue(defer_preparation(task))
-            await pending.drain(completed=False)
+            journal = WorkflowObservations()
+            await journal.drain(pending, completed=False)
+            await journal.drain(pending, completed=False)
+        self.assertEqual(len(journal.rows), 1)
+        self.assertEqual(journal.rows[0]["mode"], "cancel")
+        self.assertEqual(journal.tokens, 0)
         self.assertTrue(cleaned.is_set())
 
     async def test_file_lookups_do_not_shorten_diagnosis_after_timeout(self):
@@ -389,6 +520,12 @@ class ObservationTests(unittest.IsolatedAsyncioTestCase):
         for i in range(19):
             journal._record_timing(dict(row, id=str(i), latency_ms=44000))
         self.assertEqual(journal.deadline(request, row), 77)
+        self.assertNotIn("median_fits_stage", row)
+        benchmark = dict(row, stage_remaining_ms=35000)
+        self.assertEqual(journal.deadline(request, benchmark), 77)
+        self.assertEqual(benchmark["matched_requests"], 19)
+        self.assertEqual(benchmark["median_request_ms"], 44000)
+        self.assertFalse(benchmark["median_fits_stage"])
         journal._record_timing(dict(row, id="slow", latency_ms=67000))
         self.assertEqual(journal.deadline(request, row), 84)
         self.assertEqual(
@@ -526,6 +663,149 @@ class ObservationTests(unittest.IsolatedAsyncioTestCase):
                     )
                 self.assertEqual(source.generate.await_count, 4)
 
+    async def test_repaired_review_batch_retries_only_first_frame_timeout(self):
+        request = AIRequest(
+            "slow",
+            (),
+            (),
+            IndexedReview,
+            "test",
+            "v1",
+            "medium",
+            recovery=True,
+            recovery_task="story-coverage",
+        )
+        started, release = asyncio.Event(), asyncio.Event()
+        response = _agent_result(
+            IndexedReview(matches=[], gaps=[], decision_checks=[]), "ok"
+        )
+        attempts = []
+
+        async def send(current):
+            if current.system_instruction == "slow":
+                attempts.append(current.timeout_seconds)
+                if len(attempts) == 1:
+                    started.set()
+                    await release.wait()
+                    failure = ProviderUnavailableError("provider_timeout")
+                    failure.first_frame_timeout = True
+                    raise failure
+            return response
+
+        provider = ObservedProvider(
+            SimpleNamespace(generate=send), WorkflowObservations()
+        )
+        with patch(
+            "core.v1.services.agents.runtime.model_work.uniform", return_value=0
+        ):
+            async with asyncio.timeout(2):
+                slow = asyncio.create_task(provider.generate(request))
+                await started.wait()
+                await provider.generate(replace(request, system_instruction="fast"))
+                release.set()
+                await slow
+        rows = provider.journal.rows
+        self.assertEqual(len(rows), 3)
+        self.assertEqual([row["transport_attempt"] for row in rows], [1, 1, 2])
+        self.assertEqual(rows[0]["input_hash"], rows[2]["input_hash"])
+        self.assertEqual(rows[0]["error_code"], "provider_timeout")
+        self.assertTrue(all(row["recovery"] for row in rows))
+
+    async def test_split_eligible_review_returns_first_stall_to_the_caller(self):
+        source = AsyncMock()
+        failure = ProviderUnavailableError("provider_timeout")
+        failure.first_frame_timeout = True
+        started, release = asyncio.Event(), asyncio.Event()
+
+        async def send(current):
+            if current.system_instruction == "review":
+                started.set()
+                await release.wait()
+                raise failure
+            return _agent_result(
+                IndexedReview(matches=[], gaps=[], decision_checks=[]), "ok"
+            )
+
+        source.generate.side_effect = send
+        provider = ObservedProvider(source, WorkflowObservations())
+        request = AIRequest(
+            "review",
+            (),
+            (),
+            IndexedReview,
+            "test",
+            "v1",
+            "medium",
+            split_on_first_frame_timeout=True,
+        )
+        with patch(
+            "core.v1.services.agents.runtime.model_work.uniform", return_value=0
+        ):
+            slow = asyncio.create_task(provider.generate(request))
+            await asyncio.wait_for(started.wait(), 2)
+            await provider.generate(replace(request, system_instruction="peer"))
+            release.set()
+            with self.assertRaises(ProviderUnavailableError) as stopped:
+                await slow
+        self.assertTrue(stopped.exception.retry_locally)
+        self.assertEqual(source.generate.await_count, 2)
+
+    async def test_only_isolated_first_frame_stall_keeps_healthy_model_capacity(self):
+        from config.v1.metiq_config import gemini_config
+
+        request = AIRequest(
+            "slow", (), (), ArchitectureDesign, "test", "v1", "low", recovery=True
+        )
+        for peers, model, first, stalls, expected in (
+            (3, "test", True, 1, 4),
+            (2, "test", True, 1, 2),
+            (3, "different", True, 1, 2),
+            (3, "test", False, 1, 2),
+            (3, "test", True, 2, 2),
+        ):
+            with self.subTest(peers=peers, model=model, first=first, stalls=stalls):
+                started, release = asyncio.Queue(), asyncio.Event()
+
+                async def send(current, started=started, release=release, first=first):
+                    if current.system_instruction.startswith("slow"):
+                        started.put_nowait(None)
+                        await release.wait()
+                        failure = ProviderUnavailableError("provider_timeout")
+                        failure.first_frame_timeout = first
+                        raise failure
+                    return _agent_result(architecture(), "ok")
+
+                with patch.object(gemini_config, "GEMINI_EVIDENCE_MAX_CONCURRENCY", 4):
+                    provider = ObservedProvider(
+                        SimpleNamespace(generate=send), WorkflowObservations()
+                    )
+                async with asyncio.timeout(3):
+                    tasks = [
+                        asyncio.create_task(
+                            provider.generate(
+                                replace(request, system_instruction=f"slow{i}")
+                            )
+                        )
+                        for i in range(stalls)
+                    ]
+                    for _ in tasks:
+                        await started.get()
+                    for index in range(peers):
+                        await provider.generate(
+                            replace(
+                                request, model=model, system_instruction=f"peer{index}"
+                            )
+                        )
+                    release.set()
+                    for task in tasks:
+                        with self.assertRaises(ProviderUnavailableError):
+                            await task
+                    await provider.generate(replace(request, system_instruction="next"))
+                self.assertEqual(
+                    provider.journal.rows[-1]["concurrency_limit"], expected
+                )
+                self.assertEqual(len(provider.journal.rows), peers + stalls + 1)
+
     async def test_late_timeout_respects_deadlines_recovery_and_task_boundaries(self):
         base = AIRequest("slow", (), (), ArchitectureDesign, "test", "v1", "low")
         for request in (
@@ -628,6 +908,54 @@ class ObservationTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(all(isinstance(e, ProviderUnavailableError) for e in errors))
         await provider.generate(request)
         self.assertEqual(source.generate.await_count, 2)
+
+    async def test_foreground_precedes_queued_preparation_at_both_limits(self):
+        from config.v1.metiq_config import gemini_config
+
+        async def check_priority(shared):
+            entered = asyncio.Event()
+            release = asyncio.Event()
+            order = []
+
+            async def generate(request):
+                order.append(request.system_instruction)
+                entered.set()
+                await release.wait()
+                return _agent_result(architecture(), "ok")
+
+            with patch.object(gemini_config, "GEMINI_EVIDENCE_MAX_CONCURRENCY", 1):
+                provider = ObservedProvider(
+                    SimpleNamespace(generate=generate), WorkflowObservations()
+                )
+                other = ObservedProvider(provider.provider, WorkflowObservations())
+            request = AIRequest("call", (), (), ArchitectureDesign, "test", "v1", "low")
+            async with asyncio.timeout(2):
+                with workflow_slots.set(shared):
+                    with preparation_scope.set("prepare_synthetic_data"):
+                        running = asyncio.create_task(provider.generate(request))
+                        await entered.wait()
+                        waiting = asyncio.create_task(
+                            provider.generate(
+                                replace(request, system_instruction="background")
+                            )
+                        )
+                        await asyncio.sleep(0)
+                    foreground = other if shared else provider
+                    urgent = asyncio.create_task(
+                        foreground.generate(
+                            replace(request, system_instruction="review")
+                        )
+                    )
+                    await asyncio.sleep(0)
+                    await asyncio.sleep(0)
+                    release.set()
+                    await asyncio.gather(running, waiting, urgent)
+            self.assertEqual(order, ["call", "review", "background"])
+            if shared:
+                self.assertEqual(shared.active, 0)
+
+        await check_priority(None)
+        await check_priority(ModelSlots(1))
 
     async def test_project_lanes_share_capacity_and_release_it_on_cancellation(self):
         started = asyncio.Event()
@@ -800,6 +1128,50 @@ class ObservationTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(
                 await capture["content"].read(128), b"sensitive rejected text"
             )
+
+    async def test_persist_keeps_full_prompt_versions_and_distinct_bounded_keys(self):
+        journal = WorkflowObservations()
+        now = datetime.now(UTC).isoformat()
+        base = "story-check-v1-" + "a" * 64
+        first = base + "-corrections-v1"
+        second = base + "-corrections-v2"
+        versions = [None, base, base + "a", first, second, first]
+        journal.rows = [
+            {
+                "id": str(uuid4()),
+                "stage": "requirements",
+                "step": "IndexedReview",
+                "status": "completed",
+                "latency_ms": 1,
+                "started_at": now,
+                "completed_at": now,
+                "prompt_version": version,
+            }
+            for version in versions
+        ]
+        saved = []
+        session = SimpleNamespace(
+            scalars=AsyncMock(return_value=[]), add=saved.append, commit=AsyncMock()
+        )
+        await journal.persist(session, uuid4(), uuid4(), uuid4())
+        keys = [record.prompt_version for record in saved]
+        self.assertEqual(keys[:3], versions[:3])
+        for key in keys[3:]:
+            self.assertLessEqual(len(key), Execution.prompt_version.type.length)
+        self.assertNotEqual(keys[3], keys[4])
+        self.assertEqual(keys[3], keys[5])
+        self.assertEqual(
+            [json.loads(record.result_summary)["prompt_version"] for record in saved],
+            versions,
+        )
+        session.commit.assert_awaited_once()
+
+    async def test_persist_propagates_commit_failure(self):
+        failure = RuntimeError("commit failed")
+        session = SimpleNamespace(commit=AsyncMock(side_effect=failure))
+        with self.assertRaises(RuntimeError) as raised:
+            await WorkflowObservations().persist(session, uuid4(), uuid4(), uuid4())
+        self.assertIs(raised.exception, failure)
 
     async def test_persist_checks_existing_observations_in_one_query(self):
         journal = WorkflowObservations()

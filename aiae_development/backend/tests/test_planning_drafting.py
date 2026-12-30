@@ -313,7 +313,7 @@ class PlanningDraftingTests(unittest.IsolatedAsyncioTestCase):
         storage = MemoryArtifactStorage()
         result = await draft_implementation_plan(provider, evidence, storage=storage)
         self.assertEqual(seen.count(TaskPlan), 1)
-        self.assertEqual(seen.count(TestPrerequisites), 4)
+        self.assertEqual(seen.count(TestPrerequisites), 3)
         self.assertEqual(len(tasks), 3 if change_dependencies else 2)
         self.assertEqual(graph_started.is_set(), change_dependencies)
         self.assertEqual(len(result.output.test_dependencies), 64)
@@ -321,6 +321,60 @@ class PlanningDraftingTests(unittest.IsolatedAsyncioTestCase):
         cached = await draft_implementation_plan(provider, evidence, storage=storage)
         self.assertEqual(result.output, cached.output)
         self.assertEqual(seen.count(TaskPlan), 1)
+
+    async def test_task_group_cache_reuses_unrelated_appends_but_checks_links(self):
+        plan = task_plan()
+        request = AIRequest("Plan", (), (), TaskPlan, "fixture", "v1", "medium")
+        storage = MemoryArtifactStorage()
+        provider = AsyncMock()
+        reviewed = []
+
+        async def send(req):
+            ids = re.findall(r'"(OBL-\d+)"\s*:', req.messages[-1].text)
+            reviewed.append(tuple(ids))
+            return _agent_result(self.verdict(*ids), "fixture")
+
+        provider.generate.side_effect = send
+
+        def append_group(number):
+            owner = f"REQ-{number:03}"
+            ids = []
+            for original in plan.tasks[:2]:
+                task = original.model_copy(deep=True)
+                task.task_id = f"TASK-{len(plan.tasks) + 1:03}"
+                task.requirement_ids = [owner]
+                task.source_criteria[0].requirement_id = owner
+                plan.tasks.append(task)
+                ids.append(task.task_id)
+            plan.coverage.append(
+                plan.coverage[0].model_copy(
+                    update={"requirement_id": owner, "task_ids": ids}
+                )
+            )
+
+        async def check_groups():
+            reviewed.clear()
+            subjects = {
+                f"OBL-{i + 1:03}": (
+                    f"tasks[{i}].source_criteria[0].acceptance_criteria[0]",
+                    task.requirement_ids[0],
+                )
+                for i, task in enumerate(plan.tasks)
+            }
+            jobs = group_review_jobs(provider, request, plan, subjects, [], storage)
+            results = await asyncio.gather(*(job() for job in jobs))
+            self.assertTrue(all(passed for _, passed in results))
+            return sorted(reviewed)
+
+        append_group(2)
+        self.assertEqual(len(await check_groups()), 2)
+        append_group(3)
+        self.assertEqual(await check_groups(), [("OBL-005", "OBL-006")])
+        plan.tasks[0].depends_on.append("TASK-006")
+        self.assertEqual(await check_groups(), [("OBL-001", "OBL-002")])
+        plan.coverage[1].rationale = "Updated ownership explanation."
+        self.assertEqual(await check_groups(), [("OBL-003", "OBL-004")])
+        self.assertEqual(await check_groups(), [])
 
     async def test_graph_and_group_rejections_reach_one_repair(self):
         subjects = {"OBL-001": ("tasks[0]", "REQ-001"), "TC-001": ("case", "row")}
@@ -728,6 +782,46 @@ class PlanningDraftingTests(unittest.IsolatedAsyncioTestCase):
         inputs, findings = _planning_fixtures((broken,), cases)
         self.assertEqual(inputs, (broken,))
         self.assertIn("TC-001", findings[0].content)
+
+    def test_only_exact_approved_holds_can_use_the_compact_fixture_index(self):
+        active = CaseFixture(test_id="TC-001", rows=[], execution_input="Send request.")
+        held = CaseFixture(
+            test_id="TC-002", rows=[], disposition="blocked", reason="Await access."
+        )
+        dataset = SyntheticDataset(
+            title="Fixture", tables=[], scenario_coverage=[active, held], limitations=[]
+        )
+        source = AISource(
+            uuid4(),
+            "data.json",
+            "synthetic_dataset",
+            "application/json",
+            dataset.model_dump_json(),
+        )
+        cases = {"TC-001": "Send request.", "TC-002": "Verify connected mode."}
+        holds = {"TC-002": "Await access."}
+        (index,), checks = _planning_fixtures((source,), cases, holds)
+        self.assertEqual(checks, ())
+        self.assertEqual(index.category, "planning_fixture_index")
+        self.assertEqual(
+            json.loads(index.content)["scenario_coverage"],
+            dataset.model_dump()["scenario_coverage"],
+        )
+        self.assertEqual(_planning_fixtures((source,), cases), ((source,), ()))
+        for assignments in (
+            [active],
+            [active, held, held],
+            [active, held.model_copy(update={"reason": "Different reason."})],
+            [active, held.model_copy(update={"execution_input": "Connect."})],
+        ):
+            dataset.scenario_coverage = assignments
+            raw = replace(source, content=dataset.model_dump_json())
+            self.assertEqual(_planning_fixtures((raw,), cases, holds), ((raw,), ()))
+        dataset.scenario_coverage = [held]
+        raw = replace(source, content=dataset.model_dump_json())
+        inputs, checks = _planning_fixtures((raw,), cases, holds)
+        self.assertEqual(inputs, (raw,))
+        self.assertIn("TC-001", checks[0].content)
 
     async def test_pinned_brd_and_failed_fixture_check_reach_the_existing_reviews(self):
         evidence = self.evidence(

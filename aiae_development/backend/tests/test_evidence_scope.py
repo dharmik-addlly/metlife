@@ -7,6 +7,7 @@ from uuid import uuid4
 
 from core.v1.services.agents.runtime.contracts import AIRequest, AISource
 from core.v1.services.agents.runtime.evidence_scope import draft_sources, repair_sources
+from core.v1.services.data_design.prompt_scope import scope_context
 from core.v1.services.delivery_stages.schemas import (
     ArchitectureDesign,
     SyntheticDataset,
@@ -32,6 +33,60 @@ class EvidenceScopeTests(unittest.IsolatedAsyncioTestCase):
         self.baseline = source("requirement_baseline")
         self.documents = (self.brd, self.rules, self.extra, source("data_dictionary"))
         self.sources = (self.baseline, *self.documents)
+
+    def test_design_scope_preserves_complete_sections_and_falls_back_on_unknowns(self):
+        text = """# Context Package
+
+## REQ-001 Import
+
+- **Supported:** Copy the record. [source 1]
+- **Supported:** Reject invalid rows. [source 1]
+
+## REQ-002 Export
+
+- **Supported:** Export a report. [source 1]
+
+## Shared
+
+- **Supported:** Preserve audit history. [source 1]
+
+## Access
+
+- **Supported:** Permission · Viewer · Read · Assigned records only [source 1]
+
+## Decisions
+
+- **Supported:** Confirmed retention period. [source 2]
+
+## Source register
+
+- Source: [source 1] [Brief | 00000000-0000-4000-8000-000000000001]
+- Formal answer: [source 2] [Response | 00000000-0000-4000-8000-000000000002]
+"""
+        context = source("context_package", text)
+        inputs = (context, self.baseline)
+        scoped, baseline = scope_context(inputs, owners={"REQ-001"})
+        self.assertNotIn("Export a report", scoped.content)
+        self.assertIn("Reject invalid rows", scoped.content)
+        self.assertIn("Preserve audit history", scoped.content)
+        self.assertIn("Assigned records only", scoped.content)
+        self.assertIn("Confirmed retention period", scoped.content)
+        self.assertIn("## Source register", scoped.content)
+        self.assertFalse(scoped.cacheable)
+        self.assertIs(baseline, self.baseline)
+        self.assertEqual(context.content, text)
+        self.assertIs(
+            scope_context(inputs, owners={"REQ-001"}, references={"unknown"}),
+            inputs,
+        )
+        self.assertIs(
+            scope_context(
+                inputs, owners={"REQ-001"}, references={"Shared; REQ-002 Export"}
+            ),
+            inputs,
+        )
+        pending = (replace(context, content=text.replace("Supported", "Open item", 1)),)
+        self.assertIs(scope_context(pending, owners={"REQ-001"}), pending)
 
     def test_design_preserves_uncited_documents(self):
         context = source("context_package", f"[BRD | {self.brd.artifact_id}]")

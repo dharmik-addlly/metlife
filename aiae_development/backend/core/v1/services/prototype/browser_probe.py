@@ -210,6 +210,7 @@ def viewport_issues(
     views: dict | None = None,
     *,
     signals: dict | None = None,
+    outcome: str | None = None,
 ) -> list[str]:
     """Check page overflow on the open screen without replaying its journey."""
     issues = []
@@ -364,7 +365,16 @@ def viewport_issues(
                 signals[f"{name}-{width}"] = layout["hints"]
             if width == 1440:
                 desktop_actions[name] = set(layout["activeRows"])
-            elif width == 390 and desktop_actions.get(name, set()).intersection(
+            if (
+                width == 390
+                and outcome
+                and not frame.locator(f"css={outcome}").filter(visible=True).count()
+            ):
+                issues.append(
+                    f"Phone layout hides the final checked result at 390px on {name}. "
+                    f"Keep {outcome} visible with its record."
+                )
+            if width == 390 and desktop_actions.get(name, set()).intersection(
                 layout["lostRows"]
             ):
                 issues.append(
@@ -383,8 +393,8 @@ def viewport_issues(
                 )
             if layout["offscreen"]:
                 issues.append(
-                    "Phone layout hides a row action at 390px. Keep the record "
-                    "identity, status and action in view together."
+                    f"Phone layout hides a row action at 390px on {name}. "
+                    "Keep the record identity, status and action in view together."
                 )
             overflow = layout["overflow"]
             if overflow > 1:
@@ -533,7 +543,9 @@ def verify_business_check(
                 case "count":
                     expect(locator).to_have_count(int(value), timeout=2500)
                 case "visible":
-                    expect(locator).to_be_visible(timeout=2500)
+                    # Presence can match repeated fields in a list. Actions,
+                    # value assertions and exact counts still use the full locator.
+                    expect(locator.first).to_be_visible(timeout=2500)
                 case _:
                     raise Error("Unsupported browser action.")
             if errors:
@@ -638,7 +650,15 @@ def run_browser_check(
             target.clock.install()
         frame = preview_frame(target, html)
         verify_business_check(frame, check, errors, report=report)
-        return viewport_issues(target, frame, views) + translation_issues(frame)
+        final = check["steps"][-1]
+        outcome = (
+            final["selector"]
+            if final["action"] in {"visible", "item_text", "text", "value"}
+            else None
+        )
+        return viewport_issues(
+            target, frame, views, outcome=outcome
+        ) + translation_issues(frame)
     finally:
         if timed:
             target.close()
@@ -794,14 +814,36 @@ def demo_account(frame: Frame, entry: str, actor: str) -> None:
 
 
 def route_options(
-    journeys: list, origin: str, target: str, *, shared: bool = False
+    journeys: list,
+    origin: str,
+    target: str,
+    *,
+    shared: bool = False,
+    screen_roles: dict[str, list[str]] | None = None,
 ) -> list:
     """Prefer a planned path that explicitly exercises this edge."""
     ranked = []
+    common = None
+    explicit_local = False
+    if screen_roles is not None:
+        common = {role.strip().casefold() for role in screen_roles.get(origin, [])} & {
+            role.strip().casefold() for role in screen_roles.get(target, [])
+        }
+        # A local action with an explicit journey must be exercised by one
+        # of its own actors. Never replace a denied action with a stronger role.
+        explicit_local = not shared and any(
+            (origin, target) in pairwise(screens) for _, screens in journeys
+        )
     for actor, screens in journeys:
+        if common is not None and actor.strip().casefold() not in common:
+            continue
         # A role-specific section can be reachable from several screens even
         # when the role's own journey only visits it from the dashboard.
-        if shared and target in screens and origin not in screens:
+        if (
+            (shared or (common is not None and not explicit_local))
+            and target in screens
+            and origin not in screens
+        ):
             ranked.append((1, 1, actor, [origin]))
             continue
         if origin not in screens:
@@ -812,6 +854,8 @@ def route_options(
             (i for i, pair in enumerate(pairwise(screens)) if pair == (origin, target)),
             None,
         )
+        if explicit_local and edge is None:
+            continue
         index = screens.index(origin) if edge is None else edge
         prefix = screens[: index + 1]
         # The target can precede the origin in the only authorized role's
@@ -824,6 +868,8 @@ def route_options(
             options.append((actor, prefix))
         if len(options) == 3:
             break
+    if common is not None:
+        return options
     return options or [("", [origin])]
 
 
@@ -1296,7 +1342,7 @@ def main() -> int:
                     if index in payload.get("skip_routes", []):
                         continue
                     progress(payload, "route", index)
-                    setup_reason = None
+                    setup_reason = "No planned actor has access to both screens."
                     action_reason = None
                     for actor, path in route_options(
                         journeys,
@@ -1304,6 +1350,7 @@ def main() -> int:
                         target,
                         shared=[origin, target]
                         in payload.get("shared_transitions", []),
+                        screen_roles=payload.get("screen_roles"),
                     ):
                         errors.clear()
                         try:

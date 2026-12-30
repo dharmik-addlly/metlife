@@ -1,0 +1,327 @@
+"""Parallel architecture writing keeps all original acceptance checks."""
+
+import asyncio
+import json
+from dataclasses import replace
+from unittest import IsolatedAsyncioTestCase
+from unittest.mock import AsyncMock, patch
+from uuid import uuid4
+
+from config.v1.metiq_config import gemini_config
+from core.v1.integrations.gemini.schema_compatibility import compact_schema
+from core.v1.services.agents.prompts import AgentPromptName, load_agent_prompt
+from core.v1.services.agents.runtime.contracts import AIMessage, AIRequest, AISource
+from core.v1.services.delivery_stages.architecture_draft import (
+    InfrastructureDraft,
+    ViewDraft,
+    _size,
+    assemble_views,
+    draft_architecture,
+    view_requests,
+)
+from core.v1.services.delivery_stages.schemas import ArchitectureDesign
+from core.v1.services.delivery_stages.service import architecture_review_subjects
+from core.v1.services.delivery_stages.validation import validate_architecture
+from core.v1.services.prototype.draft_cache import reviewed_draft
+from tests.agent_stream_fakes import MemoryArtifactStorage
+from tests.agent_stream_results import _agent_result
+from tests.delivery_stage_results import azure_architecture
+from utils.v1.errors import ProviderUnavailableError
+
+
+def source(category, data):
+    structured = isinstance(data, dict)
+    return AISource(
+        uuid4(),
+        category,
+        category,
+        "application/json" if structured else "text/markdown",
+        json.dumps({"evidence": data}) if structured else data,
+    )
+
+
+def request():
+    graph = {
+        "steps": {
+            "columns": ["step_id", "actor", "transitions", "requirement_ids", "rules"],
+            "rows": [["STEP-001", "Operator", [], ["REQ-001"], ["Verify scope."]]],
+        },
+        "scenario_paths": {"columns": ["scenario_id"], "rows": [["REQ-001-SC-01"]]},
+        "unresolved_questions": ["Who owns the queue?"],
+    }
+    baseline = (
+        "## REQ-001 · Review\nKeep this rule.\n"
+        "### REQ-001-SC-01 · Positive\n"
+        + ("Approved path. " * 4000)
+        + "\n### REQ-001-SC-02 · Edge\nKeep this offline condition.\n"
+        "- **Exclusions:** No exports.\n"
+    )
+    return AIRequest(
+        load_agent_prompt(AgentPromptName.ARCHITECTURE),
+        (
+            AIMessage(
+                "user",
+                "Check assigned owners.",
+                decision_records=(("A1", "Who?", "Owners."),),
+            ),
+        ),
+        (
+            source("requirement_baseline", baseline),
+            source("context_package", "Bounded application."),
+            source("data_flow_design", graph),
+            source(
+                "data_mapping_feasibility",
+                {
+                    "mappings": [],
+                    "target_entities": [],
+                    "unmapped_fields": ["Pending owner"],
+                },
+            ),
+            source(
+                "entity_relationship_design",
+                {
+                    "entities": [{"entity_id": "ENT-001", "fields": []}],
+                    "data_controls": ["Mask names."],
+                    "relationships": [{"source": "ENT-001"}],
+                },
+            ),
+        ),
+        ArchitectureDesign,
+        "fixture",
+        "test",
+        "high",
+    )
+
+
+def parts():
+    design = azure_architecture()
+    first, second = design.views
+    base = dict(
+        packages=[
+            dict(name="shared", purpose="Checks user access.", component_ids=["api"])
+        ],
+        decisions=["Use approved roles."],
+        unresolved_inputs=["Who owns the queue?"],
+    )
+    infra = InfrastructureDraft(
+        title=design.title,
+        view=first,
+        design_notes=[],
+        deployment_override=None,
+        services=[
+            dict(
+                node_id=i.component_ids[0], layer=i.layer, consumers=i.component_ids[1:]
+            )
+            for i in design.technology_stack
+        ],
+        **base,
+    )
+    flow = ViewDraft(view=second, services=[], **base)
+    flow.packages[0].component_ids = [second.nodes[0].node_id]
+    return {InfrastructureDraft: infra, ViewDraft: flow}
+
+
+class ArchitectureDraftTests(IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.enterContext(
+            patch.object(gemini_config, "GEMINI_EVIDENCE_MAX_CONCURRENCY", 2)
+        )
+        self.request = request()
+        self.parts = parts()
+        self.storage = MemoryArtifactStorage()
+        self.required = {"REQ-001"}
+
+    def test_smaller_scopes_share_approved_ids_and_keep_exceptions(self):
+        requests = view_requests(self.request, self.required)
+        self.assertEqual(len(requests), 2)
+        self.assertLess(sum(map(_size, requests)), _size(self.request))
+        for r in requests:
+            self.assertTrue(compact_schema(r.response_schema))
+            self.assertEqual(r.messages, self.request.messages)
+            self.assertEqual(
+                [s.artifact_id for s in r.sources],
+                [s.artifact_id for s in self.request.sources],
+            )
+            joined = "".join(s.content for s in r.sources)
+            for term in (
+                "Keep this rule.",
+                "Keep this offline condition.",
+                "No exports.",
+                "Who owns the queue?",
+                "Pending owner",
+                "STEP-001",
+                "ENT-001",
+                "Mask names.",
+            ):
+                self.assertIn(term, joined)
+            self.assertNotIn("Approved path.", joined)
+        self.assertIn("Verify scope.", requests[1].sources[2].content)
+        self.assertIn("relationships", requests[0].sources[4].content)
+        self.assertNotIn("relationships", requests[1].sources[4].content)
+
+    def test_ambiguous_or_costlier_splits_keep_the_original_draft(self):
+        req = self.request
+        for candidate in (
+            replace(req, recovery=True),
+            replace(req, thinking_level="low"),
+            replace(req, sources=req.sources[:-1]),
+            replace(
+                req,
+                sources=(*req.sources, source("prior_architecture_design", "Prior")),
+            ),
+            replace(
+                req, sources=(*req.sources, source("original", "evidence " * 18000))
+            ),
+            replace(
+                req,
+                sources=(
+                    source("requirement_baseline", "Missing paths"),
+                    *req.sources[1:],
+                ),
+            ),
+        ):
+            self.assertEqual(view_requests(candidate, self.required), [])
+        with patch.object(gemini_config, "GEMINI_EVIDENCE_MAX_CONCURRENCY", 1):
+            self.assertEqual(view_requests(req, self.required), [])
+
+    async def test_single_writer_keeps_original_documents_and_all_unmapped_cases(self):
+        baseline, context, flow, *rest = self.request.sources
+        graph = json.loads(flow.content)
+        paths = graph["evidence"]["scenario_paths"]
+        paths["columns"].append("result_step_ids")
+        paths["rows"][0].append(["STEP-001"])
+        flow = replace(flow, content=json.dumps(graph))
+        doc = source("source_document", "Retain the approval record.")
+        original = replace(
+            self.request,
+            sources=(baseline, context, flow, *rest, doc),
+            thinking_level="low",
+        )
+        provider = AsyncMock(return_value=_agent_result(azure_architecture(), "draft"))
+        await draft_architecture(provider, None, self.required, original)
+        sent = provider.generate.await_args.args[0]
+        self.assertEqual(sent.sources[1:], original.sources[1:])
+        self.assertNotIn("Approved path.", sent.sources[0].content)
+        self.assertIn("Keep this offline condition.", sent.sources[0].content)
+        self.assertIn("No exports.", sent.sources[0].content)
+        self.assertIn("Approved path.", original.sources[0].content)
+        linked = replace(
+            baseline,
+            content=baseline.content.replace(
+                "Keep this rule.", "Apply REQ-001-SC-01 before this rule."
+            ),
+        )
+        await draft_architecture(
+            provider,
+            None,
+            self.required,
+            replace(original, sources=(linked, *original.sources[1:])),
+        )
+        self.assertIn(
+            "Approved path.", provider.generate.await_args.args[0].sources[0].content
+        )
+        paths["rows"][0][-1] = ["UNKNOWN"]
+        invalid = replace(
+            original,
+            sources=(
+                baseline,
+                context,
+                replace(flow, content=json.dumps(graph)),
+                *rest,
+                doc,
+            ),
+        )
+        for fallback in (invalid, replace(original, recovery=True)):
+            await draft_architecture(provider, None, self.required, fallback)
+            self.assertEqual(provider.generate.await_args.args[0], fallback)
+
+    async def test_writers_overlap_and_assembled_result_gets_reviewed_once(self):
+        gate = asyncio.Barrier(2)
+        usage = []
+
+        async def generate(req):
+            await asyncio.wait_for(gate.wait(), timeout=2)
+            return _agent_result(self.parts[req.response_schema], "view")
+
+        provider = AsyncMock()
+        provider.generate.side_effect = generate
+
+        def validate(candidate):
+            validate_architecture(candidate, self.required, require_deployment=True)
+
+        async def run():
+            return await reviewed_draft(
+                provider,
+                self.request,
+                validate,
+                "Independent review",
+                usage,
+                None,
+                self.storage,
+                stage="architecture",
+                coverage_subjects=architecture_review_subjects,
+                required_coverage_ids=self.required,
+            )
+
+        reviewer = AsyncMock(return_value=_agent_result(azure_architecture(), "review"))
+        with patch("core.v1.services.prototype.draft_cache.review_artifact", reviewer):
+            result = await run()
+            self.assertEqual(result, await run())
+        reviewer.assert_awaited_once()
+        self.assertEqual(reviewer.call_args.args[2], result)
+        self.assertEqual(reviewer.call_args.args[1].sources, self.request.sources)
+        self.assertEqual(provider.generate.await_count, 2)
+        self.assertEqual(usage[0].input_token_count, 24)
+        self.assertEqual(usage[0].output_token_count, 16)
+        self.assertEqual(len(result.coverage), 1)
+        self.assertIn("api", result.coverage[0].node_ids)
+        self.assertEqual(result.unresolved_inputs, ["Who owns the queue?"])
+        package = next(i for i in result.technology_stack if i.layer == "backend")
+        self.assertEqual(package.component_ids, ["api", "no-ai"])
+
+    async def test_ambiguous_components_fall_back_once_and_count_all_usage(self):
+        self.parts[ViewDraft].view.nodes[0].node_id = "api"
+        self.parts[ArchitectureDesign] = azure_architecture()
+        provider = AsyncMock()
+        provider.generate.side_effect = lambda r: _agent_result(
+            self.parts[r.response_schema], "draft"
+        )
+        result = await draft_architecture(
+            provider, self.storage, self.required, self.request
+        )
+        self.assertEqual(result.output, self.parts[ArchitectureDesign])
+        self.assertEqual(provider.generate.await_count, 3)
+        self.assertEqual(provider.generate.call_args.args[0], self.request)
+        self.assertEqual(result.input_token_count, 36)
+
+    def test_missing_coverage_and_non_neighbor_services_cannot_be_invented(self):
+        drafts = list(self.parts.values())
+        with self.assertRaises(ValueError):
+            assemble_views(*drafts, {"REQ-001", "REQ-002"})
+        drafts[0].services[0].consumers = ["db"]
+        with self.assertRaises(ValueError):
+            assemble_views(*drafts, self.required)
+
+    async def test_outage_resumes_only_the_interrupted_view(self):
+        seen = []
+
+        async def generate(req):
+            seen.append(req.response_schema)
+            if req.response_schema is ViewDraft and seen.count(ViewDraft) == 1:
+                await asyncio.sleep(0)
+                raise ProviderUnavailableError("provider_unavailable")
+            return _agent_result(self.parts[req.response_schema], "view")
+
+        provider = AsyncMock()
+        provider.generate.side_effect = generate
+        with self.assertRaises(ProviderUnavailableError):
+            await draft_architecture(
+                provider, self.storage, self.required, self.request
+            )
+        self.assertNotIn(ArchitectureDesign, seen)
+        result = await draft_architecture(
+            provider, self.storage, self.required, self.request
+        )
+        self.assertEqual(seen.count(InfrastructureDraft), 1)
+        self.assertEqual(seen.count(ViewDraft), 2)
+        self.assertEqual(result.input_token_count, 12)

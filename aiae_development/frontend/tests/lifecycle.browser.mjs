@@ -513,18 +513,27 @@ test("task validation shows the saved failure and clears it after a successful r
   }
 });
 
-test("Test cases use the shared filter panel and keep the toolbar compact", async () => {
+test("Test cases show drawer summaries and keep the shared filter toolbar compact", async () => {
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage({ viewport: { width: 1512, height: 860 } });
     page.setDefaultTimeout(6000);
     const longWorkflow = "Authentication and session lifecycle across desktop and mobile devices";
+    const scenario = "A new customer can create an account with valid details.";
+    const description = "Check the session expires for an inactive account.";
     const cases = Array.from({ length: 27 }, (_, i) => [
       "## TC-" + String(i + 1).padStart(3, "0") + " · " + (i ? "Sign in with an existing account" : "Create an account"),
       "- **Category:** positive", "- **Requirements:** REQ-001",
       "- **Audience:** " + (i === 2 ? "technical" : "business"),
       "- **Mandatory:** " + (i === 1 ? "No" : "Yes"),
+      i === 1 ? "- **Description:** " + description : "",
       i === 2 ? "" : "- **Business workflow:** " + (i ? longWorkflow : "Account registration"),
+      ...(i === 0 ? [
+        "- **Business UAT:** " + JSON.stringify({ scenario, steps: ["Create an account."], expected_result: "The account is saved." }),
+        "- **Preconditions:**", "- No existing account.",
+        "- **Steps:**", "1. Submit valid account details.",
+        "- **Expected result:** The account is saved.",
+      ] : []),
     ].join("\n")).join("\n\n");
     const artifact = { artifact_id: "cases", revision: 1, approvals: [
       { role: "business_owner", approver_id: "reviewer", status: "pending" },
@@ -558,6 +567,30 @@ test("Test cases use the shared filter panel and keep the toolbar compact", asyn
       await page.getByRole("menuitemradio", { name: option }).click();
     };
     await trigger.waitFor();
+    await page.getByRole("button", { name: "View details for TC-001", exact: true }).click();
+    const drawer = page.getByRole("dialog", { name: "Test case details", exact: true });
+    const summary = drawer.locator('[aria-label="Test case summary"]');
+    await summary.getByRole("heading", { name: "Create an account", exact: true }).waitFor();
+    await summary.getByText("Description", { exact: true }).waitFor();
+    await summary.getByText(scenario, { exact: true }).waitFor();
+    await summary.getByText("Review status", { exact: true }).waitFor();
+    await summary.getByText("For review", { exact: true }).waitFor();
+    assert.equal(await drawer.locator("details[open]").count(), 0);
+    await drawer.getByText("Technical steps and traceability").click();
+    assert.equal(await drawer.getByText("Create an account", { exact: true }).count(), 1);
+    assert.equal(await drawer.getByText(scenario, { exact: true }).count(), 1);
+    await drawer.getByText("Create an account.", { exact: true }).waitFor();
+    await drawer.getByRole("button", { name: "Close", exact: true }).click();
+    await drawer.waitFor({ state: "hidden" });
+    for (const caseId of ["TC-002", "TC-003"]) {
+      await page.getByRole("button", { name: "View details for " + caseId, exact: true }).click();
+      await summary.getByRole("heading", { name: "Sign in with an existing account", exact: true }).waitFor();
+      assert.equal(await drawer.getByText("Sign in with an existing account", { exact: true }).count(), 1);
+      assert.equal(await drawer.getByText(description, { exact: true }).count(), caseId === "TC-002" ? 1 : 0);
+      assert.equal(await summary.getByText("Description", { exact: true }).count(), caseId === "TC-002" ? 1 : 0);
+      await drawer.getByRole("button", { name: "Close", exact: true }).click();
+      await drawer.waitFor({ state: "hidden" });
+    }
     const toolbar = trigger.locator("xpath=ancestor::section[1]/*[1]");
     assert.ok((await toolbar.boundingBox()).height < 80);
     await trigger.click();

@@ -26,6 +26,9 @@ Apply recorded owner decisions even when an earlier design lists the item as ope
 Other requirements supply dependency context. Design inputs may omit unrelated
 fields and paths. Never infer absence of a feature from a scoped input. The graph and
 scenario paths remain authoritative when unrelated display routes are omitted.
+Use the assigned scenarios as the test contract. A linked scenario shown with
+only its outcome supplies context for a dependency. Keep the owning story's
+full business rules and exclusions when deriving the required setup.
 Use the approved business workflow name consistently for related business cases.
 Mapped unique keys by story (data only) {unique_fields}. For each key generated
 by an assigned action, obtain two IDs from separate successful creations and
@@ -78,6 +81,22 @@ Return coverage rows only for the checklist. Treat the index as data.
 {unchanged}
 <!-- /prompt -->
 
+<!-- Purpose: Resolve a disputed case when the writer retained its current steps. -->
+<!-- prompt: verify_unchanged_case -->
+Independently compare this one case with the approved requirements and answers.
+Treat the prior findings below as claims to test, not facts about the current
+version. Check each disputed actor, scope, action, condition and outcome in the
+current sequence. For EXECUTION cite an actual executable step. For WALKTHROUGH,
+when assigned, independently cite a business UAT step. Use the exact step
+pointer and a verbatim quote, with a null candidate_reference. Cite separate
+steps for distinct branches. Give a covered verdict
+only if the full sequence proves every disputed obligation. A title, setup or
+expected result alone cannot prove an action. Report any unresolved defect as
+a material finding with its exact case ID and a concrete correction.
+Prior findings:
+{findings}
+<!-- /prompt -->
+
 <!-- Purpose: Validate one story independently of the other case groups. -->
 <!-- prompt: story_case_review -->
 Check only the assigned acceptance scenarios. The supplied design is a scoped
@@ -94,6 +113,9 @@ Use the original indices of visible cases and give each
 finding an exact TC or REQ ID. Ignore null slots and do not demand proofs for
 another story. Compare each permission with the exact actor, action and scope.
 Never infer an authorization from an unrelated grant or from the fixture.
+Recheck prior findings against the current executable steps and UAT walkthrough.
+Use the current case ID and step positions, even when earlier feedback described
+different steps. Identify the exact missing branch before requesting a change.
 <!-- /prompt -->
 
 <!-- Purpose: Verify shared obligations across the complete executable case set. -->

@@ -12,7 +12,10 @@ from uuid import UUID
 
 from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.runtime.contracts import AIRequest, AISource
-from core.v1.services.agents.runtime.schemas import RequirementOutput
+from core.v1.services.agents.runtime.schemas import (
+    RequirementOutput,
+    TestCaseBaselineOutput,
+)
 from core.v1.services.agents.runtime.tools import (
     Action,
     Contract,
@@ -291,7 +294,7 @@ class MemoryAndModelTests(unittest.IsolatedAsyncioTestCase):
             "medium",
         )
 
-    async def test_small_draft_escalates_on_validation_failure_and_cache_is_scoped(
+    async def test_small_story_keeps_design_reasoning_and_cache_is_model_scoped(
         self,
     ):
         provider = AsyncMock()
@@ -317,9 +320,14 @@ class MemoryAndModelTests(unittest.IsolatedAsyncioTestCase):
         calls = [c.args[0] for c in provider.generate.await_args_list]
         self.assertEqual(
             [(r.model, r.thinking_level) for r in calls],
-            [("small", "low"), ("base", "medium"), ("other", "low")],
+            [("small", "medium"), ("base", "medium"), ("other", "medium")],
         )
         self.assertTrue(calls[1].recovery)
+
+    def test_routine_test_case_writer_can_still_use_low_reasoning(self):
+        request = replace(self.request, response_schema=TestCaseBaselineOutput)
+        with patch.object(gemini_config, "GEMINI_ROUTINE_THINKING_LEVEL", "low"):
+            self.assertEqual(_routine_draft(request).thinking_level, "low")
 
     def test_draft_policy_can_be_disabled_without_changing_other_routes(self):
         with (

@@ -1,0 +1,834 @@
+"""Exercise Data Flow review ordering with a local provider."""
+
+import asyncio
+import json
+import re
+import unittest
+from dataclasses import replace
+from types import SimpleNamespace
+from unittest.mock import patch
+from uuid import UUID
+
+from config.v1.agent_run_config import agent_run_config
+from config.v1.metiq_config import gemini_config
+from core.v1.services.agents.runtime.contracts import AIRequest, AISource
+from core.v1.services.agents.runtime.quality_review import (
+    ArtifactQualityReview,
+    QualityReviewError,
+)
+from core.v1.services.data_design.flow_review import (
+    FlowChecks,
+    ScenarioReviewError,
+    _global_baseline,
+    review_flow,
+)
+from core.v1.services.data_design.flow_views import FlowSelections
+from core.v1.services.data_design.generation import (
+    DataDesignGenerationService,
+    _DesignInputs,
+    _FlowReviewRecovery,
+)
+from core.v1.services.data_design.schemas import (
+    DataFlowDesign,
+    DataFlowScenarioExclusion,
+    ScenarioRun,
+)
+from core.v1.services.data_design.specs import FLOW_SPEC
+from core.v1.services.requirements.baseline_contract import compact_scenario_rows
+from tests import test_flow_views as fixtures
+from tests.agent_stream_fakes import MemoryArtifactStorage
+from tests.agent_stream_results import _agent_result
+from tests.test_data_design_lifecycle import flow_result
+from utils.v1.errors import ProviderUnavailableError
+
+
+class FlowReviewSchedulingTests(unittest.IsolatedAsyncioTestCase):
+    def test_global_baseline_shares_only_unanimous_status(self):
+        text = "# Requirement Story Baseline\n## REQ-001 · Access\n" + "".join(
+            f"### {key} · Positive · Check assignment\n\n"
+            "- **Coverage status:** specified\n"
+            "- **Coverage rationale:** Require a current grant.\n"
+            "- **Given:** The reviewer is assigned.\n"
+            "- **When:** The reviewer saves.\n"
+            "- **Then:** Record the decision once.\n"
+            for key in self.cases
+        )
+        source = AISource(
+            UUID(int=1), "stories.md", "requirement_baseline", "text/markdown", text
+        )
+        compact = _global_baseline(source)
+        self.assertIn(
+            "All scenario rows have Coverage status specified", compact.content
+        )
+        expected = compact_scenario_rows(source, keep_headings=True)
+        self.assertEqual(_global_baseline(expected), compact)
+        rows = [line for line in compact.content.splitlines() if line.startswith("[")]
+        restored = [["specified", *json.loads(row)] for row in rows]
+        self.assertEqual(
+            restored,
+            [
+                json.loads(row)
+                for row in expected.content.splitlines()
+                if row.startswith("[")
+            ],
+        )
+        self.assertEqual(len(rows), len(self.cases))
+        self.assertTrue(all(key in compact.content for key in self.cases))
+        mixed = replace(
+            source, content=text.replace("specified", "decision_required", 1)
+        )
+        self.assertEqual(
+            _global_baseline(mixed), compact_scenario_rows(mixed, keep_headings=True)
+        )
+
+    def setUp(self):
+        self.graph = flow_result().output.business_flow()
+        self.graph.steps[0].requirement_ids.append("REQ-002")
+        self.cases = [f"REQ-001-SC-{n:02}" for n in range(1, 49)]
+        self.graph.scenario_paths = [
+            self.graph.scenario_paths[0].model_copy(update={"scenario_id": key})
+            for key in self.cases
+        ]
+        self.calls = []
+        self.requests = []
+        self.extra_sources = ()
+        self.storage = MemoryArtifactStorage()
+        self.reject = None
+
+    async def generate(self, request):
+        ids = request.messages[-1].text.partition("Required coverage IDs: ")[2]
+        keys = json.loads(ids) if ids else ["shared control"]
+        self.calls.append(keys)
+        self.requests.append(request)
+        findings = []
+        if self.reject in keys:
+            findings.append(
+                dict(
+                    item_key=None,
+                    location="/steps/0/description",
+                    issue="Missing permission check",
+                    correction="Check before release",
+                    evidence="Consent",
+                    severity="material",
+                    confidence="high",
+                )
+            )
+        rows = [
+            dict(
+                evidence=key,
+                candidate_location="/steps/0/description",
+                candidate_quote=self.graph.steps[0].description,
+                status="covered",
+                explanation="Verified",
+            )
+            for key in keys
+        ]
+        for exclusion in self.graph.non_flow_scenarios:
+            for row in rows:
+                if row["evidence"] == exclusion.scenario_id:
+                    row["candidate_location"] = "/non_flow_scenarios/0/reason"
+                    row["candidate_quote"] = exclusion.reason
+        return _agent_result(
+            dict(coverage=rows, findings=findings, decision_checks=[]), "r"
+        )
+
+    async def review(self, width):
+        # The third batch is shorter in characters but larger in UTF-8 bytes.
+        baseline = "## REQ-001 · Contact\n" + "".join(
+            f"### {key} · {'界' if i >= 32 else 'AB'}\n"
+            for i, key in enumerate(self.cases)
+        )
+        baseline += "## REQ-002 · Record consent\n"
+        source = AISource(
+            UUID(int=1), "stories.md", "requirement_baseline", "text/markdown", baseline
+        )
+        request = AIRequest(
+            "Flow",
+            (),
+            (source, *self.extra_sources),
+            DataFlowDesign,
+            "fake",
+            "v1",
+            "low",
+        )
+        with patch.object(gemini_config, "GEMINI_EVIDENCE_MAX_CONCURRENCY", width):
+            return await review_flow(
+                SimpleNamespace(generate=self.generate),
+                request,
+                self.graph,
+                required_coverage_ids={"REQ-001", "REQ-002", *self.cases},
+                focus="Check consent",
+                storage=self.storage,
+                include_generation_contract=False,
+                require_candidate_quotes=True,
+                enforce_source_inventory=False,
+            )
+
+    async def test_queued_batches_keep_global_priority_ties_and_verdict_order(self):
+        first, second, third = self.cases[:16], self.cases[16:32], self.cases[32:]
+        for width, expected in (
+            (5, [third, first, second]),
+            (6, [first, second, third]),
+        ):
+            with self.subTest(width=width):
+                self.storage = MemoryArtifactStorage()
+                self.calls.clear()
+                result = await self.review(width)
+                self.assertEqual(self.calls[0], ["REQ-001", "REQ-002"])
+                self.assertEqual(self.calls[1:3], [["shared control"]] * 2)
+                self.assertEqual(self.calls[3:], expected)
+                self.assertEqual(
+                    [c.evidence for c in result.output.coverage[:48]], self.cases
+                )
+
+    def shared_paths(self):
+        """Eight long paths followed by forty-eight sharing the same short route."""
+        for index in range(49, 57):
+            key = f"REQ-001-SC-{index:02}"
+            self.cases.append(key)
+            self.graph.scenario_paths.append(
+                self.graph.scenario_paths[0].model_copy(update={"scenario_id": key})
+            )
+        # Retain STEP-001 in every excerpt to test the same citation throughout.
+        first = self.graph.steps[0]
+        target = "STEP-001"
+        for i in range(3, 15):
+            step = first.model_copy(deep=True)
+            step.step_id = f"STEP-{i:03}"
+            step.transitions[0].to_step_id = target
+            target = step.step_id
+            self.graph.steps.append(step)
+        self.graph.start_step_id = target
+        for path in self.graph.scenario_paths[:8]:
+            path.trigger_step_id = target
+
+    async def test_shared_routes_fit_fewer_checks_without_skipping_a_verdict(self):
+        self.shared_paths()
+        result = await self.review(6)
+        self.assertEqual(
+            self.calls[:3], [["REQ-001", "REQ-002"], *[["shared control"]] * 2]
+        )
+        self.assertEqual(len(self.calls[3:]), 3)
+        self.assertLessEqual(max(map(len, self.calls[3:])), 24)
+        self.assertCountEqual(
+            [key for group in self.calls[3:] for key in group], self.cases
+        )
+        self.assertEqual([c.evidence for c in result.output.coverage[:56]], self.cases)
+        self.calls.clear()
+        await self.review(6)
+        self.assertFalse(self.calls)
+        self.graph.steps[0].rules.append("Check the current permission before release.")
+        self.reject = self.cases[-1]
+        with self.assertRaises(ScenarioReviewError):
+            await self.review(6)
+        self.assertCountEqual(
+            [key for group in self.calls[3:] for key in group], self.cases
+        )
+
+    async def test_large_shared_route_evidence_keeps_original_bound(self):
+        self.shared_paths()
+        # A small graph can carry a large amount of scenario-specific text.
+        render = _global_baseline
+
+        def long_cases(source):
+            return render(
+                replace(source, content=source.content.replace("界", "界" * 500))
+            )
+
+        with patch(
+            "core.v1.services.data_design.flow_review._global_baseline", long_cases
+        ):
+            await self.review(6)
+        self.assertEqual(len(self.calls[3:]), 4)
+        self.assertLessEqual(max(map(len, self.calls[3:])), 16)
+
+    async def test_combined_path_size_includes_expanded_reference_messages(self):
+        self.shared_paths()
+        from core.v1.services.agents.runtime import quality_review
+
+        original = quality_review._reference_messages
+
+        def reference_messages(refs, output, **options):
+            messages = original(refs, output, **options)
+            if len(output.scenario_paths) > 16:
+                messages = tuple(
+                    replace(m, text=m.text + "x" * 20000) for m in messages
+                )
+            return messages
+
+        with patch.object(quality_review, "_reference_messages", reference_messages):
+            await self.review(6)
+        self.assertLessEqual(max(map(len, self.calls[3:])), 16)
+
+    async def test_truncated_batch_splits_once_without_replaying_other_checks(self):
+        self.shared_paths()
+        generate = self.generate
+        truncated = []
+
+        async def truncate(request):
+            ids = request.messages[-1].text.partition("Required coverage IDs: ")[2]
+            keys = json.loads(ids) if ids else []
+            if len(keys) > 16:
+                truncated.append(tuple(keys))
+                raise ProviderUnavailableError("provider_output_truncated")
+            if keys and keys[0] in {k for group in truncated for k in group}:
+                self.assertTrue(request.recovery)
+            return await generate(request)
+
+        self.generate = truncate
+        result = await self.review(6)
+        self.assertTrue(truncated)
+        self.assertEqual(len(set(truncated)), len(truncated))
+        self.assertEqual([c.evidence for c in result.output.coverage[:56]], self.cases)
+        self.assertEqual(
+            self.calls[:3], [["REQ-001", "REQ-002"], *[["shared control"]] * 2]
+        )
+        self.assertCountEqual(
+            [key for group in self.calls[3:] for key in group], self.cases
+        )
+        self.calls.clear()
+        await self.review(6)
+        self.assertFalse(self.calls)
+
+        # A negative verdict in the second half still blocks the whole design.
+        self.storage = MemoryArtifactStorage()
+        self.reject = truncated[0][-1]
+        with self.assertRaises(ScenarioReviewError) as blocked:
+            await self.review(6)
+        self.assertIn("Missing permission check", blocked.exception.detail)
+
+    async def test_interrupted_shared_route_batch_resumes_with_smaller_groups(self):
+        self.shared_paths()
+        generate = self.generate
+
+        async def truncate(request):
+            ids = next(
+                (
+                    message.text.partition("Required coverage IDs: ")[2]
+                    for message in request.messages
+                    if "Required coverage IDs: " in message.text
+                ),
+                "",
+            )
+            keys = json.loads(ids) if ids else []
+            if len(keys) > 16:
+                raise ProviderUnavailableError("provider_timeout")
+            if keys and "-SC-" in keys[0]:
+                await asyncio.wait_for(asyncio.Event().wait(), timeout=2)
+            return await generate(request)
+
+        self.generate = truncate
+        with self.assertRaises(ProviderUnavailableError):
+            await self.review(6)
+        self.generate = generate
+        self.calls.clear()
+        await self.review(6)
+        scenarios = [group for group in self.calls if "-SC-" in group[0]]
+        self.assertLessEqual(max(map(len, scenarios)), 16)
+        self.assertCountEqual([key for group in scenarios for key in group], self.cases)
+
+    async def test_pending_decisions_checked_against_their_actual_scenarios(self):
+        question = f"Who can release {self.cases[0]} and {self.cases[-1]}?"
+        self.graph.unresolved_questions = [question]
+        before = self.graph.model_dump_json()
+        await self.review(6)
+        self.assertEqual(before, self.graph.model_dump_json())
+        consistency = self.requests[0].sources[0].content
+        self.assertIn(self.cases[0], consistency)
+        self.assertIn(self.cases[-1], consistency)
+        self.assertNotIn(self.cases[1], consistency)
+        for request in self.requests[:3]:
+            self.assertIn(question, request.sources[-1].content)
+        for request in self.requests[3:]:
+            self.assertNotIn(question, request.sources[-1].content)
+
+        self.calls.clear()
+        self.requests.clear()
+        self.graph.unresolved_questions = ["Who signs off before release?"]
+        self.graph.scenario_paths[18].required_step_ids = ["STEP-001"]
+        result = await self.review(6)
+        self.assertEqual(
+            self.calls,
+            [
+                ["REQ-001", "REQ-002"],
+                ["shared control"],
+                ["shared control"],
+                [self.cases[18]],
+            ],
+        )
+        self.assertTrue(
+            all(key in self.requests[0].sources[0].content for key in self.cases)
+        )
+        self.assertCountEqual(
+            [row.evidence for row in result.output.coverage if "-SC-" in row.evidence],
+            self.cases,
+        )
+
+    async def test_pending_decision_change_never_bypasses_global_failure(self):
+        await self.review(6)
+        self.calls.clear()
+        self.graph.unresolved_questions = ["Can the author approve REQ-999-SC-01?"]
+        self.reject = "REQ-001"
+        with self.assertRaises(QualityReviewError):
+            await self.review(6)
+        self.assertEqual(
+            self.calls, [["REQ-001", "REQ-002"], ["shared control"], ["shared control"]]
+        )
+        self.assertTrue(
+            all(key in self.requests[-3].sources[0].content for key in self.cases)
+        )
+        self.calls.clear()
+        with self.assertRaises(QualityReviewError):
+            await self.review(6)
+        self.assertEqual(self.calls, [])
+
+    async def test_state_keeps_all_referenced_conditions_and_global_fallback(self):
+        self.graph.unresolved_questions = [
+            "Who can authorize release?",
+            f"Who confirms {self.cases[17]}?",
+        ]
+        self.graph.steps[0].rules.append(f"Check the hold under {self.cases[8]}.")
+        self.graph.steps[0].transitions[0].condition = f"Released per {self.cases[34]}"
+        await self.review(6)
+        for request in self.requests[:2]:
+            self.assertTrue(all(k in request.sources[0].content for k in self.cases))
+        state = self.requests[2]
+        self.assertIn("Trace every", state.system_instruction)
+        self.assertIn("Do not infer", state.system_instruction)
+        text = state.sources[0].content
+        self.assertIn("## REQ-002", text)
+        for i in (8, 17, 34):
+            self.assertIn(self.cases[i], text)
+        self.assertNotIn(self.cases[5], text)
+        self.graph.steps[0].rules.append("Verify REQ-999-SC-02.")
+        self.requests.clear()
+        await self.review(6)
+        self.assertTrue(
+            all(k in self.requests[2].sources[0].content for k in self.cases)
+        )
+
+    async def test_excluded_scenario_and_reason_survive_all_global_projections(self):
+        excluded = self.graph.scenario_paths.pop().scenario_id
+        reason = "An independent reviewer checks delivery outside the application."
+        self.graph.unresolved_questions = []
+        self.graph.non_flow_scenarios = [
+            DataFlowScenarioExclusion(scenario_id=excluded, reason=reason)
+        ]
+        await self.review(6)
+        for request in self.requests[:3]:
+            self.assertIn(excluded, request.sources[0].content)
+            self.assertIn(reason, request.sources[-1].content)
+            self.assertNotIn(self.cases[0], request.sources[0].content)
+        self.assertEqual(
+            sum(reason in r.sources[-1].content for r in self.requests[3:]), 1
+        )
+
+    async def test_approved_permission_or_state_changes_invalidate_path_verdicts(self):
+        self.graph.unresolved_questions = ["Who signs off before release?"]
+        for role in ("Reviewer", "Manager"):
+            self.extra_sources = (
+                AISource(
+                    UUID(int=2),
+                    "context.md",
+                    "context_package",
+                    "text/markdown",
+                    f"## Roles\n- **Supported:** Permission · {role} · release\n",
+                ),
+            )
+            self.calls.clear()
+            await self.review(6)
+            self.assertCountEqual(
+                [key for group in self.calls for key in group if "-SC-" in key],
+                self.cases,
+            )
+        self.calls.clear()
+        self.graph.steps[0].rules.append("Persist the approval before release.")
+        await self.review(6)
+        self.assertCountEqual(
+            [key for group in self.calls for key in group if "-SC-" in key], self.cases
+        )
+
+    async def test_scenario_batches_share_one_baseline_split(self):
+        with patch(
+            "core.v1.services.data_design.evidence.re.split", wraps=re.split
+        ) as split:
+            await self.review(5)
+        scans = [
+            call
+            for call in split.call_args_list
+            if len(call.args) > 1
+            and self.cases[0] in call.args[1]
+            and self.cases[-1] in call.args[1]
+        ]
+        self.assertEqual(len(scans), 1)
+
+    async def test_interrupted_review_retains_routes_after_regrouping(self):
+        generate = self.generate
+
+        async def interrupt(request):
+            if self.cases[16] in request.messages[-1].text:
+                raise ProviderUnavailableError("provider_timeout")
+            return await generate(request)
+
+        self.generate = interrupt
+        with self.assertRaises(ProviderUnavailableError):
+            await self.review(1)
+        self.assertEqual(self.calls[-1], self.cases[:16])
+        self.generate = generate
+        self.calls.clear()
+        self.graph.scenario_paths[0].additional_runs = [
+            ScenarioRun(trigger_step_id="STEP-001", result_step_ids=["STEP-002"])
+        ]
+        result = await self.review(6)
+        checked = [key for group in self.calls for key in group if "-SC-" in key]
+        self.assertCountEqual(checked, [self.cases[0], *self.cases[16:32]])
+        self.assertCountEqual(
+            [row.evidence for row in result.output.coverage if "-SC-" in row.evidence],
+            self.cases,
+        )
+
+    async def test_mapping_revision_rechecks_global_controls_and_changed_path(self):
+        mapping = AISource(
+            UUID(int=2),
+            "mapping.json",
+            "data_mapping_feasibility",
+            "application/json",
+            "{}",
+        )
+        self.extra_sources = (mapping,)
+        await self.review(6)
+        self.calls.clear()
+        self.extra_sources = (replace(mapping, artifact_id=UUID(int=3)),)
+        self.graph.scenario_paths[0].additional_runs = [
+            ScenarioRun(trigger_step_id="STEP-001", result_step_ids=["STEP-002"])
+        ]
+        self.reject = "REQ-001"
+        with self.assertRaises(QualityReviewError):
+            await self.review(6)
+        self.assertCountEqual(
+            self.calls,
+            [
+                ["REQ-001", "REQ-002"],
+                ["shared control"],
+                ["shared control"],
+                [self.cases[0]],
+            ],
+        )
+
+    async def test_queued_large_graph_failure_keeps_other_batches_on_resume(self):
+        self.reject = self.cases[16]
+        path = self.graph.scenario_paths[16]
+        path.additional_runs = [
+            ScenarioRun(trigger_step_id="STEP-001", result_step_ids=["STEP-002"])
+        ]
+        with self.assertRaises(ScenarioReviewError):
+            await self.review(4)
+        self.assertEqual(self.calls[3], self.cases[16:32])
+        self.calls.clear()
+        self.reject = None
+        path.additional_runs = []
+        result = await self.review(4)
+        self.assertEqual(self.calls, [self.cases[16:32]])
+        self.assertCountEqual(
+            [c.evidence for c in result.output.coverage if "-SC-" in c.evidence],
+            self.cases,
+        )
+
+
+class SelectionOverlapTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.fixture = fixtures.FlowViewTests()
+        self.fixture.setUp()
+        self.fixture.graph.steps[0].requirement_ids.append("REQ-002")
+        self.ids = {"REQ-001", "REQ-002"}
+        self.cases = set(self.fixture.cases)
+        self.ready = asyncio.Event()
+        self.started = []
+        self.completed = set()
+        self.selected = False
+        self.fail_selection = False
+        self.active = self.peak = 0
+
+    async def generate(self, request):
+        self.active += 1
+        self.peak = max(self.active, self.peak)
+        try:
+            if request.response_schema is FlowSelections:
+                await asyncio.wait_for(self.ready.wait(), timeout=2)
+                if self.fail_selection:
+                    raise ProviderUnavailableError("provider_timeout")
+                result = await self.fixture.generate(request)
+                self.selected = True
+                return result
+            ids = request.messages[-1].text.partition("Required coverage IDs: ")[2]
+            keys = json.loads(ids) if ids else ["shared control"]
+            if not ids:
+                self.assertFalse(self.selected)
+                self.started.append(request.system_instruction)
+                if len(self.started) == 2:
+                    self.ready.set()
+                try:
+                    if self.fail_selection:
+                        await asyncio.Event().wait()
+                finally:
+                    self.completed.add(request.system_instruction)
+            else:
+                self.assertTrue(self.selected)
+            return _agent_result(
+                dict(
+                    coverage=[
+                        dict(
+                            evidence=k,
+                            candidate_location="/steps/0/description",
+                            candidate_quote=self.fixture.graph.steps[0].description,
+                            status="covered",
+                            explanation="Checked",
+                        )
+                        for k in keys
+                    ],
+                    findings=[],
+                    decision_checks=[],
+                ),
+                "r",
+            )
+        finally:
+            self.active -= 1
+
+    async def draft(self, **options):
+        with (
+            patch.object(gemini_config, "GEMINI_EVIDENCE_MAX_CONCURRENCY", 4),
+            patch.object(agent_run_config, "AIAE_AGENT_TOKEN_LIMIT", None),
+            patch(
+                "core.v1.services.data_design.generation.draft_sections",
+                return_value=_agent_result(self.fixture.graph, "g"),
+            ),
+        ):
+            return await DataDesignGenerationService._draft(
+                SimpleNamespace(generate=self.generate),
+                self.fixture.request,
+                self.fixture.evidence,
+                FLOW_SPEC,
+                self.ids,
+                (),
+                None,
+                None,
+                scenario_ids=self.cases,
+                storage=self.fixture.storage,
+                correlation_id=self.fixture.scope,
+                **options,
+            )
+
+    async def test_final_review_saves_current_graph_and_overlaps_global_repairs(self):
+        snapshot = _FlowReviewRecovery(recovered=False)
+        passes = []
+        overlaps = []
+        callback = _DesignInputs.selection_callback
+
+        def record(inputs, *args, **kwargs):
+            start = callback(inputs, *args, **kwargs)
+            overlaps.append(start is not None)
+            return start
+
+        async def reject(provider, request, graph, **options):
+            passes.append(graph.steps[0].description)
+            number = len(passes)
+            error = ScenarioReviewError if number == 2 else QualityReviewError
+            raise error(
+                ArtifactQualityReview(
+                    coverage=[
+                        dict(
+                            evidence="REQ-001",
+                            candidate_location="STEP-001",
+                            status="missing",
+                            explanation="Missing check",
+                        )
+                    ],
+                    decision_checks=[],
+                    findings=[
+                        dict(
+                            item_key="STEP-001",
+                            location="STEP-001",
+                            issue=f"Missing check {number}",
+                            evidence="REQ-001",
+                            correction="Enforce the approved condition.",
+                            severity="material",
+                            confidence="high",
+                        )
+                    ],
+                )
+            )
+
+        async def revise(provider, request, draft, *args, **kwargs):
+            updated = draft.model_copy(deep=True)
+            updated.steps[0].description = f"Updated step after pass {len(passes)}"
+            return _agent_result(updated, "p")
+
+        self.ready.set()
+        with (
+            patch.object(_DesignInputs, "selection_callback", record),
+            patch(
+                "core.v1.services.data_design.generation.review_flow",
+                side_effect=reject,
+            ),
+            patch(
+                "core.v1.services.data_design.generation._revise_design",
+                side_effect=revise,
+            ),
+            patch.object(FlowChecks, "start"),
+            self.assertRaises(QualityReviewError) as failure,
+        ):
+            await self.draft(flow_recovery=snapshot)
+        recovered = snapshot.recover(failure.exception)
+        self.assertIsNotNone(recovered)
+        self.assertEqual(len(passes), 3)
+        self.assertEqual(overlaps, [True, True, False])
+        result, rendered = recovered
+        self.assertEqual(result.findings[0]["issue"], "Missing check 3")
+        self.assertIn("Updated step after pass 2", rendered.structured_json)
+        self.assertIsNone(snapshot.recover(asyncio.CancelledError()))
+        self.assertFalse(
+            snapshot.recover(ProviderUnavailableError("provider_authentication"))
+        )
+
+    async def test_selection_overlaps_only_independent_reviews_and_charges_once(self):
+        result, _ = await self.draft()
+        self.assertEqual(len(set(self.started)), 2)
+        self.assertEqual(len(self.started), 2)
+        self.assertEqual(len(self.completed), 2)
+        self.assertTrue(self.selected)
+        self.assertLessEqual(self.peak, 4)
+        # One selection, three graph reviews and seven case groups.
+        self.assertEqual(result.input_token_count, 11 * 12)
+        self.assertEqual(result.output_token_count, 11 * 8)
+
+    async def test_selector_timeout_drains_both_checks(self):
+        self.fail_selection = True
+        with self.assertRaises(ProviderUnavailableError) as failure:
+            await self.draft()
+        self.assertEqual(failure.exception.error_code, "provider_timeout")
+        self.assertEqual(len(self.completed), 2)
+        self.assertEqual(self.active, 0)
+
+    async def test_first_structural_repair_still_overlaps_independent_checks(self):
+        from core.v1.services.data_design.rendering import DataDesignValidationError
+
+        graph = self.fixture.graph
+        original = _DesignInputs.validate_graph
+        attempts = []
+
+        def validate(inputs, output, revising):
+            attempts.append(revising)
+            if len(attempts) == 1:
+                raise DataDesignValidationError("A branch needs correction.")
+            return original(inputs, output, revising)
+
+        with (
+            patch.object(_DesignInputs, "validate_graph", validate),
+            patch(
+                "core.v1.services.data_design.generation._revise_design",
+                return_value=_agent_result(graph, "patch"),
+            ),
+        ):
+            result, _ = await self.draft()
+        self.assertEqual(attempts, [False, True])
+        self.assertEqual(len(self.started), 2)
+        self.assertEqual(len(self.completed), 2)
+        self.assertTrue(self.selected)
+        self.assertLessEqual(self.peak, 4)
+        self.assertEqual(result.input_token_count, 11 * 12)
+
+    async def test_resumed_selector_timeout_spends_no_early_review_calls(self):
+        self.ready.set()
+        self.fail_selection = True
+        with (
+            patch(
+                "core.v1.services.data_design.generation._resume_draft",
+                return_value=(_agent_result(self.fixture.graph, "g"), False, {}),
+            ),
+            patch.object(FlowChecks, "start") as start,
+            self.assertRaises(ProviderUnavailableError) as failure,
+        ):
+            await self.draft()
+        self.assertEqual(failure.exception.error_code, "provider_timeout")
+        start.assert_not_called()
+
+    async def test_early_checks_never_bypass_the_gate_or_reuse_changed_evidence(self):
+        case = FlowReviewSchedulingTests()
+        case.setUp()
+        provider = SimpleNamespace(generate=case.generate)
+        graph = case.graph
+        checks = FlowChecks()
+        ids = self.ids | set(case.cases)
+        source = AISource(
+            UUID(int=1),
+            "stories.md",
+            "requirement_baseline",
+            "text/markdown",
+            "## REQ-001 · Policy\n"
+            + "".join(f"### {key} · Consent\n" for key in case.cases),
+        )
+        request = AIRequest("Flow", (), (source,), DataFlowDesign, "fake", "v1", "low")
+        opts = dict(
+            required_coverage_ids=ids,
+            storage=case.storage,
+            include_generation_contract=False,
+            require_candidate_quotes=True,
+            enforce_source_inventory=False,
+        )
+        case.reject = "shared control"
+        with patch.object(gemini_config, "GEMINI_EVIDENCE_MAX_CONCURRENCY", 4):
+            try:
+                checks.start(provider, request, graph, **opts)
+                checks.start(provider, request, graph, **opts)
+                await asyncio.gather(*checks.tasks.values())
+                with self.assertRaises(QualityReviewError):
+                    await review_flow(
+                        provider,
+                        request,
+                        graph,
+                        focus="Check consent",
+                        early_checks=checks,
+                        **opts,
+                    )
+                self.assertEqual(case.calls.count(["shared control"]), 2)
+                case.reject = None
+                graph.steps[0].description += " Revised"
+                await review_flow(
+                    provider,
+                    request,
+                    graph,
+                    focus="Check consent",
+                    early_checks=checks,
+                    **opts,
+                )
+                self.assertEqual(case.calls.count(["shared control"]), 4)
+                # Even with identical content, a different timeout cannot
+                # inherit calls made under the old request's execution policy.
+                checks.start(provider, request, graph, **opts)
+                await asyncio.gather(*checks.tasks.values())
+                await review_flow(
+                    provider,
+                    replace(request, timeout_seconds=30),
+                    graph,
+                    focus="Check consent",
+                    early_checks=checks,
+                    **opts,
+                )
+                self.assertFalse(checks.tasks)
+            finally:
+                await checks.close()
+
+    def test_token_and_concurrency_limits_disable_early_checks(self):
+        inputs = _DesignInputs(
+            self.fixture.request, FLOW_SPEC, self.fixture.evidence, self.ids, self.cases
+        )
+        for slots, cap, retry in ((3, None, False), (6, 5000, False), (6, None, True)):
+            with (
+                patch.object(gemini_config, "GEMINI_EVIDENCE_MAX_CONCURRENCY", slots),
+                patch.object(agent_run_config, "AIAE_AGENT_TOKEN_LIMIT", cap),
+            ):
+                self.assertIsNone(
+                    inputs.selection_callback(
+                        None, self.fixture.graph, self.fixture.storage, retry
+                    )
+                )

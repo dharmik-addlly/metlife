@@ -1,6 +1,8 @@
 """Exercise compact ER generations without a provider or project database."""
 
+import json
 import unittest
+from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 from uuid import uuid4
@@ -10,16 +12,30 @@ from core.v1.services.agents.prompts import (
     load_agent_prompt,
     render_prompt,
 )
-from core.v1.services.agents.runtime.contracts import AIRequest, AISource
+from core.v1.services.agents.runtime.contracts import AIMessage, AIRequest, AISource
+from core.v1.services.agents.runtime.quality_review import _review_candidate
 from core.v1.services.data_design.evidence import design_prompt_sources
 from core.v1.services.data_design.generation import (
     DataDesignGenerationService,
     _apply_design_revision,
+    _edit_context,
+    _model_key,
 )
-from core.v1.services.data_design.model_draft import ModelDecisions, expand_model
-from core.v1.services.data_design.model_repair import ModelRepair, restore_bindings
+from core.v1.services.data_design.model_draft import (
+    EntityCorrections,
+    LocalDecisionError,
+    ModelDecisions,
+    expand_model,
+    model_draft_request,
+)
+from core.v1.services.data_design.model_repair import (
+    ModelRepair,
+    restore_bindings,
+    restore_model_references,
+)
 from core.v1.services.data_design.rendering import (
     DataDesignRenderer,
+    DataDesignValidationError,
     ModelValidationError,
 )
 from core.v1.services.data_design.schemas import (
@@ -82,6 +98,169 @@ def large_design(count=64):
 
 
 class ERDecisionTests(unittest.IsolatedAsyncioTestCase):
+    def test_fresh_er_uses_verified_path_inventory_and_retains_non_flow_cases(self):
+        mapping, _ = large_design()
+        mapping.unresolved_questions = []
+        baseline = AISource(
+            uuid4(),
+            "baseline",
+            "requirement_baseline",
+            "text/markdown",
+            "## REQ-001 · Consent\n- **Rule:** Keep withdrawal history.\n"
+            "### REQ-001-SC-01 · Flow\nReferenced path.\n"
+            "### REQ-001-SC-02 · Handover\nKeep this exception.\n",
+        )
+        graph = {
+            "steps": {
+                "columns": ["step_id", "actor", "transitions", "requirement_ids"],
+                "rows": [["STEP-001", "Operator", [], ["REQ-001"]]],
+            },
+            "scenario_paths": {
+                "columns": ["scenario_id", "trigger_step_id", "result_step_ids"],
+                "rows": [["REQ-001-SC-01", "STEP-001", ["STEP-001"]]],
+            },
+            "non_flow_scenarios": [{"scenario_id": "REQ-001-SC-02"}],
+        }
+        flow = AISource(
+            uuid4(),
+            "flow",
+            "data_flow_design",
+            "application/json",
+            json.dumps({"evidence": graph}),
+        )
+        request = AIRequest(
+            "ER", (), (baseline, flow), EntityRelationshipDesign, "fake", "v1", "low"
+        )
+        scoped, retained = model_draft_request(request, mapping).sources
+        self.assertIs(retained, flow)
+        self.assertNotIn("Referenced path", scoped.content)
+        self.assertIn("Keep this exception", scoped.content)
+        self.assertIn("Keep withdrawal history", scoped.content)
+        self.assertIn("Referenced path", baseline.content)
+        self.assertEqual(
+            model_draft_request(replace(request, recovery=True), mapping),
+            replace(request, recovery=True),
+        )
+        for bad in (
+            ["REQ-001-SC-01", "STEP-001", ["STEP-999"]],
+            ["REQ-001-SC-01", "STEP-999", ["STEP-001"]],
+        ):
+            graph["scenario_paths"]["rows"][0] = bad
+            invalid = replace(flow, content=json.dumps({"evidence": graph}))
+            draft = model_draft_request(
+                replace(request, sources=(baseline, invalid)), mapping
+            )
+            self.assertIs(draft.sources[0], baseline)
+
+    def test_model_citation_keys_must_resolve_within_the_current_prompt(self):
+        mapping, decisions = large_design()
+        original = AISource(
+            uuid4(),
+            "mapping",
+            "data_mapping_feasibility",
+            "application/json",
+            mapping.model_dump_json(),
+        )
+        citation = f"[source.txt | {uuid4()}]"
+        context = AISource(
+            uuid4(),
+            "context",
+            "context_package",
+            "text/plain",
+            f"Claim {citation}\n" * 10,
+        )
+        sources = (original, context)
+        request = AIRequest(
+            "ER",
+            (),
+            design_prompt_sources(sources),
+            EntityRelationshipDesign,
+            "fake",
+            "v1",
+            "low",
+        )
+        model = expand_model(decisions, mapping)
+        model.relationships = [
+            Relationship(
+                relationship_id="REL-001",
+                from_entity_id="ENT-001",
+                to_entity_id="ENT-001",
+                from_field="item_1",
+                to_field="item_2",
+                cardinality="many_to_many",
+                source_references=["[cite-1]", "[ref-1]", "REQ-001"],
+            )
+        ]
+        expanded = restore_model_references(model, request, sources)
+        self.assertEqual(
+            expanded.relationships[0].source_references,
+            [citation, mapping.mappings[0].source_references[0], "REQ-001"],
+        )
+        self.assertEqual(model.relationships[0].source_references[0], "[cite-1]")
+        self.assertIs(restore_model_references(expanded, None, ()), expanded)
+
+        # A different table can assign the same label to a different document.
+        other = replace(
+            original, artifact_id=uuid4(), content=large_design()[0].model_dump_json()
+        )
+        both = (*sources, other)
+        conflict = replace(request, sources=design_prompt_sources(both))
+        legacy = replace(
+            request, messages=(AIMessage("assistant", model.model_dump_json()),)
+        )
+        for prompt in (conflict, legacy, None):
+            with self.assertRaises(DataDesignValidationError) as invalid:
+                restore_model_references(model, prompt, both)
+            self.assertIn("REL-001", invalid.exception.detail)
+        for unknown in ("[ref-99]", "[cite-2]", "file [ref-1]", "[ref-1]#path"):
+            model.relationships[0].source_references = [unknown]
+            with (
+                self.subTest(unknown=unknown),
+                self.assertRaises(DataDesignValidationError),
+            ):
+                restore_model_references(model, request, sources)
+
+    def test_er_review_keeps_real_quote_locations_and_omits_hidden_citations(self):
+        mapping, decisions = large_design()
+        model = expand_model(decisions, mapping)
+        item = model.entities[0]
+        ref, hidden = str(uuid4()), str(uuid4())
+        for field in item.fields:
+            field.source_references = [ref]
+        model.entities.insert(
+            0, item.model_copy(deep=True, update={"entity_id": "ENT-002"})
+        )
+        model.entities[0].fields[0].source_references = [hidden]
+        request = AIRequest("ER", (), (), EntityRelationshipDesign, "fake", "v1", "low")
+        wire, locations = _review_candidate(
+            request, model, None, {"entities": {1}}, True
+        )
+        self.assertNotIn(hidden, wire)
+        data = json.loads(wire)
+        self.assertEqual(data.pop("source_ids"), {"S1": ref})
+        self.assertIsNone(data["entities"][0])
+        self.assertEqual(
+            locations["/entities/1/fields/0/rationale"], item.fields[0].rationale
+        )
+        self.assertEqual(locations["/entities/1/fields/0/source_references/0"], ref)
+        for field in data["entities"][1]["fields"]:
+            self.assertEqual(field["source_references"], ["S1"])
+            field["source_references"] = [ref]
+        self.assertEqual(data["entities"][1], item.model_dump(mode="json"))
+
+    def test_model_patch_context_preserves_all_fields_and_decisions(self):
+        mapping, decisions = large_design()
+        model = expand_model(decisions, mapping)
+        model.entities[0].fields[0].rationale = "A scoped exception."
+        text = _edit_context(model, set())
+        self.assertLess(len(text), len(model.model_dump_json()))
+        content = json.loads(text)["evidence"]
+        table = content["entities"][0]["fields"]
+        content["entities"][0]["fields"] = [
+            dict(zip(table["columns"], row, strict=True)) for row in table["rows"]
+        ]
+        self.assertEqual(model.model_dump(mode="json"), content)
+
     def test_named_decisions_expand_to_the_same_individual_fields(self):
         mapping, original = large_design()
         mapping.target_entities[0].fields[1].required = False
@@ -206,12 +385,22 @@ class ERDecisionTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_compact_initial_generation_reviews_full_fields_once(self):
         mapping, decisions = large_design()
+        catalog_id = uuid4()
+        for row in mapping.mappings:
+            row.source_references = [str(catalog_id)]
         decisions.entities[0].fields[0].rationale = "An explicit exception."
+        decisions.entities[0].fields[0].source_references = ["[ref-1]"]
         provider = SimpleNamespace(
             generate=AsyncMock(return_value=_agent_result(decisions, "a"))
         )
         sources = tuple(
-            AISource(uuid4(), kind, kind, "application/json", output.model_dump_json())
+            AISource(
+                catalog_id if kind == "data_source_catalog" else uuid4(),
+                kind,
+                kind,
+                "application/json",
+                output.model_dump_json(),
+            )
             for kind, output in (
                 ("data_source_catalog", data_sources_result().output),
                 ("data_mapping_feasibility", mapping),
@@ -252,6 +441,8 @@ class ERDecisionTests(unittest.IsolatedAsyncioTestCase):
         )
         reviewer = " ".join(review.await_args.kwargs["focus"].split())
         for policy in (author, reviewer):
+            self.assertIn("citation_key", policy)
+            self.assertIn("[ref-N]", policy)
             self.assertIn("pending assignee", policy)
             self.assertIn("individual overrides", policy)
             self.assertIn("stable actor identities", policy)
@@ -269,6 +460,8 @@ class ERDecisionTests(unittest.IsolatedAsyncioTestCase):
             EntityRelationshipDesign.model_validate_json(rendered.structured_json),
         )
         fields = result.output.entities[0].fields
+        self.assertEqual(fields[0].source_references, [str(catalog_id)])
+        self.assertEqual(decisions.entities[0].fields[0].source_references, ["[ref-1]"])
         self.assertEqual(fields[0].mapping_ids, ["MAP-064"])
         self.assertEqual(fields[0].rationale, "An explicit exception.")
         self.assertEqual(fields[-1].mapping_ids, ["MAP-001"])
@@ -280,11 +473,180 @@ class ERDecisionTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertIn("citation_key", design_prompt_sources(sources)[1].content)
 
+    async def test_invalid_field_group_retries_only_its_entity_before_full_review(self):
+        mapping, decisions = large_design()
+        other = mapping.target_entities[0].model_copy(deep=True)
+        other.entity_id, other.name = "ENT-002", "Preferences"
+        other.fields = other.fields[:2]
+        mapping.target_entities.append(other)
+        for i in range(len(other.fields)):
+            mapping.mappings.append(
+                mapping.mappings[i].model_copy(
+                    update={
+                        "target_entity_id": other.entity_id,
+                        "mapping_id": f"MAP-{65 + i:03}",
+                    }
+                )
+            )
+        repaired = decisions.entities[0].model_copy(deep=True)
+        repaired.entity_id = other.entity_id
+        repaired.fields = repaired.fields[-2:]
+        decisions.entities.append(repaired)
+        valid = expand_model(decisions, mapping)
+        invalid = decisions.model_copy(deep=True)
+        damaged = invalid.entities[-1]
+        damaged.fields[0].same_decision_for = [damaged.fields[-1].name]
+        damaged.fields[0].unique = True
+        damaged.fields.pop()
+        sources = tuple(
+            AISource(uuid4(), kind, kind, "application/json", out.model_dump_json())
+            for kind, out in (
+                ("data_source_catalog", data_sources_result().output),
+                ("data_mapping_feasibility", mapping),
+                ("data_flow_design", flow_result().output),
+            )
+        )
+        evidence = SimpleNamespace(
+            inputs=[SimpleNamespace(source=s) for s in sources],
+            prior=None,
+            raw_context=None,
+            generation_messages=(),
+            decision_messages=(),
+            review_messages=(),
+        )
+        request = AIRequest(
+            "ER", (), sources, EntityRelationshipDesign, "fake", "v1", "medium"
+        )
+
+        async def respond(req):
+            if req.response_schema is ModelDecisions:
+                return _agent_result(invalid, "c")
+            self.assertIs(req.response_schema, EntityCorrections)
+            self.assertTrue(req.recovery)
+            self.assertIn("ENT-002", req.messages[-1].text)
+            self.assertNotIn("item_63", req.messages[-1].text)
+            return _agent_result(req.response_schema(entities=[repaired]), "d")
+
+        provider = SimpleNamespace(generate=AsyncMock(side_effect=respond))
+        with patch(
+            "core.v1.services.data_design.generation.review_artifact",
+            return_value=_agent_result(valid, "b"),
+        ) as review:
+            result, _ = await DataDesignGenerationService._draft(
+                provider, request, evidence, MODEL_SPEC, {"REQ-001"}, (), None, None
+            )
+        self.assertEqual(provider.generate.await_count, 2)
+        review.assert_awaited_once()
+        self.assertEqual(review.await_args.args[2], valid)
+        self.assertEqual(result.output, valid)
+        self.assertTrue(damaged.fields[0].unique)
+
+    async def test_missing_small_entity_keeps_other_decisions_and_relationships(self):
+        mapping, decisions = large_design()
+        other = mapping.target_entities[0].model_copy(deep=True)
+        other.entity_id, other.name = "ENT-002", "Preferences"
+        other.fields = other.fields[:1]
+        mapping.target_entities.append(other)
+        choice = decisions.entities[0].model_copy(
+            update={
+                "entity_id": other.entity_id,
+                "fields": decisions.entities[0].fields[-1:],
+            }
+        )
+        with self.assertRaises(LocalDecisionError) as failure:
+            expand_model(decisions, mapping)
+        self.assertEqual(failure.exception.entities, {other.entity_id})
+        provider = SimpleNamespace(
+            generate=AsyncMock(
+                return_value=_agent_result(EntityCorrections(entities=[choice]), "edit")
+            )
+        )
+        request = AIRequest(
+            "ER", (), (), EntityRelationshipDesign, "fake", "v1", "medium"
+        )
+        repaired = await failure.exception.correct(provider, request, mapping)
+        provider.generate.assert_awaited_once()
+        self.assertEqual(
+            repaired.output,
+            expand_model(
+                decisions.model_copy(
+                    update={"entities": [*decisions.entities, choice]}
+                ),
+                mapping,
+            ),
+        )
+        self.assertEqual(len(decisions.entities), 1)
+        decisions.entities.append(decisions.entities[0])
+        with self.assertRaises(ModelValidationError) as duplicate:
+            expand_model(decisions, mapping)
+        self.assertNotIsInstance(duplicate.exception, LocalDecisionError)
+
+    async def test_compact_repair_rejects_outside_tables_duplicates_and_bad_groups(
+        self,
+    ):
+        mapping, decisions = large_design()
+        request = AIRequest(
+            "ER", (), (), EntityRelationshipDesign, "fake", "v1", "medium"
+        )
+        entity = decisions.entities[0]
+        unknown = entity.model_copy(update={"entity_id": "ENT-999"})
+        invalid = entity.model_copy(deep=True)
+        invalid.fields[0].same_decision_for = ["unmapped"]
+        reject = LocalDecisionError(decisions, {entity.entity_id: "Choice conflict"})
+        for rows in ([unknown], [entity, entity], [invalid]):
+            provider = SimpleNamespace(
+                generate=AsyncMock(
+                    return_value=_agent_result(EntityCorrections(entities=rows), "f")
+                )
+            )
+            with self.assertRaises(ModelValidationError):
+                await reject.correct(provider, request, mapping)
+            provider.generate.assert_awaited_once()
+        decisions.entities = [invalid]
+        with self.assertRaises(ModelValidationError) as broad:
+            expand_model(decisions, mapping)
+        self.assertNotIsInstance(broad.exception, LocalDecisionError)
+
     def test_unknown_decision_cannot_inherit_approved_values(self):
         mapping, decisions = large_design()
         decisions.entities[0].fields[0].name = "unknown"
         with self.assertRaises(ModelValidationError):
             expand_model(decisions, mapping)
+
+    def test_er_mapping_context_shares_exact_repeated_column_values(self):
+        mapping, _ = large_design()
+        source = AISource(
+            uuid4(),
+            "mapping",
+            "data_mapping_feasibility",
+            "application/json",
+            mapping.model_dump_json(),
+        )
+        (prompt,) = design_prompt_sources((source,))
+        table = json.loads(prompt.content)["evidence"]["mappings"]
+        self.assertIn("groups", table)
+        self.assertEqual(
+            sum(len(g["rows"]) for g in table["groups"]), len(mapping.mappings)
+        )
+        self.assertEqual(source.content, mapping.model_dump_json())
+
+    def test_er_preparation_binds_actual_field_decision_prompt(self):
+        mapping, _ = large_design()
+        inputs = SimpleNamespace(
+            approved_mapping=mapping,
+            original_sources=(),
+            evidence=SimpleNamespace(system_version_id=uuid4()),
+            requirement_ids={"REQ-001"},
+        )
+        request = AIRequest(
+            "ER", (), (), EntityRelationshipDesign, "model", "v1", "medium"
+        )
+        key = _model_key(self, inputs, request)
+        with patch(
+            "core.v1.services.data_design.model_draft.render_prompt",
+            return_value="Updated field decisions.",
+        ):
+            self.assertNotEqual(key, _model_key(self, inputs, request))
 
     def test_composite_and_conditional_rules_patch_without_field_replacement(self):
         mapping, decisions = large_design()

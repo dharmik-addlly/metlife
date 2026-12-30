@@ -29,10 +29,12 @@ class GeminiConfigTests(unittest.TestCase):
             "GEMINI_TEST_CASES_MAX_OUTPUT_TOKENS", type(config).model_fields
         )
         self.assertEqual(config.GEMINI_THINKING_LEVEL, "low")
+        self.assertEqual(config.GEMINI_DESIGN_THINKING_LEVEL, "medium")
+        self.assertEqual(config.GEMINI_FLOW_ARCHITECTURE_THINKING_LEVEL, "high")
         self.assertEqual(config.GEMINI_REVIEW_THINKING_LEVEL, "medium")
         self.assertEqual(
             config.GEMINI_CLARIFICATION_PROMPT_VERSION,
-            "clarification-v20",
+            "clarification-v21",
         )
         self.assertEqual(config.GEMINI_CLARIFICATION_THINKING_LEVEL, "low")
         self.assertEqual(
@@ -41,9 +43,9 @@ class GeminiConfigTests(unittest.TestCase):
         )
         self.assertEqual(
             config.GEMINI_CONTEXT_PACKAGE_PROMPT_VERSION,
-            "context-package-v27",
+            "context-package-v30",
         )
-        self.assertEqual(config.GEMINI_REQUIREMENTS_PROMPT_VERSION, "requirements-v24")
+        self.assertEqual(config.GEMINI_REQUIREMENTS_PROMPT_VERSION, "requirements-v30")
         self.assertEqual(config.GEMINI_TEST_CASES_PROMPT_VERSION, "test-cases-v29")
         self.assertEqual(config.GEMINI_HISTORY_MESSAGE_LIMIT, 40)
         self.assertEqual(config.GEMINI_MAX_SOURCE_ARTIFACTS, 20)
@@ -60,6 +62,8 @@ class GeminiConfigTests(unittest.TestCase):
         from config.v1.metiq_config import GeminiConfig
 
         with patch.dict(os.environ, {}, clear=True):
+            high = GeminiConfig(_env_file=None, GEMINI_THINKING_LEVEL="high")
+            self.assertEqual(high.GEMINI_DESIGN_THINKING_LEVEL, "high")
             prod = GeminiConfig(_env_file=None, APP_ENVIRONMENT="production")
             self.assertEqual(prod.GEMINI_THINKING_LEVEL, "medium")
             self.assertEqual(prod.GEMINI_REVIEW_THINKING_LEVEL, "high")

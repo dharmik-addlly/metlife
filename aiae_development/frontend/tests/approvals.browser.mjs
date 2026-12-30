@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 
 const origin = "http://localhost:8000";
-const dist = fileURLToPath(new URL("../dist", import.meta.url));
+const dist = resolve(process.env.AIAE_BROWSER_DIST ?? fileURLToPath(new URL("../dist", import.meta.url)));
 const project = "728c27ff-e884-4133-9be3-70ef7e2fc9d4";
 const target = `/systems/${project}/requirements/review?version=2`;
 const person = { id: "reviewer", name: "Project Reviewer" };
@@ -83,6 +83,8 @@ test("workspace inbox loads, filters and opens the exact review, then refreshes 
     const main = page.getByRole("article").filter({ has: page.getByRole("heading", { name: "Approvals", exact: true }) });
     const list = main.getByRole("table");
     await list.getByText("Business requirements").waitFor();
+    const approvalNavigation = page.locator("#app-sidebar").getByRole("link", { name: "Approvals, 3 pending approvals" });
+    await approvalNavigation.waitFor();
     assert.equal(await list.getByRole("row").count(), 3);
     await main.getByLabel("Project", { exact: true }).selectOption("another");
     assert.equal(await list.getByRole("row").count(), 2);
@@ -108,6 +110,7 @@ test("workspace inbox loads, filters and opens the exact review, then refreshes 
     await page.waitForFunction(() => Boolean(window.approvalStream));
     await page.evaluate(() => window.approvalStream.dispatchEvent(new Event("notifications-changed")));
     await main.getByRole("button", { name: "For you 1" }).waitFor();
+    await page.locator("#app-sidebar").getByRole("link", { name: "Approvals, 2 pending approvals" }).waitFor();
     await main.getByRole("button", { name: "Completed 1" }).click();
     await list.getByText("Approved", { exact: true }).waitFor();
     assert.equal(await list.getByRole("link", { name: /^View Business requirements/ }).getAttribute("href"), target);

@@ -260,6 +260,7 @@ class DatabaseModelTests(unittest.TestCase):
                 "suggested_answers_text",
                 "recommended_answer",
                 "is_required",
+                "answer_not_sure",
                 "requirement_change",
                 "stage_change",
                 "change_run_id",
@@ -387,6 +388,7 @@ class DatabaseModelTests(unittest.TestCase):
             "suggested_answers_text",
             "recommended_answer",
             "is_required",
+            "answer_not_sure",
         ):
             self.assertTrue(table.c[column_name].nullable)
 

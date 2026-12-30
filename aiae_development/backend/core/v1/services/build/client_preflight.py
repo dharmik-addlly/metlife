@@ -38,6 +38,7 @@ def client_issues(file: ProjectFile, *, lifespan: bool = False) -> list[str]:
                     factories[(alias.asname or alias.name) + ".Client"] = "httpx"
 
     def kind(node: ast.expr | None) -> str | None:
+        """Identify a test client constructor through its import alias."""
         if not isinstance(node, ast.Call):
             return None
         if isinstance(node.func, ast.Name):

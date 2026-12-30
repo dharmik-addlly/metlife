@@ -60,6 +60,7 @@ from core.v1.services.data_design.flow_review import (
     review_flow,
     shared_route_focus,
 )
+from core.v1.services.data_design.flow_scope import flow_section_evidence
 from core.v1.services.data_design.flow_views import (
     FlowSelection,
     FlowSelections,
@@ -81,14 +82,17 @@ from core.v1.services.data_design.flow_views import (
 from core.v1.services.data_design.generation import (
     DataDesignGenerationService,
     _apply_design_revision,
+    _design_request,
     _DesignInputs,
     _edit_context,
     _only_view_titles_changed,
+    _reconcile_flow_questions,
     _refresh_mapping_citations,
     _requested_route_ids,
     _revise_design,
     _start_revision,
     _view_addition_request,
+    _visible_flow,
 )
 from core.v1.services.data_design.rendering import (
     DataDesignRenderer,
@@ -2073,6 +2077,17 @@ class FlowViewTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(_requested_route_ids(self.graph, messages), {key})
         self.assertFalse(_requested_route_ids(None, messages))
 
+    def test_path_only_revision_counts_only_for_the_requested_path(self):
+        draft = self.graph
+        key, other = self.cases[:2]
+        change = draft.model_copy(deep=True)
+        change.scenario_paths[0].required_step_ids = ["STEP-001"]
+        self.assertEqual(_visible_flow(draft), _visible_flow(change))
+        self.assertEqual(_visible_flow(draft, {other}), _visible_flow(change, {other}))
+        self.assertNotEqual(_visible_flow(draft, {key}), _visible_flow(change, {key}))
+        change.scenario_paths.reverse()
+        self.assertEqual(_visible_flow(draft, {other}), _visible_flow(change, {other}))
+
     def test_mixed_graph_review_requires_named_routes_and_allows_shared_edits(self):
         case, other = self.cases[:2]
         finding = dict(
@@ -2316,8 +2331,10 @@ class FlowViewTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(prompt["steps"][0], graph.steps[0].model_dump(mode="json"))
         self.assertEqual(prompt["steps"][2]["step_id"], "STEP-003")
         self.assertNotIn("description", prompt["steps"][2])
-        self.assertIn(
-            "description", json.loads(flow_patch_prompt(graph, set()))["steps"][2]
+        table = json.loads(flow_patch_prompt(graph, set()))["evidence"]["steps"]
+        self.assertEqual(
+            table["rows"][2][table["columns"].index("description")],
+            graph.steps[2].description,
         )
         self.assertEqual(inputs[1:], tuple(others))
         detail = json.loads(flow_repair_detail(error))
@@ -2362,6 +2379,53 @@ class FlowViewTests(unittest.IsolatedAsyncioTestCase):
                 )[0],
                 graph,
             )
+
+    def test_mixed_step_and_case_repairs_use_only_verified_owners(self):
+        graph = self.graph.model_copy(deep=True)
+        step = graph.steps[0]
+        step.requirement_ids = ["REQ-001", "REQ-002"]
+        key = self.cases[0]
+        review = ArtifactQualityReview(
+            coverage=[
+                dict(
+                    evidence=key,
+                    candidate_location=step.step_id,
+                    status="missing",
+                    explanation="Missing guard",
+                )
+            ],
+            decision_checks=[],
+            findings=[
+                dict(
+                    item_key=owner,
+                    location=pointer,
+                    issue="Missing guard",
+                    evidence=key,
+                    correction="Keep the access check.",
+                    severity="material",
+                    confidence="high",
+                )
+                for owner, pointer in [
+                    (key, f"/scenario_paths/{key}"),
+                    (step.step_id, f"{step.step_id}/transitions/0"),
+                ]
+            ],
+        )
+        owners = {"REQ-001", "REQ-002", "REQ-003"}
+        self.assertEqual(_repair_owners(graph, review, owners), {"REQ-001", "REQ-002"})
+        finding = review.findings[1]
+        for location in ("/steps/0", "/steps/0/description", "STEP-001"):
+            finding.location = location
+            self.assertEqual(
+                _repair_owners(graph, review, owners), {"REQ-001", "REQ-002"}
+            )
+        for location in ("STEP-002", "/steps/1", "STEP-001/transitions/999", "ref"):
+            finding.location = location
+            self.assertFalse(_repair_owners(graph, review, owners))
+        finding.location = step.step_id
+        self.assertFalse(_repair_owners(graph, review, {"REQ-001"}))
+        step.requirement_ids = []
+        self.assertFalse(_repair_owners(graph, review, owners))
 
     def test_repair_resolves_only_current_unambiguous_coverage_references(self):
         graph = self.graph
@@ -2543,6 +2607,23 @@ class FlowViewTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.calls["FlowGraph"], 2)
         self.assertEqual(len(draft.workflows), 1)
         self.assertEqual(len(draft.scenario_paths), len(self.cases))
+
+    async def test_graph_retry_and_view_projection_use_design_effort(self):
+        self.truncate = True
+        self.request = _design_request(FLOW_SPEC, self.evidence, (), None)
+        self.generate = AsyncMock(wraps=self.generate)
+        await self.draft()
+        self.assertEqual(
+            [
+                (call.args[0].response_schema, call.args[0].thinking_level)
+                for call in self.generate.await_args_list
+            ],
+            [
+                (FlowGraph, gemini_config.GEMINI_FLOW_ARCHITECTURE_THINKING_LEVEL),
+                (FlowGraph, "medium"),
+                (FlowSelections, gemini_config.GEMINI_DESIGN_THINKING_LEVEL),
+            ],
+        )
 
     async def test_additive_view_repair_sends_only_indexed_graph_and_findings(self):
         draft = flow_result().output
@@ -3346,7 +3427,7 @@ class FlowViewTests(unittest.IsolatedAsyncioTestCase):
             keys = json.loads(req.messages[-1].text.split("Required coverage IDs: ")[1])
             candidate = json.loads(req.sources[-1].content)
             self.assertIn(
-                "record_writes schema accepts only create and delete",
+                "record_writes schema accepts create, update and delete",
                 req.system_instruction,
             )
             self.assertEqual(
@@ -3395,6 +3476,70 @@ class FlowViewTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(locations), 33)
         for i, key in enumerate(self.cases[:32]):
             self.assertEqual(locations[key], f"/steps/{1 + i % 2}/description")
+
+    def test_section_catalog_keeps_authority_and_omits_only_unrelated_fields(self):
+        catalog = data_sources_result().output
+        catalog.unresolved_questions = []
+        mapping = mapping_result().output
+        source = catalog.sources[0]
+        for index in range(2, 9):
+            key = f"REQ-{index:03}"
+            source_id = f"SRC-{index:03}"
+            mid = f"MAP-{index:03}"
+            item = source.model_copy(
+                deep=True,
+                update={
+                    "source_id": source_id,
+                    "name": f"Source {index}",
+                    "gaps": [],
+                    "object_name": f"store_{index}",
+                },
+            )
+            item.fields[0].business_meaning = f"Field details {index}"
+            catalog.sources.append(item)
+            mapping.mappings.append(
+                mapping.mappings[0].model_copy(
+                    update={
+                        "source_id": source_id,
+                        "mapping_id": mid,
+                        "requirement_ids": [key],
+                    }
+                )
+            )
+            mapping.feature_feasibility.append(
+                mapping.feature_feasibility[0].model_copy(
+                    update={"requirement_id": key, "mapping_ids": [mid]}
+                )
+            )
+
+        def project():
+            originals = tuple(
+                AISource(
+                    uuid4(), kind, kind, "application/json", output.model_dump_json()
+                )
+                for kind, output in (
+                    ("data_source_catalog", catalog),
+                    ("data_mapping_feasibility", mapping),
+                )
+            )
+            inputs = flow_prompt_sources(compact_flow_sources(originals))
+            scoped = flow_section_evidence(
+                inputs, originals, {"REQ-001", "SRC-002"}, references=set()
+            )
+            return inputs[0], scoped[0]
+
+        catalog.sources[1].gaps = ["Requires SRC-003."]
+        original, scoped = project()
+        self.assertFalse(scoped.cacheable)
+        self.assertIn("Field details 2", scoped.content)
+        self.assertIn("Field details 3", scoped.content)
+        self.assertIn("Source 4", scoped.content)
+        self.assertNotIn("Field details 4", scoped.content)
+        self.assertIn("Field details 4", original.content)
+        self.assertEqual(scoped.artifact_id, original.artifact_id)
+        catalog.unresolved_questions = ["Who controls access?"]
+        original, scoped = project()
+        self.assertIs(scoped, original)
 
     def test_shared_step_owner_change_keeps_other_cases_and_references(self):
         graph = self.graph
@@ -3722,6 +3867,53 @@ class FlowViewTests(unittest.IsolatedAsyncioTestCase):
         self.assertCountEqual(requested, self.cases[:16])
         self.assertEqual(len(result.output.coverage), 24)
 
+    def test_revised_flow_reconciles_only_inherited_questions_with_saved_answers(self):
+        draft = flow_result()
+        prior = draft.output.model_copy(deep=True)
+        prior.unresolved_questions = ["Is access confirmed?", "Who can release?"]
+        draft.output.unresolved_questions = [
+            "Is access confirmed.",
+            "Who can release?",
+            "Is access confirmed for production?",
+        ]
+        answers = (
+            ("Is access confirmed?", "Use offline mode pending approval."),
+            ("Who can release?", "Not sure"),
+            ("Is access confirmed for production?", "Yes"),
+        )
+        updated = _reconcile_flow_questions(draft, prior, answers)
+        self.assertEqual(
+            updated.output.unresolved_questions,
+            ["Who can release?", "Is access confirmed for production?"],
+        )
+        self.assertEqual(len(prior.unresolved_questions), 2)
+        self.assertEqual(len(draft.output.unresolved_questions), 3)
+        self.assertEqual(updated.output.steps, draft.output.steps)
+        self.assertEqual(
+            updated.response_hash,
+            hashlib.sha256(updated.output.model_dump_json().encode()).hexdigest(),
+        )
+        self.assertIs(_reconcile_flow_questions(updated, prior, answers), updated)
+        self.assertIs(_reconcile_flow_questions(draft, prior, ()), draft)
+
+    def test_many_paths_on_small_graph_use_lossless_patch_table(self):
+        graph = flow_result().output
+        graph.scenario_paths = [
+            graph.scenario_paths[0].model_copy(
+                update={"scenario_id": f"REQ-001-SC-{number:02d}"}
+            )
+            for number in range(1, 35)
+        ]
+        original = graph.prompt_json()
+        packed = flow_patch_prompt(graph, set())
+        self.assertLess(len(packed), len(original))
+        table = json.loads(packed)["evidence"]["scenario_paths"]
+        self.assertEqual(
+            [dict(zip(table["columns"], row, strict=True)) for row in table["rows"]],
+            json.loads(original)["scenario_paths"],
+        )
+        self.assertEqual(graph.prompt_json(), original)
+
     def test_large_manual_and_automatic_flow_edits_keep_the_same_coordinates(self):
         graph = flow_result().output
         self.assertEqual(flow_patch_prompt(graph, set()), graph.prompt_json())
@@ -3739,6 +3931,11 @@ class FlowViewTests(unittest.IsolatedAsyncioTestCase):
                 for step in graph.steps[:-1]
             ]
         graph.required_views[0].required_branches = [graph.workflows[0].branches[16]]
+        graph.steps[16].evidence.append(
+            graph.steps[16]
+            .evidence[0]
+            .model_copy(update={"artifact_id": uuid4(), "locator": "Grant · 支持"})
+        )
         graph.steps[16].record_writes = [
             RecordWrite(entity_id="ENT-001", operation="create", fields=["consent"])
         ]
@@ -3756,6 +3953,7 @@ class FlowViewTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(request.messages[0], note)
         text = request.messages[-2].text
         self.assertEqual(text, flow_patch_prompt(graph, set()))
+        self.assertEqual(text, _edit_context(graph, set(), route_plan=True))
         self.assertLess(len(text.encode()), len(graph.prompt_json().encode()))
 
         def restore(value):
@@ -3771,6 +3969,13 @@ class FlowViewTests(unittest.IsolatedAsyncioTestCase):
             return {key: restore(item) for key, item in value.items()}
 
         draft = restore(json.loads(text)["evidence"])
+        key = draft.pop("evidence_key")
+        self.assertIn("full UUID", key["output"])
+        for step in draft["steps"]:
+            step["evidence"] = [
+                {"artifact_id": key["artifact_ids"][str(number)], "locator": locator}
+                for number, locator in step["evidence"]
+            ]
         expected = json.loads(graph.prompt_json())
         for step in expected["steps"]:
             step.setdefault("record_writes", [])
@@ -3780,7 +3985,11 @@ class FlowViewTests(unittest.IsolatedAsyncioTestCase):
             steps=[],
             remove_step_ids=[],
             step_edits=[
-                dict(step_id=draft["steps"][16]["step_id"], name="Confirm consent")
+                dict(
+                    step_id=draft["steps"][16]["step_id"],
+                    name="Confirm consent",
+                    evidence=draft["steps"][16]["evidence"],
+                )
             ],
         )
         revised = _apply_design_revision(graph, change)
@@ -3788,9 +3997,20 @@ class FlowViewTests(unittest.IsolatedAsyncioTestCase):
         revised.steps[16].name = graph.steps[16].name
         self.assertEqual(revised.model_dump_json(), saved)
         self.assertEqual(graph.model_dump_json(), saved)
-        outlined = json.loads(flow_patch_prompt(graph, {"STEP-003"}))
-        self.assertTrue(outlined["steps"][1]["read_only"])
-        self.assertNotIn("record_writes", outlined["steps"][1])
+        outlined = restore(
+            json.loads(flow_patch_prompt(graph, {"STEP-003"}))["evidence"]
+        )
+        self.assertEqual(
+            [s["step_id"] for s in outlined["steps"] if s["read_only"]], ["STEP-003"]
+        )
+        self.assertIsNone(outlined["steps"][1]["record_writes"])
+        self.assertNotIn("evidence_key", outlined)
+        self.assertIsNone(outlined["steps"][1]["evidence"])
+        self.assertEqual(
+            outlined["steps"][16]["record_writes"], draft["steps"][16]["record_writes"]
+        )
+        self.assertEqual(outlined["required_views"], draft["required_views"])
+        self.assertEqual(graph.model_dump_json(), saved)
 
     def test_permission_sections_keep_exceptions_and_source_identity(self):
         grant = "## Access\n- **Supported:** Permission · Operator · edit · assigned\n"

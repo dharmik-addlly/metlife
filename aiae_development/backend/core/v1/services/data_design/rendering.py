@@ -762,6 +762,46 @@ class DataDesignRenderer:
         return issues
 
     @staticmethod
+    def flow_access_issues(
+        steps: Sequence[DataFlowStep], data_ids: set[str], step_ids: set[str]
+    ) -> list[str]:
+        """Validate a section or complete graph against the same approved references."""
+        issues = []
+        lineage_ids = data_ids | step_ids
+        for item in steps:
+            for write in item.record_writes:
+                if (
+                    write.entity_id not in item.output_ids
+                    or write.entity_id not in data_ids
+                ):
+                    issues.append(
+                        f"{item.step_id}: include {write.entity_id} in outputs."
+                    )
+                if len(write.fields) != len(set(write.fields)) or (
+                    write.operation in {"create", "update"} and not write.fields
+                ):
+                    issues.append(
+                        f"{item.step_id}: list each field for {write.operation} once."
+                    )
+            for direction, references in (
+                ("input", item.input_ids),
+                ("output", item.output_ids),
+            ):
+                unknown = sorted(set(references) - lineage_ids)
+                if unknown:
+                    issues.append(
+                        f"{item.step_id} has unknown {direction} references: "
+                        + ", ".join(unknown)
+                        + ". Use approved source, mapping or entity IDs, "
+                        "or an existing flow step ID."
+                    )
+            if item.kind == "router" and (item.input_ids or item.output_ids):
+                issues.append(
+                    f"{item.step_id} is a router and cannot consume or produce data."
+                )
+        return issues
+
+    @staticmethod
     def flow(
         output: BaseModel,
         requirement_ids: set[str],
@@ -791,39 +831,13 @@ class DataDesignRenderer:
             issues.append(f"Unknown start step {value.start_step_id}.")
         elif not value.steps and value.start_step_id is not None:
             issues.append("An empty flow must have start_step_id=null.")
-        lineage_ids = data_ids | step_ids
         issues.extend(
             DataDesignRenderer.flow_topology(value.steps, value.start_step_id)
         )
+        issues.extend(
+            DataDesignRenderer.flow_access_issues(value.steps, data_ids, step_ids)
+        )
         for item in value.steps:
-            for write in item.record_writes:
-                if (
-                    write.entity_id not in item.output_ids
-                    or write.entity_id not in data_ids
-                ):
-                    issues.append(
-                        f"{item.step_id}: include {write.entity_id} in outputs."
-                    )
-                if len(write.fields) != len(set(write.fields)) or (
-                    write.operation == "create" and not write.fields
-                ):
-                    issues.append(f"{item.step_id}: list each created field once.")
-            for direction, references in (
-                ("input", item.input_ids),
-                ("output", item.output_ids),
-            ):
-                unknown = sorted(set(references) - lineage_ids)
-                if unknown:
-                    issues.append(
-                        f"{item.step_id} has unknown {direction} references: "
-                        + ", ".join(unknown)
-                        + ". Use approved source, mapping or entity IDs, "
-                        "or an existing flow step ID."
-                    )
-            if item.kind == "router" and (item.input_ids or item.output_ids):
-                issues.append(
-                    f"{item.step_id} is a router and cannot consume or produce data."
-                )
             if unknown_ids := set(item.requirement_ids) - requirement_ids:
                 issues.append(
                     f"{item.step_id} cites unknown requirements {sorted(unknown_ids)}."

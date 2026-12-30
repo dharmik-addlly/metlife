@@ -270,7 +270,7 @@ export function TaskReview({ tasks, summary, testDependencies = [], testCasesHre
           })}
         </SettingsTable></BoundedTable>
       </SettingsPanel>}
-      {selected && <Drawer title="Task details" description={selected.task_id} onClose={close}
+      {selected && <Drawer reviewDetails title="Task details" description={selected.task_id} onClose={close}
         besidePanel={linkedTaskId === selected.task_id}
         footer={editing ? <>
           <button type="button" className="btn btn--secondary" disabled={saving} onClick={() => setDraft(null)}>Cancel</button>

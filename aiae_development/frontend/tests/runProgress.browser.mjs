@@ -167,6 +167,53 @@ async function mockRequirementsRun(page, gate) {
   };
 }
 
+test("Requirements refresh keeps the loading message visible during authentication and project loading", async () => {
+  const browser = await chromium.launch();
+  const reads = [["/auth/me", Promise.withResolvers()], [base, Promise.withResolvers()]];
+  try {
+    const page = await browser.newPage();
+    const fixture = await mockRequirementsRun(page);
+    fixture.finish();
+    await page.goto(`${origin}${base}/requirements/review`);
+    const requirement = page.getByText("Save a task", { exact: true });
+    await requirement.waitFor();
+    const loading = page.getByRole("status").filter({ hasText: /^Loading…$/ });
+    for (const [path, gate] of reads) {
+      const url = `${origin}/api/v1${path}`;
+      await page.route(url, async (route) => {
+        await gate.promise;
+        await route.fallback();
+      }, { times: 1 });
+      await Promise.all([page.waitForRequest(url), page.reload({ waitUntil: "domcontentloaded" })]);
+      for (const viewport of [{ width: 1366, height: 768 }, { width: 390, height: 844 }]) {
+        await page.setViewportSize(viewport);
+        const bounds = await loading.evaluate(async (status) => {
+          // A clipped loader can still have a nonempty layout box.
+          const visible = await new Promise((resolve) => {
+            const observer = new IntersectionObserver(([entry]) => {
+              observer.disconnect();
+              resolve(entry.intersectionRatio);
+            });
+            observer.observe(status);
+          });
+          const box = status.closest(".content-loader").getBoundingClientRect();
+          return { visible, x: box.left + box.width / 2, y: box.top + box.height / 2,
+            width: document.documentElement.scrollWidth, height: document.documentElement.scrollHeight };
+        });
+        assert.equal(bounds.visible, 1, `Loading text clipped while waiting for ${url}`);
+        assert.ok(Math.abs(bounds.x - viewport.width / 2) <= 1 && Math.abs(bounds.y - viewport.height / 2) <= 1);
+        assert.ok(bounds.width <= viewport.width && bounds.height <= viewport.height);
+      }
+      gate.resolve();
+      await requirement.waitFor();
+      assert.equal(await loading.count(), 0);
+    }
+  } finally {
+    for (const [, gate] of reads) gate.resolve();
+    await browser.close();
+  }
+});
+
 test("lifecycle follows new workflow milestones and falls back to polling after disconnect", async () => {
   const browser = await chromium.launch();
   try {
@@ -347,7 +394,18 @@ test("a failed worker event stops the progress panel before lifecycle polling ca
   }
 });
 
-test("Data Flow approval hands off directly to ER while the worker starts", async () => {
+test("Data Flow approval hands off directly to ER while the worker starts", () => checkDesignHandoff("flow"));
+test("Field Mapping follows live Data Flow progress before lifecycle refresh", () => checkDesignHandoff("mapping"));
+test("a saved Data Flow with unresolved issues stays visible and offers a targeted recheck", () => checkDesignHandoff("flow", [
+  { item_key: "STEP-001", issue: "New recipient was not verified.", correction: "Verify the revised address." },
+  { item_key: null, issue: "Eligibility relies on outdated facts.", correction: "Save corrected facts first." },
+]));
+test("an interrupted Data Flow review can be resumed without approval", () => checkDesignHandoff("flow", [
+  { item_key: null, issue: "The review did not finish.", correction: "Recheck the saved draft." },
+], true));
+
+async function checkDesignHandoff(step, findings, incomplete = false) {
+  const mapping = step === "mapping";
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
@@ -366,11 +424,14 @@ test("Data Flow approval hands off directly to ER while the worker starts", asyn
     page.on("framenavigated", (frame) => {
       if (frame === page.mainFrame()) routes.push(new URL(frame.url()).pathname);
     });
+    const pendingKind = mapping ? "data_mapping_feasibility" : "data_flow_design";
+    const source = mapping ? "/data/mapping" : "/data/flow";
     const artifacts = Object.fromEntries(["context_package", "requirement_baseline", "data_source_catalog",
-      "data_mapping_feasibility", "data_flow_design"].map((kind) => [kind, {
+      "data_mapping_feasibility", ...(mapping ? [] : ["data_flow_design"])].map((kind) => [kind, {
       artifact_id: kind, revision: 1, conversation_id: "design-thread",
-      approvals: [{ role: "data_owner", status: kind === "data_flow_design" ? "pending" : "approved" }],
+      approvals: [{ role: "data_owner", status: kind === pendingKind ? "pending" : "approved" }],
     }]));
+    if (findings) Object.assign(artifacts.data_flow_design, { review_findings: findings, review_incomplete: incomplete });
     const runs = [];
     let lifecycleReads = 0;
     let runReads = 0;
@@ -387,7 +448,7 @@ test("Data Flow approval hands off directly to ER while the worker starts", asyn
       const json = (value) => route.fulfill({ json: value });
       if (api === "/auth/me") return json({ principal: { id: "owner", user_id: "owner", is_workspace_admin: true } });
       if (api === base) return json({ id, display_name: "Flow approval", status: "active", current_stage: "data_design",
-        working_version_id: "working", current_user_roles: ["data_owner"], review_gate_roles: { data_flow: ["data_owner"] } });
+        working_version_id: "working", current_user_roles: ["data_owner"], review_gate_roles: { data_mapping: ["data_owner"], data_flow: ["data_owner"] } });
       if (api === `${base}/lifecycle`) {
         lifecycleReads += 1;
         return json({ artifacts, runs, current_stage: "data_design" });
@@ -398,23 +459,64 @@ test("Data Flow approval hands off directly to ER while the worker starts", asyn
       }
       if (api === `${base}/agent-runs` && request.method() === "POST") {
         const command = request.postDataJSON();
-        assert.equal(command.decision, "approve");
+        if (findings) assert.deepEqual(command, {
+          action: "decide_data_design", step: "flow", conversation_id: "design-thread", artifact_id: "data_flow_design",
+          decision: "request_changes", revise_after_request: true,
+          comment: "Resolve the outstanding Data Flow review findings and recheck the affected paths.",
+        });
+        else assert.equal(command.decision, "approve");
         runs.push({ id: "approve-flow", action: command.action, data_design_step: command.step, status: "queued" });
         return json(runs[0]);
       }
+      if (api.endsWith("/artifacts/data_mapping_feasibility/content")) return json({ mappings: [], target_entities: [], feature_feasibility: [], unmapped_fields: [] });
       if (api.endsWith("/artifacts/data_flow_design/content")) return json({ start_step_id: "STEP-001",
         steps: [{ step_id: "STEP-001", name: "Save the record", kind: "outcome", transitions: [] }] });
       if (api.endsWith("/unread-count")) return json({ unread: 0, needs_action: 0 });
       return json([]);
     });
-    await page.goto(origin + base + "/data/flow");
-    await page.getByRole("button", { name: "Approve", exact: true }).click();
+    await page.goto(origin + base + source);
+    const approve = page.getByRole("button", { name: "Approve", exact: true });
+    if (findings) {
+      const problems = page.getByRole("list", { name: "Unresolved data flow issues" });
+      await problems.waitFor();
+      for (const { issue, correction } of findings) {
+        await problems.getByText(issue).waitFor();
+        await problems.getByText(correction).waitFor();
+      }
+      await page.getByText("Approval on hold", { exact: true }).waitFor();
+      assert.equal(await approve.count(), 0);
+      assert.equal(await page.getByText(/One approval required/).count(), 0);
+      await page.getByRole("button", { name: "Request changes", exact: true }).waitFor();
+      await page.locator(".react-flow__node").first().waitFor();
+      await page.getByRole("button", { name: "Full screen", exact: true }).click();
+      await page.getByRole("dialog", { name: "Workflow diagram full screen" }).getByText(findings[0].issue).waitFor();
+      await page.getByRole("button", { name: "Exit full screen" }).click();
+      await page.getByRole("button", { name: incomplete ? "Recheck draft" : "Fix and recheck" }).click();
+    } else await approve.click();
     const working = page.locator("#lifecycle-design a").filter({ hasText: "Working" });
     await working.waitFor();
-    assert.equal(await working.getAttribute("href"), base + "/data/flow");
+    assert.equal(await working.getAttribute("href"), base + source);
+    if (findings) {
+      assert.equal(runs.length, 1);
+      assert.equal(new URL(page.url()).pathname, base + source);
+      return;
+    }
     await page.waitForFunction(() => window.decisionStream?.onopen);
     await page.evaluate(() => window.decisionStream.onopen());
     assert.equal(lifecycleReads, 2, "initial snapshot plus one shared submission read");
+    if (mapping) {
+      // Keep returning the queued lifecycle snapshot while the stream advances.
+      await page.evaluate(() => window.decisionStream.dispatchEvent(new MessageEvent("workflow_progress", {
+        data: JSON.stringify({ sequence: 14, payload: { stage: "data_flow", step: "drafting", message: "Creating data flow" } }),
+      })));
+      await page.waitForURL("**/data/flow");
+      assert.equal(await working.getAttribute("href"), base + "/data/flow");
+      const panel = page.locator("[data-run-progress]");
+      await panel.getByRole("heading", { name: "Data flow", exact: true }).waitFor();
+      await panel.getByRole("status").getByText("Creating data flow").waitFor();
+      assert.equal(runs.length, 1);
+      return;
+    }
     Object.assign(artifacts.data_flow_design.approvals[0], { status: "approved", approver_id: "owner" });
     Object.assign(runs[0], { status: "running", current_stage: "data_design" });
     await page.evaluate(() => window.decisionStream.dispatchEvent(new MessageEvent("data_design_approval_recorded", {
@@ -430,4 +532,4 @@ test("Data Flow approval hands off directly to ER while the worker starts", asyn
   } finally {
     await browser.close();
   }
-});
+}

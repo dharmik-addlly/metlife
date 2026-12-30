@@ -42,6 +42,12 @@ class GeminiConfig(BaseSettingsWrapper):
             "low" if settings["APP_ENVIRONMENT"] == "development" else "medium"
         )
     )
+    GEMINI_DESIGN_THINKING_LEVEL: Literal["medium", "high"] = Field(
+        default_factory=lambda settings: (
+            "high" if settings["GEMINI_THINKING_LEVEL"] == "high" else "medium"
+        )
+    )
+    GEMINI_FLOW_ARCHITECTURE_THINKING_LEVEL: Literal["medium", "high"] = "high"
     GEMINI_REVIEW_THINKING_LEVEL: Literal["low", "medium", "high"] = Field(
         default_factory=lambda settings: (
             "medium" if settings["APP_ENVIRONMENT"] == "development" else "high"
@@ -49,17 +55,17 @@ class GeminiConfig(BaseSettingsWrapper):
     )
     GEMINI_ROUTING_THINKING_LEVEL: Literal["low", "medium", "high"] = "low"
     GEMINI_CLARIFICATION_THINKING_LEVEL: Literal["low", "medium", "high"] = "low"
-    GEMINI_CLARIFICATION_PROMPT_VERSION: str = "clarification-v17"
+    GEMINI_CLARIFICATION_PROMPT_VERSION: str = "clarification-v21"
     GEMINI_CONTEXT_CHAT_PROMPT_VERSION: str = "context-chat-v18"
-    GEMINI_CONTEXT_PACKAGE_PROMPT_VERSION: str = "context-package-v24"
-    GEMINI_REQUIREMENTS_PROMPT_VERSION: str = "requirements-v24"
+    GEMINI_CONTEXT_PACKAGE_PROMPT_VERSION: str = "context-package-v30"
+    GEMINI_REQUIREMENTS_PROMPT_VERSION: str = "requirements-v30"
     GEMINI_TEST_CASES_PROMPT_VERSION: str = "test-cases-v29"
-    GEMINI_DATA_SOURCES_PROMPT_VERSION: str = "data-sources-v13"
-    GEMINI_DATA_MAPPING_PROMPT_VERSION: str = "data-mapping-v22"
+    GEMINI_DATA_SOURCES_PROMPT_VERSION: str = "data-sources-v14"
+    GEMINI_DATA_MAPPING_PROMPT_VERSION: str = "data-mapping-v23"
     AIAE_MAPPING_SCOPED_REPAIR_ENABLED: bool = Field(
         default_factory=lambda settings: settings["APP_ENVIRONMENT"] == "development"
     )
-    GEMINI_DATA_FLOW_PROMPT_VERSION: str = "data-flow-v40"
+    GEMINI_DATA_FLOW_PROMPT_VERSION: str = "data-flow-v41"
     GEMINI_DATA_MODEL_PROMPT_VERSION: str = "data-model-v23"
     GEMINI_IMPLEMENTATION_PLAN_PROMPT_VERSION: str = "implementation-plan-v23"
     GEMINI_PROTOTYPE_PROMPT_VERSION: str = "prototype-v55"

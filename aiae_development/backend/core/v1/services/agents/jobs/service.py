@@ -227,11 +227,13 @@ class AgentRunService:
         run_id: UUID,
     ) -> AgentRunResponse:
         """Cancel a queued or running command and make the event replayable."""
-        visible = await AgentRunStore.load_visible(
-            session, principal, system_id, run_id
-        )
-        if visible.action == "chat":
-            if visible.created_by_id != principal.user_id:
+        await AgentRunStore.load_visible(session, principal, system_id, run_id)
+        # The worker may advance to a different review gate before we get the lock.
+        run = await AgentRunStore.lock(session, run_id)
+        if run is None or run.system_id != system_id:
+            raise NotFoundError("Agent run not found.")
+        if run.action == "chat":
+            if run.created_by_id != principal.user_id:
                 raise AuthorizationError(
                     "Only the conversation requester can stop this response."
                 )
@@ -240,17 +242,10 @@ class AgentRunService:
                 session, principal, system_id
             )
             gate = STAGE_GATES.get(
-                visible.current_stage
-                or (
-                    "build"
-                    if is_build_execution(visible)
-                    else scope.system.current_stage
-                )
+                run.current_stage
+                or ("build" if is_build_execution(run) else scope.system.current_stage)
             )
             require_section_editor(scope, principal, gate)
-        run = await AgentRunStore.lock(session, run_id)
-        if run is None:
-            raise NotFoundError("Agent run not found.")
         if run.status == "cancelled" or run.cancel_requested_at is not None:
             return AgentRunResponse.model_validate(run)
         if run.status not in {"queued", "running"}:

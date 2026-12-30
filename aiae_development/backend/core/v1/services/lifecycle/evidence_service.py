@@ -17,6 +17,7 @@ from core.v1.services.agents.runtime.concurrency import run_independent
 from core.v1.services.agents.runtime.contracts import AIMessage, AISource
 from core.v1.services.conversation.scope_service import ConversationScopeService
 from core.v1.services.lifecycle.decision_context import load_decision_messages
+from core.v1.services.lifecycle.evidence_index import index_inputs, index_source
 from core.v1.services.lifecycle.evidence_queries import (
     approved_inputs,
     deliverable_stage,
@@ -145,6 +146,7 @@ class ArtifactEvidenceService:
         output_kind: str,
         supplemental_kinds: tuple[str, ...] = (),
         allow_closed_review: bool = False,
+        include_decisions: bool = True,
     ) -> ApprovedEvidence:
         """Load approved inputs and relevant review history for generation."""
         scope = await ConversationScopeService.load_visible(
@@ -223,7 +225,11 @@ class ArtifactEvidenceService:
                 )
             )
         # Snapshot answers for this run without invalidating prior approval lineage.
-        decision_messages = await load_decision_messages(session, system_id, version_id)
+        decision_messages = (
+            await load_decision_messages(session, system_id, version_id)
+            if include_decisions
+            else ()
+        )
         await session.commit()
         objects = [artifact_object, *(obj for _, obj in additional_rows)]
         if prior_row is not None:
@@ -247,7 +253,7 @@ class ArtifactEvidenceService:
                     ),
                 )
             )
-        additional = tuple(additional_items)
+        additional = await index_inputs(storage, version_id, tuple(additional_items))
         prior = None
         if prior_row is not None and prior_text is not None:
             prior_artifact, prior_object = prior_row
@@ -291,12 +297,19 @@ class ArtifactEvidenceService:
                 ),
             ),
             fingerprint=fingerprint,
-            source=AISource(
-                artifact_id=artifact.id,
-                display_name=artifact.original_filename or f"artifact-{artifact.id}",
-                category=artifact_kind,
-                media_type=artifact.media_type or "text/markdown",
-                content=data,
+            source=await index_source(
+                storage,
+                version_id,
+                AISource(
+                    artifact_id=artifact.id,
+                    display_name=artifact.original_filename
+                    or f"artifact-{artifact.id}",
+                    category=artifact_kind,
+                    media_type=artifact.media_type or "text/markdown",
+                    content=data,
+                ),
+                artifact_object.id,
+                artifact_object.checksum_sha256,
             ),
             review_messages=tuple(
                 AIMessage(

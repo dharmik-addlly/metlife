@@ -10,8 +10,9 @@ import hashlib
 import json
 import logging
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Set
 from contextlib import suppress
+from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from itertools import batched
@@ -47,15 +48,30 @@ from core.v1.services.agents.runtime.quality_review_models import (
     ArchitectureSubjectReview,
     ArtifactQualityReview,
     CoverageCheck,
+    IndexedContextReview,
+    IndexedReview,
+    PassageReview,
     ReviewCoveragePatch,
     ReviewFinding,
     ScopedRepairReview,
+    StatementMatch,
+    StoryScenarioReview,
     SubjectReview,
+    _story_pointer,
 )
 from core.v1.services.agents.runtime.schemas import (
     ContextPackageOutput,
+    RequirementOutput,
     RequirementsBaselineOutput,
+    SourceInventoryItem,
     TestCaseBaselineOutput,
+)
+from core.v1.services.agents.runtime.structured_response import StructuredResponseError
+from core.v1.services.context.package_passages import project_passages
+from core.v1.services.context.source_inventory import (
+    CASE_ROW_ID,
+    inventory_rows,
+    owning_paths,
 )
 from core.v1.storage.artifact_storage import ArtifactStorage
 from core.v1.storage.json_cache import read_json, save_json
@@ -72,6 +88,7 @@ class InvalidReviewResponseError(ProviderUnavailableError):
     def __init__(self, *, diagnostics: dict | None = None) -> None:
         """Keep structural validation diagnostics separate from provider content."""
         self.diagnostics = diagnostics or {}
+        self.usage: tuple[AIResult, ...] = ()
         super().__init__(
             "provider_invalid_response",
             message="The automated reviewer could not verify this version.",
@@ -80,6 +97,8 @@ class InvalidReviewResponseError(ProviderUnavailableError):
 
 class QualityReviewError(ProviderUnavailableError):
     """Carry concrete review findings into the existing bounded repair loop."""
+
+    rejected_candidate_hash: str | None = None
 
     def __init__(self, review: ArtifactQualityReview) -> None:
         """Expose structured review details to the bounded repair loop."""
@@ -117,7 +136,7 @@ class QualityReviewError(ProviderUnavailableError):
             )
 
     @property
-    def repair_detail(self) -> str:
+    def unresolved(self) -> ScopedRepairReview:
         """Keep only unresolved checks and findings in the repair request."""
         return ScopedRepairReview(
             coverage=[row for row in self.review.coverage if row.status != "covered"],
@@ -125,7 +144,27 @@ class QualityReviewError(ProviderUnavailableError):
                 row for row in self.review.decision_checks if row.status != "consistent"
             ],
             findings=self.review.findings,
-        ).model_dump_json()
+        )
+
+    @property
+    def repair_detail(self) -> str:
+        """Serialize only the findings the writer can act on."""
+        return self.unresolved.model_dump_json()
+
+    @property
+    def can_repair_checkpoint(self) -> bool:
+        """Require an identified candidate and a concrete blocking correction."""
+        return (
+            not self.retry_stopped
+            and bool(self.rejected_candidate_hash)
+            and any(
+                _blocks_review(f)
+                and f.location.strip()
+                and f.issue.strip()
+                and f.correction.strip()
+                for f in self.review.findings
+            )
+        )
 
 
 def _text_values(value: object) -> list[str]:
@@ -274,10 +313,18 @@ def candidate_pointer(location: str, candidate_type: str) -> str:
         return "/contract"
     if location.startswith(candidate_type + "#/"):
         location = location.removeprefix(candidate_type)
-    if candidate_type == "RequirementsBaselineOutput" and location.startswith(r"\/"):
-        unescaped = location.replace(r"\/", "/")
-        if _REQUIREMENT_EVIDENCE_PATH.fullmatch(unescaped):
-            return unescaped
+    if candidate_type == "RequirementsBaselineOutput" and location.startswith(
+        (r"\/", "^/", "//requirements/")
+    ):
+        # Some reviewers prefix every pointer with a literal root marker.
+        # Accept only an exact field path. Never interpret it as a pattern.
+        pointer = (
+            location[1:]
+            if location.startswith("//")
+            else location.removeprefix("^").replace(r"\/", "/")
+        )
+        if _REQUIREMENT_EVIDENCE_PATH.fullmatch(pointer):
+            return pointer
     # Some responses wrap a single pointer in a JSON string. Only unwrap
     # recognized paths, without guessing a location from the quoted text.
     wrapped = re.fullmatch(r'\{\s*"pointer"\s*:\s*"([^"]+)"\s*\}', location)
@@ -502,6 +549,22 @@ class ReviewFieldIndex:
     eligible: dict[str, set[str]]
     prompt_content: str | None = None
 
+    def scoped_references(self, keys: set[str]) -> dict[str, str]:
+        """Expose only the fields eligible for this batch of coverage IDs."""
+        allowed = set().union(*(self.eligible.get(key, set()) for key in keys))
+        return {key: path for key, path in self.references.items() if path in allowed}
+
+    def batch_bytes(self, output: BaseModel, keys: set[str]) -> int:
+        """Count the variable candidate, checklist and citation bytes for a batch."""
+        messages = _reference_messages(
+            self.scoped_references(keys), output, field_index=self, evidence_scope=None
+        )
+        return (
+            len((self.prompt_content or "").encode())
+            + len(json.dumps(sorted(keys)).encode())
+            + sum(len(m.text.encode()) + 64 for m in messages)
+        )
+
     def paths(self, check: CoverageCheck) -> set[str] | None:
         """Return the candidate fields eligible to support this coverage claim."""
         match = COVERAGE_ID.match(check.evidence)
@@ -632,9 +695,13 @@ def _apply_coverage_patch(
 
 
 def source_need_inventory(
-    sources: tuple[AISource, ...], *, include_context_tables: bool = False
+    sources: tuple[AISource, ...],
+    *,
+    source_inventory: list[SourceInventoryItem] | None = None,
 ) -> dict[str, str]:
-    """Find explicit needs, including extracted acceptance tables for Context."""
+    """Use verified model inventory for Context and legacy story IDs downstream."""
+    if source_inventory is not None:
+        return inventory_rows(sources, source_inventory)
     inventory = {}
     for source in sources:
         if not isinstance(source.content, str):
@@ -653,50 +720,29 @@ def source_need_inventory(
             if source.category.endswith("context_package") and stripped.startswith(
                 "- **Supported:**"
             ):
-                match = _NEED_ID.match(
-                    stripped.removeprefix("- **Supported:**").lstrip()
-                )
+                statement = stripped.removeprefix("- **Supported:**").lstrip()
+                match = _NEED_ID.match(statement)
                 if match:
                     inventory.setdefault(match.group(), line)
-            separator = (
-                "\t"
-                if include_context_tables
-                and "\t" in stripped
-                and (table_separator == "\t" or "|" not in stripped)
-                else "|"
-            )
-            cells = [
-                cell.strip().strip("`") for cell in stripped.strip("|").split(separator)
-            ]
-            if len(cells) < 2 or separator not in stripped:
+                elif case := CASE_ROW_ID.match(statement):
+                    inventory.setdefault(case[1], line)
+            cells = [cell.strip().strip("`") for cell in stripped.strip("|").split("|")]
+            if len(cells) < 2:
                 table_separator = None
                 continue
             id_heading, need_heading = (
                 " ".join(cell.casefold().split()) for cell in cells[:2]
             )
-            ordinary_id_header = id_heading in {
-                "id",
-                "requirement id",
-                "capability id",
-                "need id",
-            }
-            acceptance_id_header = include_context_tables and id_heading in {
-                "acceptance criterion id",
-                "acceptance criteria id",
-            }
-            if ordinary_id_header or acceptance_id_header:
-                is_need_table = any(
-                    word in need_heading
-                    for word in ("requirement", "capability", "need", "outcome")
-                )
-                is_acceptance_table = include_context_tables and need_heading in {
-                    "acceptance criterion",
-                    "acceptance criteria",
-                }
+            if id_heading in {"id", "requirement id", "capability id", "need id"}:
                 table_separator = (
-                    separator if is_need_table or is_acceptance_table else None
+                    "|"
+                    if any(
+                        word in need_heading
+                        for word in ("requirement", "capability", "need", "outcome")
+                    )
+                    else None
                 )
-            elif table_separator == separator and _NEED_ID.fullmatch(cells[0]):
+            elif table_separator and _NEED_ID.fullmatch(cells[0]):
                 inventory.setdefault(cells[0], line)
     return inventory
 
@@ -748,6 +794,7 @@ def _matches_scoped_quote(path: str, quote: str, source: str) -> bool:
 _CITATION_CANDIDATES = {
     "ContextPackageOutput",
     "DataSourceCatalog",
+    "EntityRelationshipDesign",
     "MappingFeasibilityDesign",
 }
 
@@ -761,16 +808,21 @@ def _candidate_json(
     """Share source IDs for transport only. Preserve quote paths and hidden rows."""
     if scoped is None and field_index and field_index.prompt_content:
         return field_index.prompt_content
-    original = (
-        output.model_dump_json()
-        if scoped is None
-        else json.dumps(scoped, ensure_ascii=False, separators=(",", ":"))
-    )
+    if scoped is not None:
+        original = json.dumps(scoped, ensure_ascii=False, separators=(",", ":"))
+    elif isinstance(output, ContextPackageOutput):
+        original = output.statement_json()
+    else:
+        original = output.model_dump_json()
     if type(output).__name__ not in _CITATION_CANDIDATES:
         return original
     body = json.loads(original)
     aliases: dict[str, str] = {}
     rows = [row for row in body.get("mappings", ()) if row]
+    rows.extend(link for link in body.get("relationships", ()) if link)
+    for entity in body.get("entities", ()):
+        if entity:
+            rows.extend(entity["fields"])
     for section in body.get("sections", ()):
         if section:
             rows.extend(section["statements"])
@@ -786,6 +838,28 @@ def _candidate_json(
     if not aliases:
         return original
     body["source_ids"] = {key: ref for ref, key in aliases.items()}
+    if type(output).__name__ == "MappingFeasibilityDesign" and len(rows) > 64:
+        # These lists have a fixed schema. Keep absolute positions (including
+        # masked rows) and resolve all quotes against the original objects.
+        columns = list(rows[0])
+        body["mapping_columns"] = columns
+        body["mappings"] = [
+            [row[key] for key in columns] if row else None for row in body["mappings"]
+        ]
+        fields = [
+            field
+            for entity in body["target_entities"]
+            if entity
+            for field in entity["fields"]
+        ]
+        if fields:
+            columns = list(fields[0])
+            body["target_field_columns"] = columns
+            for entity in body["target_entities"]:
+                if entity:
+                    entity["fields"] = [
+                        [field[key] for key in columns] for field in entity["fields"]
+                    ]
     compact = json.dumps(body, ensure_ascii=False, separators=(",", ":"))
     return compact if len(compact) < len(original) else original
 
@@ -1073,6 +1147,13 @@ def _resolve_field_reference(
         check.candidate_location not in {"ref", ref, check.candidate_reference, path}
         or not isinstance(value, str)
         or not value.strip()
+        or (
+            requirements
+            and (
+                _NEED_ID.fullmatch(value.strip())
+                or re.fullmatch(r"REQ-\d+-SC-\d+", value.strip())
+            )
+        )
         or (check.candidate_quote is not None and check.candidate_quote not in value)
     ):
         return False
@@ -1127,8 +1208,23 @@ def _html_citation_context(html: str, rows: list[CoverageCheck]) -> str:
 @lru_cache(maxsize=128)
 def _candidate_contract(schema: type[BaseModel]) -> str:
     """Serialize only immutable schema metadata once, never a draft or review."""
+    contract = _schema_contract(schema)
+    if schema.__name__ in {
+        "RequirementsBaselineOutput",
+        "DataSourceCatalog",
+        "MappingFeasibilityDesign",
+        "EntityRelationshipDesign",
+        "ArchitectureDesign",
+    }:
+        # The field name already conveys its generated display title. Preserve
+        # custom labels, descriptions, all constraints and the host's schema.
+        contract = deepcopy(contract)
+        for definition in (contract, *contract.get("$defs", {}).values()):
+            for name, metadata in definition.get("properties", {}).items():
+                if metadata.get("title") == name.replace("_", " ").title():
+                    del metadata["title"]
     return json.dumps(
-        {"candidate_type": schema.__name__, "schema": _schema_contract(schema)},
+        {"candidate_type": schema.__name__, "schema": contract},
         ensure_ascii=False,
         separators=(",", ":"),
     )
@@ -1191,6 +1287,15 @@ class _CoverageValidation:
     ) -> None:
         """Resolve each subject and executable proof against the current candidate."""
         for index, check in enumerate(review.coverage):
+            if candidate_type == "DataFlowDesign" and check.candidate_reference:
+                # Rejoin the exact two pieces from the compact flow index before
+                # the usual quote, owner and selected-branch checks.
+                key, sep, digest = check.candidate_location.partition("@")
+                if sep and "/" not in key:
+                    full = f"{key}/{check.candidate_reference}@{digest}"
+                    if full in field_refs:
+                        check.candidate_location = "ref"
+                        check.candidate_reference = full
             # A handle in the location slot is unambiguous only when offered
             # for this exact draft. It still needs ownership and route checks.
             if (
@@ -1245,6 +1350,26 @@ class _CoverageValidation:
         if conflicts and any(_blocks_review(f) for f in review.findings):
             return review.model_copy(update={"coverage": conflicts}, deep=True)
         return None
+
+    def missing_statements(
+        self, review: ArtifactQualityReview, field_refs: dict[str, str]
+    ) -> bool:
+        """Check canonical paths after binding cached or newly corrected citations."""
+        if self.invalid or any(
+            row.status not in {"covered", "missing"} for row in review.coverage
+        ):
+            return False
+        paths = [
+            row.candidate_location for row in review.coverage if row.status == "covered"
+        ]
+        if len(paths) == len(field_refs) and set(paths) == set(field_refs.values()):
+            return False
+        self.invalid.append(
+            "Verify every indexed statement exactly once, including when "
+            "reporting missing source facts."
+        )
+        self.issues.append({"code": "incomplete_statement_coverage"})
+        return True
 
     def check_catalog(
         self,
@@ -1386,6 +1511,8 @@ class _CoverageValidation:
         repair_review_citations: bool,
         field_index: ReviewFieldIndex | None,
         evidence_scope: ReviewEvidenceScope | None,
+        source_ids: Set[str] | None = None,
+        local_story: bool = False,
     ) -> None:
         """Resolve the cited field and enforce any per-route restrictions."""
         if check.status != "covered":
@@ -1433,6 +1560,41 @@ class _CoverageValidation:
                 mismatch = not _mapping_owns_citation(
                     subject[1], location, owners, required_ids
                 )
+            elif (
+                local_story
+                and subject[1] in required_ids
+                and (rule := re.fullmatch(r"RULE_(\d+)", subject[1]))
+            ):
+                mismatch = (
+                    location
+                    != f"/requirements/0/implementation_details/{rule[1]}/detail"
+                )
+            elif (
+                local_story
+                and subject[1] in required_ids
+                and re.fullmatch(r"TEST_\d+", subject[1])
+            ):
+                mismatch = not re.fullmatch(
+                    r"/requirements/0/acceptance_scenarios/\d+/then", location
+                )
+            elif (
+                local_story
+                and subject[1] in required_ids
+                and re.fullmatch(r"REQ-\d{3,}-SC-\d{2,}", subject[1])
+            ):
+                mismatch = (
+                    not roots
+                    or location.removesuffix("/then") not in roots
+                    or not location.endswith("/then")
+                )
+            elif (
+                not roots
+                and subject[1] not in (source_ids or ())
+                and re.fullmatch(r"REQ-\d{3,}(?:-SC-\d{2,})?", subject[1])
+            ):
+                # A requirement named by the source may have a different
+                # delivery ID. A claimed candidate owner must actually exist.
+                mismatch = True
             else:
                 mismatch = roots and not any(
                     location.startswith(root + "/") for root in roots
@@ -1583,6 +1745,11 @@ class _CitationScope:
             for row in patch.corrections:
                 if self.patch_index and row.status != "covered":
                     continue
+                if (
+                    self.candidate_type == "RequirementsBaselineOutput"
+                    and row.candidate_reference
+                ):
+                    row.candidate_reference = _story_pointer(row.candidate_reference)
                 if row.candidate_reference is not None and not _resolve_field_reference(
                     row,
                     self.patch_index.references
@@ -1635,6 +1802,57 @@ def _requirement_patch_index(
     return ReviewFieldIndex(references, eligible)
 
 
+def _partition_patch_index(
+    locations: dict[str, object],
+    owners: dict[str, set[str]],
+    failed: list[CoverageCheck],
+) -> ReviewFieldIndex | None:
+    """Recheck unbound claims against visible fields without guessing a list item."""
+    available = {
+        path
+        for path, value in locations.items()
+        if _REQUIREMENT_EVIDENCE_PATH.fullmatch(path)
+        and isinstance(value, str)
+        and value.strip()
+        and not _NEED_ID.fullmatch(value.strip())
+    }
+    eligible = {}
+    for row in failed:
+        subject = COVERAGE_ID.match(row.evidence)
+        if not subject or subject[1] in eligible:
+            return None
+        key = subject[1]
+        roots = owners.get(key)
+        choices = (
+            {
+                path
+                for path in available
+                if any(path.startswith(root + "/") for root in roots)
+            }
+            if roots
+            else available
+        )
+        # A collection citation identifies the intended list but does not
+        # identify its supporting entry. Ask the reviewer to select one.
+        ref = row.candidate_reference or row.candidate_location
+        owner, dot, field = ref.partition(".")
+        if (
+            dot
+            and field in {"exclusions", "dependencies"}
+            and len(owners.get(owner, ())) == 1
+        ):
+            ref = f"{next(iter(owners[owner]))}/{field}"
+        if isinstance(locations.get(ref), list):
+            entries = {path for path in choices if path.startswith(ref + "/")}
+            if entries:
+                choices = entries
+        if not choices:
+            return None
+        eligible[key] = choices
+    paths = set().union(*eligible.values())
+    return ReviewFieldIndex({path: path for path in sorted(paths)}, eligible)
+
+
 def _context_patch_index(
     statements: dict[str, str],
     field_refs: dict[str, str],
@@ -1675,6 +1893,36 @@ def _context_patch_index(
     return ReviewFieldIndex(field_refs, eligible) if eligible else None
 
 
+def _story_test_index(
+    locations: dict[str, object],
+    required_ids: set[str],
+    failed: list[CoverageCheck],
+) -> ReviewFieldIndex | None:
+    """Offer scenario outcomes for failed executable proofs, never the rule itself."""
+    tests = set()
+    for row in failed:
+        subject = COVERAGE_ID.match(row.evidence)
+        if (
+            not subject
+            or subject[1] not in required_ids
+            or not re.fullmatch(r"TEST_\d+", subject[1])
+        ):
+            return None
+        tests.add(subject[1])
+    outcomes = {
+        path
+        for path, value in locations.items()
+        if re.fullmatch(r"/requirements/0/acceptance_scenarios/\d+/then", path)
+        and isinstance(value, str)
+        and value.strip()
+    }
+    if not tests or not outcomes:
+        return None
+    return ReviewFieldIndex(
+        {path: path for path in sorted(outcomes)}, {key: outcomes for key in tests}
+    )
+
+
 def _case_patch_index(
     output: BaseModel,
     field_index: ReviewFieldIndex | None,
@@ -1684,11 +1932,30 @@ def _case_patch_index(
     owners: dict[str, set[str]],
     failed: list[CoverageCheck],
     context_statements: dict[str, str] | None,
+    inventory_fields: ReviewFieldIndex | None = None,
+    *,
+    local_story: bool = False,
 ) -> ReviewFieldIndex | None:
     """Bind corrections to their original, visible evidence routes."""
     if context_statements is not None and field_index is None:
+        if inventory_fields and any(inventory_fields.paths(row) for row in failed):
+            # Reuse the exact owners that rejected the citation, including aliases.
+            # An incomplete index makes fields() reopen the full evidence.
+            indexed = set(field_refs.values())
+            return ReviewFieldIndex(
+                field_refs,
+                {
+                    key: paths
+                    for key, paths in inventory_fields.eligible.items()
+                    if paths <= indexed
+                },
+            )
         return _context_patch_index(context_statements, field_refs, locations, failed)
     if isinstance(output, RequirementsBaselineOutput) and not field_index:
+        if local_story and (
+            tests := _story_test_index(locations, required_ids, failed)
+        ):
+            return tests
         selected = {}
         for row in failed:
             match = COVERAGE_ID.match(row.evidence)
@@ -1737,7 +2004,9 @@ def _context_anchors(
         for j, row in enumerate(section.statements):
             statement = " ".join(row.text.split())
             statements[f"/sections/{i}/statements/{j}/text"] = statement
-            if match := _NEED_ID.match(statement):
+            if row.permission and row.permission.rule_id:
+                owners.setdefault(row.permission.rule_id, set()).add(f"/sections/{i}")
+            elif match := _NEED_ID.match(statement):
                 owners.setdefault(match[0], set()).add(f"/sections/{i}")
     return statements
 
@@ -1768,15 +2037,45 @@ def _review_prompt(
     return prompt
 
 
+def _partition_candidate(visible: dict, *, keep_rationale: bool = False) -> str:
+    """Keep the original row coordinates and remove only repeated metadata."""
+    stories = [row for row in visible["requirements"] if row is not None]
+    if not stories:
+        return json.dumps(visible, ensure_ascii=False, separators=(",", ":"))
+    refs = stories[0]["source_references"]
+    if all(row["source_references"] == refs for row in stories):
+        visible["source_references_for_all_requirements"] = refs
+        for row in stories:
+            del row["source_references"]
+    for row in stories:
+        for detail in row["implementation_details"]:
+            if detail["status"] == "specified":
+                del detail["status"]
+        for scenario in row["acceptance_scenarios"]:
+            if scenario["coverage_status"] == "specified":
+                del scenario["coverage_status"]
+                if not keep_rationale:
+                    del scenario["coverage_rationale"]
+    return json.dumps(visible, ensure_ascii=False, separators=(",", ":"))
+
+
 def _review_candidate(
     request: AIRequest,
     output: BaseModel,
     field_index: ReviewFieldIndex | None,
     review_rows: dict[str, set[int]] | None,
     require_candidate_quotes: bool,
+    story_case_keys: dict[str, str] | None = None,
+    story_partition: bool = False,
 ) -> tuple[str, dict[str, object]]:
     """Index complete evidence once unless a restricted view needs its own index."""
-    answered = answered_question_keys(request.messages)
+    # Context independently reviews each answer in scope. Matching question
+    # text alone cannot settle an incomplete or contradictory reply.
+    answered = (
+        set()
+        if isinstance(output, ContextPackageOutput)
+        else answered_question_keys(request.messages)
+    )
     # Preserve original pointers on a partial review. Hidden rows cannot
     # supply a quote, a reference or an ownership match for a changed item.
     visible = (
@@ -1793,9 +2092,33 @@ def _review_candidate(
         locations = {}
     if review_rows:
         for name, positions in review_rows.items():
+            rows = visible[name]
+            if (type(output).__name__, name) in {
+                ("TaskPlan", "tasks"),
+                ("TaskPlan", "coverage"),
+                ("PrototypePlan", "screens"),
+            }:
+                # Preserve every cited index. A later unrelated item must not
+                # change an earlier group's exact review input with trailing nulls.
+                rows = rows[: max(positions, default=-1) + 1]
             visible[name] = [
-                item if i in positions else None for i, item in enumerate(visible[name])
+                item if i in positions else None for i, item in enumerate(rows)
             ]
+    if (
+        story_case_keys
+        and isinstance(output, RequirementsBaselineOutput)
+        and review_rows
+    ):
+        return _worksheet_candidate(visible, set(story_case_keys.values()))
+    if (
+        (story_partition or request.recovery_task == "story-corrections")
+        and isinstance(output, RequirementsBaselineOutput)
+        and require_candidate_quotes
+    ):
+        # Index the fields actually shown to this reviewer, including when
+        # some stories are omitted. Metadata cannot authorize a hidden edit.
+        candidate = _partition_candidate(visible, keep_rationale=not story_partition)
+        return candidate, _candidate_locations(visible)
     scoped = visible if review_rows else None
     if review_rows and type(output).__name__ == "ArchitectureView":
         # Null nodes look like broken graph links. Label omissions only on
@@ -1810,6 +2133,120 @@ def _review_candidate(
     if require_candidate_quotes and not locations:
         locations = _candidate_locations(visible)
     return candidate, locations
+
+
+def _worksheet_candidate(
+    visible: dict, case_ids: set[str]
+) -> tuple[str, dict[str, object]]:
+    """Print references beside executable fields, preserving original coordinates."""
+    named = re.compile(
+        r"(?<![\w-])(?:" + "|".join(map(re.escape, sorted(case_ids))) + r")(?![\w-])"
+    )
+    examples = []
+    for i, story in enumerate(visible["requirements"]):
+        if story is None:
+            continue
+        for j, row in enumerate(story["acceptance_scenarios"]):
+            cases = sorted(set(named.findall(json.dumps(row, ensure_ascii=False))))
+            if not cases:
+                story["acceptance_scenarios"][j] = None
+                continue
+            examples.append(
+                {
+                    "cases": cases,
+                    "owner": story["requirement_id"],
+                    f"G{i}.{j}": row["given"],
+                    f"W{i}.{j}": row["when"],
+                    f"T{i}.{j}": row["then"],
+                }
+            )
+        for name in ("implementation_details", "dependencies", "exclusions"):
+            del story[name]
+    return json.dumps(
+        examples, ensure_ascii=False, separators=(",", ":")
+    ), _candidate_locations(visible)
+
+
+def _worksheet_index(candidate: str, case_keys: dict[str, str]) -> ReviewFieldIndex:
+    """Limit both initial citations and repair choices to the named scenario."""
+    paths: dict[str, set[str]] = {case: set() for case in case_keys.values()}
+    references = {}
+    for row in json.loads(candidate):
+        for alias in row:
+            if alias in {"cases", "owner"}:
+                continue
+            path = _story_pointer(alias)
+            references[alias] = path
+            for case in row["cases"]:
+                paths[case].add(path)
+    return ReviewFieldIndex(
+        references, {key: paths[case] for key, case in case_keys.items()}
+    )
+
+
+def _normalize_story_gaps(
+    review: ArtifactQualityReview,
+    output: RequirementsBaselineOutput,
+    locations: dict[str, object] | None = None,
+) -> None:
+    """Expand only exact coordinates of existing fields on the rejected draft."""
+
+    def resolve(location: str) -> str:
+        """Preserve unknown or hidden aliases for the broader repair path."""
+        nonlocal locations
+        path = _story_pointer(location)
+        if path == location:
+            return location
+        if locations is None:
+            locations = _candidate_locations(output.model_dump())
+        return path if path in locations else location
+
+    for finding in review.findings:
+        finding.location = resolve(finding.location)
+        # A counterexample can name the scenario instead of its parent.
+        # Only the exact ID at the stated row can establish ownership.
+        if finding.item_key and (
+            match := re.fullmatch(
+                r"/requirements/(\d{1,6})/acceptance_scenarios/(\d{1,6})/(?:given|when|then|coverage_rationale)",
+                finding.location,
+            )
+        ):
+            story_index, row_index = map(int, match.groups())
+            if story_index < len(output.requirements):
+                story = output.requirements[story_index]
+                if (
+                    row_index < len(story.acceptance_scenarios)
+                    and story.acceptance_scenarios[row_index].scenario_id
+                    == finding.item_key
+                    and finding.item_key.startswith(story.requirement_id + "-SC-")
+                ):
+                    finding.item_key = story.requirement_id
+    for check in review.coverage:
+        if check.status != "covered":
+            check.candidate_location = resolve(check.candidate_location)
+    # A synthesized checklist finding can carry the source ID in item_key.
+    # Keep the ID as evidence and route only a matching rejected check whose
+    # exact field belongs to a known story. Never infer ownership from prose.
+    checks = {
+        (row.evidence, row.candidate_location, row.explanation, row.coverage_correction)
+        for row in review.coverage
+        if row.status != "covered"
+    }
+    for finding in review.findings:
+        if not re.fullmatch(r"CHECK_\d+(?:_\d+)?", finding.item_key or ""):
+            continue
+        if (
+            finding.item_key != finding.evidence
+            or (finding.evidence, finding.location, finding.issue, finding.correction)
+            not in checks
+        ):
+            continue
+        if locations is None:
+            locations = _candidate_locations(output.model_dump())
+        if isinstance(locations.get(finding.location), str) and (
+            owner := _item_key(finding.location, output)
+        ):
+            finding.item_key = owner
 
 
 def merge_group_reviews(
@@ -1846,7 +2283,14 @@ def merge_group_reviews(
     )
     failures = [r for r in results if isinstance(r, QualityReviewError)]
     if failures:
+        if isinstance(output, RequirementsBaselineOutput):
+            _normalize_story_gaps(combined, output)
         error = QualityReviewError(combined)
+        # Parallel checks can each see a different slice of the same draft.
+        error.rejected_candidate_hash = hashlib.sha256(
+            output.model_dump_json().encode()
+        ).hexdigest()
+        error.retry_stopped = any(failure.retry_stopped for failure in failures)
         error.usage = tuple(
             item
             for r in results
@@ -1864,15 +2308,12 @@ def _missing_source_needs(
     if not inventory:
         return []
     candidate_ids = (
-        {
-            match.group()
-            for section in output.sections
-            for statement in section.statements
-            if (match := _NEED_ID.match(statement.text))
-        }
+        set(owning_paths(output, inventory))
         if isinstance(output, ContextPackageOutput)
         else set(_NEED_ID.findall(candidate))
     )
+    if not isinstance(output, ContextPackageOutput):
+        candidate_ids.update(re.findall(r"\b[A-Z]+[0-9]+\b", candidate))
     return [
         ReviewFinding(
             item_key=identifier,
@@ -1889,7 +2330,7 @@ def _missing_source_needs(
     ]
 
 
-def _check_source_inventory(
+def check_source_inventory(
     output: BaseModel, candidate: str, inventory: dict[str, str]
 ) -> None:
     """Report missing source needs against the exact candidate under review."""
@@ -1921,6 +2362,8 @@ def _subject_inventory(
     output: BaseModel,
     subjects: dict[str, tuple[str, str]],
     locations: dict[str, object],
+    *,
+    compact: bool,
 ) -> str:
     """Point to exact claims already present in the complete candidate."""
     original = json.dumps(subjects, ensure_ascii=False)
@@ -1929,6 +2372,15 @@ def _subject_inventory(
     views = {view.kind: i for i, view in enumerate(output.views)}
     pointers = {}
     for key, (location, claim) in subjects.items():
+        # Host-bound controls already use JSON pointers. Keep the full claim
+        # for any unverified path or a reviewer that must quote it directly.
+        if (
+            compact
+            and location.startswith("/views/")
+            and locations.get(location) == claim
+        ):
+            pointers[key] = location
+            continue
         kind, _, path = location.partition(".")
         if kind not in views:
             return original
@@ -1977,7 +2429,9 @@ def _coverage_request(
             ),
         )
     if coverage_subjects:
-        inventory = _subject_inventory(output, coverage_subjects, locations)
+        inventory = _subject_inventory(
+            output, coverage_subjects, locations, compact=compact
+        )
         if (
             type(output).__name__ == "ArchitectureDesign"
             and require_candidate_quotes
@@ -2052,6 +2506,383 @@ def _coverage_request(
     return review_request
 
 
+def _context_inventory_references(
+    request: AIRequest,
+    output: ContextPackageOutput,
+    inventory: dict[str, str],
+    required_ids: set[str],
+) -> tuple[AIRequest, ReviewFieldIndex]:
+    """Bind checklist names to statement owners and update required IDs."""
+    # The shared reviewer protocol needs a single token per checklist entry.
+    # Keep the original identifier in the document and in the package.
+    aliases = {}
+    paths = owning_paths(output, inventory)
+    for key in sorted(inventory):
+        if re.fullmatch(r"[\w-]+", key):
+            continue
+        alias = f"SOURCE{len(aliases) + 1}"
+        while alias in required_ids:
+            alias += "_"
+        required_ids.discard(key)
+        required_ids.add(alias)
+        aliases[alias] = key
+        paths[alias] = paths.pop(key)
+    # Check both field references and direct quotes against the same owner.
+    # Preserve the general citation index for all supplemental review rows.
+    inventory_fields = ReviewFieldIndex({}, paths)
+    if aliases:
+        request = replace(
+            request,
+            messages=(
+                *request.messages,
+                AIMessage(
+                    role="user",
+                    text=render_prompt(
+                        "context/package_revision_messages",
+                        "inventory_coverage_aliases",
+                        aliases=json.dumps(aliases, ensure_ascii=False),
+                    ),
+                ),
+            ),
+        )
+    return request, inventory_fields
+
+
+def _review_fields(
+    output: BaseModel,
+    candidate: str,
+    locations: dict[str, object],
+    field_index: ReviewFieldIndex | None,
+    evidence_scope: ReviewEvidenceScope | None,
+    required_coverage_ids: set[str] | None,
+    *,
+    automatic: bool,
+) -> dict[str, str]:
+    """Filter the field index to eligible routes before offering any references."""
+    # Build uses executable statements scoped to individual verification cases.
+    field_refs = {}
+    if field_index:
+        field_refs = field_index.references
+    elif locations and automatic:
+        pattern = None
+        if evidence_scope:
+            pattern = evidence_scope.reference_pattern
+        elif isinstance(output, RequirementsBaselineOutput):
+            pattern = _REQUIREMENT_EVIDENCE_PATH
+        elif isinstance(output, ContextPackageOutput):
+            pattern = re.compile(r"/sections/\d+/statements/\d+/text")
+        field_refs = _field_references(candidate, locations, field_pattern=pattern)
+
+    if field_index and required_coverage_ids:
+        # Each pass may cite only its own steps, selected branches and exclusions.
+        return field_index.scoped_references(required_coverage_ids)
+    return field_refs
+
+
+def _group_flow_references(refs: dict[str, str]) -> str | None:
+    """Send repeated step IDs and digests once, preserving every offered field."""
+    groups: dict[str, list[str]] = {}
+    for ref in refs:
+        owner, _, path = ref.partition("/")
+        field, _, digest = path.rpartition("@")
+        if not owner or not field or not digest or "@" in owner:
+            return None
+        groups.setdefault(f"{owner}@{digest}", []).append(field)
+    packed = json.dumps(groups, separators=(",", ":"))
+    return packed if len(packed) < sum(map(len, refs)) else None
+
+
+def _reference_messages(
+    refs: dict[str, str],
+    output: BaseModel,
+    *,
+    field_index: ReviewFieldIndex | None,
+    evidence_scope: ReviewEvidenceScope | None,
+) -> tuple[AIMessage, ...]:
+    """Select the citation format for the supplied scope only."""
+    if not refs:
+        return ()
+    if (
+        field_index
+        and not evidence_scope
+        and type(output).__name__ == "DataFlowDesign"
+        and len(refs) >= 16
+        and (grouped := _group_flow_references(refs))
+    ):
+        text = render_prompt(
+            "shared/quality_review_messages",
+            "grouped_flow_references",
+            references=grouped,
+        )
+        return (AIMessage(role="user", text=text),)
+    references = json.dumps(list(refs) if field_index else refs, separators=(",", ":"))
+    if evidence_scope:
+        text = render_prompt(
+            "synthetic_test_data/fixture_messages",
+            "fixture_field_references",
+            references=references,
+        )
+    elif isinstance(output, RequirementsBaselineOutput):
+        text = render_prompt(
+            "shared/quality_review_messages",
+            "requirement_field_references",
+            references=references,
+        )
+    elif isinstance(output, ContextPackageOutput):
+        text = render_prompt(
+            "context/context_package_service_messages",
+            "statement_references",
+            references=references,
+        )
+    else:
+        text = render_prompt(
+            "shared/quality_review_messages",
+            "flow_references" if field_index else "field_references",
+            references=references,
+        )
+    return (AIMessage(role="user", text=text),)
+
+
+def _expand_partition_matches(
+    review: IndexedReview, required: set[str]
+) -> IndexedReview:
+    """Expand shared field citations before the ordinary per-key proof checks."""
+    if not any("," in match.evidence for match in review.matches):
+        return review
+    expanded = []
+    for match in review.matches:
+        if "," not in match.evidence:
+            expanded.append(match)
+            continue
+        keys = [key.strip() for key in match.evidence.split(",")]
+        if not set(keys) <= required or len(keys) != len(set(keys)):
+            raise InvalidReviewResponseError(
+                diagnostics={"code": "invalid_grouped_coverage", "count": len(keys)}
+            )
+        expanded.extend(match.model_copy(update={"evidence": key}) for key in keys)
+    return review.model_copy(update={"matches": expanded})
+
+
+def _expand_review(
+    result: AIResult,
+    line_matches: dict[int, StatementMatch],
+    visible_refs: dict[str, str],
+    coverage_subjects: dict[str, tuple[str, str]] | None,
+    *,
+    story_pointers: bool,
+    partition_ids: set[str] | None = None,
+) -> ArtifactQualityReview:
+    """Validate compact references and expand each response to the same review shape."""
+    if isinstance(result.output, PassageReview):
+        confirmed = set(result.output.confirmed_lines)
+        if (
+            len(confirmed) != len(result.output.confirmed_lines)
+            or not confirmed <= line_matches.keys()
+            or any(row.ref not in visible_refs for row in result.output.matches)
+        ):
+            raise InvalidReviewResponseError(
+                diagnostics={"code": "invalid_passage_coverage"}
+            )
+        return result.output.model_copy(
+            update={
+                "matches": [
+                    *result.output.matches,
+                    *(line_matches[n] for n in result.output.confirmed_lines),
+                ]
+            }
+        ).expand()
+    elif isinstance(result.output, IndexedContextReview):
+        return result.output.expand()
+    elif story_pointers and isinstance(result.output, IndexedReview):
+        indexed = result.output
+        if partition_ids is not None:
+            indexed = _expand_partition_matches(indexed, partition_ids)
+        return indexed.expand(pointers=True)
+    elif isinstance(result.output, SubjectReview):
+        keys = {row.evidence for row in result.output.coverage}
+        # Known duplicates go through the same preflight as full
+        # reviews. Only unambiguous, independently bound rows survive.
+        unknown = keys.difference(coverage_subjects or ())
+        if unknown:
+            raise InvalidReviewResponseError(
+                diagnostics={
+                    "code": "unknown_review_subject",
+                    "count": len(unknown),
+                }
+            )
+        return result.output.expand()
+    else:
+        return ArtifactQualityReview.model_validate(result.output).model_copy(deep=True)
+
+
+def _can_retry_review(
+    error: ProviderUnavailableError | ValidationError, *, split_on_truncation: bool
+) -> bool:
+    """Let the caller reduce a wide batch instead of repeating a truncated request."""
+    if (
+        isinstance(error, ValidationError)
+        or error.error_code == "provider_invalid_response"
+    ):
+        return True
+    return error.error_code == "provider_output_truncated" and not split_on_truncation
+
+
+def _review_retry_feedback(
+    exc: ProviderUnavailableError | ValidationError,
+    *,
+    html: bool,
+) -> tuple[str, list[dict]]:
+    """Report response errors without copying evidence into diagnostics."""
+    if isinstance(exc, ValidationError):
+        errors = exc.errors(include_input=False, include_url=False)[:12]
+        detail = "; ".join(
+            f"{'.'.join(map(str, error['loc'])) or 'review'}: {error['type']}"
+            for error in errors
+        )
+        return detail, [
+            {"code": error["type"], "location": ".".join(map(str, error["loc"]))[:160]}
+            for error in errors
+        ]
+    if (
+        isinstance(exc, InvalidReviewResponseError)
+        and exc.diagnostics.get("code") == "unknown_review_subject"
+    ):
+        detail = render_prompt(
+            "shared/quality_review_messages",
+            "unknown_review_subject",
+            count=exc.diagnostics["count"],
+        )
+        return detail, [exc.diagnostics]
+    if (
+        isinstance(exc, InvalidReviewResponseError)
+        and exc.diagnostics.get("code") == "invalid_grouped_coverage"
+    ):
+        return (
+            "The grouped evidence included an unknown, empty or repeated key. "
+            "Use exactly one key from Required coverage IDs per match or gap. "
+            "Return each listed key once, without commas, ranges or extra labels.",
+            [exc.diagnostics],
+        )
+    if (
+        isinstance(exc, StructuredResponseError)
+        and exc.error_code != "provider_output_truncated"
+    ):
+        return exc.detail, [
+            {
+                "code": issue["issue"],
+                "location": ".".join(map(str, issue["path"]))[:160],
+            }
+            for issue in exc.diagnostics["issues"][:12]
+        ] or [{"code": exc.diagnostics["category"]}]
+    detail = getattr(exc, "detail", "")
+    if exc.error_code == "provider_output_truncated":
+        detail = render_prompt(
+            "shared/quality_review_messages",
+            "complete_truncated_html_review" if html else "complete_truncated_review",
+        )
+    return detail, [{"code": exc.error_code}]
+
+
+def _review_response_diagnostic(
+    exc: ProviderUnavailableError | ValidationError,
+    request: AIRequest,
+    attempt: int,
+    *,
+    html: bool,
+    partition: bool,
+    required_count: int,
+    worksheet: bool,
+    patch: bool,
+) -> tuple[str, dict]:
+    """Keep only schema coordinates and counts in the review failure history."""
+    detail, issues = _review_retry_feedback(exc, html=html)
+    diagnostic = {"attempt": attempt + 1, "issues": issues}
+    if partition:
+        diagnostic.update(
+            required_count=required_count,
+            response_schema=request.response_schema.__name__,
+            worksheet=worksheet,
+        )
+        if not patch and not detail:
+            detail = (
+                "Return one JSON object with matches, gaps and decision_checks. "
+                "Use one exact assigned key per match or gap. Include every "
+                "required field and no additional fields. Check all keys once."
+            )
+    return detail, diagnostic
+
+
+async def _pending_review(storage: ArtifactStorage, key: str) -> dict | None:
+    """Restore the full review. Recompute stale row positions during validation."""
+    pending = await read_json(storage, key, 5_000_000)
+    if pending is not None:
+        try:
+            return ArtifactQualityReview.model_validate(pending["review"]).model_dump(
+                mode="json"
+            )
+        except KeyError, TypeError, ValidationError:
+            return None
+    return None
+
+
+def _story_pointer_prompt(
+    local: bool,
+    parallel: bool,
+    partition: bool,
+    *,
+    require_rule_tests: bool,
+    propose_scenarios: bool,
+) -> str:
+    """Ask for executable proofs before the corresponding citation instructions."""
+    sections = []
+    if require_rule_tests:
+        sections.append(
+            render_prompt("requirements/story_generation_messages", "story_rule_tests")
+        )
+    if propose_scenarios:
+        sections.append(
+            render_prompt(
+                "requirements/story_generation_messages", "propose_scenario_changes"
+            )
+        )
+    if partition:
+        sections.append(
+            render_prompt("requirements/story_generation_messages", "review_domain")
+        )
+    elif local:
+        sections.append(
+            render_prompt(
+                "requirements/story_generation_messages", "review_single_pointers"
+            )
+        )
+    else:
+        sections.append(
+            render_prompt(
+                "requirements/story_generation_messages",
+                "review_parallel_pointers" if parallel else "review_story_pointers",
+            )
+        )
+    return "\n\n".join(sections)
+
+
+def _candidate_review_message(
+    prompt: str, contract: str, include_generation_contract: bool
+) -> str:
+    """Include the generation contract once when the review requires it."""
+    if not include_generation_contract:
+        return render_prompt(
+            "shared/quality_review_messages", "review_candidate_against_evidence"
+        )
+    shared = load_agent_prompt(AgentPromptName.SHARED_EVIDENCE_CONTRACT) + "\n\n"
+    if prompt.startswith(shared):
+        contract = contract.removeprefix(shared)
+    return render_prompt(
+        "shared/quality_review_messages",
+        "review_this_candidate_against_the_evidence_and",
+        request_system_instruction=contract,
+    )
+
+
 async def review_artifact(
     provider: AIProvider,
     request: AIRequest,
@@ -2063,11 +2894,15 @@ async def review_artifact(
     require_candidate_quotes: bool = False,
     required_coverage_ids: set[str] | None = None,
     enforce_source_inventory: bool = True,
+    parallel_story_check: bool = False,
+    story_partition: bool = False,
+    story_case_keys: dict[str, str] | None = None,
     coverage_subjects: dict[str, tuple[str, str]] | None = None,
     coverage_citations: dict[str, tuple[str, str]] | None = None,
     coverage_case_names: dict[str, str] | None = None,
     coverage_references: dict[str, dict[str, tuple[str, str]]] | None = None,
     retry_invalid_response: bool = True,
+    split_on_truncation: bool = False,
     repair_review_citations: bool = False,
     repair_quote_at_claimed_field: bool = False,
     storage: ArtifactStorage | None = None,
@@ -2077,17 +2912,29 @@ async def review_artifact(
     evidence_scope: ReviewEvidenceScope | None = None,
     review_rows: dict[str, set[int]] | None = None,
     thinking_level: Literal["low", "medium", "high"] | None = None,
+    allow_standard_passage_review: bool = False,
+    citation_paths: set[str] | None = None,
+    propose_scenarios: bool = False,
+    require_rule_tests: bool = False,
 ) -> AIResult:
     """Run one complete evidence comparison and identify repairable item findings."""
     started = perf_counter()
+    source_items = None
+    if isinstance(output, ContextPackageOutput):
+        # Inventory is a checklist, never part of the citable package.
+        source_items = output.source_inventory
+        output = output.model_copy(update={"source_inventory": []})
     candidate, locations = _review_candidate(
-        request, output, field_index, review_rows, require_candidate_quotes
+        request,
+        output,
+        field_index,
+        review_rows,
+        require_candidate_quotes,
+        story_case_keys if story_partition else None,
+        story_partition,
     )
     inventory = (
-        source_need_inventory(
-            request.sources,
-            include_context_tables=isinstance(output, ContextPackageOutput),
-        )
+        source_need_inventory(request.sources, source_inventory=source_items)
         if require_candidate_quotes and enforce_source_inventory
         else {}
     )
@@ -2098,12 +2945,20 @@ async def review_artifact(
         and repair_review_citations
     )
     gate_inventory = inventory
-    if requirements or isinstance(output, ContextPackageOutput):
-        _check_source_inventory(output, candidate, inventory)
+    # A reviewer cannot restore missing IDs. Repair the full plan first,
+    # then require semantic coverage of every ID on the corrected candidate.
+    full_plan = type(output).__name__ == "StoryPlan" and not review_rows
+    if requirements or isinstance(output, ContextPackageOutput) or full_plan:
+        check_source_inventory(output, candidate, inventory)
         gate_inventory = {}
     required_ids = (set(inventory) | (required_coverage_ids or set())) - set(
         coverage_subjects or ()
     )
+    inventory_fields = None
+    if inventory and isinstance(output, ContextPackageOutput):
+        request, inventory_fields = _context_inventory_references(
+            request, output, inventory, required_ids
+        )
     # Only a closed list of host-bound claims can omit the redundant
     # location/quote fields. Mixed and executable reviews keep the full schema.
     compact = bool(
@@ -2122,76 +2977,179 @@ async def review_artifact(
             )
         )
     )
-    prompt = _review_prompt(
-        output, review_instruction, require_candidate_quotes and not compact, focus
+    field_refs = _review_fields(
+        output,
+        candidate,
+        locations,
+        field_index,
+        evidence_scope,
+        required_coverage_ids,
+        automatic=not (compact or coverage_citations or coverage_references),
     )
-    generation_contract = request.system_instruction
-    if include_generation_contract:
-        shared = load_agent_prompt(AgentPromptName.SHARED_EVIDENCE_CONTRACT) + "\n\n"
-        if prompt.startswith(shared):
-            generation_contract = generation_contract.removeprefix(shared)
-    review_message = (
-        render_prompt(
-            "shared/quality_review_messages",
-            "review_this_candidate_against_the_evidence_and",
-            request_system_instruction=generation_contract,
-        )
-        if include_generation_contract
-        else render_prompt(
-            "shared/quality_review_messages", "review_candidate_against_evidence"
-        )
-    )
-    # Build uses executable statements scoped to individual verification cases.
-    field_refs = {}
-    if field_index:
-        field_refs = field_index.references
-    elif locations and not (compact or coverage_citations or coverage_references):
-        pattern = None
-        if evidence_scope:
-            pattern = evidence_scope.reference_pattern
-        elif requirements:
-            pattern = _REQUIREMENT_EVIDENCE_PATH
-        elif isinstance(output, ContextPackageOutput):
-            pattern = re.compile(r"/sections/\d+/statements/\d+/text")
-        field_refs = _field_references(candidate, locations, field_pattern=pattern)
-
-    if field_index and required_coverage_ids:
-        # Each pass may cite only its own steps, selected branches and exclusions.
-        allowed_paths = set().union(
-            *(field_index.eligible.get(key, set()) for key in required_coverage_ids)
-        )
-        field_refs = {
-            key: path for key, path in field_refs.items() if path in allowed_paths
-        }
 
     def reference_index(refs: dict[str, str]) -> tuple[AIMessage, ...]:
         """Format the available candidate references for the reviewer."""
-        if not refs:
-            return ()
-        references = json.dumps(
-            list(refs) if field_index else refs, separators=(",", ":")
+        return _reference_messages(
+            refs,
+            output,
+            field_index=field_index,
+            evidence_scope=evidence_scope,
         )
-        if evidence_scope:
-            text = render_prompt(
-                "synthetic_test_data/fixture_messages",
-                "fixture_field_references",
-                references=references,
+
+    owners = _field_owners(locations) if field_refs or requirements else {}
+    context_statements = _context_anchors(output, owners)
+    # Compact verdicts need a complete index. Focused checks retain their
+    # own contract and an inventory must still prove every required ID.
+    complete_context_index = (
+        isinstance(output, ContextPackageOutput)
+        and context_statements is not None
+        and len(context_statements) >= 16
+        and set(context_statements) == set(field_refs.values())
+        and not (coverage_subjects or field_index or review_rows)
+        and review_instruction is not None
+        and require_candidate_quotes
+    )
+    indexed = complete_context_index and not required_ids and citation_paths is None
+    inline_checklist = (
+        complete_context_index
+        and bool(required_ids)
+        and (citation_paths is not None or (bool(inventory) and not request.recovery))
+        and not include_generation_contract
+    )
+    # Large inventories already have an explicit per-ID coverage gate.
+    # Keep that gate and the normal quote checks with the shorter wire format.
+    indexed_inventory = (
+        inline_checklist and citation_paths is None and len(inventory) >= 16
+    )
+    review_sources = tuple(
+        compact_context_citations(source)
+        for source in request.sources
+        if not source.category.startswith("prior_")
+    )
+    visible_candidate = candidate
+    line_matches = {}
+    mostly_verbatim = False
+    if indexed or inline_checklist:
+        inline_paths = None
+        if inline_checklist:
+            inline_paths = (
+                citation_paths
+                if citation_paths is not None
+                else set(field_refs.values())
             )
-        elif requirements:
-            text = render_prompt(
-                "shared/quality_review_messages",
-                "requirement_field_references",
-                references=references,
+        projection = project_passages(
+            output,
+            review_sources,
+            candidate,
+            field_refs,
+            inline_paths=inline_paths,
+            compact_results=indexed_inventory,
+        )
+        review_sources = projection.sources
+        visible_candidate = projection.candidate
+        remaining = len(field_refs) - len(projection.matches)
+        if indexed:
+            line_matches = projection.matches
+            mostly_verbatim = bool(line_matches) and remaining <= min(
+                12, len(field_refs) // 10
             )
         else:
-            text = render_prompt(
-                "shared/quality_review_messages",
-                "flow_references" if field_index else "field_references",
-                references=references,
+            inline_checklist = projection.candidate != candidate
+            indexed_inventory = indexed_inventory and inline_checklist
+            if indexed_inventory and gemini_config.APP_ENVIRONMENT == "development":
+                remaining -= len(projection.result_ids)
+                mostly_verbatim = (
+                    projection.result_ids == required_ids
+                    and remaining <= min(16, len(field_refs) // 10)
+                )
+    line_refs = {row.ref for row in line_matches.values()}
+    visible_refs = {
+        key: path for key, path in field_refs.items() if key not in line_refs
+    }
+    # Passage reviews carry the proof key beside each synthesized statement.
+    # Other schemas still need the explicit path index and quote instructions.
+    # Large local reviews already have the full story with stable row positions.
+    # Use its own pointers once the field list would repeat dozens of paths.
+    # A correction can use the same stable coordinates as a complete baseline.
+    local_story = (
+        requirements
+        and len(output.requirements) == 1
+        and request.response_schema is RequirementOutput
+        and not enforce_source_inventory
+        and (len(candidate) >= 8_000 or len(field_refs) >= 20)
+    )
+    story_pointers = (
+        requirements
+        and (
+            local_story
+            or (
+                len(output.requirements) > 1
+                and (len(candidate) >= 16_000 or story_partition)
             )
-        return (AIMessage(role="user", text=text),)
-
-    reference_messages = reference_index(field_refs)
+        )
+        and review_instruction is not None
+        and not include_generation_contract
+        and require_candidate_quotes
+        and (
+            not review_rows
+            or story_partition
+            or (request.recovery_task == "story-corrections" and parallel_story_check)
+        )
+        and not (field_index or coverage_subjects or evidence_scope)
+    )
+    if story_pointers and story_case_keys:
+        field_index = _worksheet_index(candidate, story_case_keys)
+        field_refs = field_index.references
+    if citation_paths is not None:
+        # Keep the full candidate and validation index for contradictions.
+        # Only advertise handles capable of proving the requested edits.
+        visible_refs = {
+            key: path for key, path in visible_refs.items() if path in citation_paths
+        }
+    reference_messages = (
+        ()
+        if line_matches or story_pointers or inline_checklist
+        else reference_index(visible_refs)
+    )
+    prompt = _review_prompt(
+        output,
+        review_instruction,
+        require_candidate_quotes
+        and not (compact or line_matches or story_pointers or indexed_inventory),
+        focus,
+    )
+    if inline_checklist:
+        prompt += "\n\n" + render_prompt(
+            "context/context_package_service_messages",
+            "indexed_inventory" if indexed_inventory else "inventory_passages",
+        )
+    propose_scenarios = propose_scenarios and local_story and story_pointers
+    if require_rule_tests and local_story and story_pointers:
+        # Ask for executable proof up front. A later rule edit can change
+        # other examples, so it reopens the same checks in that review.
+        required_ids.update(
+            f"TEST_{i}"
+            for i in range(len(output.requirements[0].implementation_details))
+        )
+    if story_pointers:
+        # Source coverage alone cannot expose incompatible outcomes in two
+        # different stories. Ask for an independently bound challenge per owner.
+        if enforce_source_inventory and not story_partition:
+            required_ids.update(
+                item.requirement_id
+                for i, item in enumerate(output.requirements)
+                if not review_rows or i in review_rows["requirements"]
+            )
+        prompt += "\n\n" + _story_pointer_prompt(
+            local_story,
+            parallel_story_check,
+            story_partition,
+            require_rule_tests=require_rule_tests and local_story,
+            propose_scenarios=propose_scenarios,
+        )
+    review_message = _candidate_review_message(
+        prompt, request.system_instruction, include_generation_contract
+    )
     review_request = replace(
         request,
         system_instruction=prompt,
@@ -2203,11 +3161,7 @@ async def review_artifact(
             AIMessage(role="user", text=review_message),
         ),
         sources=(
-            *(
-                compact_context_citations(source)
-                for source in request.sources
-                if not source.category.startswith("prior_")
-            ),
+            *review_sources,
             *(
                 (
                     AISource(
@@ -2222,14 +3176,16 @@ async def review_artifact(
                 else ()
             ),
             AISource(
-                artifact_id=uuid5(NAMESPACE_URL, candidate),
+                artifact_id=uuid5(NAMESPACE_URL, visible_candidate),
                 display_name="candidate-for-review.json",
                 category="candidate_for_review",
                 media_type="application/json",
-                content=candidate,
+                content=visible_candidate,
             ),
         ),
-        response_schema=ArtifactQualityReview,
+        response_schema=(StoryScenarioReview if propose_scenarios else IndexedReview)
+        if story_pointers
+        else ArtifactQualityReview,
         # Screen labels belong in explanations. This single-field candidate
         # has exactly one evidence location, including on citation retries.
         coverage_location="/html"
@@ -2245,7 +3201,6 @@ async def review_artifact(
             + ("-independent" if not include_generation_contract else "")
         ),
     )
-    owners = _field_owners(locations) if field_refs or requirements else {}
     review_request = _coverage_request(
         review_request,
         output,
@@ -2258,7 +3213,28 @@ async def review_artifact(
         compact=compact,
         repair_quote_at_claimed_field=repair_quote_at_claimed_field,
     )
-    context_statements = _context_anchors(output, owners)
+    if indexed_inventory:
+        review_request = replace(review_request, response_schema=IndexedContextReview)
+    elif indexed:
+        guidance = render_prompt(
+            "context/context_package_service_messages",
+            "passage_review" if line_matches else "indexed_review",
+        )
+        review_request = replace(
+            review_request,
+            response_schema=PassageReview if line_matches else IndexedContextReview,
+            messages=(*review_request.messages, AIMessage(role="user", text=guidance)),
+        )
+    # Only reduce effort when the projection proves at least 90% of the rows.
+    # Keep the configured level for retries and explicit high-effort reviews.
+    full_review_request = review_request
+    if (
+        allow_standard_passage_review
+        and mostly_verbatim
+        and review_request.thinking_level == "medium"
+        and gemini_config.GEMINI_THINKING_LEVEL == "low"
+    ):
+        review_request = replace(review_request, thinking_level="low")
     review_key = ""
     cached = None
     if storage is not None:
@@ -2296,7 +3272,6 @@ async def review_artifact(
     patch_ids = (
         required_ids | set(coverage_subjects or ()) | set(coverage_citations or ())
     )
-    full_review_request = review_request
     retrying_citation = False
     scoped_fields: dict[str, str] = {}
     pending_exists = False
@@ -2386,6 +3361,21 @@ async def review_artifact(
                     and field_index is None,
                 ),
             )
+            if story_partition and not story_case_keys:
+                # The previous explanation may itself contain the invalid
+                # reference. Recheck against the approved obligation instead.
+                evidence = [
+                    line
+                    for source in review_sources
+                    if isinstance(source.content, str)
+                    for line in source.content.splitlines()
+                    if any(f"[{key}]" in line for key in affected_ids)
+                ]
+                if evidence:
+                    messages = (
+                        AIMessage("user", "\n".join(evidence)),
+                        *messages,
+                    )
         elif fields:
             scoped_refs = {
                 key: path
@@ -2477,6 +3467,7 @@ async def review_artifact(
         # Index repair routes only after a rejected row. The ordinary path
         # (including a cache hit) has no use for this second index.
         assert partial_review is not None
+        failed = [partial_review.coverage[i] for i in sorted(failed_indices)]
         patch_index = _case_patch_index(
             output,
             field_index,
@@ -2484,9 +3475,13 @@ async def review_artifact(
             required_ids,
             locations,
             owners,
-            [partial_review.coverage[i] for i in sorted(failed_indices)],
+            failed,
             context_statements,
+            inventory_fields,
+            local_story=local_story,
         )
+        if story_partition and story_pointers and not patch_index and not missing_ids:
+            patch_index = _partition_patch_index(locations, owners, failed)
         citations = _CitationScope(
             candidate_type=type(output).__name__,
             locations=locations,
@@ -2625,21 +3620,13 @@ async def review_artifact(
         # review under today's exact contract. Never spend a call on stale work.
         raise InvalidReviewResponseError()
     if can_patch and storage is not None and cached is None:
-        pending = await read_json(storage, patch_key, 5_000_000)
-        if pending is not None:
-            try:
-                # Stored row numbers describe an earlier validation pass.
-                # Recompute ownership, routes, quotes and missing IDs together
-                # before asking the model to repair any of the saved verdicts.
-                saved_review = ArtifactQualityReview.model_validate(pending["review"])
-                cached = saved_review.model_dump(mode="json")
-                pending_exists = True
-            except KeyError, TypeError, ValidationError:
-                pass
+        cached = await _pending_review(storage, patch_key)
+        pending_exists = cached is not None
 
     def incomplete_review() -> InvalidReviewResponseError:
         """Return the bounded review error with the collected citation diagnostics."""
         error = InvalidReviewResponseError(diagnostics=diagnostics)
+        error.usage = tuple(review_results)
         if resumed_gaps == (failed_indices, missing_ids):
             # Preserve the draft, but stop automatic retries after a resumed
             # review exhausts its budget without resolving any of its gaps.
@@ -2649,6 +3636,10 @@ async def review_artifact(
     last_patch: tuple[AIRequest, ...] = ()
     # Checking an interrupted review locally consumes no provider attempt.
     for attempt in range(-1 if pending_exists else 0, 3):
+        if attempt > 0 and partial_review is None and mostly_verbatim:
+            review_request = replace(
+                review_request, thinking_level=full_review_request.thinking_level
+            )
         if partial_review is not None:
             # An exact replay cannot add feedback, escalate reasoning or narrow
             # evidence. Keep the accepted rows and stop a stalled correction.
@@ -2663,18 +3654,20 @@ async def review_artifact(
                 review = await correct_batches()
                 result = review_results[-1]
             elif cached is not None:
+                payload, cached = cached, None
                 result = AIResult(
-                    output=cached,
+                    output=StoryScenarioReview.model_validate(payload)
+                    if propose_scenarios and "gaps" in payload
+                    else payload,
                     provider="reviewed-cache",
                     model=review_request.model,
                     input_token_count=0,
                     output_token_count=0,
                     latency_ms=0,
                     response_hash=hashlib.sha256(
-                        json.dumps(cached, sort_keys=True).encode()
+                        json.dumps(payload, sort_keys=True).encode()
                     ).hexdigest(),
                 )
-                cached = None
             else:
                 result = await provider.generate(
                     replace(
@@ -2683,23 +3676,14 @@ async def review_artifact(
                 )
             if partial_review is None:
                 review_results.append(result)
-                if isinstance(result.output, SubjectReview):
-                    keys = {row.evidence for row in result.output.coverage}
-                    # Known duplicates go through the same preflight as full
-                    # reviews. Only unambiguous, independently bound rows survive.
-                    unknown = keys.difference(coverage_subjects or ())
-                    if unknown:
-                        raise InvalidReviewResponseError(
-                            diagnostics={
-                                "code": "unknown_review_subject",
-                                "count": len(unknown),
-                            }
-                        )
-                    review = result.output.expand()
-                else:
-                    review = ArtifactQualityReview.model_validate(
-                        result.output
-                    ).model_copy(deep=True)
+                review = _expand_review(
+                    result,
+                    line_matches,
+                    visible_refs,
+                    coverage_subjects,
+                    story_pointers=story_pointers,
+                    partition_ids=required_ids if story_partition else None,
+                )
             elif not parallel_patches:
                 review_results.append(result)
                 patch = citations.read_patch(result.output, scoped_fields)
@@ -2736,47 +3720,24 @@ async def review_artifact(
         except (ProviderUnavailableError, ValidationError) as exc:
             if cached_only:
                 raise InvalidReviewResponseError() from exc
-            if not retry_invalid_response or (
-                isinstance(exc, ProviderUnavailableError)
-                and exc.error_code
-                not in {"provider_invalid_response", "provider_output_truncated"}
+            if not retry_invalid_response or not _can_retry_review(
+                exc,
+                # Never discard an existing partial citation repair.
+                split_on_truncation=split_on_truncation
+                and attempt == 0
+                and partial_review is None,
             ):
                 raise
-            if isinstance(exc, ValidationError):
-                detail = "; ".join(
-                    f"{'.'.join(map(str, error['loc'])) or 'review'}: {error['type']}"
-                    for error in exc.errors(include_input=False, include_url=False)[:12]
-                )
-            else:
-                detail = getattr(exc, "detail", "")
-                if exc.error_code == "provider_output_truncated":
-                    detail = render_prompt(
-                        "shared/quality_review_messages",
-                        "complete_truncated_html_review"
-                        if html_review and partial_review is None
-                        else "complete_truncated_review",
-                    )
-            if (
-                isinstance(exc, InvalidReviewResponseError)
-                and exc.diagnostics.get("code") == "unknown_review_subject"
-            ):
-                schema_issues = [exc.diagnostics]
-                detail = render_prompt(
-                    "shared/quality_review_messages",
-                    "unknown_review_subject",
-                    count=exc.diagnostics["count"],
-                )
-            elif isinstance(exc, ValidationError):
-                schema_issues = [
-                    {
-                        "code": error["type"],
-                        "location": ".".join(map(str, error["loc"]))[:160],
-                    }
-                    for error in exc.errors(include_input=False, include_url=False)[:12]
-                ]
-            else:
-                schema_issues = [{"code": exc.error_code}]
-            diagnostic = {"attempt": attempt + 1, "issues": schema_issues}
+            detail, diagnostic = _review_response_diagnostic(
+                exc,
+                review_request,
+                attempt,
+                html=html_review and partial_review is None,
+                partition=story_partition,
+                required_count=len(required_ids),
+                worksheet=bool(story_case_keys),
+                patch=partial_review is not None,
+            )
             diagnostics["attempts"].append(diagnostic)
             logger.warning(
                 "Artifact review validation failed: candidate_type=%s diagnostic=%s",
@@ -2839,6 +3800,19 @@ async def review_artifact(
             review = _preflight_coverage(
                 review, set(coverage_subjects or ()) | set(coverage_citations or ())
             )
+        if story_pointers:
+            # Coverage checks normalize escaped field paths. Normalize their
+            # paired findings too so a single gap cannot create two repairs.
+            for finding in review.findings:
+                finding.location = candidate_pointer(
+                    finding.location, type(output).__name__
+                )
+            if review_rows and any(
+                (path := _story_pointer(gap.location)) != gap.location
+                and path not in locations
+                for gap in review.findings
+            ):
+                raise InvalidReviewResponseError()
         validation = _CoverageValidation()
         validation.bind_rows(
             review,
@@ -2874,14 +3848,17 @@ async def review_artifact(
                         owners=row_owners,
                         context_statements=context_statements,
                         repair_review_citations=repair_review_citations,
-                        field_index=field_index,
+                        field_index=field_index or inventory_fields,
                         evidence_scope=evidence_scope,
+                        source_ids=inventory.keys() if requirements else None,
+                        local_story=local_story,
                     )
             if catalog:
                 validation.check_catalog(review, required_ids, locations)
         missing_review_ids = sorted(
             (patch_ids - validation.by_subject.keys()) | missing_anchors
         )
+        incomplete_index = indexed and validation.missing_statements(review, field_refs)
         if not validation.invalid and not missing_review_ids:
             break
         if cached_only or not retry_invalid_response:
@@ -2899,6 +3876,7 @@ async def review_artifact(
                 required_ids,
                 bind_coverage_subjects=False,
                 usage=tuple(review_results),
+                locations=locations or None,
             )
         if attempt < 0:
             resumed_gaps = (validation.invalid_indices.copy(), set(missing_review_ids))
@@ -2915,7 +3893,11 @@ async def review_artifact(
                 type(output).__name__,
                 json.dumps(diagnostic),
             )
-        if can_patch and not validation.duplicate_bound_subject:
+        if (
+            can_patch
+            and not validation.duplicate_bound_subject
+            and not incomplete_index
+        ):
             if (
                 html_review
                 and partial_review is not None
@@ -2945,7 +3927,7 @@ async def review_artifact(
         scoped_fields = {}
         parallel_patches.clear()
         if attempt == 2:
-            raise InvalidReviewResponseError(diagnostics=diagnostics)
+            raise incomplete_review()
         review_request = replace(
             full_review_request,
             messages=(
@@ -2984,7 +3966,17 @@ async def review_artifact(
         citation_messages = review_request.messages
     if storage is not None:
         if result.provider != "reviewed-cache" or pending_exists:
-            await save_json(storage, review_key, review.model_dump(mode="json"))
+            # A single local verdict can also carry a proposed scenario patch.
+            # Replay the original typed response through the same gate. Merged
+            # citation repairs only have a complete expanded review.
+            saved = (
+                result.output
+                if propose_scenarios
+                and len(review_results) == 1
+                and isinstance(result.output, StoryScenarioReview)
+                else review
+            )
+            await save_json(storage, review_key, saved.model_dump(mode="json"))
         if pending_exists:
             with suppress(DomainError, OSError):
                 await storage.delete(patch_key)
@@ -2996,6 +3988,7 @@ async def review_artifact(
         required_ids,
         bind_coverage_subjects=field_index is not None,
         usage=tuple(review_results),
+        locations=locations or None,
     )
     return replace(
         result,
@@ -3093,8 +4086,11 @@ def _require_review_pass(
     *,
     bind_coverage_subjects: bool,
     usage: tuple[AIResult, ...] = (),
+    locations: dict[str, object] | None = None,
 ) -> None:
     """Turn validated review rows into actionable findings and enforce the gate."""
+    if isinstance(output, RequirementsBaselineOutput):
+        _normalize_story_gaps(review, output, locations)
     review.findings.extend(_missing_source_needs(output, candidate, inventory))
     paired: list[tuple[ReviewFinding, CoverageCheck]] = []
     explicit = (
@@ -3228,18 +4224,90 @@ def _item_key(location: str, output: BaseModel) -> str | None:
     return None
 
 
+class StoryOwnershipConflict(ScopedRepairReview):
+    """Keep conflicting claims together until the owning stories can be reviewed."""
+
+    owners: tuple[str, ...]
+
+
+def _isolate_story_conflicts(
+    groups: dict[str, ScopedRepairReview],
+    conflicts: list[set[str]],
+    output: RequirementsBaselineOutput,
+) -> dict[str, ScopedRepairReview]:
+    """Protect ambiguous fields while letting unrelated stories use local repairs."""
+    # A single cross-story edit needs an exact primary owner and location.
+    if not groups.keys() - set().union(*conflicts) and any(
+        _item_key(f.location, output) != key or f.item_key != key
+        for key, group in groups.items()
+        for f in group.findings
+    ):
+        return {}
+    # Each connected set has a single writer. Independent sets can run together.
+    while conflicts:
+        connected = conflicts.pop()
+        while any(connected & pair for pair in conflicts):
+            for pair in conflicts.copy():
+                if connected & pair:
+                    connected.update(pair)
+                    conflicts.remove(pair)
+        owners = tuple(
+            row.requirement_id
+            for row in output.requirements
+            if row.requirement_id in connected
+        )
+        related = [groups.pop(owner) for owner in owners if owner in groups]
+        groups[owners[0]] = StoryOwnershipConflict(
+            owners=owners,
+            findings=[row for part in related for row in part.findings],
+            coverage=[row for part in related for row in part.coverage],
+            decision_checks=[row for part in related for row in part.decision_checks],
+        )
+    return groups
+
+
 def _group_item_findings(
     review: ArtifactQualityReview,
     output: BaseModel,
     paired: list[tuple[ReviewFinding, CoverageCheck]],
 ) -> dict[str, ScopedRepairReview]:
-    """Group findings for local repair when every defect has one valid item key."""
+    """Group local repairs and isolate conflicting owners from independent work."""
     if not isinstance(output, (RequirementsBaselineOutput, TestCaseBaselineOutput)):
         return {}
+    if isinstance(output, RequirementsBaselineOutput):
+        ids = {story.requirement_id for story in output.requirements}
+        if len(ids) != len(output.requirements):
+            return {}
     grouped: dict[str, list[ReviewFinding]] = {}
+    conflicts: list[set[str]] = []
+    locations = None
     for finding in review.findings:
         location_key = _item_key(finding.location, output)
         item_key = _item_key(finding.item_key or "", output)
+        if isinstance(output, RequirementsBaselineOutput):
+            if re.search(r"(?<!\w)[PDGWT]\d", finding.location):
+                return {}
+            if (
+                location_key
+                and finding.item_key is not None
+                and finding.item_key != location_key
+            ):
+                if locations is None:
+                    locations = _candidate_locations(output.model_dump())
+                if item_key != finding.item_key or finding.location not in locations:
+                    return {}
+                conflicts.append({item_key, location_key})
+            # A correction may name a second story even when the primary
+            # location is sound. Reconcile those owners in the same snapshot.
+            if item_key or location_key:
+                primary = item_key or location_key
+                for path in re.findall(
+                    r"(?<![\w/])/?requirements/[\w/-]*",
+                    finding.correction.replace(r"\/", "/"),
+                ):
+                    other = _item_key(path, output)
+                    if other and other != primary:
+                        conflicts.append({primary, other})
         if (
             isinstance(output, TestCaseBaselineOutput)
             and location_key
@@ -3262,7 +4330,7 @@ def _group_item_findings(
         if key is None:
             return {}
         grouped.setdefault(key, []).append(finding)
-    return {
+    groups = {
         key: ScopedRepairReview(
             coverage=[
                 check
@@ -3283,3 +4351,6 @@ def _group_item_findings(
         )
         for key, findings in grouped.items()
     }
+    if conflicts and isinstance(output, RequirementsBaselineOutput):
+        return _isolate_story_conflicts(groups, conflicts, output)
+    return groups

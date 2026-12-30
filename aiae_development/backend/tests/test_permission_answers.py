@@ -17,6 +17,7 @@ from core.v1.services.agents.runtime.schemas import (
 from core.v1.services.context.context_evidence import ContextEvidence, GroundingRecord
 from core.v1.services.context.context_package_service import ContextPackageService
 from core.v1.services.context.permission_evidence import (
+    GrantRetry,
     PermissionEvidence,
     PermissionReview,
     review_permissions,
@@ -99,6 +100,114 @@ class PermissionAnswerTests(unittest.IsolatedAsyncioTestCase):
         return await review_permissions(
             self.provider, request, self.package, evidence=self.evidence, **options
         )
+
+    async def test_only_one_bound_scope_change_can_supply_a_recheck_draft(self):
+        decision = dict(
+            self.verdict,
+            status="narrower",
+            authority=self.grant.model_copy(update={"scope": "Approved subset"}),
+        )
+        for case in (
+            "role",
+            "action",
+            "rule_id",
+            "other_finding",
+            "other_package",
+            "lost_citation",
+            "valid",
+        ):
+            with self.subTest(case=case):
+                retry = GrantRetry()
+                proposal = decision.copy()
+                if case in ("role", "action", "rule_id"):
+                    proposal["authority"] = decision["authority"].model_copy(
+                        update={case: "different"}
+                    )
+                if case == "lost_citation":
+                    proposal["evidence"] = [
+                        dict(reference=str(self.note.id), quote=self.note.body)
+                    ]
+                with self.assertRaises(QualityReviewError) as failure:
+                    await self.review(proposal, full_coverage=True, retry=retry)
+                review = failure.exception.review
+                if case == "other_finding":
+                    review.findings.append(review.findings[0].model_copy())
+                package = (
+                    self.package.model_copy(deep=True)
+                    if case == "other_package"
+                    else self.package
+                )
+                draft = retry.restricted_draft(package, review)
+                if case == "valid":
+                    self.assertEqual(
+                        draft.sections[0].statements[0].permission,
+                        decision["authority"],
+                    )
+                    self.assertIsNone(retry.restricted_draft(package, review))
+                else:
+                    self.assertIsNone(draft)
+                self.assertEqual(
+                    self.package.sections[0].statements[0].permission, self.grant
+                )
+
+    async def test_long_reviewer_correction_is_a_finding_never_a_grant(self):
+        from pydantic import ValidationError
+
+        from core.v1.services.agents.runtime.structured_response import parse_response
+
+        authority = dict(
+            role="Reader",
+            action=(
+                "Read masked details and history in the lists and "
+                "the directory with all workspace restrictions"
+            ),
+            scope="Restricted to assigned records. " * 10 + "No changes allowed.",
+        )
+        with self.assertRaises(ValidationError):
+            ContextPermission.model_validate(authority)
+        row = dict(self.verdict, status="narrower", authority=authority)
+        parsed = parse_response(json.dumps(dict(decisions=[row])), PermissionReview)
+        with self.assertRaises(QualityReviewError) as rejected:
+            await self.review(parsed.decisions[0])
+        self.provider.generate.assert_awaited_once()
+        [issue] = rejected.exception.review.findings
+        self.assertEqual(
+            json.loads(issue.correction)["authority"]["scope"], authority["scope"]
+        )
+        self.assertEqual(issue.severity, "material")
+        self.assertEqual(self.package.sections[0].statements[0].permission, self.grant)
+        with self.assertRaises(InvalidReviewResponseError):
+            await self.review(dict(row, status="supported"))
+        with self.assertRaises(ValidationError):
+            PermissionReview(
+                decisions=[dict(row, authority=dict(authority, scope="x" * 2049))]
+            )
+
+    async def test_malformed_grant_retries_only_unverified_ids(self):
+        from core.v1.services.agents.runtime.structured_response import (
+            StructuredResponseError,
+            parse_response,
+        )
+
+        rows = self.package.sections[0].statements
+        rows.append(rows[0].model_copy(deep=True))
+        valid = dict(self.verdict, authority=None, evidence=["S1"])
+        second = dict(valid, grant_id="GRANT2")
+        malformed = dict(second, status="unknown")
+        with self.assertRaises(StructuredResponseError) as rejected:
+            parse_response(
+                json.dumps(dict(decisions=[valid, malformed])), PermissionReview
+            )
+        self.provider.generate.side_effect = [
+            rejected.exception,
+            _agent_result(PermissionReview(decisions=[second]), "repaired"),
+        ]
+        result = await self.review(valid, second, full_coverage=True)
+        self.assertEqual(len(result.output.coverage), 2)
+        sent = self.provider.generate.await_args.args[0]
+        self.assertIn("GRANT2", sent.messages[-1].text)
+        self.assertNotIn("GRANT1", sent.messages[-1].text)
+        self.assertNotIn("GRANT1", sent.sources[-1].content)
 
     async def test_roles_and_condition_stay_with_their_original_question(self):
         result = await self.review(self.verdict)
@@ -197,9 +306,9 @@ class PermissionAnswerTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn(self.answer.body, check.evidence)
             self.assertNotIn(self.question, check.evidence)
         retry = self.provider.generate.await_args.args[0]
-        self.assertIn("passage_ids", retry.system_instruction)
-        self.assertIn("GRANT2", retry.system_instruction)
-        self.assertNotIn("GRANT1", retry.system_instruction)
+        self.assertIn("passage_ids", retry.messages[-1].text)
+        self.assertIn("GRANT2", retry.messages[-1].text)
+        self.assertNotIn("GRANT1", retry.messages[-1].text)
 
     async def test_role_word_order_and_date_conditions_are_reviewed_as_supplied(self):
         question = "Who may override a due date earlier than the creation date?"
@@ -367,8 +476,8 @@ class PermissionAnswerTests(unittest.IsolatedAsyncioTestCase):
         result = await self.review(self.verdict, storage=storage)
         initial, retry = [c.args[0] for c in self.provider.generate.await_args_list]
         self.assertEqual(retry.sources, initial.sources)
-        self.assertIn("GRANT2", retry.system_instruction)
-        self.assertNotIn("GRANT1", retry.system_instruction)
+        self.assertIn("GRANT2", retry.messages[-1].text)
+        self.assertNotIn("GRANT1", retry.messages[-1].text)
         self.assertEqual(result.input_token_count, 24)
         self.assertEqual(len(result.output.coverage), 2)
         for check in result.output.coverage:
@@ -399,9 +508,10 @@ class PermissionAnswerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.input_token_count, 24)
         initial, retry = [c.args[0] for c in self.provider.generate.await_args_list]
         self.assertTrue(retry.recovery)
-        self.assertIn("source_quote", retry.system_instruction)
+        self.assertIn("source_quote", retry.messages[-1].text)
+        self.assertEqual(retry.system_instruction, initial.system_instruction)
         self.assertEqual(retry.sources, initial.sources)
-        self.assertEqual(retry.messages, initial.messages)
+        self.assertEqual(retry.messages[:-1], initial.messages)
         self.provider.generate.reset_mock()
         self.provider.generate.side_effect = [invalid, invalid]
         with self.assertRaises(InvalidReviewResponseError):

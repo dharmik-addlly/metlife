@@ -47,7 +47,7 @@ import ChatLogo from "../../util/ChatLogo";
 import { Spinner } from "../../util/Loader";
 import { GroundedReply } from "./Lifecycle/ReviewDocument";
 import { isTechnicalBuildPause } from "./Build/buildPresentation";
-import { dataDesignRunStep, isActiveRun, isApproved, isBuildExecution, lifecycleViews } from "./Lifecycle/stages";
+import { dataDesignRunStep, isActiveRun, isApproved, isBuildExecution, lifecycleViews, needsRecheck } from "./Lifecycle/stages";
 import ProjectFileUpload from "./ProjectFileUpload";
 import ConversationReviewNotes, { ReviewNoteAttachments } from "./ConversationReviewNotes";
 import { reviewNoteTitles, supportsReviewNotes } from "./Lifecycle/reviewNotes";
@@ -173,19 +173,24 @@ export default function ConversationPanel({
     useBuildDecisions(systemId, stageKey, workflowState, request, decisionId);
   const [submit, mutation] = useCreateAgentRunMutation();
   const [cancel, stopping] = useCancelAgentRunMutation();
-  const [closing, onClose] = useExit(close, 0);
+  // Match the sidebar exit duration in theme.css before unmounting the chat.
+  const [closing, closeConversation] = useExit(close, 440);
+  const onClose = useCallback(() => {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) close();
+    else closeConversation();
+  }, [close, closeConversation]);
   const paneRef = useRef(null);
   const [expanded, setExpanded] = useState(false);
   const paneIsRequest = useRef(Boolean(request));
   useLayoutEffect(() => setDockChatLabel(false), []);
   const paneClose = useRef(onClose);
   useLayoutEffect(() => { paneClose.current = onClose; });
-  useLayoutEffect(() => registerDockConversation(paneRef.current, paneIsRequest.current), []);
   useEffect(() => {
     const onKey = (event) => {
       if (event.key !== "Escape" || event.defaultPrevented) return;
       const dock = getDockSnapshot();
-      if (dock.hasDetails && dock.front !== "chat") return;
+      if (dock.hasDetails && (document.body.dataset.dockSplit === "true"
+        ? !paneRef.current?.contains(document.activeElement) : dock.front !== "chat")) return;
       const blocking = [...document.querySelectorAll('[role="menu"], [aria-modal="true"]')]
         .some((element) => element.getClientRects().length);
       if (!blocking) {
@@ -235,6 +240,8 @@ export default function ConversationPanel({
   const threadSection = isProjectConversation(thread?.view_key) && !isProjectWideConversation(thread.view_key)
     ? thread.view_key.slice("project-conversation:".length) : undefined;
   const sectionKind = linkedContext?.kind ?? threadSection ?? stageKinds[stageKey];
+  const sideBySideReview = ["requirement_baseline", "test_case_baseline", "implementation_plan", "build_candidate"].includes(sectionKind);
+  useLayoutEffect(() => registerDockConversation(paneRef.current, paneIsRequest.current, sideBySideReview), [sideBySideReview]);
   const requestReadOnly = request && !canEditSection(system, authPerson, request.kind);
   const sectionReadOnly = !canEditSection(system, authPerson, sectionKind);
   const notesReadOnly = !canEditSection(system, authPerson, notesArtifact?.kind);
@@ -423,7 +430,9 @@ export default function ConversationPanel({
   };
 
   const sendReviewAnswer = (entries, intent) => {
-    if (notesReadOnly || request || !entries.length) return;
+    // Answers carry their own artifact/question context. A change-request
+    // attachment must not lock questions raised while that request is open.
+    if (notesReadOnly || !entries.length) return;
     setError("");
     setStopped(false);
     return submitReview(entries, intent, startChat);
@@ -556,7 +565,7 @@ export default function ConversationPanel({
         <ConversationReviewNotes key={`${notesArtifact.artifact_id}:${notesArtifact.revision}:${notesArtifact.draft}`}
           systemId={systemId} artifact={notesArtifact} review={review} openTarget={reviewNotesTarget} visible={usingQuestions}
           busy={waitingForChat(chatRunId, loadingThread, threadError, busy, threadId, mode)}
-          disabled={notesReadOnly || Boolean(request)} lockedByRequest={Boolean(request)} selectedNotes={selectedNotes}
+          disabled={notesReadOnly} selectedNotes={selectedNotes}
           onToggleNote={requestNotesLocked || request?.readOnly || notesReadOnly ? null : toggleNote}
           onViewAnswer={(answer) => { setSurface("chat"); onViewAnswer?.(answer); }}
           onSubmit={sendReviewAnswer} jobs={scoped} active={reviewResult}
@@ -896,6 +905,14 @@ const revisionEvents = {
   final_test_report: ["final_tests_completed", "final_tests_artifact_id"],
 };
 
+function reviewHold(artifact, kind) {
+  if (needsRecheck(artifact)) return "Draft saved · Approval on hold";
+  if (!artifact || artifact.approvals.length) return null;
+  if (kind === "build_candidate") return "Build checks failed";
+  if (kind === "final_test_report") return "Application tests did not pass";
+  return null;
+}
+
 function ChatChangeStatus({ system, runId, state, requirement }) {
   const user = useSelector(selectAuthUser);
   const dispatch = useDispatch();
@@ -940,10 +957,9 @@ function ChatChangeStatus({ system, runId, state, requirement }) {
   const artifact = latestMatches ? latest : versions.currentData?.find(({ artifact_id }) => artifact_id === resultId);
   const approved = isApproved(artifact);
   const superseded = artifact && latest && artifact.revision < latest.revision;
-  const failedChecks = artifact && !artifact.approvals.length &&
-    (view.kind === "build_candidate" ? "Build checks failed" : view.kind === "final_test_report" ? "Application tests did not pass" : null);
+  const failedChecks = reviewHold(artifact, view?.kind);
   const current = view && state?.current_stage === view.stage;
-  const canApprove = current && !failed && latestMatches && artifact.approvals.some((approval) =>
+  const canApprove = current && !failed && !failedChecks && latestMatches && artifact.approvals.some((approval) =>
     approval.status === "pending" && canApproveReview(approval, user, system.currentUserRoles));
   const reviewers = artifact ? pendingReviewers(artifact, system) : null;
   const approvingNow = approving.isLoading || Boolean(approvalId && !TERMINAL.has(approvalRun?.status));

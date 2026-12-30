@@ -52,6 +52,7 @@ from core.v1.services.requirements.story_generation import (
     _case_batches,
     _case_sources,
     _review_story,
+    _scenario_gaps,
     _unique_case_fields,
     _validate_plan,
     case_review_level,
@@ -432,6 +433,52 @@ class StoryGenerationTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('"/stories/3/outcome"', last.messages[-1].text)
         self.assertNotIn("Missing coverage IDs", last.messages[-1].text)
 
+    async def test_plan_repairs_missing_ids_before_spending_a_semantic_review(self):
+        source = AISource(
+            uuid4(),
+            "context.md",
+            "context_package",
+            "text/markdown",
+            "\n".join(f"- **Supported:** LN-{i} Record event." for i in range(3)),
+        )
+        request = replace(self.request(), sources=(source,))
+        plan = (
+            await StoryProvider().generate(replace(request, response_schema=StoryPlan))
+        ).output
+        plan.stories[0].outcome = "Record events LN-0 through LN-2."
+        provider = AsyncMock()
+        with self.assertRaises(QualityReviewError) as rejected:
+            await review_artifact(
+                provider, request, plan, require_candidate_quotes=True
+            )
+        self.assertEqual(
+            [f.item_key for f in rejected.exception.review.findings], ["LN-1"]
+        )
+        provider.generate.assert_not_awaited()
+        plan.stories[0].outcome = "Record events LN-0, LN-1 and LN-2."
+        provider.generate.return_value = _agent_result(
+            ArtifactQualityReview(
+                coverage=[
+                    dict(
+                        evidence=f"LN-{i} Record event.",
+                        status="covered",
+                        candidate_location="/stories/0/outcome",
+                        candidate_quote=plan.stories[0].outcome,
+                        explanation="Recorded.",
+                    )
+                    for i in range(3)
+                ],
+                decision_checks=[],
+                findings=[],
+            ),
+            "review",
+        )
+        result = await review_artifact(
+            provider, request, plan, require_candidate_quotes=True
+        )
+        provider.generate.assert_awaited_once()
+        self.assertEqual(len(result.output.coverage), 3)
+
     async def test_partial_review_cannot_skip_an_unresolved_source_need(self):
         source = AISource(
             uuid4(),
@@ -673,6 +720,55 @@ class StoryGenerationTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Send a receipt", writing["REQ-002"].sources[0].content)
         self.assertEqual(source.content, text)
 
+    async def test_writer_keeps_linked_fixtures_and_owns_only_assigned_cases(self):
+        request = self.numbered_request()
+        text = (
+            "# Context Package\n\n## Fixtures\n\n"
+            "- **Supported:** F-01: Input: new · Display: French · Check: hide name.\n"
+            "- **Supported:** F-02: Input: return · Display: English.\n\n"
+            "## Checks\n\n"
+            "- **Supported:** T-01: Input: F-01 · Action: reopen · Result: French.\n\n"
+            "## Source register\n\n- Source: workbook"
+        )
+        source = replace(request.sources[0], content=text)
+        provider = StoryProvider()
+        original = provider.generate
+        writers = {}
+
+        async def generate(sent):
+            result = await original(sent)
+            if sent.response_schema is StoryPlan:
+                fixture, check = result.output.stories
+                fixture.context_sections = ["Fixtures"]
+                fixture.outcome = "Display F-01 and F-02."
+                check.context_sections = ["Checks"]
+                check.outcome = "Test T-01 on reopening."
+            elif sent.response_schema is ArtifactQualityReview:
+                result.output.coverage = [
+                    result.output.coverage[0].model_copy(
+                        update={
+                            "evidence": f"{key}: verified",
+                            "candidate_location": f"/stories/{index}/outcome",
+                            "candidate_quote": key,
+                        }
+                    )
+                    for key, index in (("F-01", 0), ("F-02", 0), ("T-01", 1))
+                ]
+            elif sent.response_schema is RequirementOutput:
+                writers[result.output.requirement_id] = sent
+            return result
+
+        provider.generate = generate
+        await generate_stories(provider, replace(request, sources=(source,)))
+        fixture, check = writers["REQ-001"], writers["REQ-002"]
+        self.assertIn(
+            'Worksheet cases to prove: ["F-01", "F-02"]', fixture.messages[-1].text
+        )
+        self.assertIn('Worksheet cases to prove: ["T-01"]', check.messages[-1].text)
+        self.assertIn("Display: French · Check: hide name.", check.sources[0].content)
+        self.assertIn("Result: French.", check.sources[0].content)
+        self.assertNotIn("T-01:", fixture.sources[0].content)
+
     def closed_request(self):
         request = self.numbered_request()
         source = request.sources[0]
@@ -696,7 +792,9 @@ class StoryGenerationTests(unittest.IsolatedAsyncioTestCase):
             "Every acceptance drill must pass before release.",
             "Find interrupted work and inspect the last completed action.",
         ]
-        source = self._context_with_rules([*rules, rules[0], "A report shows sales."])
+        # No English keyword is needed for an approved rule to be reviewed.
+        rules.extend(["A report shows sales.", "取消時は通知を送信しない。"])
+        source = self._context_with_rules([*rules, rules[0]])
         evidence = SimpleNamespace(
             system_version_id=uuid4(),
             artifact_id=source.artifact_id,
@@ -735,7 +833,7 @@ class StoryGenerationTests(unittest.IsolatedAsyncioTestCase):
         provider.generate.assert_awaited_once()
         sent = provider.generate.call_args.args[0]
         keys = json.loads(sent.messages[-1].text.split("Required coverage IDs: ")[1])
-        self.assertCountEqual(keys, ["CHECK_1", "CHECK_2", "CHECK_3"])
+        self.assertCountEqual(keys, [f"CHECK_{n}" for n in range(1, 6)])
         directive = next(m.text for m in sent.messages if '"CHECK_1":' in m.text)
         self.assertCountEqual(json.loads(directive.splitlines()[-1]).values(), rules)
         self.assertIn("Every request must be escalated.", sent.sources[0].content)
@@ -743,23 +841,30 @@ class StoryGenerationTests(unittest.IsolatedAsyncioTestCase):
             json.loads(sent.sources[-1].content), draft.output.model_dump(mode="json")
         )
 
-    def test_consequence_checks_bound_extra_rows_without_losing_source_or_answer_ids(
+    def test_consequence_checks_keep_each_rule_distinct_on_large_packages(
         self,
     ):
-        rules = [f"All {i} steps must pass." for i in range(1, 100)]
+        rules = [f"All {i} steps must pass." for i in range(1, 260)]
         rules.insert(0, "All steps must pass. " + "界" * 1500)
         source = self._context_with_rules(rules)
         request = replace(self.request(), sources=(source,))
-        required = {"A-001"}
+        required = {"A-001", "CHECK_1"}
         reviewed, keys = generation._consequence_checks(request, required)
-        self.assertEqual(reviewed.sources, (source,))
-        self.assertIn("A-001", keys)
-        self.assertEqual(required, {"A-001"})
-        self.assertEqual(len(keys), 13)
-        extra = json.loads(reviewed.messages[-1].text.splitlines()[-1])
-        self.assertEqual(list(extra.values()), rules[1:13])
+        self.assertEqual(required, {"A-001", "CHECK_1"})
+        self.assertTrue(required < keys)
+        self.assertEqual(len(keys - required), len(rules))
+        text = reviewed.sources[0].content
+        self.assertFalse(reviewed.sources[0].cacheable)
+        self.assertNotIn("[CHECK_", source.content)
+        self.assertEqual(set(re.findall(r"\[(CHECK_\d+)\]", text)), keys - required)
+        self.assertEqual(text.count("[CHECK_"), len(rules))
+        for rule in rules:
+            self.assertIn(rule + " [source 1] [CHECK_", text)
+            self.assertNotIn(rule, reviewed.messages[-1].text)
+        self.assertNotIn("Every request must be escalated. [source 1] [CHECK_", text)
+        unparsed = replace(request, sources=(replace(source, content="legacy"),))
         self.assertEqual(
-            generation._consequence_checks(self.closed_request(), required)[1], required
+            generation._consequence_checks(unparsed, required), (unparsed, required)
         )
 
     async def test_new_story_gaps_keep_prior_findings_and_stop_on_unchanged_work(self):
@@ -856,6 +961,49 @@ class StoryGenerationTests(unittest.IsolatedAsyncioTestCase):
         ):
             with self.assertRaises(ProviderUnavailableError):
                 StoryScenarioPatch(acceptance_scenarios=rows).apply_to(story)
+
+    def test_only_local_scenario_conflicts_use_a_scenario_patch(self):
+        path = "/requirements/0/acceptance_scenarios/2/then"
+        issue = ReviewFinding(
+            item_key="REQ-001",
+            location=path,
+            evidence="Approved rule",
+            issue="Wrong outcome",
+            correction="Use the approved outcome",
+            severity="material",
+            confidence="high",
+        )
+        review = ArtifactQualityReview(
+            coverage=[
+                dict(
+                    evidence=issue.evidence,
+                    status="conflict",
+                    candidate_location=path,
+                    explanation=issue.issue,
+                )
+            ],
+            findings=[issue],
+            decision_checks=[],
+        )
+        for location, local in (
+            (path, True),
+            (path.lstrip("/"), True),
+            (path.replace("/", r"\/"), True),
+            ("/requirements/1/acceptance_scenarios/2/then", False),
+            ("/requirements/0/implementation_details/2/detail", False),
+            ("ref", False),
+        ):
+            with self.subTest(location=location):
+                issue.location = location
+                error = QualityReviewError(review)
+                self.assertEqual(bool(_scenario_gaps(error, "REQ-001")), local)
+                self.assertFalse(_scenario_gaps(error, "REQ-002"))
+                issue.location = path
+                review.coverage[0].candidate_location = location
+                self.assertEqual(bool(_scenario_gaps(error, "REQ-001")), local)
+                review.coverage[0].candidate_location = path
+        review.coverage[0].status = "unsupported"
+        self.assertFalse(_scenario_gaps(QualityReviewError(review), "REQ-001"))
 
     async def test_only_fresh_scenario_gaps_after_growth_get_one_extra_patch(self):
         story = requirements_result(uuid4()).output.requirements[0]
@@ -1013,6 +1161,7 @@ class StoryGenerationTests(unittest.IsolatedAsyncioTestCase):
                 return_value=True,
             ),
             patch.object(gemini_config, "GEMINI_THINKING_LEVEL", "medium"),
+            patch.object(gemini_config, "GEMINI_DESIGN_THINKING_LEVEL", "medium"),
             patch.object(gemini_config, "GEMINI_REVIEW_THINKING_LEVEL", "high"),
             patch.object(provider, "generate", interrupt),
         ):
@@ -1048,6 +1197,28 @@ class StoryGenerationTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(seen[0].response_schema, ArtifactQualityReview)
                     self.assertEqual(seen[0].thinking_level, "high")
             self.assertEqual(writer.await_count, 1)
+
+    def test_compact_case_ids_are_required_only_for_structured_source_rows(self):
+        from core.v1.services.agents.runtime.quality_review import (
+            QualityReviewError,
+            check_source_inventory,
+            source_need_inventory,
+        )
+        from core.v1.services.requirements.story_generation import StoryPlan
+
+        source = self.numbered_request().sources[0]
+        text = source.content.replace(
+            "BR-02 Sign out.", "T02: Action: Sign out · Expected: Closed"
+        )
+        text = text.replace("A shared business rule.", "See T99 for reference.")
+        sources = (replace(source, content=text),)
+        self.assertEqual(explicit_context_ids(sources), {"BR-01", "T02"})
+        inventory = source_need_inventory(sources)
+        self.assertEqual(set(inventory), {"BR-01", "T02"})
+        candidate = StoryPlan.model_construct(stories=[])
+        with self.assertRaises(QualityReviewError):
+            check_source_inventory(candidate, "BR-01 T020", inventory)
+        check_source_inventory(candidate, "BR-01 T02", inventory)
 
     def test_context_checklist_includes_examples_without_expanding_review_waivers(self):
         request = self.numbered_request()
@@ -1225,6 +1396,51 @@ class StoryGenerationTests(unittest.IsolatedAsyncioTestCase):
             baseline.output.requirements.append(item)
         return request, baseline
 
+    async def test_writer_assignment_lists_each_applicable_answer_rule_once(self):
+        from core.v1.services.requirements.story_scope import package_decisions
+
+        request, baseline = self._stories_with_decision()
+        grant, queue = str(uuid4()), str(uuid4())
+        rules = [
+            "Permission · Manager · Cancel work · Own workspace",
+            "Permission · Reviewer · Cancel work · Assigned records only",
+            "In manual mode keep the next request pending in receipt order.",
+        ]
+        text = (
+            "# Context Package\n\n## Controls\n\n"
+            f"- **Supported:** {rules[0]} [source 1]\n"
+            f"- **Supported:** {rules[1]} [source 1]\n"
+            f"- **Supported:** {rules[2]} [Conversation answer | {queue}]\n\n"
+            "## Source register\n\n"
+            f"- Formal answer: [source 1] [Conversation answer | {grant}]\n"
+            f"- Formal answer: [Conversation answer | {queue}]"
+        )
+        source = replace(request.sources[0], content=text)
+        request = replace(
+            request, sources=(source,), messages=package_decisions(source)
+        )
+        provider = LifecycleProvider([baseline])
+        generate = provider.generate
+        assignments = {}
+
+        async def track(sent):
+            result = await generate(sent)
+            if sent.response_schema is StoryPlan:
+                first, second = result.output.stories
+                first.answer_ids = [grant]
+                second.answer_ids = [queue]
+            if sent.response_schema is RequirementOutput:
+                assignments[result.output.requirement_id] = sent.messages[-1].text
+            return result
+
+        provider.generate = track
+        await generate_stories(provider, request)
+        for grant_rule in rules[:2]:
+            self.assertEqual(assignments["REQ-001"].count(grant_rule), 1)
+            self.assertNotIn(grant_rule, assignments["REQ-002"])
+        self.assertNotIn(rules[2], assignments["REQ-001"])
+        self.assertEqual(assignments["REQ-002"].count(rules[2]), 1)
+
     async def test_waiting_drafts_share_the_budget_with_reviews_after_plan_approval(
         self,
     ):
@@ -1335,9 +1551,20 @@ class StoryGenerationTests(unittest.IsolatedAsyncioTestCase):
     async def test_combined_review_keeps_full_evidence_and_invalidates_edited_drafts(
         self,
     ):
+        from core.v1.services.requirements.story_scope import package_decisions
+
         request, draft = self._stories_with_decision()
         source = self.numbered_request().sources[0]
-        source = replace(source, artifact_id=request.sources[0].artifact_id)
+        answer = uuid4()
+        source = replace(
+            source,
+            artifact_id=request.sources[0].artifact_id,
+            content=source.content.replace(
+                "A shared business rule.",
+                f"After consent. [Conversation answer | {answer}]",
+            )
+            + f"\n- Formal answer: [Conversation answer | {answer}]",
+        )
         for number, row in enumerate(draft.output.requirements, 1):
             row.implementation_details[0].detail = f"BR-{number:02d} Consent required"
         draft.output.requirements[0].acceptance_scenarios[0].scenario_type = "consent"
@@ -1387,13 +1614,14 @@ class StoryGenerationTests(unittest.IsolatedAsyncioTestCase):
                 json.loads(review.sources[-1].content),
                 draft.output.model_dump(mode="json"),
             )
-            self.assertIn(request.messages[0], review.messages)
+            self.assertIn(package_decisions(source)[0], review.messages)
+            self.assertNotIn(request.messages[0], review.messages)
             self.assertIn("permissions", review.system_instruction)
             self.assertIn("dependencies", review.system_instruction)
             self.assertNotIn(
                 "Requirement Story Lead Agent", "".join(m.text for m in review.messages)
             )
-            for key in ("BR-01", "BR-02", "A-001"):
+            for key in ("BR-01", "BR-02", str(answer)):
                 self.assertIn(key, review.messages[-1].text)
             key = next(k for k in storage.values if k.startswith("baseline-review/"))
             saved = json.loads(storage.values[key])
@@ -1521,7 +1749,10 @@ class StoryGenerationTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(drained.is_set())
 
     async def test_small_inventory_skips_only_a_verified_plan_review(self):
-        request = self.numbered_request()
+        request = replace(
+            self.numbered_request(),
+            thinking_level=gemini_config.GEMINI_DESIGN_THINKING_LEVEL,
+        )
         for outcome, skip in (
             ("BR-02 End the session", True),
             ("BR-02", False),
@@ -1565,7 +1796,7 @@ class StoryGenerationTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(len(result.output.requirements), 2)
                 self.assertEqual(
                     provider.requests[0].thinking_level,
-                    gemini_config.GEMINI_THINKING_LEVEL,
+                    gemini_config.GEMINI_DESIGN_THINKING_LEVEL,
                 )
                 for sent in provider.requests:
                     self.assertIn("shared business rule", sent.sources[0].content)
@@ -1624,6 +1855,12 @@ class StoryGenerationTests(unittest.IsolatedAsyncioTestCase):
                 await generate_stories(provider, request, progress.append)
                 draft, audit = provider.requests[:2]
                 self.assertEqual(draft.thinking_level, expected)
+                writers = [
+                    call.thinking_level
+                    for call in provider.requests
+                    if call.response_schema is RequirementOutput
+                ]
+                self.assertEqual(writers, ["medium", "medium"])
                 self.assertIs(audit.response_schema, ArtifactQualityReview)
                 self.assertEqual(audit.thinking_level, "high")
                 self.assertEqual(audit.sources[0].artifact_id, source.artifact_id)
@@ -1945,6 +2182,7 @@ class StoryGenerationTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_cycle_repair_edits_links_together_and_keeps_the_stories(self):
         prior = await generate_stories(StoryProvider(), self.request())
+        prior = replace(prior, rule_owners=((5, "REQ-001"), (6, "REQ-002")))
         a, b = prior.output.requirements
         a.dependencies = ["REQ-002", "Identity provider"]
         b.dependencies = ["REQ-001"]
@@ -1975,6 +2213,7 @@ class StoryGenerationTests(unittest.IsolatedAsyncioTestCase):
             [a.model_copy(update={"dependencies": ["Identity provider"]}), b],
         )
         require_acyclic_story_dependencies(fixed.output.requirements)
+        self.assertEqual(fixed.rule_owners, prior.rule_owners)
 
     async def test_invalid_prerequisites_exhaust_retries_without_a_checkpoint(self):
         prior = await generate_stories(StoryProvider(), self.request())
@@ -2870,6 +3109,118 @@ class StoryGenerationTests(unittest.IsolatedAsyncioTestCase):
         provider.generate.assert_awaited_once()
         self.assertIn("TC-001", provider.generate.await_args.args[0].messages[-1].text)
         self.assertIn("TC-002", provider.generate.await_args.args[0].messages[-1].text)
+
+    async def test_disputed_case_requires_independent_step_proof(self):
+        case = test_cases_result().output.cases[0]
+        other = case.model_copy(
+            update={
+                "case_id": "TC-002",
+                "requirement_ids": ["REQ-002"],
+                "scenario_ids": ["REQ-002-SC-01"],
+            }
+        )
+        prior = _agent_result(TestCaseBaselineOutput(cases=[case, other]), "draft")
+        findings = {
+            key: ScopedRepairReview(
+                coverage=[],
+                decision_checks=[],
+                findings=[
+                    ReviewFinding(
+                        item_key=key,
+                        location=key,
+                        issue="The action is missing.",
+                        evidence="The customer has no consent.",
+                        correction="Check scheduling without consent.",
+                        severity="material",
+                        confidence="high",
+                    )
+                ],
+            )
+            for key in (case.case_id, "REQ-002")
+        }
+        edited = other.model_copy(update={"title": "Check the consent log."})
+        provider = AsyncMock()
+        verdicts = [
+            {
+                "evidence": key,
+                "candidate_location": path,
+                "candidate_quote": case.steps[0],
+                "status": "covered",
+                "explanation": "The action is present.",
+            }
+            for key, path in (
+                ("EXECUTION", "/cases/0/steps/0"),
+                ("WALKTHROUGH", "/cases/0/business_uat/steps/0"),
+            )
+        ]
+
+        async def respond(sent):
+            if sent.response_schema is TestCaseBaselineOutput:
+                row = case if "TC-001" in sent.messages[-1].text else edited
+                return _agent_result(TestCaseBaselineOutput(cases=[row]), "writer")
+            self.assertIs(sent.response_schema, ArtifactQualityReview)
+            return _agent_result(
+                ArtifactQualityReview(
+                    coverage=verdicts, findings=[], decision_checks=[]
+                ),
+                "reviewer",
+            )
+
+        provider.generate.side_effect = respond
+        result = await repair_baseline(provider, self.request(), prior, findings)
+        self.assertEqual(result.output.cases, [case, edited])
+        self.assertEqual(provider.generate.await_count, 3)
+        verdicts[1].update(status="missing", candidate_quote=None)
+        with self.assertRaises(QualityReviewError):
+            await repair_baseline(provider, self.request(), prior, findings)
+        verdicts[1].update(
+            status="covered",
+            candidate_location="/cases/0/steps/0",
+            candidate_quote=case.steps[0],
+        )
+        with self.assertRaises(InvalidReviewResponseError):
+            await repair_baseline(provider, self.request(), prior, findings)
+
+    async def test_dispute_rewording_reuses_writer_but_requires_current_proof(self):
+        case = test_cases_result().output.cases[0]
+        prior = _agent_result(TestCaseBaselineOutput(cases=[case]), "draft")
+        finding = ReviewFinding(
+            item_key=case.case_id,
+            location=case.case_id,
+            issue="Action missing.",
+            evidence="REQ-001-SC-01",
+            correction="Check the action.",
+            severity="material",
+            confidence="high",
+        )
+        review = ScopedRepairReview(coverage=[], decision_checks=[], findings=[finding])
+        provider = AsyncMock()
+        provider.generate.return_value = prior
+        storage = MemoryArtifactStorage()
+
+        async def repair():
+            return await repair_baseline(
+                provider,
+                self.request(),
+                prior,
+                {case.case_id: review},
+                storage=storage,
+                checkpoint_scope="same-inputs",
+            )
+
+        with patch(
+            "core.v1.services.requirements.story_generation._verify_unchanged_case",
+            return_value=prior,
+        ) as adjudicate:
+            await repair()
+            finding.issue = "The required action is absent."
+            finding.correction = "Verify that the action is included."
+            await repair()
+            self.assertEqual(adjudicate.await_count, 2)
+            provider.generate.assert_awaited_once()
+            finding.evidence = "REQ-001-SC-02"
+            await repair()
+            self.assertEqual(provider.generate.await_count, 2)
 
     async def test_scoped_case_repair_keeps_existing_ids_and_assigns_new_ids(self):
         sample = test_cases_result().output.cases[0]

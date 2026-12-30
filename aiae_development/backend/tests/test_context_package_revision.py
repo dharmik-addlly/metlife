@@ -5,7 +5,7 @@ import json
 import unittest
 from dataclasses import replace
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 from uuid import uuid4
 
 from config.v1.metiq_config import gemini_config
@@ -31,16 +31,23 @@ from core.v1.services.context.context_package_service import (
     ContextCorrectionError,
     ContextPackageService,
     ContextStatementError,
+    _audit_coverage,
     _audit_package,
     _review_level,
     _validate_traceability,
 )
-from core.v1.services.context.package_review import ContextChange
+from core.v1.services.context.package_draft import DraftSection, PackageDraft
+from core.v1.services.context.package_passages import number_passages
+from core.v1.services.context.package_review import (
+    ContextChange,
+    grant_retention_checks,
+)
 from core.v1.services.context.package_revision import (
     InventoryCorrection,
     PackageRefresh,
     PackageRevision,
     StatementEdit,
+    _revision_anchors,
     acceptance_cases,
     apply_revision,
     present_case_ids,
@@ -84,6 +91,39 @@ class ContextPackageRevisionTests(unittest.IsolatedAsyncioTestCase):
                 )
             ]
         )
+
+    def test_large_revision_anchors_retain_exact_text_and_ordered_evidence(self):
+        ref, answer = str(uuid4()), str(uuid4())
+        package = ContextPackageOutput(
+            sections=[
+                ContextPackageSectionOutput(
+                    heading="Policy",
+                    statements=[
+                        ContextPackageStatementOutput(
+                            text=f'{i}: Preserve "record" access · 東京.',
+                            classification="supported",
+                            source_references=[ref, answer] if i % 2 else [ref],
+                        )
+                        for i in range(100)
+                    ],
+                )
+            ]
+        )
+        original = package.statement_json()
+        packed = _revision_anchors(package)
+        self.assertLess(len(packed), len(original))
+        contents = json.loads(packed)
+        rows = contents["sections"][0]["statements"]
+        restored = [
+            dict(
+                text=text,
+                classification=classification,
+                source_references=contents["source_lists"][index],
+            )
+            for text, classification, index in rows
+        ]
+        self.assertEqual(restored, json.loads(original)["sections"][0]["statements"])
+        self.assertEqual(package.statement_json(), original)
 
     def test_permission_visibility_and_open_items_survive_rendering_without_mutation(
         self,
@@ -139,6 +179,56 @@ class ContextPackageRevisionTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(
             saved_package(markdown.replace("[source 1]", "[source 99]", 1))
         )
+
+    def test_literal_citation_suffixes_survive_retention_and_alias_compaction(self):
+        phrase = f"Keep the label [source 99] [Policy | {uuid4()}]"
+        source = AISource(uuid4(), "Rules.txt", "business_rules", "text/plain", phrase)
+        context = SourceContext(
+            uuid4(), "test", (source.artifact_id,), (source,), (), (), None, ()
+        )
+        _, passages = number_passages((source,))
+        package = PackageDraft(
+            sections=[DraftSection(heading="Rules", retain=[1], blocks=[])]
+        ).expand({}, passages)
+        rows = package.sections[0].statements
+        rows.extend(
+            rows[0].model_copy(update={"text": text})
+            for text in (
+                "Ordinary [brackets] & punctuation.",
+                "Keep the literal alias [source 1]",
+                "Keep the entity &#x5B;source 2]",
+                r"Keep the escape \[source-like text]",
+            )
+        )
+        markdown = ContextPackageService._render_markdown(
+            _agent_result(package, "draft"), context, ()
+        )
+        self.assertIn("- Source: [source 1] [Rules.txt | ", markdown)
+        self.assertIn("Ordinary [brackets] & punctuation. [source 1]", markdown)
+        self.assertNotIn("[source 99]", markdown)
+        self.assertEqual(saved_package(markdown), package)
+        self.assertEqual(rows[0].text, phrase)
+
+    def test_literal_citations_preserve_full_references_and_uncited_open_items(self):
+        source = AISource(uuid4(), "Policy.txt", "business_rules", "text/plain", "")
+        context = SourceContext(
+            uuid4(), "test", (source.artifact_id,), (source,), (), (), None, ()
+        )
+        self.package.sections[0].statements = [
+            ContextPackageStatementOutput(
+                text=rf"Print [Policy \[old\] | {uuid4()}]",
+                classification="supported",
+                source_references=[str(source.artifact_id)],
+            ),
+            ContextPackageStatementOutput(
+                text="Clarify the identifier [source 17]", classification="open_item"
+            ),
+        ]
+        markdown = ContextPackageService._render_markdown(
+            _agent_result(self.package, "draft"), context, ()
+        )
+        self.assertIn(f"[Policy.txt | {source.artifact_id}]", markdown)
+        self.assertEqual(saved_package(markdown), self.package)
 
     async def test_labelled_grant_owns_its_rule_and_preserves_exact_citations(self):
         key = "返金.α"
@@ -219,6 +309,41 @@ class ContextPackageRevisionTests(unittest.IsolatedAsyncioTestCase):
             )
         provider.generate.assert_not_awaited()
 
+    def test_multiple_repair_rounds_preserve_distinct_prior_grant_checks(self):
+        self.package.source_inventory = [
+            SourceInventoryItem(
+                kind="case",
+                source_reference="source-id",
+                identifier="PRIOR-GRANT-1",
+                quote="PRIOR-GRANT-1 retained",
+            )
+        ]
+        disputed = "Permission · Member · Read · Assigned by default to new accounts"
+        second = "Permission · Supervisor · Sign · Only after independent review"
+        review = ArtifactQualityReview(
+            coverage=[
+                dict(
+                    evidence=key + " original evidence",
+                    candidate_quote=old,
+                    candidate_location="/sections/0/statements/1/text",
+                    status="conflict",
+                    explanation="Narrow the original scope.",
+                )
+                for key, old in (
+                    ("GRANT1", disputed),
+                    ("GRANT2", second),
+                    ("CHECK_1", disputed + " ignored"),
+                )
+            ],
+            decision_checks=[],
+            findings=[],
+        )
+        detail = QualityReviewError(review).repair_detail
+        checks = grant_retention_checks(
+            ["unstructured finding", detail, detail], self.package
+        )
+        self.assertEqual(checks, {"PRIOR-GRANT-1_": disputed, "PRIOR-GRANT-2": second})
+
     async def test_narrower_grant_is_repaired_then_independently_rechecked(self):
         source = AISource(
             uuid4(),
@@ -244,11 +369,6 @@ class ContextPackageRevisionTests(unittest.IsolatedAsyncioTestCase):
         broad = grant("files")
         qualified = grant("files with approval")
         self.package.sections[0].statements = [broad]
-        correction = PackageRevision(
-            edits=[
-                StatementEdit(heading="Rules", old_text=broad.text, statement=qualified)
-            ]
-        )
 
         def decision(status):
             return _agent_result(
@@ -275,7 +395,6 @@ class ContextPackageRevisionTests(unittest.IsolatedAsyncioTestCase):
         provider.generate.side_effect = [
             _agent_result(self.package, "draft"),
             decision("narrower"),
-            _agent_result(correction, "repair"),
             decision("supported"),
         ]
         coverage = ArtifactQualityReview(
@@ -298,15 +417,18 @@ class ContextPackageRevisionTests(unittest.IsolatedAsyncioTestCase):
                 provider, sources, sources, (), permission_scope="clarify"
             )
         self.assertEqual(reviewer.await_count, 2)
+        first, second = reviewer.await_args_list
+        self.assertIsNone(first.kwargs["required_coverage_ids"])
+        self.assertEqual(second.kwargs["required_coverage_ids"], {"PRIOR-GRANT-1"})
+        self.assertIn(broad.text, second.kwargs["review_instruction"])
         self.assertEqual(result.output.sections[0].statements, [qualified])
         self.assertEqual(self.package.sections[0].statements, [broad])
         self.assertIn(qualified.text, markdown)
         requests = [call.args[0] for call in provider.generate.await_args_list]
         self.assertEqual(
             [request.response_schema for request in requests[1:]],
-            [PermissionReview, PackageRevision, PermissionReview],
+            [PermissionReview, PermissionReview],
         )
-        self.assertIn("files with approval", requests[2].messages[-1].text)
         wire = json.loads(requests[-1].sources[-1].content)
         row = wire["sections"][0]["statements"][0]
         self.assertEqual(row["permission"], qualified.permission.model_dump())
@@ -314,7 +436,7 @@ class ContextPackageRevisionTests(unittest.IsolatedAsyncioTestCase):
             wire["source_ids"][row["source_references"][0]], str(source.artifact_id)
         )
         self.assertNotIn("text", row)
-        self.assertEqual(result.input_token_count, 48)
+        self.assertEqual(result.input_token_count, 36)
 
     async def test_rejected_revision_is_not_requeued_as_a_provider_outage(self):
         with (
@@ -501,12 +623,12 @@ class ContextPackageRevisionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(provider.generate.await_count, 4)
         self.assertEqual(
             provider.generate.await_args_list[0].args[0].thinking_level,
-            gemini_config.GEMINI_ROUTING_THINKING_LEVEL,
+            gemini_config.GEMINI_DESIGN_THINKING_LEVEL,
         )
         for call in provider.generate.await_args_list[2:]:
             request = call.args[0]
             self.assertEqual(
-                request.thinking_level, gemini_config.GEMINI_THINKING_LEVEL
+                request.thinking_level, gemini_config.GEMINI_DESIGN_THINKING_LEVEL
             )
             self.assertIs(request.response_schema, PackageRevision)
             self.assertNotIn(rows[0].text, request.messages[-1].text)
@@ -663,7 +785,7 @@ class ContextPackageRevisionTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(
             _review_level(request, self.package, has_cases=False),
-            gemini_config.GEMINI_THINKING_LEVEL,
+            gemini_config.GEMINI_DESIGN_THINKING_LEVEL,
         )
         initial = replace(
             request,
@@ -672,7 +794,7 @@ class ContextPackageRevisionTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(
             _review_level(initial, self.package, has_cases=False),
-            gemini_config.GEMINI_THINKING_LEVEL,
+            gemini_config.GEMINI_DESIGN_THINKING_LEVEL,
         )
         for escalated in (
             replace(initial, recovery=True),
@@ -714,7 +836,120 @@ class ContextPackageRevisionTests(unittest.IsolatedAsyncioTestCase):
             gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
         )
 
+    async def test_mostly_verbatim_review_keeps_evidence_and_escalates_retries(self):
+        facts = [
+            f"Verify the entire record for workflow {i} before saving."
+            for i in range(24)
+        ]
+        source = AISource(
+            uuid4(), "Rules", "source_document", "text/plain", "\n".join(facts)
+        )
+        sample = AISource(uuid4(), "Example", "data_sample", "text/csv", "id\n1")
+        request = replace(
+            initial_request(build_evidence()), messages=(), sources=(source, sample)
+        )
+        package = PackageDraft(
+            sections=[
+                DraftSection(heading="History", retain=list(range(1, 25)), blocks=[])
+            ]
+        ).expand({}, number_passages(request.sources)[1])
+        package.sections[0].statements.append(
+            ContextPackageStatementOutput(
+                text="Who can archive a record?",
+                classification="open_item",
+                source_references=[str(source.artifact_id)],
+            )
+        )
+        provider = AsyncMock()
+        storage = MemoryArtifactStorage()
+
+        async def generate(req):
+            payload = json.loads(req.sources[-1].content)
+            rows = payload["sections"][0]["statements"]
+            lines = [i for i in rows if isinstance(i, int)]
+            if provider.generate.await_count == 1:
+                lines.pop()
+            return _agent_result(
+                req.response_schema(
+                    confirmed_lines=lines,
+                    matches=[
+                        dict(ref=r["ref"], evidence="Unspecified in rules")
+                        for r in rows
+                        if isinstance(r, dict)
+                    ],
+                    gaps=[],
+                    decision_checks=[],
+                ),
+                "review",
+            )
+
+        provider.generate.side_effect = generate
+
+        async def run(req=request, cases=False):
+            return await _audit_coverage(
+                provider, req, package, [], None, storage, has_cases=cases
+            )
+
+        with (
+            patch.object(gemini_config, "GEMINI_THINKING_LEVEL", "low"),
+            patch.object(gemini_config, "GEMINI_REVIEW_THINKING_LEVEL", "medium"),
+        ):
+            with self.assertLogs(
+                "core.v1.services.agents.runtime.quality_review", "WARNING"
+            ):
+                result = await run()
+            self.assertEqual(len(result.output.coverage), 25)
+            first, retry = [c.args[0] for c in provider.generate.await_args_list]
+            self.assertEqual(first.thinking_level, "low")
+            self.assertEqual(retry.thinking_level, "medium")
+            self.assertEqual(first.sources, retry.sources)
+            self.assertTrue(retry.recovery)
+            await run()
+            self.assertEqual(provider.generate.await_count, 2)
+            # The same text in a design request keeps its stronger review.
+            await run(replace(request, thinking_level="medium"))
+            self.assertEqual(
+                provider.generate.await_args.args[0].thinking_level, "medium"
+            )
+            with patch.object(gemini_config, "GEMINI_REVIEW_THINKING_LEVEL", "high"):
+                await run()
+                self.assertEqual(
+                    provider.generate.await_args.args[0].thinking_level, "high"
+                )
+            # A medium review may reuse the matching medium proof on these inputs.
+            await run(cases=True)
+            self.assertEqual(provider.generate.await_count, 4)
+            for variant in (
+                replace(request, messages=(AIMessage("user", "Owner decision"),)),
+                replace(
+                    request,
+                    sources=(source, replace(sample, category="source_document")),
+                ),
+                replace(request, recovery=True, prompt_version="recovery"),
+            ):
+                await run(variant)
+                self.assertEqual(
+                    provider.generate.await_args.args[0].thinking_level, "medium"
+                )
+            statements = package.sections[0].statements
+            original = statements[-1]
+            for change in ({"classification": "assumption"}, {"source_references": []}):
+                statements[-1] = original.model_copy(update=change)
+                await run()
+                self.assertEqual(
+                    provider.generate.await_args.args[0].thinking_level, "medium"
+                )
+            statements[-1] = original
+            for row in statements[:4]:
+                row.text += " Verify the actor."
+            await run()
+            self.assertEqual(
+                provider.generate.await_args.args[0].thinking_level, "medium"
+            )
+
     async def test_later_reviews_keep_all_prior_findings_and_current_candidate(self):
+        service = "core.v1.services.context.context_package_service"
+        preview = SimpleNamespace(starters={}, offer=Mock(), finish=Mock())
         self.package.sections.extend(
             [
                 ContextPackageSectionOutput(
@@ -781,6 +1016,9 @@ class ContextPackageRevisionTests(unittest.IsolatedAsyncioTestCase):
         request = initial_request(build_evidence())
         progress = []
         with (
+            patch(service + ".acceptance_cases", return_value={"T01": "Example"}),
+            patch(service + ".present_case_ids", return_value={"T01"}),
+            patch.object(ContextPackageService, "_context_notes", return_value=()),
             patch.object(
                 ContextPackageService, "_provider_request", return_value=request
             ),
@@ -803,9 +1041,14 @@ class ContextPackageRevisionTests(unittest.IsolatedAsyncioTestCase):
                 provider,
                 None,
                 None,
-                (),
+                (SimpleNamespace(body="Approved scope"),),
                 progress.append,
+                preview=preview,
             )
+        self.assertEqual(preview.finish.call_count, 2)
+        # A rejected decision-bearing table must never buy a speculative plan.
+        self.assertEqual(preview.offer.call_count, 1)
+        self.assertTrue(preview.offer.call_args.kwargs["hold_writers"])
         # No passed comparison or scoped finding can be reused in this case.
         self.assertEqual(reviewer.await_count, 3)
         final = reviewer.call_args_list[-1]
@@ -873,6 +1116,60 @@ class ContextPackageRevisionTests(unittest.IsolatedAsyncioTestCase):
                 self.assertRaises(ProviderUnavailableError),
             ):
                 acceptance_cases((source,), [items[0].model_copy(update=change)])
+
+    async def test_revision_recovers_only_exact_unambiguous_spreadsheet_rows(self):
+        from core.v1.services.context.source_inventory import restore_table_rows
+
+        cells = "T-01\tPending\t0.40\tKeep the receipt."
+        source = AISource(
+            uuid4(), "cases.xlsx", "data_sample", "text/plain", "Row 5\t" + cells
+        )
+        request = ContextPackageService._provider_request(
+            SimpleNamespace(sources=(source,)), ()
+        )
+        label = SourceInventoryItem(
+            source_reference=str(source.artifact_id),
+            kind="case",
+            identifier="T-01",
+            quote=cells.replace("\t", " "),
+        )
+        update = PackageRevision(
+            source_inventory=[label],
+            edits=[
+                StatementEdit(
+                    heading=self.package.sections[0].heading,
+                    old_text=None,
+                    statement=statement("T-01 Keep the receipt."),
+                )
+            ],
+        )
+        provider = AsyncMock()
+        provider.generate.return_value = _agent_result(update, "patch")
+        result = await revise_package(
+            provider,
+            request,
+            self.package,
+            "add the case",
+            lambda r: _validate_traceability(request, r.output),
+        )
+        provider.generate.assert_awaited_once()
+        self.assertEqual(result.output.source_inventory[-1].quote, cells)
+        self.assertNotEqual(label.quote, cells)
+        blanks = cells.replace("Pending\t", "Pending\t\t\t")
+        fixed = restore_table_rows(
+            (replace(source, content="Row 5\t" + blanks),), [label], [0]
+        )
+        self.assertEqual(fixed[0].quote, blanks)
+        ambiguous = replace(source, content=source.content + "\nRow 6\t" + blanks)
+        self.assertIsNone(restore_table_rows((ambiguous,), [label], [0]))
+        for other in (
+            replace(source, content=source.content + "\nRow 6\t" + cells),
+            replace(source, content=source.content.replace("0.40", "0.41")),
+            replace(source, content=source.content.replace("receipt.", "receipt!")),
+            replace(source, artifact_id=uuid4()),
+            replace(source, display_name="text.md"),
+        ):
+            self.assertIsNone(restore_table_rows((other,), [label], [0]))
 
     async def test_invalid_inventory_repairs_only_the_rejected_citations(self):
         source = AISource(

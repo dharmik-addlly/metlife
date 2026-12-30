@@ -5,7 +5,6 @@ import {
   ArrowRightOnRectangleIcon,
   Bars3Icon,
   BookOpenIcon,
-  CheckIcon,
   CommandLineIcon,
   ClipboardDocumentCheckIcon,
   Cog6ToothIcon,
@@ -159,38 +158,18 @@ function DialogHead({ title, onClose }) {
 
 
 function GettingStarted() {
-  const pct = Math.round((gettingStarted.done / gettingStarted.total) * 100);
-
   return (
     <>
-      <p className="type-subtitle">
-        <span className="font-semibold text-ink">
-          {gettingStarted.done} of {gettingStarted.total} done.
-        </span>{" "}
-        {gettingStarted.intro}
-      </p>
-
-      <div
-        role="progressbar"
-        aria-valuenow={gettingStarted.done}
-        aria-valuemin={0}
-        aria-valuemax={gettingStarted.total}
-        className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-n-100"
-      >
-        <div
-          className="h-full rounded-full bg-success-600"
-          style={{ width: `${pct}%` }}
-        />
-      </div>
+      <p className="type-subtitle">{gettingStarted.intro}</p>
 
       <ol className="mt-4 flex list-none flex-col p-0">
-        {gettingStarted.steps.map(([title, note]) => (
+        {gettingStarted.steps.map(([title, note], index) => (
           <li
             key={title}
             className="flex items-start gap-3 border-b border-line py-3 last:border-0"
           >
-            <span className="mt-0.5 grid h-[18px] w-[18px] shrink-0 place-items-center rounded-full bg-solid-success text-on-solid">
-              <CheckIcon className="h-3 w-3" aria-hidden="true" {...ICON} />
+            <span aria-hidden="true" className="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full bg-n-100 text-xs font-semibold text-ink-2">
+              {index + 1}
             </span>
             <div className="min-w-0">
               <p className="text-sm leading-5 font-semibold text-ink">
@@ -206,7 +185,7 @@ function GettingStarted() {
 }
 
 function Glossary() {
-  const glossarySections = glossaryFor(useLocation().pathname);
+  const glossarySections = glossaryFor();
   return (
     <div className="flex flex-col">
       {glossarySections.map((section) => (
@@ -477,7 +456,9 @@ export default function TopNav({ navOpen = false, onMenuClick, projectSearch }) 
                   <p className="mt-0.5 text-xs leading-4 text-ink-2">{userRole}</p>
                 </div>
               </div>}
-              items={accountMenuItems.map((item) => ({
+              items={accountMenuItems.filter((item) =>
+                item.id !== "workspace-settings" || authUser?.is_workspace_admin === true
+              ).map((item) => ({
                 id: item.id, label: item.label, icon: accountMenuIcons[item.icon],
                 onSelect: () => {
                   if (item.id === "sign-out") { setSignOutOpen(true); return; }

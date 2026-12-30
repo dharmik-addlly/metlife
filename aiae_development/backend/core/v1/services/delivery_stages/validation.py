@@ -594,6 +594,10 @@ def _record_modifier(token: re.Match[str]) -> bool:
     after = token.string[token.end() :]
     if re.search(r"\b(?:named|called|id)\s+$", before, re.I):
         return False
+    # An omitted field in a negative input is not an existing record to seed.
+    # Keep explicit names, quoted IDs and email addresses on the strict path.
+    if re.search(r"\bmissing\s+(?:the\s+)?$", before, re.I) and "_" in name:
+        return True
     if re.search(
         r"\b(?:whose|with|without|has|lacks|explicit)\s+$", before, re.I
     ) and re.match(

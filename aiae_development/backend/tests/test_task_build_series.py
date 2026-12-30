@@ -272,6 +272,7 @@ class TaskSeriesTests(unittest.IsolatedAsyncioTestCase):
         head = "a" * 40
         bound = SimpleNamespace(base_sha=head, repository_full_name="example/project")
         session = SimpleNamespace(
+            info={},
             scalar=AsyncMock(return_value=bound),
             refresh=AsyncMock(),
             add_all=Mock(),
@@ -948,6 +949,7 @@ class TaskSeriesTests(unittest.IsolatedAsyncioTestCase):
             feedback_quote=new_note.review_messages[0].text,
         )
         session = SimpleNamespace(
+            info={},
             scalar=AsyncMock(return_value=destination),
             refresh=AsyncMock(),
             add_all=Mock(),
@@ -1195,6 +1197,7 @@ class TaskSeriesTests(unittest.IsolatedAsyncioTestCase):
             repository_full_name="example/project",
         )
         session = SimpleNamespace(
+            info={},
             scalar=AsyncMock(return_value=bound),
             refresh=AsyncMock(),
             add_all=Mock(),

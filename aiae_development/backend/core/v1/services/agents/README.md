@@ -43,6 +43,22 @@ New native workflows use the routes in [graph/definition.py](graph/definition.py
 Previously assigned legacy workflows keep their existing executor. Each configured
 review gate still applies. Work prepared ahead of a decision stays provisional.
 
+During an eligible clarification wait the worker can draft settled rules,
+story proposals and examples in the same private request. Only an unchanged
+section with supported, cited facts can supply a proposal to the planner.
+Proposals have no evidentiary authority. The worker discards the draft if the
+files, version, project, conversation or questions change. A worker restart
+can lose this optimization. Normal generation still works without it.
+
+For tabular acceptance evidence the model selects worksheet rows and column
+names. The host resolves them against the original extraction and keeps the
+exact row citations. Unresolved selections fall back to ordinary drafting.
+When answers and identified examples are both present, private planning may
+overlap Context review. The plan check and detailed writers wait until
+approval confirms that the Context and answers still match. Rejection
+cancels the pending work. When a grant is disputed, a full recheck also requires
+proof that independent obligations from the former scope survived.
+
 Requirements routes saved clarification answers to their affected stories.
 When no answers were supplied, the planner clears stray answer links and logs
 the affected story count. Requirement IDs, source citations and unresolved
@@ -56,6 +72,9 @@ a settled story, is rejected as a unit. Valid partial edits stay in memory.
 Only a complete, acyclic set of edits is checkpointed and revalidated on
 replay. External prerequisites and story content are preserved. The assembled
 baseline must still pass independent evidence review before owner approval.
+On later repairs, worksheet checks retain the approved instructions and
+answers. Only affected checks receive the current findings. Cached verdicts
+still have to match the projected cases and pass citation validation.
 
 Data Sources checks each approved requirement against cited catalog evidence.
 Multiple requirements can reuse one source. A non-data reason belongs only to
@@ -64,6 +83,13 @@ reviewer with the same evidence and catalog before the writer edits anything.
 The bounded coverage patch keeps other verdicts, findings and decisions intact.
 Unresolved gaps still block publication. Empty or unchanged source and mapping
 edits receive stage-specific feedback and cannot pass as corrections.
+
+Data Flow can group up to 24 scenarios that share routes when that reduces
+calls and total evidence bytes without exceeding the original peak batch size
+in bytes or estimated work. Each scenario still needs its own verdict. Graph,
+state and permission checks remain separate. If the provider truncates a
+larger batch, the reviewer splits it once and checks both halves. Interrupted
+work resumes in groups of at most 16, with unchanged proofs revalidated.
 
 For deferred uploads, Context measures the extracted text, including PDF pages,
 against the combined input limit before requesting summaries. If the complete
@@ -78,8 +104,10 @@ This handoff stays in request memory. Stage-specific summaries remain separate.
 | --- | --- |
 | Lost worker on an eligible native start, revision or answer submission | Reauthorize and compare the command, project, actor, version and applicable inputs. Resume a recorded successor or replay the saved gate. Reject an incompatible head. |
 | Concurrent identical model requests | Share the in-flight request inside the same node and recovery scope. Isolate mutable outputs and charge the first surviving reader once. |
-| Temporary provider failure during parallel work | Allow one local recovery for an unavailable service with active or successful peers. A timeout needs an overlapping successful peer and no explicit request timeout. Wait outside the execution slots and re-enter normal admission. |
-| Quota, authentication or rejected output | No extra immediate transport retry. Stage validation, repair and durable retry policies still apply. Recovery calls cannot recursively invoke the same local retry. |
+| Temporary transport failure | One retry can re-enter normal admission after backoff. A confirmed network or stream failure can recover independently. An unclassified timeout needs a successful overlapping peer. Explicit request limits, a spent hard budget and visible chat text prevent local replay. |
+| Isolated first response timeout | Keep the concurrency limit if the same model completed at least one request for every other slot and at least two in total during the stalled request. Additional transport failures, explicit retry delays and exhausted retries still trigger backoff. |
+| Throttling | Respect the provider's retry delay. For waits over five seconds the eligible durable worker releases its lease and schedules recovery. |
+| Authentication, safety or rejected output | No transport retry or fallback for these errors. Existing schema repair and review policies still apply. |
 | Provider interruption while reviewing an empty clarification batch | Save the empty first pass only on failure. The same run can reuse it if the actor, conversation, evidence and request still match. Always complete the independent review. |
 | Interrupted first Requirements or Test Case review | Restore the original review settings only for an eligible, unchanged first draft with matching inputs and explicitly empty feedback. An older checkpoint without proof, a revision or a repaired draft gets strict review. |
 | Interrupted citation repair | Save completed disjoint groups in the pending review. Recompute ownership, exact quotations, routes and missing IDs on resume. A pending review cannot pass by itself. |
@@ -105,6 +133,50 @@ the two private app setups start together after import checks. Otherwise
 the second waits for the primary checks phase. Both servers are removed
 concurrently and cleanup completes before the attempt returns.
 
+## Model timeouts and provider choice
+
+The worker streams structured replies internally. A draft still needs a terminal
+success signal, local schema validation and the usual stage checks. Chat alone
+can expose incremental answer text. The worker does not automatically replay
+an answer after any text reaches its subscriber.
+
+| Setting | Default | Behavior |
+| --- | --- | --- |
+| `AIAE_MODEL_CONNECT_SECONDS` | 10 | Limit HTTP connection setup. |
+| `AIAE_MODEL_FIRST_RESPONSE_SECONDS` | 120 | Allow time for the first stream frame, including reasoning. Recent slow starts can extend this allowance up to the hard limit. |
+| `AIAE_MODEL_IDLE_SECONDS` | 90 | Restart this timer on each frame. |
+| `AIAE_MODEL_TIMEOUT_SECONDS` | Inherit `GEMINI_REQUEST_TIMEOUT_SECONDS` | Share one model time allowance across transport attempts for unchanged input. Explicit request and project limits take precedence when shorter. |
+| `AIAE_MODEL_STAGE_SECONDS` | Empty | Optional wall-time limits by exact graph node. Measure from its first model admission and restore on worker recovery. |
+| `AIAE_BENCHMARK_STAGE_SECONDS` | Empty | Native benchmark only. Map a disposable system version UUID to cumulative active seconds per stage, for example 360. Includes foreground retries and decision answer checks through Implementation Plan. Excludes human waits, ordinary chat and speculative work before joining. Change the allowance or remove the version before an intentional continuation after exhaustion. |
+
+The estimated duration from comparable responses is a soft checkpoint.
+Workflow observations record `soft_timeout_seconds`, `soft_deadline_exceeded`,
+`timeout_seconds`, `first_frame_ms`, `max_frame_gap_ms`, `timeout_origin`,
+`route`, `fallback` and `transport_attempt` where available. An expired projection
+alone never cancels a productive call. Two interrupted attempts for the same
+input and recovery scope exhaust transport recovery in that run. The worker
+counts a missing completion conservatively when reclaiming a lease.
+After three consecutive transport failures a workflow pauses that model for
+30 seconds, then allows one probe. A provider retry delay controls the pause
+when present. Cancellation, validation and manual decisions remain separate.
+
+Gemini remains the default. To select a text-only primary, set
+`AIAE_AGENT_PROVIDER` to `openai` or `anthropic` and set `AIAE_AGENT_MODEL`
+to the approved model ID. That model overrides per-stage Gemini selections.
+Supply `AIAE_OPENAI_API_KEY` or `AIAE_ANTHROPIC_API_KEY` through runtime secret
+injection. Choose a model that accepts streaming, reasoning effort and structured
+outputs on the provider's public endpoint. Binary evidence is rejected locally
+by these adapters. Keep Gemini for workflows that require binary inputs.
+
+For optional fallback, configure all of `AIAE_FALLBACK_PROVIDER`,
+`AIAE_FALLBACK_MODEL` and `AIAE_FALLBACK_NODES` as shown in
+[the sample configuration](../../../../.env.sample). Only allow nodes whose
+full prompts, history and source evidence may be processed at that destination
+for every tenant using this deployment. A failed transport or a paused primary
+can select an approved alternative. Each attempt has its own budget reservation
+and observation. Direct calls outside the metered workflow use only the primary.
+Leave fallback unset to keep evidence with the selected provider.
+
 ## Measure the work
 
 `GET /api/v1/systems/{system_id}/workflow-metrics` reports the working version.
@@ -125,6 +197,19 @@ unknown. For two 100 ms calls overlapping by 50 ms, summed latency is 200 ms,
 busy time is 150 ms and parallel time is 50 ms. Use the run's elapsed time to
 include orchestration and non-model work. Compare failures and final evidence
 alongside timings.
+
+The worker records a separate `preparation_drain` observation when it must
+wait for or cancel active background work. Its elapsed time is part of the
+command duration. It does not add a model request. A private Requirements
+preview cancelled before approval marks its request rows with
+`preparation_cancelled_before_approval`. Sum known usage once on those rows
+and report missing usage separately. Checkpoints may still be reusable.
+
+For a foreground request with an active benchmark clock the observation includes
+`stage_remaining_ms`. With at least five comparable timings, `matched_requests`,
+`median_request_ms` and `median_fits_stage` indicate whether the typical request
+fits at admission. Forecasts cannot skip a required check or terminate a run.
+Only the configured limits stop work.
 
 ## Package structure
 

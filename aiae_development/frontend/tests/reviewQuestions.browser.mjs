@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 
 const origin = "http://localhost:8000";
-const dist = fileURLToPath(new URL("../dist", import.meta.url));
+const dist = resolve(process.env.AIAE_BROWSER_DIST ?? fileURLToPath(new URL("../dist", import.meta.url)));
 const project = "728c27ff-e884-4133-9be3-70ef7e2fc9d4";
 const base = `/systems/${project}`;
 const questions = [
@@ -222,8 +222,9 @@ test("review questions can be answered in place without duplicate attachments", 
         const transcript = target === separate ? separateMessages : messages;
         transcript.push(message, { id: `reply-${commands.length}`, sender_type: "agent", reply_to_message_id: message.id,
           body: command.review_intent === "suggest"
-            ? command.message.includes(questions[1]) ? `Question: ${questions[1]} Suggested answer: ${directAnswer}`
-            : command.message.includes(questions[2]) ? `Question: ${questions[2]} Suggested answer: Use the local time zone.`
+            ? run.id === "run-5" ? "The evidence does not show whether this is confirmed. Has it been approved?"
+            : command.message.includes(questions[1]) ? `Question: ${questions[1]} Suggested answer: ${directAnswer}`
+            : command.message.includes(questions[2]) ? `Question: ${questions[2]}\nSuggested answer: Use the local time zone.\n\nReason: This keeps the display consistent.`
             : `Question: ${questions[0]} Suggested answer: ${plainAnswer} Reason: This gives staff time to act.\n\nSources: [BRD.docx | source-id]`
             : batch.length ? "Answers saved." : recorded ? "Answer saved." : `Question: ${questions[1]} Suggested answer: ${directAnswer}\n\nManagers own the archive review.` });
         for (const item of batch) answers.push({ id: message.id, conversation_id: thread, stage_key: "data_design",
@@ -243,6 +244,9 @@ test("review questions can be answered in place without duplicate attachments", 
     });
 
     await page.goto(origin + base + "/data/mapping");
+    await page.getByRole("button", { name: "Request changes", exact: true }).click();
+    const requestDraft = page.getByRole("textbox", { name: "Describe the requested changes" });
+    await requestDraft.fill("Keep this separate change request draft.");
     await page.getByRole("button", { name: /open questions/i }).click();
     const pane = page.getByRole("complementary", { name: "Conversation about Question review" });
     await pane.getByRole("heading", { name: "Open questions" }).waitFor();
@@ -250,12 +254,20 @@ test("review questions can be answered in place without duplicate attachments", 
     await pane.getByRole("button", { name: questions[0] }).click();
     const answer = pane.getByRole("textbox", { name: "Your answer" });
     await answer.waitFor();
+    assert.ok(await answer.isEnabled(), "an attached change request must not lock scope answers");
+    await answer.fill(plainAnswer);
+    assert.ok(await pane.getByRole("button", { name: "Submit answers", exact: true }).isEnabled());
+    await answer.fill("");
     assert.equal(await pane.getByText("No messages yet").isVisible(), false);
     assert.equal(await pane.getByRole("list", { name: "Attached review notes" }).isVisible(), false);
     assert.equal(await pane.getByRole("link", { name: "Field mapping · Version 1" }).getAttribute("href"), `${base}/data/mapping?version=1`);
     const ask = pane.getByRole("button", { name: "Ask AIAE" });
     await ask.click();
     assert.ok(await ask.isDisabled());
+    await pane.getByRole("button", { name: "Chat", exact: true }).click();
+    assert.equal(await requestDraft.inputValue(), "Keep this separate change request draft.");
+    await pane.getByRole("button", { name: "Remove Field mapping attachment" }).click();
+    await pane.getByRole("button", { name: "Questions (3)" }).click();
     await pane.getByRole("button", { name: questions[2] }).click();
     await answer.fill("Draft before suggestion");
     const submitted = page.waitForResponse((response) =>
@@ -284,6 +296,7 @@ test("review questions can be answered in place without duplicate attachments", 
     assert.equal(await answer.inputValue(), "Draft before suggestion");
     second.resolve();
     await useSuggestion.waitFor();
+    await pane.getByText("This keeps the display consistent.", { exact: true }).waitFor();
     assert.equal(await answer.inputValue(), "Draft before suggestion");
     await useSuggestion.click();
     assert.equal(await answer.inputValue(), "Use the local time zone.");
@@ -308,6 +321,11 @@ test("review questions can be answered in place without duplicate attachments", 
     assert.ok(await answer.evaluate((el) => document.activeElement === el));
     await pane.getByRole("alert").filter({ hasText: "Suggestion temporarily unavailable." }).waitFor();
     await ask.click();
+    const again = pane.getByRole("button", { name: "Ask AIAE again" });
+    await again.waitFor();
+    assert.equal(await useSuggestion.count(), 0);
+    assert.equal(await answer.inputValue(), "My next decision");
+    await again.click();
     await useSuggestion.waitFor();
     assert.equal(await answer.inputValue(), "My next decision");
     assert.ok(answers[1].body.endsWith("Use the task owner's time zone."));
@@ -315,7 +333,7 @@ test("review questions can be answered in place without duplicate attachments", 
     assert.equal(await pane.getByRole("button", { name: questions[1] }).getAttribute("aria-expanded"), "true");
     await pane.getByText("Answered (2)", { exact: true }).click();
     await pane.getByText(plainAnswer, { exact: true }).filter({ visible: true }).waitFor();
-    assert.deepEqual(commands.map((command) => command.review_intent), ["suggest", "suggest", "answer", "suggest", "suggest"]);
+    assert.deepEqual(commands.map((command) => command.review_intent), ["suggest", "suggest", "answer", "suggest", "suggest", "suggest"]);
     assert.ok(commands.every((command) => command.conversation_id === thread));
     assert.ok(commands.every((command) => command.review_artifact_id === "data_mapping_feasibility"));
     assert.match(answers[0].body, /Response:\nShow tasks due within the next three calendar days\./);
@@ -330,12 +348,13 @@ test("review questions can be answered in place without duplicate attachments", 
     await pane.getByText("Suggested answer", { exact: true }).last().waitFor();
     await pane.getByText(directAnswer, { exact: true }).last().waitFor();
     await pane.getByText("Managers own the archive review.", { exact: true }).waitFor();
-    assert.equal(commands[5].message, longMessage);
+    assert.equal(commands[6].message, longMessage);
     assert.equal(await pane.getByRole("button", { name: "Questions (1)" }).count(), 1);
     await pane.getByRole("button", { name: "Send", exact: true }).waitFor();
     await chatInput.fill(directAnswer);
     const compact = (await pane.boundingBox()).width;
     await pane.getByRole("button", { name: "Expand conversation" }).click();
+    await page.waitForFunction(() => document.querySelector(".conversation-panel").getAnimations().length === 0);
     assert.ok((await pane.boundingBox()).width > compact + 120);
     assert.equal(await chatInput.inputValue(), directAnswer);
     const content = page.locator(".dock-content");
@@ -346,13 +365,13 @@ test("review questions can be answered in place without duplicate attachments", 
     }
     await page.keyboard.press("Escape");
     await pane.getByRole("button", { name: "Expand conversation" }).waitFor();
-    assert.equal((await pane.boundingBox()).width, compact);
+    await page.waitForFunction((width) => document.querySelector(".conversation-panel").getBoundingClientRect().width === width, compact);
     assert.equal(await chatInput.inputValue(), directAnswer);
     await pane.getByRole("button", { name: "Send", exact: true }).click();
     await pane.getByRole("button", { name: "Questions", exact: true }).waitFor();
-    assert.equal(commands[6].review_intent, undefined);
-    assert.equal(commands[6].review_artifact_id, "data_mapping_feasibility");
-    assert.equal(commands[6].message, directAnswer);
+    assert.equal(commands[7].review_intent, undefined);
+    assert.equal(commands[7].review_artifact_id, "data_mapping_feasibility");
+    assert.equal(commands[7].message, directAnswer);
     await pane.getByRole("button", { name: "Questions", exact: true }).click();
     await pane.getByText("No open questions for this version.").waitFor();
     await pane.getByText("Answered (3)", { exact: true }).waitFor();
@@ -379,9 +398,9 @@ test("review questions can be answered in place without duplicate attachments", 
       pane.getByRole("button", { name: "Send", exact: true }).click(),
     ]);
     await pane.getByRole("button", { name: "Send", exact: true }).waitFor();
-    assert.equal(commands[7].conversation_id, thread);
-    assert.equal(commands[7].section_kind, "requirement_baseline");
-    assert.equal(commands[7].stage_key, "requirements");
+    assert.equal(commands[8].conversation_id, thread);
+    assert.equal(commands[8].section_kind, "requirement_baseline");
+    assert.equal(commands[8].stage_key, "requirements");
     await pane.getByRole("button", { name: "Start a new conversation", exact: true }).click();
     await pane.getByText("No messages yet").waitFor();
     await chatInput.fill("Start a separate discussion.");
@@ -390,8 +409,8 @@ test("review questions can be answered in place without duplicate attachments", 
       pane.getByRole("button", { name: "Send", exact: true }).click(),
     ]);
     await pane.getByText("Start a separate discussion.", { exact: true }).waitFor();
-    assert.equal(commands[8].view_key, "project-conversation:separate");
-    assert.equal(commands[8].conversation_id, undefined);
+    assert.equal(commands[9].view_key, "project-conversation:separate");
+    assert.equal(commands[9].conversation_id, undefined);
     await page.goto(`${origin}${base}/context/clarification`);
     await page.getByRole("button", { name: "Conversation", exact: true }).waitFor();
     assert.equal(await page.getByRole("button", { name: "Project questions" }).count(), 0);

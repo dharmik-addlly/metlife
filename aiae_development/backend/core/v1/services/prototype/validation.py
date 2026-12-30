@@ -679,6 +679,7 @@ class _LocalControls(PreviewDocument):
     """Locate plain delegated buttons and screen headings in the original HTML."""
 
     def __init__(self, html: str) -> None:
+        """Index source offsets for the original delegated controls and headings."""
         super().__init__()
         self.html = html
         self.lines = [0, *(m.end() for m in re.finditer("\n", html))]
@@ -687,6 +688,7 @@ class _LocalControls(PreviewDocument):
         self.feed(html)
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        """Record unambiguous button labels and targets by owning screen."""
         super().handle_starttag(tag, attrs)
         if tag != "button" or any(
             t in {"form", "dialog", "template"} for t, _ in self.elements
@@ -714,6 +716,7 @@ class _LocalControls(PreviewDocument):
                 )
 
     def handle_endtag(self, tag: str) -> None:
+        """Remember the exact insertion point after each screen heading."""
         if tag == "h1" and self.elements and self.elements[-1][0] == "h1":
             line, column = self.getpos()
             offset = self.lines[line - 1] + column

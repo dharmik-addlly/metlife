@@ -27,6 +27,7 @@ from core.v1.services.lifecycle.generated_artifact_service import (
     GeneratedArtifactService,
     StagedGeneratedArtifact,
 )
+from core.v1.services.lifecycle.review_draft import FLOW_REVIEW_PENDING, ReviewDraft
 from core.v1.services.system.version_lock_service import SystemVersionLockService
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.auth import CurrentPrincipal
@@ -201,6 +202,13 @@ class DataDesignPersistence:
                 ),
             )
             await session.flush()
+            pending = (
+                FLOW_REVIEW_PENDING
+                if isinstance(result, ReviewDraft)
+                else MODEL_QUESTIONS_PENDING
+                if isinstance(result, QuestionDraft)
+                else None
+            )
             message = Message(
                 id=uuid4(),
                 conversation_id=conversation_id,
@@ -218,11 +226,8 @@ class DataDesignPersistence:
                     )
                     + 1
                 ),
-                body=(
-                    MODEL_QUESTIONS_PENDING
-                    if isinstance(result, QuestionDraft)
-                    else f"{spec.progress_name.capitalize()} is ready for review."
-                ),
+                body=pending
+                or f"{spec.progress_name.capitalize()} is ready for review.",
                 message_kind=MessageKind.AGENT_RESPONSE,
             )
             approvals = DataDesignPersistence._approvals(
@@ -235,10 +240,10 @@ class DataDesignPersistence:
                 review_optional=not system.requires_human_review(spec.gate_key),
                 assigned_user_ids=system.assigned_review_users(spec.gate_key),
             )
-            if isinstance(result, QuestionDraft):
+            if pending:
                 for approval in approvals:
                     approval.review_optional = False
-                    approval.scope_text = MODEL_QUESTIONS_PENDING
+                    approval.scope_text = pending
             session.add_all([message, *approvals])
             await session.flush()
             session.add_all(
@@ -250,9 +255,9 @@ class DataDesignPersistence:
                 result,
                 checkpoint_id=message.id,
                 result_summary=(
-                    MODEL_QUESTIONS_PENDING
-                    if isinstance(result, QuestionDraft)
-                    else f"{spec.progress_name.title()} created."
+                    result.summary()
+                    if isinstance(result, ReviewDraft)
+                    else pending or f"{spec.progress_name.title()} created."
                 ),
             )
             execution = await session.get(Execution, handle.id)

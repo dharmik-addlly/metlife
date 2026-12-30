@@ -128,7 +128,7 @@ function BuildTaskDetail({ systemId, task, artifactId = task.artifact_id, onClos
   const state = statuses[task.status];
   const priorDelivery = task.revision_selected != null && artifactId === task.last_merged_artifact_id &&
     (task.status !== "completed" || !task.revision_selected);
-  return <Drawer title={task.title} description={`${task.task_id} · ${state.label}`} onClose={onClose}>
+  return <Drawer reviewDetails title={task.title} description={`${task.task_id} · ${state.label}`} onClose={onClose}>
     <p className="type-paragraph whitespace-pre-wrap">{task.description}</p>
     {timings?.length > 0 && <dl className="mt-4 grid grid-cols-2 gap-3 text-sm">
       {timings.map(([label, ms]) => <div key={label} className={label === "Elapsed" ? "col-span-2" : undefined}>

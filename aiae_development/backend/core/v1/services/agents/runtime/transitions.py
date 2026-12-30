@@ -14,6 +14,8 @@ from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
+from core.v1.services.agents.runtime.stage_time import stage_clock
+
 
 class Admission(BaseModel):
     """Logical failure admitted for retry, independent of the changing write fence."""
@@ -124,7 +126,7 @@ async def execute_step(
             publish if getattr(context, "agent_run_id", None) is not None else None,
         )
         with current_step.set(step):
-            async with asyncio.timeout(timeout):
+            async with asyncio.timeout(timeout), stage_clock():
                 return await handler(values, step)
 
     task = asyncio.create_task(run(), name=name)

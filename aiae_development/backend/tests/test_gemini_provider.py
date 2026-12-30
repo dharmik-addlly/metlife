@@ -381,6 +381,9 @@ class GeminiProviderTests(unittest.IsolatedAsyncioTestCase):
                     await provider.aclose()
                 self.assertEqual(caught.exception.error_code, "provider_timeout")
                 self.assertEqual(metrics["timeout_origin"], origin)
+                self.assertEqual(
+                    caught.exception.first_frame_timeout, origin == "first_frame"
+                )
                 self.assertEqual(metrics["sdk_sends"], 1)
                 self.assertEqual(metrics.get("stream_frames", 0), int(origin == "idle"))
                 self.assertTrue(models.cleaned.is_set())

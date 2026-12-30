@@ -49,6 +49,7 @@ class UnchangedInventoryError(DataDesignValidationError):
     """Keep writer feedback private and name the failed inventory in the workflow."""
 
     def __init__(self, base: DataSourceCatalog | MappingFeasibilityDesign) -> None:
+        """Locate invalid inventory edits in the relevant design stage."""
         catalog = isinstance(base, DataSourceCatalog)
         stage = "Data Sources" if catalog else "Field Mapping"
         self.validation_locations = (

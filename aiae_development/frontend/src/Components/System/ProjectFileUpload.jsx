@@ -10,12 +10,14 @@ import { useGetSourceCategoriesQuery, useUploadArtifactMutation } from "../../fe
 import { inferSourceCategory, uploadCategoryOptions } from "../../features/systems/sourceCategories";
 import { getErrorMessage, unwrapApi } from "../../features/auth/authUtils";
 
+const MAX_PARALLEL_UPLOADS = 3;
+
 export default function ProjectFileUpload({ systemId, systemVersionId, pickerRef, onUploaded, onQueueChange, categoryKeys, categoryChoice, readOnly = false }) {
   const user = useSelector(selectAuthUser);
   const { system } = useSystem(systemId);
   const allowed = !readOnly && canEditSection(system, user, "context_package");
   const [pending, setPending] = useState([]);
-  const [uploadingId, setUploadingId] = useState(null);
+  const [uploadingIds, setUploadingIds] = useState([]);
   const inFlight = useRef(false);
   const [uploadArtifact] = useUploadArtifactMutation();
   const { data: categoryData } = useGetSourceCategoriesQuery();
@@ -23,7 +25,7 @@ export default function ProjectFileUpload({ systemId, systemVersionId, pickerRef
   const extensions = categoryKeys
     ? [...new Set(uploadCategoryOptions(categoryKeys, categories).flatMap((item) => item.allowed_extensions))]
     : null;
-  const busy = Boolean(uploadingId);
+  const busy = uploadingIds.length > 0;
 
   useLayoutEffect(() => { onQueueChange?.(pending.length, busy); }, [busy, onQueueChange, pending.length]);
 
@@ -33,33 +35,41 @@ export default function ProjectFileUpload({ systemId, systemVersionId, pickerRef
     if (!allowed || inFlight.current || !sources.length) return;
     inFlight.current = true;
     const ownEpoch = feedbackEpoch();
-    let uploaded = 0;
+    const completed = new Array(sources.length);
+    let next = 0;
     let failed = rejectedCount;
-    try {
-      for (const source of sources) {
-        setUploadingId(source.id);
+    const uploadNext = async () => {
+      while (next < sources.length) {
+        const index = next++;
+        const source = sources[index];
+        setUploadingIds((ids) => [...ids, source.id]);
         setPending((items) => items.map((item) => item.id === source.id ? { ...item, error: "" } : item));
-        let response;
         try {
-          response = await uploadArtifact({
+          const response = await uploadArtifact({
             systemId,
             systemVersionId,
             file: source.file,
             sourceCategoryKey: source.category,
           }).unwrap();
+          completed[index] = unwrapApi(response);
+          dismiss(source.id);
         } catch (error) {
           failed += 1;
           const message = getErrorMessage(error, `Could not upload ${source.file.name}.`);
           setPending((items) => items.map((item) => item.id === source.id ? { ...item, error: message } : item));
-          continue;
+        } finally {
+          setUploadingIds((ids) => ids.filter((id) => id !== source.id));
         }
-        uploaded += 1;
-        dismiss(source.id);
-        onUploaded?.(unwrapApi(response));
       }
+    };
+    try {
+      const workers = Math.min(MAX_PARALLEL_UPLOADS, sources.length);
+      await Promise.all(Array.from({ length: workers }, uploadNext));
+      // Attach successful files in picker order, regardless of completion order.
+      completed.forEach((file) => onUploaded?.(file));
     } finally {
       inFlight.current = false;
-      setUploadingId(null);
+      const uploaded = completed.filter(Boolean).length;
       publishFeedback({ category: "Documents", level: failed ? (uploaded ? "warning" : "error") : "success", title: failed ? (uploaded ? `${uploaded} files uploaded; ${failed} need attention.` : "Could not upload the documents. Retry the files marked below.") : uploaded === 1 ? "Document uploaded" : `${uploaded} documents uploaded` }, ownEpoch);
     }
   };
@@ -98,7 +108,7 @@ export default function ProjectFileUpload({ systemId, systemVersionId, pickerRef
             <button type="button" className="btn btn--ghost btn--sm" onClick={() => dismiss(source.id)}>
               Dismiss<span className="sr-only"> {source.file.name}</span>
             </button>
-          </div> : <span className="hint" role="status">{uploadingId === source.id ? "Uploading…" : "Queued"}</span>}
+          </div> : <span className="hint" role="status">{uploadingIds.includes(source.id) ? "Uploading…" : "Queued"}</span>}
         </li>;
       })}
     </ul>}

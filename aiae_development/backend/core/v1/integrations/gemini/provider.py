@@ -28,6 +28,7 @@ from google.genai import types
 from pydantic import BaseModel, ValidationError
 from pydantic_core import from_json
 
+from config.v1.agent_run_config import agent_run_config
 from config.v1.metiq_config import GeminiConfig
 from core.v1.integrations.gemini.prompt_cache import GeminiPromptCache
 from core.v1.integrations.gemini.schema_compatibility import compact_schema
@@ -36,6 +37,11 @@ from core.v1.services.agents.runtime.contracts import (
     AIResult,
     AISource,
     request_metrics,
+)
+from core.v1.services.agents.runtime.model_deadlines import (
+    connect_seconds,
+    record_retry_after,
+    stream_watch,
 )
 from core.v1.services.agents.runtime.schemas import GroundedChatOutput
 from core.v1.services.agents.runtime.structured_response import (
@@ -171,7 +177,12 @@ def _record_rejected_usage(
 
 
 async def _observe_send(request: httpx.Request) -> None:
-    """Count retries at the transport boundary without recording URLs or headers."""
+    """Bound connection setup even when the SDK overrides HTTPX client timeouts."""
+    timeout = request.extensions.setdefault("timeout", {})
+    connect = timeout.get("connect")
+    limit = connect_seconds()
+    if connect is None or connect > limit:
+        timeout["connect"] = limit
     metrics = request_metrics.get()
     if metrics is None:
         return
@@ -199,6 +210,8 @@ def _observe_usage(usage: object | None) -> None:
 
 class GeminiAIProvider:
     """Run governed Gemini requests through the provider-neutral AI contract."""
+
+    route_name = "gemini"
 
     def __init__(
         self,
@@ -255,7 +268,7 @@ class GeminiAIProvider:
         return self._client
 
     async def generate(self, request: AIRequest) -> AIResult:
-        """Bound the complete request, including cache work and SDK wire retries."""
+        """Stream structured work internally and return only validated output."""
         return await self._bounded_generate(request)
 
     async def generate_stream(
@@ -268,7 +281,10 @@ class GeminiAIProvider:
         self, request: AIRequest, on_text: Callable[[str], None] | None = None
     ) -> AIResult:
         """Apply one request deadline to streamed and non-streamed generation."""
-        deadline = self._config.GEMINI_REQUEST_TIMEOUT_SECONDS
+        deadline = (
+            agent_run_config.AIAE_MODEL_TIMEOUT_SECONDS
+            or self._config.GEMINI_REQUEST_TIMEOUT_SECONDS
+        )
         if request.timeout_seconds is not None:
             deadline = min(deadline, request.timeout_seconds)
         try:
@@ -278,6 +294,8 @@ class GeminiAIProvider:
             ):
                 return await self._generate(request, on_text)
         except TimeoutError as error:
+            if (metrics := request_metrics.get()) is not None:
+                metrics["timeout_origin"] = "hard"
             failure = ProviderUnavailableError("provider_timeout")
             failure.detail = "Model request exceeded its configured time budget."
             raise failure from error
@@ -331,14 +349,14 @@ class GeminiAIProvider:
                 or request.response_schema
             )
 
-            emitted = False
+            emitted = ""
 
             def emit(text: str) -> None:
                 """Forward visible text and record that it reached the caller."""
                 nonlocal emitted
                 if on_text is not None:
                     on_text(text)
-                    emitted = True
+                    emitted += text
 
             async def send(cached_content: str | None) -> GeminiResponse:
                 """Send only uncached content when a cached prompt prefix exists."""
@@ -349,11 +367,9 @@ class GeminiAIProvider:
                     request, skip_sources=prefix_count if cached_content else 0
                 )
                 config = types.GenerateContentConfig(
-                    # Retry the generation call, without replaying workflow writes.
+                    # Retry admission, cost and backoff belong to the runtime.
                     http_options=types.HttpOptions(
-                        retry_options=types.HttpRetryOptions(
-                            attempts=1 if budgeted else 2
-                        )
+                        retry_options=types.HttpRetryOptions(attempts=1)
                     ),
                     system_instruction=None
                     if cached_content
@@ -372,16 +388,22 @@ class GeminiAIProvider:
                 )
                 started = perf_counter()
                 try:
-                    if on_text is None:
-                        return await client.aio.models.generate_content(
+                    models = client.aio.models
+                    stream_api = getattr(models, "generate_content_stream", None)
+                    if stream_api is None:
+                        return await models.generate_content(
                             model=request.model, contents=selected, config=config
                         )
-                    stream = await client.aio.models.generate_content_stream(
-                        model=request.model, contents=selected, config=config
-                    )
-                    return await self._collect_stream(
-                        stream, request.response_schema, emit, stream_started=started
-                    )
+                    async with stream_watch(request) as progress:
+                        stream = await stream_api(
+                            model=request.model, contents=selected, config=config
+                        )
+                        return await self._collect_stream(
+                            stream,
+                            request.response_schema,
+                            emit if on_text is not None else None,
+                            progress=progress,
+                        )
                 finally:
                     if metrics is not None:
                         metrics["provider_ms"] = int(
@@ -413,6 +435,16 @@ class GeminiAIProvider:
                     metrics["validation_ms"] = round(
                         (perf_counter() - validation_started) * 1000
                     )
+            if on_text is not None:
+                answer = getattr(output, "answer", None)
+                if (
+                    getattr(output, "evidence_basis", None)
+                    not in {"out_of_scope", "none"}
+                    and isinstance(answer, str)
+                    and answer.startswith(emitted)
+                    and len(emitted) < len(answer) <= MAX_MESSAGE_BODY_LENGTH
+                ):
+                    on_text(answer[len(emitted) :])
         except (TimeoutError, httpx.TimeoutException) as exc:
             self._raise_unavailable("provider_timeout", exc)
         except (DefaultCredentialsError, RefreshError) as exc:
@@ -423,6 +455,10 @@ class GeminiAIProvider:
             ) from exc
         except ProviderUnavailableError:
             raise
+        except genai_errors.UnknownApiResponseError as exc:
+            # A malformed SSE envelope can contain private data from the wire.
+            # It is distinct from a model reply rejected by parse_response.
+            self._raise_unavailable("provider_unavailable", exc)
         except genai_errors.APIError as exc:
             self._raise_unavailable(self._api_error_code(exc.code), exc)
         except (httpx.RequestError, TransportError) as exc:
@@ -470,29 +506,28 @@ class GeminiAIProvider:
         cls,
         stream: AsyncGenerator[types.GenerateContentResponse],
         schema: type[BaseModel],
-        emit: Callable[[str], None],
+        emit: Callable[[str], None] | None,
         *,
-        stream_started: float | None = None,
+        progress: Callable[[], None] | None = None,
     ) -> types.GenerateContentResponse:
         """Expose only the answer string, never JSON metadata or reasoning parts."""
         raw = ""
         emitted = ""
         last_emit = 0.0
         usage = None
-        metrics = request_metrics.get()
-        if stream_started is None:
-            stream_started = perf_counter()
+        stopped = False
         async with aclosing(stream):
             async for frame in stream:
-                if metrics is not None and "first_frame_ms" not in metrics:
-                    metrics["first_frame_ms"] = round(
-                        (perf_counter() - stream_started) * 1000
-                    )
+                if progress is not None:
+                    progress()
                 if frame.usage_metadata is not None:
                     usage = frame.usage_metadata
                     _observe_usage(usage)
                 try:
-                    cls._require_complete(frame, schema, preceding_text=raw)
+                    stopped = (
+                        cls._require_complete(frame, schema, preceding_text=raw)
+                        or stopped
+                    )
                 except StructuredResponseError as error:
                     _record_rejected_usage(error, usage)
                     raise
@@ -500,6 +535,10 @@ class GeminiAIProvider:
                 if not text:
                     continue
                 raw += text
+                if emit is None:
+                    # Large artifacts can exceed the chat limit. Parse them once
+                    # at completion with the original, unabridged local schema.
+                    continue
                 if len(raw) > MAX_MESSAGE_BODY_LENGTH * 8:
                     raise ProviderUnavailableError("provider_invalid_response")
                 now = perf_counter()
@@ -525,21 +564,22 @@ class GeminiAIProvider:
                     emit(answer[len(emitted) :])
                     emitted = answer
                     last_emit = now
-        try:
-            output = parse_response(raw, schema)
-        except StructuredResponseError as error:
+        if not stopped:
+            # A connection can close on a syntactically valid JSON prefix.
+            error = StructuredResponseError(
+                schema, "incomplete", "The stream closed without a completion signal."
+            )
             _record_rejected_usage(error, usage)
-            raise
-        answer = getattr(output, "answer", None)
-        if (
-            getattr(output, "evidence_basis", None) not in {"out_of_scope", "none"}
-            and isinstance(answer, str)
-            and answer.startswith(emitted)
-        ):
-            tail = answer[len(emitted) :]
-            if tail and len(answer) <= MAX_MESSAGE_BODY_LENGTH:
-                emit(tail)
-        return types.GenerateContentResponse(parsed=output, usage_metadata=usage)
+            raise error
+        return types.GenerateContentResponse(
+            candidates=[
+                types.Candidate(
+                    finish_reason=types.FinishReason.STOP,
+                    content=types.Content(parts=[types.Part(text=raw)]),
+                )
+            ],
+            usage_metadata=usage,
+        )
 
     async def aclose(self) -> None:
         """Close gemini ai provider and release its resources."""
@@ -652,13 +692,16 @@ class GeminiAIProvider:
     @staticmethod
     def _require_complete(
         response: GeminiResponse, schema: type[BaseModel], *, preceding_text: str = ""
-    ) -> None:
-        """Reject interrupted or blocked results before accepting structured output."""
+    ) -> bool:
+        """Reject blocked or interrupted frames and report a clean completion."""
         if GeminiAIProvider._is_safety_blocked(response):
             raise ProviderUnavailableError("provider_safety")
+        stopped = False
         for candidate in getattr(response, "candidates", None) or ():
             reason = getattr(candidate, "finish_reason", None)
             reason = getattr(reason, "value", reason)
+            if reason == "STOP":
+                stopped = True
             if reason == "MAX_TOKENS":
                 raise StructuredResponseError(
                     schema,
@@ -683,6 +726,7 @@ class GeminiAIProvider:
                     "incomplete",
                     "The model stopped before completing the response.",
                 )
+        return stopped
 
     @staticmethod
     def _is_safety_blocked(response: GeminiResponse) -> bool:
@@ -715,6 +759,17 @@ class GeminiAIProvider:
     @staticmethod
     def _raise_unavailable(error_code: str, cause: Exception) -> None:
         """Raise the mapped provider error for unavailable."""
+        if (metrics := request_metrics.get()) is not None:
+            if error_code == "provider_timeout":
+                if isinstance(cause, httpx.ConnectTimeout):
+                    metrics["timeout_origin"] = "connect"
+                elif isinstance(cause, (TimeoutError, httpx.TimeoutException)):
+                    metrics["timeout_origin"] = "http"
+                else:
+                    metrics["timeout_origin"] = "upstream"
+            headers = getattr(getattr(cause, "response", None), "headers", None)
+            if headers:
+                record_retry_after(headers.get("retry-after"))
         # Exception messages and request URLs can include credentials or user data.
         underlying = cause.__cause__ or cause.__context__
         logger.warning(

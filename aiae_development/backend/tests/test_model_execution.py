@@ -100,6 +100,46 @@ class ModelExecutionTests(unittest.IsolatedAsyncioTestCase):
         self.assertGreater(row["stream_frames"], 0)
         self.alternate.generate.assert_not_called()
 
+    async def test_silent_writer_uses_live_peer_sample_only_before_first_frame(self):
+        loop = asyncio.get_running_loop()
+        clock = loop.time
+        offset = 0
+        with (
+            patch.object(loop, "time", side_effect=lambda: clock() + offset),
+            patch.object(loop, "slow_callback_duration", 120),
+            patch.object(settings, "AIAE_MODEL_FIRST_RESPONSE_SECONDS", 120),
+            patch.object(settings, "AIAE_MODEL_IDLE_SECONDS", 120),
+        ):
+            for estimate, started in ((None, False), (65000, False), (26374, True)):
+                metrics = {}
+                token = request_metrics.set(metrics)
+                try:
+                    call = replace(
+                        self.request, peer_first_frame_ms=lambda value=estimate: value
+                    )
+                    async with stream_watch(call) as progress:
+                        if started:
+                            progress()
+                        offset += 46
+                        await asyncio.sleep(0)
+                        await asyncio.sleep(0)
+                        self.assertEqual(metrics["first_response_limit_ms"], 120000)
+                        if started:
+                            offset += 10
+                            await asyncio.sleep(0)
+                            progress()
+                finally:
+                    request_metrics.reset(token)
+            call = replace(self.request, peer_first_frame_ms=lambda: 26374)
+            with self.assertRaises(ProviderUnavailableError) as caught:
+                async with stream_watch(call):
+                    offset += 46
+                    await asyncio.sleep(0)
+                    await asyncio.sleep(0)
+                    offset += 8
+                    await asyncio.sleep(0.001)
+            self.assertTrue(caught.exception.first_frame_timeout)
+
     async def test_idle_only_retries_failed_member_with_fresh_budget_and_route(self):
         async def stall(request):
             async with stream_watch(request) as progress:

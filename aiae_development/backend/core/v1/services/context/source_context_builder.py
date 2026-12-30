@@ -7,9 +7,10 @@ classifications and deterministic fingerprints for traceability.
 
 import asyncio
 import hashlib
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from functools import partial
 from pathlib import PurePath
+from typing import TYPE_CHECKING
 from uuid import UUID
 
 from sqlalchemy import select, update
@@ -20,6 +21,7 @@ from core.v1.services.agents.runtime.concurrency import run_independent
 from core.v1.services.agents.runtime.contracts import AISource
 from core.v1.services.agents.runtime.progress import ProgressReporter, report_progress
 from core.v1.services.context.input_fingerprint import update_fingerprint
+from core.v1.services.context.sample_profiles import SampleScan, TableObservation
 from core.v1.services.context.source_extractors import (
     SUPPORTED_SOURCE_EXTENSIONS,
     SourceExtractionError,
@@ -38,6 +40,9 @@ from utils.v1.enum import (
     ArtifactStorageStatus,
 )
 from utils.v1.errors import BadRequestError, NotFoundError
+
+if TYPE_CHECKING:
+    from core.v1.services.context.context_records import ClarificationRecord
 
 
 @dataclass(frozen=True, slots=True)
@@ -73,6 +78,12 @@ class SourceContext:
     sources_skipped: tuple[SourceUse, ...]
     classification: ArtifactClassification
     object_identities: tuple[SourceObjectIdentity, ...]
+    clarification_record: ClarificationRecord | None = field(
+        default=None, compare=False, repr=False
+    )
+    sample_profiles: dict[str, list[TableObservation]] = field(
+        default_factory=dict, compare=False, repr=False
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -120,6 +131,7 @@ class SourceContextBuilder:
         *,
         large_corpus: bool = False,
         defer_content: bool = False,
+        reuse_clarification: bool = False,
         include_message_sources: bool = True,
         skip_ineligible_sources: bool = False,
         progress: ProgressReporter | None = None,
@@ -163,16 +175,42 @@ class SourceContextBuilder:
         if session.in_transaction():
             await session.commit()
 
-        context = await self._prepare(
+        prepare = partial(
+            self._prepare,
             snapshots,
             storage,
             version_id,
             explicitly_selected=set() if skip_ineligible_sources else selected_ids,
             large_corpus=large_corpus,
-            defer_content=defer_content,
-            progress=progress,
             progress_stage=progress_stage,
         )
+        context = None
+        if reuse_clarification and large_corpus and not defer_content:
+            # Preserve selection, access checks and the scan policy on every read.
+            from core.v1.services.context.context_records import (
+                reuse_complete_documents,
+            )
+
+            selected = await prepare(defer_content=True)
+            context = await reuse_complete_documents(
+                storage, selected, self._config.GEMINI_MAX_PREPARED_SOURCE_BYTES
+            )
+            if context:
+                for item in context.object_identities:
+                    try:
+                        await self.verified_bytes(item, storage)
+                    except SourceExtractionError, NotFoundError, KeyError, OSError:
+                        raise BadRequestError(
+                            "The selected source could not be read safely."
+                        ) from None
+                report_progress(
+                    progress,
+                    stage=progress_stage,
+                    step="reusing_documents",
+                    message="Reusing verified documents from clarification",
+                )
+        if context is None:
+            context = await prepare(defer_content=defer_content, progress=progress)
         used_ids = (
             [] if defer_content else [item.artifact_id for item in context.sources_used]
         )
@@ -568,13 +606,10 @@ class SourceContextBuilder:
         return bytes(data)
 
     @staticmethod
-    async def materialize_deferred_source(
-        source: AISource,
-        identity: SourceObjectIdentity,
-        storage: ArtifactStorage,
-        config: GeminiConfig = gemini_config,
-    ) -> AISource:
-        """Read and extract one deferred source while bounding resident corpus data."""
+    async def verified_bytes(
+        identity: SourceObjectIdentity, storage: ArtifactStorage
+    ) -> bytes:
+        """Validate the size and checksum even when extracted text is cached."""
         if identity.object_key is None or identity.size_bytes is None:
             raise SourceExtractionError("Deferred source storage metadata is missing.")
         data = await SourceContextBuilder._read_source_bytes(
@@ -584,7 +619,27 @@ class SourceContextBuilder:
             raise SourceExtractionError(
                 "The source content does not match its recorded checksum."
             )
+        return data
+
+    @staticmethod
+    async def materialize_deferred_source(
+        source: AISource,
+        identity: SourceObjectIdentity,
+        storage: ArtifactStorage,
+        config: GeminiConfig = gemini_config,
+        *,
+        samples: dict[str, list[TableObservation]] | None = None,
+    ) -> AISource:
+        """Read and extract one deferred source while bounding resident corpus data."""
+        data = await SourceContextBuilder.verified_bytes(identity, storage)
         extension = identity.extension or PurePath(source.display_name).suffix.lower()
+        sample = (
+            SampleScan()
+            if samples is not None
+            and extension in {".csv", ".xlsx"}
+            and source.category == "data_sample"
+            else None
+        )
         try:
             extracted = await asyncio.to_thread(
                 extract_source,
@@ -595,6 +650,7 @@ class SourceContextBuilder:
                     extension == ".pdf"
                     and len(data) > config.GEMINI_MAX_PREPARED_SOURCE_BYTES
                 ),
+                sample=sample,
             )
         except SourceExtractionError:
             if not (
@@ -603,6 +659,10 @@ class SourceContextBuilder:
             ):
                 raise
             extracted = data
+        if sample is not None and samples is not None:
+            samples[str(source.artifact_id)] = await asyncio.to_thread(
+                sample.observations
+            )
         return replace(
             source,
             content=(

@@ -18,14 +18,16 @@ function syncDockedPanes() {
   const conversation = getDockConversation();
   const chat = conversation?.node;
   const chatFirst = Boolean(chat && getDockSnapshot().front === "chat");
+  const split = Boolean(active?.reviewDetails && active.side === "right" && chat && conversation.sideBySide && window.matchMedia("(min-width: 1280px)").matches);
+  document.body.dataset.dockSplit = String(split);
   for (const pane of entries) {
-    pane.node.hidden = pane !== active || chatFirst;
-    pane.node.inert = pane !== active || chatFirst;
-    pane.node.dataset.active = String(pane === active && !chatFirst);
+    pane.node.hidden = pane !== active || (chatFirst && !split);
+    pane.node.inert = pane.node.hidden;
+    pane.node.dataset.active = String(pane === active && (!chatFirst || split));
   }
   if (chat) {
-    chat.hidden = Boolean(active && !chatFirst);
-    chat.inert = Boolean(active && !chatFirst);
+    chat.hidden = Boolean(active && !chatFirst && !split);
+    chat.inert = chat.hidden;
   }
   const focusedPane = document.activeElement?.closest(".workspace-drawer, .conversation-panel");
   if (focusedPane?.hidden) {
@@ -45,7 +47,8 @@ function syncDockedPanes() {
     return;
   }
   body.dataset.dockedDrawer = active.side;
-  body.dataset.drawerClosing = String(active.closing);
+  // Keep the dock's space when closing details reveals an existing chat pane.
+  body.dataset.drawerClosing = String(active.closing && !chat);
   body.dataset.drawerChatFirst = String(chatFirst);
   body.style.setProperty("--drawer-requested-width", `${active.width}px`);
   const main = document.querySelector(".dock-content");
@@ -66,6 +69,7 @@ export default function Drawer({
   width = 420,
   bodyClassName = "",
   besidePanel = false,
+  reviewDetails = false,
   fullscreen = false,
   children,
 }) {
@@ -73,8 +77,12 @@ export default function Drawer({
   const wrapperRef = useRef(null);
   const order = useRef(null);
   if (order.current === null) order.current = ++paneOrder;
-  const [closing, closeDrawer] = useExit(onClose, 0);
-  const requestClose = closeDrawer;
+  // Keep this duration aligned with the drawer animations in theme.css.
+  const [closing, closeDrawer] = useExit(onClose, 440);
+  const requestClose = () => {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) onClose();
+    else closeDrawer();
+  };
 
   // See Dialog: focus once on open, and call the latest close from the handler.
   const closeRef = useRef(requestClose);
@@ -88,7 +96,7 @@ export default function Drawer({
     const node = wrapperRef.current;
     const previousFocus = document.activeElement;
     if (!panes.size || order.current > Math.max(...[...panes.values()].map((pane) => pane.order))) showDockPane("details");
-    panes.set(node, { node, width, side, besidePanel: false, order: order.current, closing: false });
+    panes.set(node, { node, width, side, reviewDetails, besidePanel: false, order: order.current, closing: false });
     syncDockedPanes();
     const observer = new ResizeObserver(syncDockedPanes);
     const main = document.querySelector(".dock-content");
@@ -103,7 +111,7 @@ export default function Drawer({
       syncDockedPanes();
       if (previousFocus?.isConnected && !previousFocus.closest("[hidden]")) previousFocus.focus();
     };
-  }, [width, side, fullscreen]);
+  }, [width, side, fullscreen, reviewDetails]);
 
   useLayoutEffect(() => {
     if (fullscreen) return;
@@ -120,7 +128,8 @@ export default function Drawer({
       const menuOpen = [...document.querySelectorAll('[role="menu"]')].some((menu) => menu.getClientRects().length);
       const modalOpen = [...document.querySelectorAll('[aria-modal="true"]')]
         .some((dialog) => dialog.getClientRects().length && !dialog.contains(wrapperRef.current));
-      if (e.key === "Escape" && !menuOpen && !modalOpen && wrapperRef.current?.dataset.active === "true") {
+      const chatFocused = document.body.dataset.dockSplit === "true" && getDockConversation()?.node.contains(document.activeElement);
+      if (e.key === "Escape" && !e.defaultPrevented && !chatFocused && !menuOpen && !modalOpen && wrapperRef.current?.dataset.active === "true") {
         e.preventDefault();
         closeRef.current();
       }

@@ -30,11 +30,13 @@ from core.v1.services.context.source_context_builder import (
 from core.v1.services.conversation.scope_service import ConversationScopeService
 from core.v1.services.data_design.schemas import (
     DataFlowDesign,
+    EntityRelationshipDesign,
     FeatureFeasibility,
     FieldMapping,
     MappingFeasibilityDesign,
 )
 from core.v1.services.lifecycle.decision_context import load_decision_messages
+from core.v1.services.lifecycle.evidence_index import index_inputs
 from core.v1.services.lifecycle.evidence_queries import (
     latest_artifact_object,
     require_approved_artifacts,
@@ -44,6 +46,11 @@ from core.v1.services.lifecycle.evidence_service import (
     comments_since_artifact,
 )
 from core.v1.services.lifecycle.execution_service import ExecutionService
+from core.v1.services.lifecycle.review_draft import (
+    FLOW_REVIEW_PENDING,
+    RECHECK_FLOW,
+    review_metadata,
+)
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.data_design import DataDesignStep
@@ -66,6 +73,38 @@ from utils.v1.enum import (
     MessageSenderType,
 )
 from utils.v1.errors import ConflictError
+
+
+def entity_projection(
+    model: EntityRelationshipDesign, entities: set[str]
+) -> EntityRelationshipDesign:
+    """Retain every relationship endpoint and every uniqueness and recovery key."""
+    known = {e.entity_id for e in model.entities}
+    if len(known) != len(model.entities) or not entities <= known:
+        raise ValueError("Unknown entity")
+    keys = {(r.from_entity_id, r.from_field) for r in model.relationships}
+    keys.update((r.to_entity_id, r.to_field) for r in model.relationships)
+    full = entities | {r.entity_id for r in model.recovery_records}
+    available = {(e.entity_id, f.name) for e in model.entities for f in e.fields}
+    if not keys <= available or not full <= known:
+        raise ValueError("Unknown entity or relationship endpoint")
+    selected = []
+    for entity in model.entities:
+        if entity.entity_id in full or entity.unique_rules:
+            selected.append(entity)
+            continue
+        fields = [
+            f
+            for f in entity.fields
+            if f.primary_key
+            or f.unique
+            or (entity.entity_id, f.name) in keys
+            or f.evidence_status != "approved"
+        ]
+        selected.append(
+            entity.model_copy(update={"fields": fields}) if fields else entity
+        )
+    return model.model_copy(update={"entities": selected})
 
 
 def _open_questions_only(source: AISource, answered: set[str]) -> AISource:
@@ -118,6 +157,8 @@ def _context_references(text: str, *, heading: str = "") -> str:
 def design_prompt_sources(
     sources: tuple[AISource, ...],
     messages: tuple[AIMessage, ...] = (),
+    *,
+    preserve_case_views: bool = False,
 ) -> tuple[AISource, ...]:
     """Compact the graph and tables for prompts only."""
     answered = answered_question_keys(messages)
@@ -132,34 +173,61 @@ def design_prompt_sources(
             except ValueError, RecursionError:
                 pass  # Unrecognized prior formats must keep their original evidence.
             else:
-                if graph.model_dump(mode="json") == original:
+                if graph.model_dump(mode="json") == original and not (
+                    preserve_case_views
+                    and any(v.scenario_ids for v in graph.workflows or ())
+                ):
                     source = replace(
                         source,
                         content=indexed_flow_prompt(graph.business_flow(), tables=True),
                     )
         result.append(source)
     packed = compact_flow_sources(tuple(result), include_er=True)
-    return compact_mapping_sources(packed)
+    # Keep the citation register local to each prompt copy.
+    return tuple(
+        _index_table_citations(s)
+        if s.category == "entity_relationship_design"
+        else compact_review_mapping(s)
+        for s in compact_mapping_sources(packed)
+    )
 
 
+# The renderer appends story-level exclusions directly after the last scenario.
+# Stop before that list as well as before the next Markdown section.
 FLOW_SCENARIO_SECTIONS = re.compile(
-    r"^### (REQ-\d+-SC-\d+)\b.*?(?=^#{2,} |\Z)", re.M | re.S
+    r"^### (REQ-\d+-SC-\d+)\b[^\n]*(?:\n(?!#{2,} |- \*\*Exclusions:\*\*)[^\n]*)*\n?",
+    re.M,
 )
 
 
 def scope_flow_baseline(baseline: str, keys: set[str]) -> str:
     """Keep the approved stories and acceptance cases needed for a local review."""
-    owners = {key.partition("-SC-")[0] for key in keys}
-    sections = re.split(r"(?m)(?=^## )", baseline)
-    scoped = "".join(
-        s
-        for s in sections
-        if not (m := re.match(r"## (REQ-\d+)\b", s)) or m[1] in owners
-    )
-    return FLOW_SCENARIO_SECTIONS.sub(lambda m: m[0] if m[1] in keys else "", scoped)
+    return scope_flow_baselines(baseline, [keys])[0]
 
 
-def indexed_flow_prompt(graph: DataFlowDesign, *, tables: bool = False) -> str:
+def scope_flow_baselines(baseline: str, groups: list[set[str]]) -> list[str]:
+    """Index approved stories once across batches and preserve shared sections."""
+    if not groups:
+        return []
+    sections = []
+    for section in re.split(r"(?m)(?=^## )", baseline):
+        match = re.match(r"## (REQ-\d+)\b", section)
+        sections.append((match[1] if match else None, section))
+    result = []
+    for keys in groups:
+        owners = {key.partition("-SC-")[0] for key in keys}
+        scoped = "".join(s for owner, s in sections if owner is None or owner in owners)
+        result.append(
+            FLOW_SCENARIO_SECTIONS.sub(
+                lambda m, keys=keys: m[0] if m[1] in keys else "", scoped
+            )
+        )
+    return result
+
+
+def indexed_flow_prompt(
+    graph: DataFlowDesign, *, tables: bool = False, editing: bool = False
+) -> str:
     """Index repeated citation IDs without omitting locators or branch conditions."""
     text = graph.prompt_json()
     data = json.loads(text)
@@ -173,6 +241,16 @@ def indexed_flow_prompt(graph: DataFlowDesign, *, tables: bool = False) -> str:
         "columns": ["source_number", "locator"],
         "artifact_ids": {number: key for key, number in ids.items()},
     }
+    if editing:
+        # A list of unique IDs would still require copying every UUID.
+        if len(ids) == sum(len(step.evidence) for step in graph.steps):
+            return flow_table_prompt(text) if tables else text
+        data["evidence_key"]["output"] = (
+            "Source numbers apply only to this input. Return each artifact_id "
+            "as the original full UUID and include its exact locator."
+        )
+        if tables:
+            return _packed_flow_table(data, text)
     compact = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
     result = compact if len(compact.encode()) < len(text.encode()) else text
     return flow_table_prompt(result) if tables else result
@@ -180,7 +258,11 @@ def indexed_flow_prompt(graph: DataFlowDesign, *, tables: bool = False) -> str:
 
 def flow_table_prompt(text: str) -> str:
     """Share column names in a complete graph or a scoped scenario excerpt."""
-    data = json.loads(text)
+    return _packed_flow_table(json.loads(text), text)
+
+
+def _packed_flow_table(data: dict, text: str) -> str:
+    """Pack a private prompt copy without another encode and decode cycle."""
     # These typed arrays are omitted only when empty. Restore their defaults
     # on this private copy so rows with writes and extra runs share columns.
     for group, fields in (
@@ -266,7 +348,17 @@ def _index_citations(source: AISource) -> AISource:
     if source.category not in {
         "data_source_catalog",
         "data_mapping_feasibility",
-    } or not isinstance(source.content, str):
+    }:
+        return source
+    return _index_table_citations(source)
+
+
+def _index_table_citations(source: AISource) -> AISource:
+    """Share repeated table citations within a single evidence document."""
+    if not isinstance(source.content, str):
+        return source
+    # Legacy ER rationales and ungrouped fields can carry their own aliases.
+    if source.category == "entity_relationship_design" and "[ref-" in source.content:
         return source
     try:
         data = json.loads(source.content)
@@ -538,11 +630,16 @@ class DataDesignEvidence:
     catalog_answers: tuple[tuple[str, str], ...] = ()
     prior_reviewed: bool = False
     output_artifact_id: UUID | None = None
+    flow_repair_messages: tuple[AIMessage, ...] = ()
 
     @property
     def generation_messages(self) -> tuple[AIMessage, ...]:
         """Supply prior decisions separately from feedback on this artifact."""
-        return (*self.decision_messages, *self.review_messages)
+        return (
+            *self.decision_messages,
+            *self.review_messages,
+            *self.flow_repair_messages,
+        )
 
 
 async def _same_design_inputs(
@@ -565,6 +662,7 @@ async def _same_design_inputs(
         .where(
             Approval.subject_id == prior.artifact_id,
             Approval.gate_key == gate_key,
+            Approval.scope_text.is_distinct_from(FLOW_REVIEW_PENDING),
             Approval.system_version_id == conversation.system_version_id,
             Execution.thread_id == str(conversation.id),
             Execution.status.in_(("succeeded", "completed")),
@@ -709,6 +807,7 @@ class DataDesignEvidenceService:
             storage,
             source_artifact_ids,
             large_corpus=True,
+            reuse_clarification=True,
             include_message_sources=False,
             progress=progress,
             progress_stage="data_mapping"
@@ -727,7 +826,9 @@ class DataDesignEvidenceService:
         ]
         previous_mapping = items.pop().source if previous else None
         prior = items.pop() if prior_row is not None else None
-        inputs = tuple(items)
+        inputs = await index_inputs(
+            storage, conversation.system_version_id, tuple(items)
+        )
         classification = ArtifactClassification.most_restrictive(
             *(ArtifactClassification(row[0].classification) for row in rows),
             *((raw_context.classification,) if raw_context is not None else ()),
@@ -743,12 +844,45 @@ class DataDesignEvidenceService:
             comments = await comments_since_artifact(
                 session, conversation_id, prior.artifact_id, comments
             )
+        repair_notes = ()
+        if prior and comments and step is DataDesignStep.FLOW:
+            summary = await session.scalar(
+                select(Execution.result_summary).where(
+                    Execution.system_id == system_id,
+                    Execution.system_version_id == conversation.system_version_id,
+                    Execution.output_artifact_id == prior.artifact_id,
+                    Execution.status == "succeeded",
+                )
+            )
+            pending = review_metadata(summary)
+            if pending:
+                # Keep the UI command out of the evidence. A missing verdict
+                # only needs a recheck. Preserve other comments and the fingerprint.
+                comments = tuple(
+                    c
+                    for c in comments
+                    if c.body != f"[data_design:flow] {RECHECK_FLOW}"
+                )
+            if pending and not pending["review_incomplete"]:
+                repair_notes = (
+                    AIMessage(
+                        role="user",
+                        text=render_prompt(
+                            "data_design/evidence_messages",
+                            "pending_flow_review",
+                            findings=json.dumps(
+                                pending["review_findings"], ensure_ascii=False
+                            ),
+                        ),
+                    ),
+                )
         return DataDesignEvidence(
             system_version_id=conversation.system_version_id,
             classification=classification,
             fingerprint=fingerprint,
             inputs=inputs,
             raw_context=raw_context,
+            flow_repair_messages=repair_notes,
             review_messages=tuple(
                 AIMessage(
                     role="user",

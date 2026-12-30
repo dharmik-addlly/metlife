@@ -4,7 +4,7 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import cast
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 from uuid import UUID, uuid4
 
 from langgraph.checkpoint.memory import InMemorySaver
@@ -15,6 +15,7 @@ from core.v1.services.agents.graph.streaming import AgentGraphStreaming
 from core.v1.services.agents.graph.validation import graph_config
 from core.v1.services.agents.runtime.contracts import AIProvider
 from core.v1.services.agents.runtime.controller import MemoryStore
+from core.v1.services.agents.runtime.preparation import private_drafts
 from core.v1.services.agents.runtime.state import (
     AgentOperation,
     AgentResultSink,
@@ -234,8 +235,10 @@ class AgentGraphTests(unittest.IsolatedAsyncioTestCase):
             conversation_status=ConversationStatus.OPEN,
         )
         package_generate = AsyncMock()
+        drafts = Mock()
 
         with (
+            private_drafts.set(drafts),
             patch.object(
                 ContextApprovalService,
                 "decide",
@@ -256,6 +259,9 @@ class AgentGraphTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(changed.state["phase"], "revision_discussion")
         self.assertEqual(changed.interrupts, ())
         package_generate.assert_not_awaited()
+        drafts.finish.assert_called_once_with(
+            (self.system_id, self.version_id, self.conversation_id), package.artifact_id
+        )
 
     async def test_revision_generates_new_artifacts_and_returns_to_approval(
         self,
@@ -746,6 +752,39 @@ class AgentGraphTests(unittest.IsolatedAsyncioTestCase):
                     recovery_origin=(owner, task.name, task_id),
                 )
             stream.assert_not_called()
+
+    async def test_baseline_retry_keeps_original_draft_and_new_execution_id(self):
+        for stage in ("requirements", "test_cases"):
+            with self.subTest(stage=stage):
+                await self._check_baseline_retry(stage)
+
+    async def _check_baseline_retry(self, stage):
+        state = self._state(stage)
+        origin = uuid4()
+        head = SimpleNamespace(
+            values=state,
+            tasks=[
+                SimpleNamespace(name=f"{stage}_agent", id=str(uuid4()), error="failure")
+            ],
+            metadata={
+                "aiae_workflow_correlation_id": str(origin),
+                "aiae_draft_origin": str(uuid4())
+                if stage == "requirements"
+                else str(origin),
+            },
+            config={"configurable": {"checkpoint_id": str(uuid4())}},
+            interrupts=(),
+        )
+        with (
+            patch.object(
+                self.manager._require_graph(), "aget_state", return_value=head
+            ),
+            patch.object(self.manager, "_updates") as updates,
+        ):
+            await self.manager.prepare_retry_stream(state, self._runtime())
+        retry = updates.call_args.args[3]
+        self.assertEqual(retry.correlation_id, self.correlation_id)
+        self.assertEqual(retry.data_review_origin, (f"{stage}_agent", origin))
 
     async def test_manual_retry_does_not_attach_to_checkpoint_changed_during_failure(
         self,

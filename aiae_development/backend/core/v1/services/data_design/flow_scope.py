@@ -1,0 +1,219 @@
+"""Select catalog and Context evidence for a bounded Flow writer or repair.
+
+Only prompt copies are changed. The full source inventory remains available to
+the graph planner, independent reviewers and final validation.
+"""
+
+import json
+import re
+from collections import Counter
+from dataclasses import replace
+
+from pydantic import ValidationError
+
+from core.v1.services.agents.runtime.contracts import AISource
+from core.v1.services.data_design.evidence import (
+    FLOW_SCENARIO_SECTIONS,
+    flow_mapping_evidence,
+    flow_prompt_sources,
+    packed_evidence,
+    scope_flow_baseline,
+)
+from core.v1.services.data_design.prompt_scope import scope_context
+from core.v1.services.data_design.schemas import (
+    DataSourceCatalog,
+    MappingFeasibilityDesign,
+    ScenarioRun,
+)
+
+
+def _check_run(run: dict, steps: set[str]) -> None:
+    """A compact path may carry more than one independent execution."""
+    item = ScenarioRun.model_validate(run)
+    if (
+        not {item.trigger_step_id, *item.required_step_ids, *item.result_step_ids}
+        <= steps
+    ):
+        raise ValueError("Unknown scenario step")
+
+
+def approved_paths(source: AISource, *, require_outcomes: bool = False) -> set[str]:
+    """Only use a graph with a unique, explicit scenario-to-path inventory."""
+    graph = json.loads(source.content)["evidence"]
+    columns = graph["steps"]["columns"]
+    if not {"step_id", "actor", "transitions", "requirement_ids"} <= set(columns):
+        raise ValueError("Incomplete flow graph")
+    table = graph["scenario_paths"]
+    index = table["columns"].index("scenario_id")
+    paths = {row[index] for row in table["rows"]}
+    if (
+        not paths
+        or len(paths) != len(table["rows"])
+        or any(
+            row["scenario_id"] in paths for row in graph.get("non_flow_scenarios", ())
+        )
+    ):
+        raise ValueError("Ambiguous scenario paths")
+    if require_outcomes:
+        step_index = columns.index("step_id")
+        steps = {row[step_index] for row in graph["steps"]["rows"]}
+        if len(steps) != len(graph["steps"]["rows"]):
+            raise ValueError("Ambiguous flow steps")
+        results = table["columns"].index("result_step_ids")
+        if any(
+            not isinstance(row[results], list)
+            or not row[results]
+            or not set(row[results]) <= steps
+            for row in table["rows"]
+        ):
+            raise ValueError("Missing flow results")
+        if "trigger_step_id" in table["columns"]:
+            for row in table["rows"]:
+                path = dict(zip(table["columns"], row, strict=True))
+                path.pop("scenario_id")
+                runs = path.pop("additional_runs", [])
+                _check_run(path, steps)
+                if isinstance(runs, dict):
+                    runs = [
+                        dict(zip(runs["columns"], values, strict=True))
+                        for values in runs["rows"]
+                    ]
+                for run in runs:
+                    _check_run(run, steps)
+    return paths
+
+
+def scoped_path_baseline(
+    source: AISource, required: set[str], paths: set[str]
+) -> AISource:
+    """Preserve all rules, exclusions and scenarios outside the approved graph."""
+    if not isinstance(source.content, str):
+        raise ValueError("Unknown baseline")
+    sections = re.findall(r"(?m)^## (REQ-\d+)\b", source.content)
+    cases = FLOW_SCENARIO_SECTIONS.findall(source.content)
+    if (
+        set(sections) != required
+        or len(sections) != len(required)
+        or len(cases) != len(set(cases))
+        or not paths <= set(cases)
+        or "decision_required" in source.content
+    ):
+        raise ValueError("Unknown scenario path")
+    # A story rule or a second scenario can depend on the original case text.
+    # A path proves its landmarks, but cannot replace a linked condition.
+    references = Counter(re.findall(r"\bREQ-\d+-SC-\d+\b", source.content))
+    retained = {case for case in cases if case not in paths or references[case] > 1}
+    return replace(
+        source,
+        content=scope_flow_baseline(source.content, required | retained),
+        cacheable=False,
+        evidence_index=None,
+    )
+
+
+def _catalog_slice(
+    sources: tuple[AISource, ...],
+    originals: tuple[AISource, ...],
+    dependencies: set[str],
+) -> tuple[AISource, ...]:
+    """Keep every source referenced by the selected mapping, including shared inputs."""
+    kind = "data_source_catalog"
+    raw = [s for s in originals if s.category == kind]
+    mappings = [s for s in originals if s.category == "data_mapping_feasibility"]
+    catalog = [s for s in sources if s.category == kind]
+    if (
+        len(raw) != 1
+        or len(mappings) != 1
+        or len(catalog) != 1
+        or raw[0].artifact_id != catalog[0].artifact_id
+        or not isinstance(raw[0].content, str)
+        or not isinstance(mappings[0].content, str)
+        or not isinstance(catalog[0].content, str)
+    ):
+        return sources
+    try:
+        design = DataSourceCatalog.model_validate_json(raw[0].content)
+        mapping = MappingFeasibilityDesign.model_validate_json(mappings[0].content)
+    except ValidationError:
+        return sources
+    known = {s.source_id for s in design.sources}
+    bound = {row.source_id for row in mapping.mappings}
+    if len(known) != len(design.sources) or not bound <= known:
+        return sources
+    text = "\n".join(
+        s.content for s in sources if s.category != kind and isinstance(s.content, str)
+    )
+    needed = set(re.findall(r"\bSRC-\d+\b", text)) | {
+        key for key in dependencies if key.startswith("SRC-")
+    }
+    if not needed or not needed <= known:
+        return sources
+    needed.update(known - bound)
+    needed.update(row.source_id for row in mapping.unmapped_fields)
+    if not needed <= known:
+        return sources
+    # A question without an explicit source or an exact source name is shared.
+    for question in design.unresolved_questions:
+        cited = set(re.findall(r"\bSRC-\d+\b", question))
+        cited.update(
+            s.source_id
+            for s in design.sources
+            if s.name.casefold() in question.casefold()
+        )
+        if not cited or not cited <= known:
+            return sources
+        needed.update(cited)
+    local_text = "\n".join(
+        s.content
+        for s in sources
+        if s.category not in {kind, "context_package", "data_mapping_feasibility"}
+        and isinstance(s.content, str)
+    )
+    for item in design.sources:
+        if (
+            item.gaps
+            or item.name in local_text
+            or (item.object_name and item.object_name in local_text)
+        ):
+            needed.add(item.source_id)
+    # Keep transitive references in source descriptions and cross-source rules.
+    pending = list(needed)
+    by_id = {s.source_id: s for s in design.sources}
+    while pending:
+        linked = set(re.findall(r"\bSRC-\d+\b", by_id[pending.pop()].model_dump_json()))
+        if not linked <= known:
+            return sources
+        pending.extend(linked - needed)
+        needed.update(linked)
+    if needed == known:
+        return sources
+    data = design.model_dump(mode="json")
+    # Keep the catalog's ownership, availability and authority for every store.
+    # Only the unrelated field dictionaries are omitted from this local request.
+    for row in data["sources"]:
+        if row["source_id"] not in needed:
+            row["fields"] = "Outside this section. Use only the supplied mappings."
+    sliced = replace(catalog[0], content=packed_evidence(data), cacheable=False)
+    (sliced,) = flow_prompt_sources((sliced,))
+    if len(sliced.content) >= len(catalog[0].content):
+        return sources
+    return tuple(sliced if s is catalog[0] else s for s in sources)
+
+
+def flow_section_evidence(
+    sources: tuple[AISource, ...],
+    originals: tuple[AISource, ...],
+    dependencies: set[str],
+    *,
+    references: set[str],
+) -> tuple[AISource, ...]:
+    """Scope only a known local dependency set. Global reviews use all evidence."""
+    scoped = flow_mapping_evidence(sources, originals, dependencies)
+    scoped = scope_context(
+        scoped,
+        owners={key for key in dependencies if key.startswith("REQ-")},
+        references=references,
+    )
+    if scoped == sources:
+        return sources
+    return _catalog_slice(scoped, originals, dependencies)

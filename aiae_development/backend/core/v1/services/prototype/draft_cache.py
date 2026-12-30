@@ -28,6 +28,7 @@ from core.v1.services.agents.runtime.contracts import (
     AIRequest,
     AIResult,
     AISource,
+    _schema_contract,
     request_digest,
     source_identity,
 )
@@ -48,6 +49,7 @@ from core.v1.services.data_design.evidence import (
     flow_prompt_sources,
 )
 from core.v1.services.data_design.schemas import EntityRelationshipDesign
+from core.v1.services.delivery_stages.architecture_draft import draft_architecture
 from core.v1.services.delivery_stages.architecture_review import (
     apply_architecture_revision,
     apply_evidence_revision,
@@ -139,6 +141,7 @@ from core.v1.services.prototype.patch_review import (
     repair_markup,
 )
 from core.v1.services.prototype.schemas import PrototypeApplication, PrototypePlan
+from core.v1.services.prototype.screen_drafting import draft_independent_screens
 from core.v1.services.prototype.screen_review import (
     GROUP_PROMPT,
     SHARED_HTML_PROMPT,
@@ -581,10 +584,21 @@ def _application_repair(
         )
         if plans:
             repair_input = replace(request, sources=plans)
-            if browser_finding and all(
-                line.startswith("Business interaction failed. Check ")
-                for line in browser_finding.splitlines()
-            ):
+            if browser_finding and "Phone layout hides a row action" in browser_finding:
+                repair_input = replace(
+                    repair_input,
+                    messages=(
+                        *request.messages,
+                        AIMessage(
+                            role="user",
+                            text=render_prompt(
+                                "interactive_prototype/draft_cache_messages",
+                                "phone_row_repair",
+                            ),
+                        ),
+                    ),
+                )
+            if browser_finding and _business_failure_steps(browser_finding):
                 repair_input = replace(
                     repair_input,
                     system_instruction=render_prompt(
@@ -600,7 +614,7 @@ def _application_repair(
                         repair_input,
                         thinking_level=gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
                         messages=(
-                            *request.messages,
+                            *repair_input.messages,
                             AIMessage(
                                 role="user",
                                 text=render_prompt(
@@ -610,7 +624,14 @@ def _application_repair(
                             ),
                         ),
                     )
-                elif len(notes) == 1 and notes[-1] == browser_finding:
+                elif (
+                    len(notes) == 1
+                    and notes[-1] == browser_finding
+                    and all(
+                        line.startswith("Business interaction failed. Check ")
+                        for line in browser_finding.splitlines()
+                    )
+                ):
                     repair_input, excerpt = browser_repair_context(
                         repair_input, candidate.html, steps
                     )
@@ -1082,13 +1103,21 @@ async def _restored_fixture(
 
 
 async def _validated_cache(
-    cached: dict,
+    storage: ArtifactStorage | None,
+    key: str,
     request: AIRequest,
     check: Callable,
     reviewed: bool,
     scope: Callable[[BaseModel], str],
+    *,
+    refresh_feedback: str | None,
 ) -> tuple[BaseModel | None, str | None, bool]:
     """Recover editable data separately from the exact current review verdict."""
+    if storage is None or refresh_feedback is not None:
+        return None, None, False
+    cached = await read_json(storage, key, 5_000_000)
+    if cached is None:
+        return None, None, False
     try:
         output = request.response_schema.model_validate(
             cached["candidate"] if reviewed else cached
@@ -1235,9 +1264,14 @@ async def _resume_fixture_checks(
     detail = saved["feedback"]
     pending_review = saved.get("pending_review") is True
     fixture_rejection = fixture_review_scope = None
-    fixture_constraint_failure = isinstance(
-        candidate, SyntheticDataset
-    ) and detail.startswith(("[{'table':", '[{"table":'))
+    # Older checkpoints lack the validation phase. Recognize the original
+    # constraint and named-record diagnostics without treating a rejected
+    # semantic review or a malformed patch as a local validation failure.
+    fixture_constraint_failure = isinstance(candidate, SyntheticDataset) and (
+        saved.get("fixture_validation_failed") is True
+        or detail.startswith(("[{'table':", '[{"table":'))
+        or re.match(r"TC-\d{3,} must seed named prerequisite records: ", detail)
+    )
     if review is not None and saved.get("fixture_review_scope"):
         fixture_rejection = await _restored_fixture(
             candidate,
@@ -1248,16 +1282,25 @@ async def _resume_fixture_checks(
             review_scope,
         )
         fixture_review_scope = saved["fixture_review_scope"]
-    if fixture_constraint_failure:
+    if fixture_constraint_failure and not pending_review:
+        # The saved error belongs to an older validation pass. Rebuild the
+        # repair instruction from the current check, retaining independent
+        # findings even if a local validator now accepts the candidate.
+        feedback_history[:] = [
+            note
+            for note in feedback_history
+            if note != detail
+            and not re.match(r"TC-\d{3,} must seed named prerequisite records: ", note)
+        ]
         try:
             await _check_draft(check, candidate)
         except ProviderUnavailableError as error:
             if error.error_code != "provider_invalid_response":
                 raise
             detail = getattr(error, "detail", error.message)
-            if not feedback_history or detail != feedback_history[-1]:
-                feedback_history.append(detail)
+            feedback_history.append(detail)
         else:
+            detail = ""
             pending_review = True
     return fixture_rejection, fixture_review_scope, detail, pending_review
 
@@ -1370,6 +1413,145 @@ def _review_context(
     return review_context, checklist_screens
 
 
+def _initial_draft_request(
+    current: AIRequest,
+    request: AIRequest,
+    original_documents: tuple[AISource, ...],
+    *,
+    recheck: bool,
+    first_application: bool,
+    light_first_review: bool,
+) -> AIRequest:
+    """Narrow evidence for first drafts while preserving resumed review inputs."""
+    if recheck:
+        return current
+    if current is request and original_documents:
+        current = _first_implementation_pass(request, original_documents)
+    if first_application and request.response_schema is PrototypeApplication:
+        return _implementation_request(
+            current,
+            simple=light_first_review
+            and current.response_schema is PrototypeApplication,
+        )
+    return current
+
+
+def _draft_identity(
+    request: AIRequest,
+    stage: str,
+    focus: str | None,
+    prototype_scope: str | None,
+    edit_prior: bool,
+    revision_base: BaseModel | None,
+    review_messages: tuple[AIMessage, ...] | None,
+) -> str:
+    """Keep generation inputs and human feedback independent of review policy."""
+    return request_digest(
+        request,
+        None,
+        contract="draft-v6",
+        stage=stage,
+        reviewed=focus is not None,
+        prototype_scope=prototype_scope,
+        edit_prior=edit_prior,
+        prior=hashlib.sha256(revision_base.model_dump_json().encode()).hexdigest()
+        if revision_base is not None
+        else None,
+        feedback=[
+            (m.role, m.text, m.questions_with_replies) for m in review_messages or ()
+        ],
+    )
+
+
+def _writer_request(
+    current: AIRequest,
+    request: AIRequest,
+    fixture_request: Callable[[AIRequest], AIRequest],
+    *,
+    first_pass: bool,
+) -> AIRequest:
+    """Apply the generation contract only to its matching draft type."""
+    if current.response_schema is SyntheticDataset:
+        return fixture_request(current)
+    if first_pass and current.response_schema is request.response_schema:
+        return _first_prototype_request(current)
+    return current
+
+
+async def _generate_candidate(
+    provider: AIProvider,
+    current: AIRequest,
+    candidate: BaseModel | None,
+    feedback: list[str],
+    usage: list[AIResult],
+    storage: ArtifactStorage | None,
+    required: set[str] | None,
+    *,
+    recovery: bool,
+) -> tuple[BaseModel, AIResult]:
+    """Select the architecture writer or the provider and apply the response once."""
+    call = replace(current, recovery=recovery)
+    if current.response_schema is ArchitectureDesign:
+        result = await draft_architecture(provider, storage, required, call)
+    else:
+        result = await provider.generate(call)
+    usage.append(result)
+    output = await _apply_draft_response(
+        provider, current, result, candidate, feedback, usage
+    )
+    return output, result
+
+
+def _applied_screen_revision(
+    previous: ApplicationRejection | None,
+    candidate: BaseModel | None,
+    current: AIRequest,
+    result: AIResult,
+    usage: list[AIResult],
+) -> PrototypeApplicationRevision | None:
+    """Only an unmodified edit list proves the scope of a screen correction."""
+    if (
+        previous is not None
+        and candidate is previous.base
+        and current.response_schema is PrototypeApplicationRevision
+        and usage[-1] is result
+    ):
+        return PrototypeApplicationRevision.model_validate(result.output)
+    return None
+
+
+def _use_catalog_groups(
+    current: AIRequest,
+    model: EntityRelationshipDesign,
+    required: set[str] | None,
+) -> bool:
+    """Split large initial catalogs once there are enough tables and cases."""
+    return (
+        current.response_schema is SyntheticDataset
+        and len(required or ()) >= 3 * REVIEW_BATCH_SIZE
+        and len(model.entities) >= 6
+    )
+
+
+def _pending_setup_request(
+    request: AIRequest,
+    current: AIRequest,
+    candidate: BaseModel,
+    required: set[str] | None,
+    model: EntityRelationshipDesign | None,
+) -> AIRequest | None:
+    """Restore the full baseline when a table repair supplied only a case slice."""
+    if (
+        model is None
+        or not isinstance(candidate, SyntheticDataset)
+        or len(candidate.scenario_coverage) >= len(required or ())
+    ):
+        return None
+    if current.response_schema is FixtureCatalogDraft:
+        return current
+    return fixture_generation_request(request, allow_series=True)
+
+
 async def reviewed_draft(
     provider: AIProvider,
     request: AIRequest,
@@ -1425,22 +1607,14 @@ async def reviewed_draft(
     revision_base = initial_candidate if prototype else None
 
     passed_claims: dict[str, set[str]] = {}
-    # A review policy change invalidates its verdict, not the editable draft.
-    # Keep generation inputs, human feedback and project scope in the draft key.
-    draft_id = request_digest(
+    draft_id = _draft_identity(
         request,
-        None,
-        contract="draft-v6",
-        stage=stage,
-        reviewed=focus is not None,
-        prototype_scope=prototype_scope,
-        edit_prior=edit_prior,
-        prior=hashlib.sha256(revision_base.model_dump_json().encode()).hexdigest()
-        if revision_base is not None
-        else None,
-        feedback=[
-            (m.role, m.text, m.questions_with_replies) for m in review_messages or ()
-        ],
+        stage,
+        focus,
+        prototype_scope,
+        edit_prior,
+        revision_base,
+        review_messages,
     )
     key = f"prototype-cache/{draft_id}.json"
     review_contract = request_digest(
@@ -1463,6 +1637,9 @@ async def reviewed_draft(
             render_prompt(
                 "interactive_prototype/draft_cache_messages", "architecture_claims"
             ),
+            render_prompt(
+                "interactive_prototype/draft_cache_messages", "architecture_permissions"
+            ),
             gemini_config.GEMINI_THINKING_LEVEL,
         )
         if stage == "architecture"
@@ -1475,7 +1652,7 @@ async def reviewed_draft(
         else artifact_review_prompt(request.response_schema.__name__),
         review_model=gemini_config.GEMINI_REVIEW_MODEL,
         review_thinking=gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
-        review_schema=ArtifactQualityReview.model_json_schema()
+        review_schema=_schema_contract(ArtifactQualityReview)
         if focus is not None
         else None,
         light_first_review=light_first_review,
@@ -1519,28 +1696,23 @@ async def reviewed_draft(
     )
     fixture_rejection: FixtureRejection | None = None
     fixture_review_scope = None
-    cached_candidate = None
-    cached_defect = None
-    if storage is not None and refresh_feedback is None:
-        cached = await read_json(storage, key, 5_000_000)
-        if cached is not None:
-            cached_candidate, cached_defect, valid = await _validated_cache(
-                cached,
-                request,
-                check,
-                focus is not None,
-                lambda output: review_scope(
-                    output,
-                    coverage_subjects(output) if coverage_subjects else {},
-                    review_sources() if review_sources else (),
-                ),
-            )
-            if valid:
-                assert cached_candidate is not None
-                drafting_progress(
-                    "cached", "Reused the reviewed solution design", "completed"
-                )
-                return cached_candidate
+    cached_candidate, cached_defect, valid = await _validated_cache(
+        storage,
+        key,
+        request,
+        check,
+        focus is not None,
+        lambda output: review_scope(
+            output,
+            coverage_subjects(output) if coverage_subjects else {},
+            review_sources() if review_sources else (),
+        ),
+        refresh_feedback=refresh_feedback,
+    )
+    if valid:
+        assert cached_candidate is not None
+        drafting_progress("cached", "Reused the reviewed solution design", "completed")
+        return cached_candidate
     if refresh_feedback is not None:
         current = repair(None, [refresh_feedback])
     rejected = 0
@@ -1566,25 +1738,14 @@ async def reviewed_draft(
         ]
         current = repair(revision_base, feedback_history)
         recheck_candidate = False
-    if (
-        current is request
-        and focus is not None
-        and not recheck_candidate
-        and original_documents
-    ):
-        current = _first_implementation_pass(request, original_documents)
-    if (
-        scoped
-        and request.response_schema is PrototypeApplication
-        and not recheck_candidate
-        and cached_defect is None
-        and refresh_feedback is None
-    ):
-        current = _implementation_request(
-            current,
-            simple=light_first_review
-            and current.response_schema is PrototypeApplication,
-        )
+    current = _initial_draft_request(
+        current,
+        request,
+        original_documents if focus is not None else (),
+        recheck=recheck_candidate,
+        first_application=scoped and cached_defect is None and refresh_feedback is None,
+        light_first_review=light_first_review,
+    )
     if repair_candidate is None and (base := _saved_revision_base(request)):
         # Keep prior identity in the cache key. The patch builder supplies the
         # editable content once, without the enclosing plan or its old inputs.
@@ -1759,6 +1920,7 @@ async def reviewed_draft(
     while attempt < attempt_limit:
         attempt += 1
         reviewing = replayed = False
+        checking_fixture = False
         layout = None
         review_id = None
         previous_review, application_rejection = application_rejection, None
@@ -1772,12 +1934,10 @@ async def reviewed_draft(
                 current = fixture_request(request) if resume_catalog else request
                 resume_catalog = False
             elif (
-                current.response_schema is SyntheticDataset
-                and batch_fixtures
+                batch_fixtures
                 and fixture_model is not None
                 and not rejected
-                and len(required_coverage_ids or ()) >= 3 * REVIEW_BATCH_SIZE
-                and len(fixture_model.entities) >= 6
+                and _use_catalog_groups(current, fixture_model, required_coverage_ids)
             ):
                 current = fixture_request(current)
                 output = await draft_catalog_groups(
@@ -1841,37 +2001,50 @@ async def reviewed_draft(
                     in (ArchitectureRevision, ArchitectureEvidenceRevision)
                     else "Designing the application architecture",
                 )
-                if current.response_schema is SyntheticDataset:
-                    current = fixture_request(current)
-                elif (
-                    scoped
-                    and current.response_schema is request.response_schema
-                    and attempt == 1
-                ):
-                    current = _first_prototype_request(current)
-                result = await provider.generate(
-                    replace(
-                        current, recovery=rejected > 0 or last_rejection is not None
-                    )
+                current = _writer_request(
+                    current,
+                    request,
+                    fixture_request,
+                    first_pass=scoped and attempt == 1,
                 )
+                output = None
+                if (
+                    scoped
+                    and current.response_schema is PrototypeApplication
+                    and attempt == 1
+                    and not (
+                        repair_candidate
+                        or feedback_history
+                        or edit_prior
+                        or rejected
+                        or last_rejection
+                    )
+                ):
+                    output = await draft_independent_screens(
+                        provider,
+                        current,
+                        storage,
+                        review_contract,
+                        usage,
+                        screen_designs,
+                    )
+                if output is None:
+                    output, result = await _generate_candidate(
+                        provider,
+                        current,
+                        repair_candidate,
+                        feedback_history,
+                        usage,
+                        storage,
+                        required_coverage_ids,
+                        recovery=rejected > 0 or last_rejection is not None,
+                    )
+                    revision = _applied_screen_revision(
+                        previous_review, repair_candidate, current, result, usage
+                    )
                 drafting_progress(
                     "generating", "Application architecture drafted", "completed"
                 )
-                usage.append(result)
-                output = await _apply_draft_response(
-                    provider, current, result, repair_candidate, feedback_history, usage
-                )
-                # Extra provider calls mean an anchor was corrected. The original
-                # edit list no longer proves the actual scope in that case.
-                if (
-                    previous_review is not None
-                    and repair_candidate is previous_review.base
-                    and current.response_schema is PrototypeApplicationRevision
-                    and usage[-1] is result
-                ):
-                    revision = PrototypeApplicationRevision.model_validate(
-                        result.output
-                    )
                 if (
                     prototype
                     and rejected
@@ -1894,20 +2067,10 @@ async def reviewed_draft(
                 "Checking architecture references and requirements coverage",
             )
             try:
-                if (
-                    batch_fixtures
-                    and fixture_model is not None
-                    and isinstance(output, SyntheticDataset)
-                    and len(output.scenario_coverage) < len(required_coverage_ids or ())
-                ):
-                    # A table correction can supply a single case while the
-                    # remaining setup groups have never run. Restore the full
-                    # baseline instead of using the correction's case slice.
-                    setup_request = (
-                        current
-                        if current.response_schema is FixtureCatalogDraft
-                        else fixture_generation_request(request, allow_series=True)
-                    )
+                setup_request = batch_fixtures and _pending_setup_request(
+                    request, current, output, required_coverage_ids, fixture_model
+                )
+                if setup_request:
                     # Group checkpoints refer to these exact row numbers. Retain
                     # the catalog until the merged dataset reaches review.
                     await save_pending(output, catalog=True)
@@ -1932,7 +2095,9 @@ async def reviewed_draft(
                 ):
                     await precheck(output, browser_finding)
                 if cached_defect is not None or output is not cached_candidate:
+                    checking_fixture = isinstance(output, SyntheticDataset)
                     await _check_draft(check, output)
+                    checking_fixture = False
                     if browser_finding and isinstance(output, PrototypeApplication):
                         # The complete browser gate just passed on this HTML.
                         # Keep independent review findings and user feedback.
@@ -2307,6 +2472,18 @@ async def reviewed_draft(
                         repair_candidate.model_dump_json().encode()
                     ).hexdigest()
                     rejection = _rejection_digest(repair_candidate, detail)
+                    if reviewing and isinstance(exc, QualityReviewError) and review_id:
+                        # The review scope includes the complete candidate,
+                        # evidence, supplemental sources and review contract.
+                        # Keep exact verdict hashes for restoration separately.
+                        anchor = hashlib.sha256(
+                            json.dumps(
+                                [review_id, exc.unresolved.defect_anchors()]
+                            ).encode()
+                        ).hexdigest()
+                        if anchor in rejection_history:
+                            exc.retry_stopped = True
+                        rejection_history = [*rejection_history[-7:], anchor]
                     # An A → B → A cycle has already failed on these exact
                     # bytes and findings. Keep the editable candidate for retry.
                     repeated_patch = (
@@ -2383,6 +2560,7 @@ async def reviewed_draft(
                     "feedback_history": feedback_history,
                     "rejected_candidates": rejected,
                     "pending_review": pending_review,
+                    **({"fixture_validation_failed": True} if checking_fixture else {}),
                     "last_rejection": last_rejection,
                     "full_application_review": application_rejection is not None,
                     **({"layout": layout} if layout else {}),
@@ -2401,6 +2579,8 @@ async def reviewed_draft(
                 }
                 await save_json(storage, repair_key, saved_repair)
             semantic_rejection = isinstance(exc, QualityReviewError)
+            if exc.retry_stopped:
+                raise
             if replayed:
                 if nudged or attempt >= attempt_limit:
                     raise

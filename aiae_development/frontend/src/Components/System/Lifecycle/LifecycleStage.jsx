@@ -7,7 +7,7 @@ import { isTechnicalBuildPause, technicalBuildReason } from "../Build/buildPrese
 import { useSelector } from "react-redux";
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
-import { ArrowRightIcon, CodeBracketIcon, ClockIcon, ExclamationTriangleIcon } from "@heroicons/react/24/outline";
+import { ArrowRightIcon, ChatBubbleLeftRightIcon, CodeBracketIcon, ClockIcon, ExclamationTriangleIcon } from "@heroicons/react/24/outline";
 import RequestChangesButton from "./RequestChangesButton";
 import axiosClient from "../../../app/api/axiosClient";
 import ContentLoader, { ContentLoadingBoundary, ContentLoadingSkeleton } from "../../../util/ContentLoader";
@@ -20,10 +20,7 @@ import StatusIndicator from "../../../util/StatusIndicator";
 import VersionHistory from "./VersionHistory";
 import EmptyState from "../../../util/EmptyState";
 import Drawer from "../../../util/Drawer";
-import LiveBuildTasks from "../Build/LiveBuildTasks";
 import BuildViewTabs from "../Build/BuildViewTabs";
-import { BuildValidationResults } from "../Build/BuildChecksReview";
-import LiveHandover from "../Handover/LiveHandover";
 import { selectAuthUser } from "../../../features/auth/authSlice";
 import { getErrorMessage, unwrapApi } from "../../../features/auth/authUtils";
 import {
@@ -43,14 +40,18 @@ import { titleizeKey } from "../../../features/systems/systemMappers";
 import { useGetRepositoryConnectionQuery } from "../../../features/systems/systemsApi";
 import { ContextReviewDocument, ReviewDocument, ReviewTable } from "./ReviewDocument";
 import { DatasetReview, FinalTestReview, SourceSelection, TaskReview } from "./StageReview";
-import { ArchitectureDiagram, MappingReview } from "./WorkflowDiagram";
-import DataFlowReview from "./DataFlowReview";
+import { MappingReview } from "./MappingReview";
 import { applyReviewAnswers } from "./reviewNoteAnswers";
 import ReviewNotesSummary from "./ReviewNotesSummary";
 import { reviewNoteTitles, reviewNoteGroups, supportsReviewNotes } from "./reviewNotes";
 import { backendStages, dataDesignRunStep, isActiveRun, isApproved, isBuildExecution, isStageFailure, latestStageRun, retryStageCommand, lifecycleViews } from "./stages";
 
+const DataFlowReview = lazy(() => import("./DataFlowReview"));
 const SavedEntityDiagram = lazy(() => import("../Data/ERDiagram").then((module) => ({ default: module.SavedEntityDiagram })));
+const ArchitectureDiagram = lazy(() => import("./WorkflowDiagram").then((module) => ({ default: module.ArchitectureDiagram })));
+const LiveBuildTasks = lazy(() => import("../Build/LiveBuildTasks"));
+const BuildValidationResults = lazy(() => import("../Build/BuildChecksReview").then((module) => ({ default: module.BuildValidationResults })));
+const LiveHandover = lazy(() => import("../Handover/LiveHandover"));
 
 const title = (value) => titleizeKey(value).replace(/\bId\b/g, "ID");
 const previewBase = (axiosClient.defaults.baseURL ?? "").replace(/\/$/, "");
@@ -464,6 +465,9 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
     changeRequests, requestsError, refreshRequests, revision: artifact?.revision,
     screens: saved?.data?.plan?.screens, historical, openFeedback,
   };
+  const loadingSection = <ContentLoadingBoundary active className="min-h-80" loader={<ContentLoader title={`Loading ${view.title}…`} />}>
+    <ContentLoadingSkeleton />
+  </ContentLoadingBoundary>;
   let output;
   if (isHandover) output = <LiveHandover base={base} buildId={build?.artifact_id} approved={approved} />;
   else if (saved?.error) output = <div className="flex min-h-full items-center justify-center px-4 py-6">
@@ -485,6 +489,7 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
         (approved || (currentIndex === stageIndex && (pending.length > 0 || changes)));
       const draftContent = workingDraft.currentData?.content;
       output = <ReviewTable key={artifactId} value={isRequirements ? reviewContent ?? data : data} cases={isTestCases}
+        caseReviewStatus={isTestCases ? reviewStatus(review, { historical }) : undefined}
         draftValue={draftContent} draftChanges={workingChanges} showChanges={showWorkingDraft}
         linkedId={params.get(isTestCases ? "case" : "requirement")}
         linkedRequirementId={linkedRequirement?.artifactId === artifactId ? linkedRequirement.item.id : undefined}
@@ -501,13 +506,11 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
     } else if (typeof data === "string") {
       output = <section className="card px-6 py-5"><ReviewDocument value={data} /></section>;
     } else if (isMapping) {
-      output = <MappingReview key={retained.artifactId} value={data} sources={retained.sources} />;
+      output = <MappingReview key={retained.artifactId} value={data} sources={retained.sources} files={files} />;
     } else if (view.kind === "data_flow_design") {
-      output = <DataFlowReview key={artifactId} value={data} />;
+      if (saved) output = <DataFlowReview key={artifactId} value={data} artifact={artifact} />;
     } else if (view.kind === "entity_relationship_design") {
-      output = <Suspense fallback={<ContentLoadingBoundary active className="min-h-80" loader={<ContentLoader title="Loading ER diagram…" />}><ContentLoadingSkeleton /></ContentLoadingBoundary>}>
-        <SavedEntityDiagram key={artifactId} value={data} />
-      </Suspense>;
+      output = <SavedEntityDiagram key={artifactId} value={data} />;
     } else if (view.kind === "architecture_design") {
       output = <ArchitectureReview key={retained.artifactId} value={data}
         feedback={feedback} current={retained.artifactId === artifactId} />;
@@ -554,7 +557,10 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
         </>;
 
   return (
-    <LifecycleActionsContext.Provider value={hasPrototypePreview && showPreview ? pageActions : null}>
+    <LifecycleActionsContext.Provider value={<>
+      {hasPrototypePreview && showPreview && pageActions}
+      {view.kind !== "architecture_design" && <ChangeRequestHistory key={artifactId} feedback={feedback} />}
+    </>}>
     <section className={`mx-auto flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden ${view.kind !== "architecture_design" ? "max-w-[1500px]" : ""} ${isDataSources ? "bg-canvas" : "bg-surface"}`}>
         <PageHeader compact localControls actions={hasPrototypePreview && showPreview ? null : pageActions}
           title={view.title}
@@ -656,16 +662,16 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
         <BuildViewTabs idPrefix={buildTabsId} view={buildDetail} onChange={changeBuildTab} showActivity={showBuildTasks} />
         <div id={`${buildTabsId}-panel-${buildDetail}`} role="tabpanel" aria-labelledby={`${buildTabsId}-tab-${buildDetail}`}
           tabIndex={-1} className={`min-w-0 ${["activity", "checks"].includes(buildDetail) ? "flex min-h-0 flex-1 flex-col" : ""}`}>
-          {buildDetail === "checks" ? <div className="flex min-h-0 flex-1 flex-col">
-            <BuildValidationResults key={artifactId ?? "pending"} systemId={system.id} value={saved?.data} loading={Boolean(artifact && !saved)}
-              error={saved?.error} historical={historical} revision={artifact?.revision} runId={state.runs.find(isBuildExecution)?.id} running={workingHere} />
-          </div> : showBuildTasks ? <LiveBuildTasks systemId={system.id} run={state.runs.find(isBuildExecution)} candidate={saved?.data}
-            showActivity={buildDetail === "activity"} failureMessage={buildFailureMessage}
-            mayInspectBuild={mayInspectBuild} retryAction={retryBuildAction} onViewChange={changeBuildTab} /> : output}
+          <Suspense fallback={loadingSection}>
+            {buildDetail === "checks" ? <div className="flex min-h-0 flex-1 flex-col">
+              <BuildValidationResults key={artifactId ?? "pending"} systemId={system.id} value={saved?.data} loading={Boolean(artifact && !saved)}
+                error={saved?.error} historical={historical} revision={artifact?.revision} runId={state.runs.find(isBuildExecution)?.id} running={workingHere} />
+            </div> : showBuildTasks ? <LiveBuildTasks systemId={system.id} run={state.runs.find(isBuildExecution)} candidate={saved?.data}
+              showActivity={buildDetail === "activity"} failureMessage={buildFailureMessage}
+              mayInspectBuild={mayInspectBuild} retryAction={retryBuildAction} onViewChange={changeBuildTab} /> : output}
+          </Suspense>
         </div>
-      </> : output}
-
-      {view.kind !== "architecture_design" && <ChangeRequests {...feedback} />}
+      </> : <Suspense key={view.kind} fallback={loadingSection}>{output}</Suspense>}
 
       </div>
 
@@ -681,7 +687,7 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
               <StatusIndicator {...reviewStatus(review, {
                 historical, isBuild, isApplicationTesting, checkStatus: saved?.data?.status,
               })} />
-              {view.action && !prerequisite && !historical && !isHandover && pending.length > 0 && !hasPriorApproval && !changes && (
+              {waitingOn && (
                 <p className="hint">One approval required · {waitingOn}</p>
               )}
               {isPlan && reviewIsCurrent && <p className="hint">Code build opens after plan approval.</p>}
@@ -693,6 +699,12 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
               ) : (
                 <RequestChangesButton onClick={() => openFeedback()} />
               ))}
+              {canRequestChanges && review.onHold && !prerequisite && <button type="button" className="btn btn--primary"
+                onClick={() => command({
+                  ...decisionPayload("request_changes"),
+                  revise_after_request: true,
+                  comment: "Resolve the outstanding Data Flow review findings and recheck the affected paths.",
+                })}>{artifact.review_incomplete ? "Recheck draft" : "Fix and recheck"}</button>}
               {prerequisite && <Link className="btn btn--primary" to={`${base}/${prerequisite.path}`}>{prerequisite.label}</Link>}
               {canApprove && !changes && <button type="button" disabled={busy} className="btn btn--approve" onClick={() => command(decisionPayload("approve"))}>{view.kind === "context_package" ? "Approve Context package" : hasPriorApproval ? "Continue with existing approval" : "Approve"}</button>}
               {editable && changes && view.action && !isHandover && (
@@ -717,6 +729,22 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
     </section>
     </LifecycleActionsContext.Provider>
   );
+}
+
+function ChangeRequestHistory({ feedback }) {
+  const [open, setOpen] = useState(false);
+  const count = feedback.changeRequests.length;
+  if (!feedback.enabled || (!count && !feedback.requestsError)) return null;
+  return <>
+    <button type="button" className="btn btn--secondary btn--sm shrink-0" aria-haspopup="dialog"
+      aria-label="Change requests" aria-expanded={open} onClick={() => setOpen(true)}>
+      <ChatBubbleLeftRightIcon className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+      Change requests{count > 0 && <> <span className="tabular-nums">({count})</span></>}
+    </button>
+    {open && <Drawer title="Change requests" onClose={() => setOpen(false)}>
+      <ChangeRequests {...feedback} inDrawer />
+    </Drawer>}
+  </>;
 }
 
 function ArchitectureReview({ value, feedback, current }) {

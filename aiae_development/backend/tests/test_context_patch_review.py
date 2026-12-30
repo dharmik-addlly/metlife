@@ -155,7 +155,10 @@ class ContextPatchTests(unittest.IsolatedAsyncioTestCase):
             )
         )
         draft, original, repair, focused = requests
-        self.assertEqual(draft.sources, self.context.sources)
+        self.assertEqual(
+            draft.sources,
+            (replace(self.rules, content=f"L1\t{CORRECTED}\nL2\t{CASE}"), self.other),
+        )
         self.assertEqual(original.sources[:-1], self.context.sources)
         self.assertEqual(repair.sources, (self.rules,))
         self.assertNotIn("Unrelated instructions.", repair.messages[-1].text)
@@ -163,9 +166,100 @@ class ContextPatchTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(CASE, focused.sources[-1].content)
         self.assertNotIn("Unrelated instructions.", focused.sources[-1].content)
         self.assertIn(self.answer.body, focused.messages[0].text)
-        self.assertEqual(focused.thinking_level, gemini_config.GEMINI_THINKING_LEVEL)
+        self.assertEqual(
+            focused.thinking_level, gemini_config.GEMINI_REVIEW_THINKING_LEVEL
+        )
         self.assertIn("FIX1", focused.system_instruction)
         self.assertIn("EDIT1", focused.system_instruction)
+        # A linked statement remains visible for contradictions but cannot
+        # close a finding on an edited field.
+        index = next(
+            m.text for m in focused.messages if "Candidate field references:" in m.text
+        )
+        self.assertIn(TARGET, index)
+        self.assertNotIn(RELATED, index)
+
+    def answer_gap(self):
+        answer = str(self.answer.id)
+        sample = replace(self.other, category="data_sample")
+        self.context.sources = (self.rules, sample)
+        record = SimpleNamespace(
+            id=self.answer.id,
+            answered_question="Which staff are in scope?",
+            sender_type=None,
+        )
+        request = ContextPackageService._provider_request(
+            self.context, (self.answer,), (record,)
+        )
+        self.draft.sections[0].statements[0].source_references.append(answer)
+        self.rejection.findings[0].repair_source_ids = [answer]
+        missing = self.rejection.coverage[-1]
+        missing.candidate_location = "Rules"
+        missing.evidence = f"Answer {answer[:8]} applies to all staff"
+        self.rejection.findings.append(
+            self.rejection.findings[0].model_copy(
+                update=dict(
+                    location="Rules",
+                    issue=missing.explanation,
+                    evidence=missing.evidence,
+                    correction=missing.coverage_correction,
+                    repair_source_ids=None,
+                )
+            )
+        )
+        after = self.draft.model_copy(deep=True)
+        after.sections[0].statements.append(
+            ContextPackageStatementOutput(
+                text=self.answer.body,
+                source_references=[answer],
+                classification="supported",
+            )
+        )
+        return request, after, RepairScope.local(self.draft, self.rejection)
+
+    def test_formal_answer_omission_preserves_policy_and_excludes_unrelated_samples(
+        self,
+    ):
+        request, after, scope = self.answer_gap()
+        repair = scope.evidence(request, self.draft)
+        self.assertEqual(repair.sources, (self.rules,))
+        self.assertEqual(repair.messages, request.messages)
+        review = scope.after_patch(request, self.draft, after)
+        self.assertEqual(review.request.sources, (self.rules,))
+        self.assertEqual(review.request.messages, request.messages)
+        self.assertEqual(review.candidate.sections, after.sections)
+        self.assertEqual(set(review.checks), {"EDIT1", "FIX1", "FIX2"})
+        self.assertEqual(self.request.sources[1], self.other)
+
+    def test_answer_selection_never_hides_linked_samples_or_unknown_findings(self):
+        request, after, scope = self.answer_gap()
+        answer = str(self.answer.id)
+        for package in (self.draft, after):
+            package.sections[-1].statements[0].source_references.append(answer)
+        self.assertEqual(scope.evidence(request, self.draft), request)
+        self.assertEqual(scope.after_patch(request, self.draft, after).request, request)
+        for package in (self.draft, after):
+            package.sections[-1].statements[0].source_references.remove(answer)
+        for untrusted in (
+            replace(
+                request, messages=(replace(request.messages[0], decision_records=()),)
+            ),
+            replace(request, messages=(*request.messages, request.messages[0])),
+        ):
+            self.assertEqual(scope.evidence(untrusted, self.draft), untrusted)
+            self.assertEqual(
+                scope.after_patch(untrusted, self.draft, after).request, untrusted
+            )
+        after.sections[0].statements[-1].source_references.append(
+            str(self.other.artifact_id)
+        )
+        self.assertEqual(scope.after_patch(request, self.draft, after).request, request)
+        self.rejection.findings[-1].evidence = "Another unresolved finding"
+        self.assertEqual(scope.evidence(request, self.draft), request)
+        self.rejection.findings[-1].evidence = self.rejection.coverage[-1].evidence = (
+            f"Linked evidence {answer[:8]} and {self.other.artifact_id}"
+        )
+        self.assertEqual(scope.evidence(request, self.draft), request)
 
     async def test_equivalent_finding_pointer_preserves_scoped_review(self):
         self.rejection.findings[0].location = "$.sections[0].statements[0].text"
@@ -183,6 +277,25 @@ class ContextPatchTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             repair.prompt_version, draft.prompt_version + "-statement-repair-v6"
         )
+
+    def test_heading_and_pointer_must_agree_before_scoping_review(self):
+        finding = self.rejection.findings[0]
+        for location in (f"Rules ({TARGET})", f"Rules ({TARGET}"):
+            finding.location = location
+            self.assertEqual(
+                RepairScope.local(self.draft, self.rejection).sections, {0}
+            )
+        for location in (
+            f"Checks ({TARGET})",
+            f"Rules ({RELATED})",
+            f"Rules ({TARGET} or {RELATED})",
+            "Rules (/sections/0/statements/98/text)",
+        ):
+            finding.location = location
+            self.assertIsNone(RepairScope.local(self.draft, self.rejection))
+        finding.location = f"Rules ({TARGET})"
+        self.draft.sections[2].heading = "Rules"
+        self.assertIsNone(RepairScope.local(self.draft, self.rejection))
 
     def test_finding_pointer_which_also_names_another_heading_is_ambiguous(self):
         self.draft.sections[2].heading = TARGET

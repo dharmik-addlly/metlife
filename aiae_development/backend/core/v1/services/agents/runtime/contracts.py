@@ -7,15 +7,19 @@ compliant asynchronous model integration.
 
 import hashlib
 import json
+from collections.abc import Callable
 from contextvars import ContextVar
 from copy import deepcopy
 from dataclasses import asdict, dataclass, field, replace
 from functools import lru_cache
 from time import perf_counter
-from typing import Generic, Literal, Protocol, TypeVar
+from typing import TYPE_CHECKING, Generic, Literal, Protocol, TypeVar
 from uuid import UUID
 
 from pydantic import BaseModel
+
+if TYPE_CHECKING:
+    from core.v1.services.lifecycle.evidence_index import EvidenceIndex
 
 # Per-invocation transport counters. Never attach payloads or cache handles.
 request_metrics: ContextVar[dict[str, int | str | bool] | None] = ContextVar(
@@ -52,6 +56,11 @@ class AISource:
     content: str | bytes
     # A changing slice ends the reusable prefix. The provider still receives it.
     cacheable: bool = field(default=True, compare=False, repr=False)
+    # Local telemetry only. Never include evidence text or exception messages.
+    scope_fallback: str | None = field(default=None, compare=False, repr=False)
+    evidence_index: EvidenceIndex | None = field(
+        default=None, compare=False, repr=False
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -67,18 +76,25 @@ class AIRequest:
     thinking_level: Literal["low", "medium", "high"]
     recovery: bool = field(default=False, compare=False, repr=False)
     recovery_task: str | None = field(default=None, compare=False, repr=False)
+    split_on_first_frame_timeout: bool = field(default=False, compare=False, repr=False)
+    peer_first_frame_ms: Callable[[], int | None] | None = field(
+        default=None, compare=False, repr=False
+    )
     timeout_seconds: float | None = field(default=None, compare=False, repr=False)
     max_output_tokens: int | None = None
-    fixture_case_ids: tuple[str, ...] = field(default=(), compare=False, repr=False)
+    fixture_case_ids: tuple[str, ...] = field(default=(), repr=False)
     coverage_location: str | None = None
     coverage_subject_ids: tuple[str, ...] = ()
     revision_binding: tuple[str, str] | None = None
+    # Local routing metadata only. The approved source still defines the request.
+    context_rules: tuple[tuple[int, str, int], ...] = ()
 
     def work_key(self) -> tuple:
         """Keep recovery, timeout and source caching boundaries when sharing work."""
         return (
             self,
             self.recovery_task,
+            self.split_on_first_frame_timeout,
             self.timeout_seconds,
             self.recovery,
             tuple(source.cacheable for source in self.sources),
@@ -107,6 +123,10 @@ class AIResult(Generic[OutputT]):
     response_hash: str
     cached_input_token_count: int | None = None
     explicit_cache_used: bool | None = None
+    # Private plan metadata for the assembled review. Never published as evidence.
+    rule_owners: tuple[tuple[int, str], ...] = ()
+    # Retain a private draft until the authorized publication commits.
+    prepared_review_key: str | None = field(default=None, repr=False, compare=False)
 
     def shared_copy(self) -> AIResult[OutputT]:
         """Give a second reader isolated output without charging usage twice."""
@@ -181,8 +201,10 @@ def request_digest(
     """Use None for portable working copies that still require validation."""
     if isinstance(provider, ProviderMeter):
         provider = provider.provider
+    routes = getattr(provider, "route_identity", None)
     identity = {
         "scope": scope,
+        **({"routes": routes} if isinstance(routes, tuple) else {}),
         **(
             {"revision_binding": request.revision_binding}
             if request.revision_binding is not None
@@ -200,6 +222,11 @@ def request_digest(
         "thinking": request.thinking_level,
         "version": request.prompt_version,
         "schema": _schema_contract(request.response_schema),
+        **(
+            {"fixture_case_ids": request.fixture_case_ids}
+            if request.fixture_case_ids
+            else {}
+        ),
         **(
             {"coverage_location": request.coverage_location}
             if request.coverage_location is not None

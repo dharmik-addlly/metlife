@@ -27,6 +27,7 @@ from core.v1.services.agents.graph.validation import (
     require_initial_scope,
     require_phase,
 )
+from core.v1.services.agents.runtime.quality_review import QualityReviewError
 from core.v1.services.agents.runtime.state import (
     AgentRuntimeContext,
     BuildRetryOrigin,
@@ -100,16 +101,21 @@ async def _require_mapping_checkpoint(
         )
 
 
-# These nodes generate an artifact and can be resumed before a result is saved.
-_RECOVERABLE_GENERATION_NODES = {
-    "clarification_agent",
+# These stages bind draft recovery to the interrupted command. Delivery and
+# prototype stages opt in separately after verifying their own repair cache.
+_REVIEW_REPAIR_NODES = {
     "context_package_agent",
     "requirements_agent",
     "test_cases_agent",
     "data_sources_agent",
     "data_mapping_agent",
-    "data_flow_agent",
     "data_model_agent",
+}
+
+# These nodes generate an artifact and can be resumed before a result is saved.
+_RECOVERABLE_GENERATION_NODES = _REVIEW_REPAIR_NODES | {
+    "clarification_agent",
+    "data_flow_agent",
     "architecture_agent",
     "synthetic_data_agent",
     "planning_agent",
@@ -119,12 +125,21 @@ _RECOVERABLE_GENERATION_NODES = {
 
 def _failed_generation(
     snapshot: StateSnapshot | Snapshot,
+    *,
+    review_repair: bool = False,
 ) -> tuple[str, str, str] | None:
     """Only a single failed generation can resume without another decision."""
     if snapshot.interrupts or len(snapshot.tasks) != 1:
         return None
     task = snapshot.tasks[0]
-    owner = (snapshot.metadata or {}).get(_RECOVERY_COMMAND)
+    metadata = snapshot.metadata or {}
+    if review_repair and (
+        task.name not in _REVIEW_REPAIR_NODES
+        or not task.id
+        or metadata.get("aiae_transition_kind", "failed") != "failed"
+    ):
+        return None
+    owner = metadata.get(_RECOVERY_COMMAND)
     if (
         task.name not in _RECOVERABLE_GENERATION_NODES
         or task.error is None
@@ -586,6 +601,11 @@ class AgentGraphStreaming:
         draft_origin = (snapshot.metadata or {}).get(
             "aiae_draft_origin"
         ) or checkpoint_command
+        if failed_tasks and failed_tasks[0].name == "requirements_agent":
+            # Older Requirements retries wrote their latest rejected draft
+            # under the interrupted command, even when the original workflow
+            # started earlier. Prefer that draft when resuming a retry chain.
+            draft_origin = checkpoint_command or draft_origin
         if (
             failed_tasks
             and failed_tasks[0].name
@@ -594,6 +614,8 @@ class AgentGraphStreaming:
                 "data_mapping_agent",
                 "data_flow_agent",
                 "data_model_agent",
+                "requirements_agent",
+                "test_cases_agent",
             }
             and draft_origin
             and draft_origin != command_id
@@ -764,20 +786,34 @@ class AgentGraphStreaming:
                         elif mode == "custom" and isinstance(value, Mapping):
                             yield {"__progress__": dict(value)}
             except ProviderUnavailableError as error:
-                if error.retryable_generation:
+                # A cached exception must never retain an earlier command's fence.
+                error.recovery_checkpoint_id = None
+                error.recovery_origin = None
+                retry = error.retryable_generation
+                if retry or (
+                    isinstance(error, QualityReviewError)
+                    and error.can_repair_checkpoint
+                ):
                     try:
                         snapshot = await graph.aget_state(config)
-                        failed = _failed_generation(snapshot)
+                        failed = _failed_generation(snapshot, review_repair=not retry)
                         checkpoint_id = (
                             (snapshot.config or {})
                             .get("configurable", {})
                             .get("checkpoint_id")
                         )
-                        if failed and checkpoint_id:
-                            if failed[0] == command_id:
-                                error.recovery_checkpoint_id = checkpoint_id
-                            elif retry_target == (checkpoint_id, failed):
-                                error.recovery_checkpoint_id = checkpoint_id
+                        if (
+                            failed
+                            and checkpoint_id
+                            and (
+                                failed[0] == command_id
+                                or retry_target == (checkpoint_id, failed)
+                            )
+                        ):
+                            error.recovery_checkpoint_id = checkpoint_id
+                            # Pin even same-command review repairs to this exact
+                            # node and task, rechecked before starting the retry.
+                            if not retry or failed[0] != command_id:
                                 error.recovery_origin = failed
                     except Exception:
                         logger.warning(

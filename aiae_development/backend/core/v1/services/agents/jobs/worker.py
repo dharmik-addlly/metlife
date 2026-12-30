@@ -11,6 +11,7 @@ from collections.abc import Callable
 from contextlib import AbstractAsyncContextManager, nullcontext
 from copy import copy
 from datetime import datetime
+from functools import partial
 from uuid import UUID
 
 from pydantic import TypeAdapter
@@ -19,7 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from config.v1.agent_run_config import agent_run_config
 from config.v1.metiq_config import gemini_config
-from core.v1.services.agents.claim import current_claim
+from core.v1.services.agents.claim import current_claim, require_session_claim
 from core.v1.services.agents.graph import AgentGraphManager
 from core.v1.services.agents.jobs.build_runs import (
     is_build_execution,
@@ -37,10 +38,22 @@ from core.v1.services.agents.runtime.model_work import (
     PendingPreparations,
     pending_preparations,
 )
+from core.v1.services.agents.runtime.preparation import (
+    ModelSlots,
+    PrivateDrafts,
+    SpareCapacity,
+    compose_private,
+    private_drafts,
+)
 from core.v1.services.agents.runtime.state import BuildRetryOrigin
 from core.v1.services.agents.workflow import AgentWorkflowService
 from core.v1.services.auth.auth_service import AuthService
 from core.v1.services.build.container_process import check_slots, image_inspections
+from core.v1.services.context.early_draft import (
+    EarlyDrafts,
+    compose_early,
+    early_drafts,
+)
 from core.v1.services.telemetry.observations import workflow_slots
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.agent_run import DurableAgentRequest
@@ -105,8 +118,27 @@ class AgentRunWorker(AgentRunWorkerState):
             lanes.create_task(self._poll_lane(chat_only=True))
             lanes.create_task(self._poll_notifications())
             capacity = gemini_config.GEMINI_EVIDENCE_MAX_CONCURRENCY
+            shared = ModelSlots(capacity)
+            spare = SpareCapacity(shared, capacity)
+            prepare_context = partial(
+                compose_early,
+                slots=spare,
+                database=self._database,
+                provider_factory=self._provider_factory,
+            )
+            prepare = partial(
+                compose_private,
+                slots=spare,
+                database=self._database,
+                provider_factory=self._provider_factory,
+                storage=self._storage,
+            )
             with (
-                workflow_slots.set(asyncio.Semaphore(capacity)),
+                workflow_slots.set(shared),
+                private_drafts.set(PrivateDrafts(lanes, prepare)),
+                early_drafts.set(
+                    EarlyDrafts(lanes, prepare_context, capacity, self._storage)
+                ),
                 check_slots.set(
                     asyncio.Semaphore(agent_run_config.AIAE_BUILD_CHECK_SLOTS)
                 ),
@@ -433,6 +465,7 @@ class AgentRunWorker(AgentRunWorkerState):
         waiting = False
         try:
             if origin and origin.checkpoint_id and not admitted_checkpoint:
+                await require_session_claim(session, run.system_id)
                 run.request_payload = {
                     **run.request_payload,
                     "_build_retry_checkpoint_id": origin.checkpoint_id,

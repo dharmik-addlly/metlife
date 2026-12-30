@@ -49,6 +49,7 @@ from model.database.v1 import (
     Execution,
     ExecutionOperation,
     Message,
+    Notification,
     NotificationOutbox,
     SourceCategory,
     System,
@@ -538,6 +539,29 @@ class ContextPackageTests(
             {"context.decision_recorded"},
         )
         self.assertEqual({event.correlation_id for event in events}, {correlation_id})
+
+    async def test_lost_worker_rolls_back_context_approval_and_its_audit(self):
+        package = await self._generate_package()
+        await self._grant_data_owner()
+        correlation_id = uuid4()
+        self.session.info["agent_run_claim"] = (uuid4(), "former-owner", 1)
+        with self.assertRaisesRegex(ConflictError, "no longer owns"):
+            await self._decide(
+                package.artifact_id,
+                ContextDecision.APPROVE,
+                correlation_id=correlation_id,
+            )
+        await self.session.refresh(self.system)
+        await self.session.refresh(self.conversation)
+        approval = await self.session.get(Approval, package.approval_id)
+        self.assertEqual(approval.status, ApprovalStatus.PENDING)
+        self.assertEqual(self.system.current_stage, LifecycleStage.CONTEXT)
+        self.assertEqual(self.conversation.stage_key, LifecycleStage.CONTEXT)
+        self.assertIsNone(
+            await self.session.scalar(
+                select(AuditEvent.id).where(AuditEvent.correlation_id == correlation_id)
+            )
+        )
 
     async def test_request_changes_reopens_context(self) -> None:
         package = await self._generate_package()
@@ -1099,6 +1123,11 @@ class ContextDecisionConcurrencyTests(unittest.IsolatedAsyncioTestCase):
             )
             await session.execute(
                 delete(SystemVersion).where(SystemVersion.system_id == self.system_id)
+            )
+            await session.execute(
+                delete(Notification).where(
+                    Notification.workspace_id == self.workspace_id
+                )
             )
             await session.execute(
                 delete(NotificationOutbox).where(

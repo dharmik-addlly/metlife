@@ -57,6 +57,16 @@ If checks include check_number, these are the original indices in a selected
 excerpt. All other checks still run. Keep omitted screens and behavior intact.
 <!-- /prompt -->
 
+<!-- Purpose: Repair the specific table measured outside the phone viewport. -->
+<!-- prompt: phone_row_repair -->
+Use the screen ID in the layout finding. Check every table on that screen,
+including administrative and audit tables. Measure against the available
+container width after padding. For a wide table, scope a phone media rule to
+that screen, use a fixed table layout with width 100%, wrap long content and
+reserve space for action buttons. Keep all record actions usable without
+horizontal scrolling. Preserve other screens, roles and desktop layout.
+<!-- /prompt -->
+
 <!-- Purpose: Escalate repeated failures at the same browser step. -->
 <!-- prompt: repeated_browser_failure -->
 The same check and step failed again. Reconstruct the starting state and
@@ -175,6 +185,8 @@ deployment metadata and host-owned build_profile_id are outside this check.
 <!-- Purpose: Check authorization independently of graph and requirement coverage. -->
 <!-- prompt: architecture_permissions -->
 Review each supplied control against original sources and explicit answers.
+The candidate omits diagram nodes, links and the stack for this check.
+Use the approved evidence for authority. Do not infer missing components.
 Apply a recorded answer within its exact scope. A review comment alone cannot
 resolve an open business decision or establish authority for a new action.
 Use only the exact assigned control ID in evidence. Cite the control text

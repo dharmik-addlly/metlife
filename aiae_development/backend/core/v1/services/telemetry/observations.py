@@ -10,13 +10,14 @@ import asyncio
 import hashlib
 import json
 import re
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import AsyncIterator, Callable, Iterable, Mapping
 from contextlib import asynccontextmanager, nullcontext
 from contextvars import ContextVar
 from dataclasses import replace
 from datetime import UTC, datetime
 from math import ceil
+from statistics import median
 from time import perf_counter
 from uuid import UUID, uuid4
 
@@ -26,24 +27,39 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from config.v1.agent_run_config import agent_run_config
 from config.v1.metiq_config import gemini_config
-from core.v1.services.agents.runtime.budget import ProjectBudget
+from core.v1.services.agents.runtime.budget import ProjectBudget, charged_output
 from core.v1.services.agents.runtime.contracts import (
     AIProvider,
     AIRequest,
     AIResult,
-    request_digest,
     request_metrics,
+)
+from core.v1.services.agents.runtime.model_deadlines import request_limit, request_watch
+from core.v1.services.agents.runtime.model_routes import (
+    TRANSPORT_ERRORS,
+    Dispatch,
+    ModelHealth,
 )
 from core.v1.services.agents.runtime.model_work import (
     ModelWork,
+    PendingPreparations,
     pending_preparations,
     preparation_scope,
+)
+from core.v1.services.agents.runtime.preparation import (
+    ModelSlots,
+    SpareCapacity,
+    preparation_joined,
 )
 from core.v1.services.agents.runtime.quality_review_models import (
     ArchitectureSubjectReview,
     ArtifactQualityReview,
+    IndexedReview,
+    PassageReview,
+    ScopedRepairReview,
     SubjectReview,
 )
+from core.v1.services.agents.runtime.stage_time import stage_remaining_ms
 from core.v1.services.agents.runtime.structured_response import StructuredResponseError
 from core.v1.services.agents.runtime.transitions import current_step
 from core.v1.storage.artifact_storage import ArtifactStorage
@@ -57,11 +73,22 @@ _STAGE_RECOVERY_LIMIT = 24
 _COLD_OUTPUT_RESERVE = 65536
 
 
+def _prompt_version_key(version: str | None) -> str | None:
+    """Bound the lookup key and retain the full version in result_summary."""
+    limit = Execution.prompt_version.type.length
+    if version is None or len(version) <= limit:
+        return version
+    digest = hashlib.sha256(version.encode()).hexdigest()
+    return f"{version[: limit - len(digest) - 1]}~{digest}"
+
+
 def canonical_stage(value: str) -> str:
     """Group model nodes and progress events under one lifecycle stage."""
     key = value.removesuffix("_agent").removesuffix("_decision_gate")
     return {
         "clarification": "context",
+        "prepare_context": "context",
+        "prepare_requirements": "requirements",
         "understanding": "context",
         "context_package": "context",
         "data_sources": "data_design",
@@ -95,6 +122,10 @@ class WorkflowObservations:
         self.steps = {}
         self.recovery_calls: Counter[str] = Counter()
         self.seen_requests: Counter[tuple[str, str]] = Counter()
+        self.repeated_defects: dict[tuple[str, str], tuple[str, int]] = {}
+        self.interruptions: Counter[tuple[str, str]] = Counter()
+        self.interrupted_ms: Counter[tuple[str, str]] = Counter()
+        self.stage_started: dict[str, float] = {}
         self.task_calls: Counter[str] = Counter()
         self.task_ms: Counter[str] = Counter()
         self.tokens = 0
@@ -123,6 +154,35 @@ class WorkflowObservations:
 
         if row.get("kind") != "model_request":
             return
+        # Only this run's durable events are charged. Calibration history
+        # from other runs must never burn a new attempt or its time budget.
+        if (
+            (node := row.get("node"))
+            and node not in self.stage_started
+            and (stamp := row.get("started_at"))
+        ):
+            age = datetime.now(UTC) - datetime.fromisoformat(stamp)
+            self.stage_started[node] = perf_counter() - max(0, age.total_seconds())
+        if (scope := row.get("recovery_scope")) and (digest := row.get("input_hash")):
+            identity = (scope, digest)
+            if row.get("status") == "completed":
+                self.interruptions.pop(identity, None)
+                self.interrupted_ms.pop(identity, None)
+                previous, count = self.repeated_defects.pop(identity, ("", 0))
+                if isinstance(defect := row.get("defect_hash"), str) and defect:
+                    self.repeated_defects[identity] = (
+                        defect,
+                        count + 1 if defect == previous else 1,
+                    )
+            elif row.get("retry_stopped"):
+                self.interruptions[identity] = 2
+            elif row.get("status") == "running" or (
+                row.get("error_code") in TRANSPORT_ERRORS
+                and row.get("dispatched") is not False
+            ):
+                self.interruptions[identity] += 1
+                if row.get("status") != "running":
+                    self.interrupted_ms[identity] += row.get("latency_ms", 0)
         latency = row.get("latency_ms")
         if isinstance(task := row.get("build_task"), str) and isinstance(latency, int):
             self.task_ms[task] += latency
@@ -134,9 +194,11 @@ class WorkflowObservations:
                 known = sum(n for n in (incoming, outgoing) if isinstance(n, int))
                 self.unconfirmed_tokens += max(0, reserved - known)
             return
+        measured = charged_output(row, incoming, outgoing)
+        self.tokens += measured - outgoing
         key = str(row.get("model")), str(row.get("step"))
         prior = self._peak.get(key, (0, 0))
-        self._peak[key] = max(incoming, prior[0]), max(outgoing, prior[1])
+        self._peak[key] = max(incoming, prior[0]), max(measured, prior[1])
 
     @asynccontextmanager
     async def reserve(
@@ -219,6 +281,11 @@ class WorkflowObservations:
                 "stage_recovery_budget_exhausted",
                 message="The same request repeated without new input.",
             )
+        if recovery and self.repeated_defects.get((scope, digest), ("", 0))[1] >= 2:
+            raise ProviderUnavailableError(
+                "stage_recovery_budget_exhausted",
+                message="The same evidence review found identical defects twice.",
+            )
         if (recovery or (scope, digest) in self.seen_requests) and self.recovery_calls[
             scope
         ] >= _STAGE_RECOVERY_LIMIT:
@@ -227,6 +294,50 @@ class WorkflowObservations:
                 message="Automatic repair paused after reaching the stage retry limit.",
             )
         self._count_request(scope, digest, recovery)
+
+    def remaining(
+        self, request: AIRequest, node: str, scope: str, digest: str
+    ) -> float:
+        """Two transport attempts share one time allowance across worker leases."""
+        key = (scope, digest)
+        left = request_limit(request) - self.interrupted_ms[key] / 1000
+        now = perf_counter()
+        start = self.stage_started.setdefault(node, now)
+        if seconds := agent_run_config.AIAE_MODEL_STAGE_SECONDS.get(node):
+            left = min(left, seconds - (now - start))
+        if self.interruptions[key] >= 2 or left <= 0:
+            raise ProviderUnavailableError(
+                "stage_recovery_budget_exhausted",
+                message="Model attempts or processing time exhausted for this step.",
+            )
+        return left
+
+    async def drain(self, pending: PendingPreparations, *, completed: bool) -> None:
+        """Separate time spent joining or cancelling work from model durations."""
+        if not pending.tasks:
+            return
+        active = sum(not task.done() for task in pending.tasks.values())
+        start, at = perf_counter(), datetime.now(UTC)
+        drained = False
+        try:
+            await pending.drain(completed=completed)
+            drained = True
+        finally:
+            if active:
+                self.rows.append(
+                    {
+                        "id": str(uuid4()),
+                        "kind": "preparation_drain",
+                        "stage": "workflow",
+                        "step": "preparation_drain",
+                        "status": "completed" if drained else "failed",
+                        "mode": "join" if completed else "cancel",
+                        "active_at_start": active,
+                        "latency_ms": int((perf_counter() - start) * 1000),
+                        "started_at": at.isoformat(),
+                        "completed_at": datetime.now(UTC).isoformat(),
+                    }
+                )
 
     def progress(self, data: dict) -> None:
         """Close a measured step on completion/advance, never infer correctness."""
@@ -315,13 +426,12 @@ class WorkflowObservations:
         self._timings.update(recovery)
 
     def deadline(self, request: AIRequest, row: dict) -> float:
-        """Estimate duration from comparable calls, applying all hard limits."""
-        ceiling = gemini_config.GEMINI_REQUEST_TIMEOUT_SECONDS
-        if request.timeout_seconds is not None:
-            ceiling = min(ceiling, request.timeout_seconds)
+        """Estimate a soft progress checkpoint. It must never cancel generation."""
+        ceiling = request_limit(request)
         sizes = ("source_bytes", "message_bytes", "instruction_bytes")
         input_size = sum(row[key] for key in sizes)
         samples = []
+        first_frames = []
         for prior in reversed(self._timings.values()):
             if any(
                 prior.get(k) != row.get(k)
@@ -340,14 +450,27 @@ class WorkflowObservations:
                 break
             if prior.get("provider") in {"reviewed-cache", "saved-draft"}:
                 continue
+            if any(
+                prior.get(k) and row.get(k) and prior[k] != row[k]
+                for k in ("prompt_version", "node", "route")
+            ):
+                continue
             elapsed = prior.get("latency_ms")
             if type(elapsed) is int and elapsed > 0:
                 # A much larger prompt needs its own measurements.
                 previous_size = sum(
                     prior[key] for key in sizes if type(prior.get(key)) is int
                 )
-                if input_size <= previous_size * 2:
+                if previous_size / 2 <= input_size <= previous_size * 2:
                     samples.append(elapsed)
+                    if type(first := prior.get("first_frame_ms")) is int and (
+                        row["step"] != "RequirementOutput"
+                        or all(
+                            0.8 * row[key] <= prior.get(key, -1) <= 1.25 * row[key]
+                            for key in ("source_bytes", "message_bytes")
+                        )
+                    ):
+                        first_frames.append(first)
                     if len(samples) == 64:
                         break
         # One premature timeout cancels sibling QA partitions. A handful of
@@ -355,7 +478,18 @@ class WorkflowObservations:
         partitioned = "/qa-" in (request.recovery_task or "")
         if len(samples) < 5:
             return ceiling
+        if len(first_frames) >= 5:
+            slow = sorted(first_frames)[ceil(len(first_frames) * 0.95) - 1]
+            row["expected_first_frame_ms"] = ceil(slow * 1.25)
         recent = sorted(samples)
+        if row.get("stage_remaining_ms") is not None:
+            # A forecast is evidence for tuning, never proof that a required
+            # review cannot finish. Only the actual stage clock cancels work.
+            row["matched_requests"] = len(recent)
+            row["median_request_ms"] = median(recent)
+            row["median_fits_stage"] = (
+                row["stage_remaining_ms"] >= row["median_request_ms"]
+            )
         tail_ms = recent[-1] if partitioned else recent[ceil(len(recent) * 0.95) - 1]
         margin = 1.75 if partitioned and len(samples) < 20 else 1.25
         return min(ceiling, max(30, ceil(tail_ms * margin / 1000)))
@@ -393,7 +527,7 @@ class WorkflowObservations:
                     status="failed" if row["status"] == "failed" else "succeeded",
                     provider_key=row.get("provider"),
                     model_name=row.get("model"),
-                    prompt_version=row.get("prompt_version"),
+                    prompt_version=_prompt_version_key(row.get("prompt_version")),
                     latency_ms=row["latency_ms"],
                     retry_count=row.get("retry_count", 0),
                     input_token_count=row.get("input_tokens"),
@@ -412,8 +546,8 @@ class WorkflowObservations:
 
 # Each durable workflow gets its own journal and adaptive limit. The worker
 # supplies a shared ceiling so extra project lanes cannot multiply model traffic.
-workflow_slots: ContextVar[asyncio.Semaphore | None] = ContextVar(
-    "workflow_slots", default=None
+workflow_slots: ContextVar[asyncio.Semaphore | ModelSlots | SpareCapacity | None] = (
+    ContextVar("workflow_slots", default=None)
 )
 
 
@@ -427,6 +561,36 @@ def _active_node() -> str:
         return "generation"
 
 
+def record_preparation_reuse(stage: str) -> None:
+    """Record an accepted handoff as a milestone without charging another call."""
+    active = current_step.get()
+    try:
+        writer = active.stream_writer if active else get_stream_writer()
+    except RuntimeError:
+        return
+    now = datetime.now(UTC).isoformat()
+    row = {
+        "id": str(uuid4()),
+        "kind": "reuse",
+        "stage": stage,
+        "step": "prepared_result",
+        "status": "completed",
+        "started_at": now,
+        "completed_at": now,
+        "latency_ms": 0,
+    }
+    writer(
+        {
+            "kind": "workflow_observation",
+            "stage": stage,
+            "step": row["step"],
+            "status": "completed",
+            "message": "Reused the prepared draft",
+            "observation": row,
+        }
+    )
+
+
 class ObservedProvider:
     """Wrap every logical model request, including reviewers, retries and failures."""
 
@@ -434,10 +598,11 @@ class ObservedProvider:
         """Reuse the already authorized provider; do not own its lifetime."""
         self.provider, self.journal = provider, journal
         self._capacity = gemini_config.GEMINI_EVIDENCE_MAX_CONCURRENCY
-        self._limit = self._capacity
-        self._active = self._healthy = 0
-        self._slots = asyncio.Condition()
+        self._healthy = 0
+        self._slots = ModelSlots(self._capacity)
         self._work = ModelWork()
+        self._health = defaultdict(ModelHealth)
+        self.route_identity = getattr(provider, "route_identity", None)
 
     async def generate(self, request: AIRequest) -> AIResult:
         """Share structured work across callers within this node only."""
@@ -449,18 +614,30 @@ class ObservedProvider:
         self, request: AIRequest, on_text: Callable[[str], None]
     ) -> AIResult:
         """Forward reply chunks through the observed provider boundary."""
-        return await self._generate(request, on_text)
+        return await self._work.run(
+            preparation_scope.get() or _active_node(),
+            request,
+            lambda current: self._generate(current, on_text),
+            share=False,
+        )
 
     async def _generate(
         self, request: AIRequest, on_text: Callable[[str], None] | None = None
     ) -> AIResult:
         """Bound nested fan-out across a workflow, including streaming and retries."""
         queued = perf_counter()
-        async with self._slots:
-            await self._slots.wait_for(lambda: self._active < self._limit)
-            self._active += 1
-            limit = self._limit
+        await self._slots.acquire()
+        limit = self._slots.limit
+        health = None
         try:
+            attempt = Dispatch.select(
+                self.provider,
+                request,
+                preparation_scope.get() or _active_node(),
+                self.journal.interrupted_ms,
+                self._health,
+            )
+            request = attempt.route.resolve(request)
             step = (
                 "ArtifactQualityReview"
                 if request.response_schema in (SubjectReview, ArchitectureSubjectReview)
@@ -470,31 +647,45 @@ class ObservedProvider:
                 self.journal.reserve(request, step) as (reserved, bounded),
                 workflow_slots.get() or nullcontext(),
             ):
+                health = attempt.health
+                completed, interrupted = health.completions, health.interruptions
                 result = await self._measure(
-                    request, on_text, queued, limit, bounded, reserved, step
+                    request,
+                    on_text,
+                    queued,
+                    limit,
+                    bounded,
+                    reserved,
+                    step,
+                    attempt,
                 )
         except ProviderUnavailableError as error:
-            if error.error_code in {
-                "provider_rate_limit",
-                "provider_timeout",
-                "provider_quota",
-                "provider_unavailable",
-            }:
+            # A slow first frame can outlive an entire wave of successful
+            # requests. Only exempt an isolated stall on that same route.
+            # Keep the circuit breaker, retry bounds and admission cap intact.
+            isolated = (
+                health is not None
+                and error.error_code == "provider_timeout"
+                and error.first_frame_timeout
+                and not (error.retry_after_seconds or error.retry_stopped)
+                and health.interruptions == interrupted + 1
+                and health.completions - completed >= max(2, limit - 1)
+                and not health.blocked()
+            )
+            if error.error_code in TRANSPORT_ERRORS and not isolated:
                 # One burst of concurrent failures should shrink the window once.
-                self._limit = min(self._limit, max(1, limit // 2))
+                self._slots.limit = min(self._slots.limit, max(1, limit // 2))
                 self._healthy = 0
             raise
         else:
-            if self._limit == limit and limit < self._capacity:
+            if self._slots.limit == limit and limit < self._capacity:
                 self._healthy += 1
                 if self._healthy >= max(4, limit):
                     self._healthy = 0
-                    self._limit += 1
+                    self._slots.limit += 1
             return result
         finally:
-            async with self._slots:
-                self._active -= 1
-                self._slots.notify_all()
+            self._slots.release()
 
     async def _measure(
         self,
@@ -505,28 +696,36 @@ class ObservedProvider:
         bounded: AIRequest,
         reserved: int,
         step: str,
+        attempt: Dispatch,
     ) -> AIResult:
         """Emit only allow-listed metadata for model observations."""
-        node = stage = _active_node()
+        node, scope, digest = attempt.node, attempt.scope, attempt.digest
+        target, health = attempt.route.provider, attempt.health
+        stage = canonical_stage(node)
         try:
             active = current_step.get()
             writer = active.stream_writer if active else get_stream_writer()
         except RuntimeError:
-            stage, writer = "generation", lambda _: None
-        scope = (
-            f"{stage}/{request.recovery_task}"
-            if request.recovery_task
-            else preparation_scope.get() or stage
-        )
+
+            def writer(_event: dict) -> None:
+                """Discard stream events when running outside a streaming controller."""
+                pass
+
         pending = pending_preparations.get()
         preparation = preparation_scope.get()
         if pending and preparation in pending.tasks:
             # Only finish work already admitted by the live step.
             raise asyncio.CancelledError
-        stage = canonical_stage(stage)
-        digest = request_digest(request, self.provider)
+        health.check()
+        remaining = self.journal.remaining(request, node, scope, digest)
+        bounded = replace(bounded, timeout_seconds=remaining)
         repeated = (scope, digest) in self.journal.seen_requests
-        task = request.recovery_task.split("/", 1)[0] if request.recovery_task else None
+        task = (
+            request.recovery_task.split("/", 1)[0]
+            if request.recovery_task
+            and node not in {"requirements_agent", "prepare_requirements"}
+            else None
+        )
         if task:
             calls = agent_run_config.AIAE_BUILD_TASK_MODEL_CALLS
             seconds = agent_run_config.AIAE_BUILD_TASK_MODEL_SECONDS
@@ -537,17 +736,38 @@ class ObservedProvider:
                     "agent_task_limit",
                     message="This task reached its configured model allowance.",
                 )
+            if seconds:
+                bounded = replace(
+                    bounded,
+                    timeout_seconds=min(
+                        request_limit(bounded),
+                        seconds - self.journal.task_ms[task] / 1000,
+                    ),
+                )
         self.journal.admit_request(scope, digest, request.recovery)
         if task:
             self.journal.task_calls[task] += 1
         key = (stage, request.prompt_version, step)
         self.journal.attempts[key] += 1
         started, at = perf_counter(), datetime.now(UTC)
-        configured_model = getattr(self.provider, "model", None)
+        configured_model = getattr(target, "model", None)
         row = {
             "id": str(uuid4()),
             "kind": "model_request",
             "stage": stage,
+            "node": node,
+            "execution_stage": canonical_stage(active.name) if active else stage,
+            "consuming_stage": {
+                "prepare_data_model": "data_model",
+                "prepare_synthetic_data": "synthetic_data",
+                "prepare_planning_outcomes": "planning",
+                "prepare_planning_tasks": "planning",
+                "prepare_build_contract": "build",
+            }.get(node, stage),
+            "background": preparation is not None and not preparation_joined(),
+            "route": attempt.route.name,
+            "fallback": attempt.fallback,
+            "transport_attempt": self.journal.interruptions[scope, digest] + 1,
             "step": step,
             "prompt_version": request.prompt_version,
             "model": configured_model
@@ -593,6 +813,20 @@ class ObservedProvider:
             "accuracy": None,
             "accuracy_basis": "not_measured",
         }
+        fallbacks = [
+            {
+                "reason": source.scope_fallback,
+                "bytes": len(
+                    source.content.encode()
+                    if isinstance(source.content, str)
+                    else source.content
+                ),
+            }
+            for source in request.sources
+            if source.scope_fallback
+        ]
+        if fallbacks:
+            row["evidence_fallbacks"] = fallbacks
         reads_source = "source_requests" in request.response_schema.model_fields
         if reads_source or step in {"ArtifactQualityReview", "CodeReviewAssessment"}:
             # Different review tasks share the same response schema and UI stage.
@@ -627,9 +861,38 @@ class ObservedProvider:
         try:
             # Even a deadline that expires while waiting for admission must
             # release the reservation through the normal settlement path.
-            deadline = self.journal.deadline(bounded, row)
-            bounded = replace(bounded, timeout_seconds=deadline)
-            row["timeout_seconds"] = deadline
+            # Admission may have waited on another project reservation.
+            if node in agent_run_config.AIAE_MODEL_STAGE_SECONDS:
+                bounded = replace(
+                    bounded,
+                    timeout_seconds=min(
+                        request_limit(bounded),
+                        self.journal.remaining(request, node, scope, digest),
+                    ),
+                )
+            if not row["background"] and (left := stage_remaining_ms()) is not None:
+                row["stage_remaining_ms"] = left
+            soft = self.journal.deadline(bounded, row)
+            row["timeout_seconds"] = request_limit(bounded)
+            row["soft_timeout_seconds"] = soft
+            if expected := row.get("expected_first_frame_ms"):
+                metrics["expected_first_frame_ms"] = expected
+            if (
+                step == "RequirementOutput"
+                and not row["recovery"]
+                and request.timeout_seconds is None
+                and on_text is None
+            ):
+                # Other writers can finish after this request starts. Reuse the
+                # same model, route, prompt and size filters on a private copy.
+                def peer_estimate() -> int | None:
+                    """Refresh the arrival estimate from matching completed writers."""
+                    sample = row.copy()
+                    sample.pop("expected_first_frame_ms", None)
+                    self.journal.deadline(request, sample)
+                    return sample.get("expected_first_frame_ms")
+
+                bounded = replace(bounded, peer_first_frame_ms=peer_estimate)
             start_event = {
                 "kind": "workflow_observation",
                 "stage": stage,
@@ -644,12 +907,20 @@ class ObservedProvider:
                 await active.publish(start_event)
             else:
                 writer(start_event)
-            stream = getattr(self.provider, "generate_stream", None)
+            stream = getattr(target, "generate_stream", None)
+            probe = health.admit()
             dispatched = True
-            if on_text is not None and stream is not None:
-                result = await stream(bounded, on_text)
-            else:
-                result = await self.provider.generate(bounded)
+            async with request_watch(bounded, soft):
+                if on_text is not None and stream is not None:
+
+                    def emit(text: str) -> None:
+                        """Record visibility before forwarding text."""
+                        metrics["visible_output"] = True
+                        on_text(text)
+
+                    result = await stream(bounded, emit)
+                else:
+                    result = await target.generate(bounded)
             row.update(
                 status="completed",
                 provider=result.provider,
@@ -659,18 +930,46 @@ class ObservedProvider:
                 explicit_cache_used=result.explicit_cache_used,
                 output_hash=result.response_hash,
             )
-            if isinstance(result.output, (ArtifactQualityReview, SubjectReview)):
+            if isinstance(result.output, IndexedReview):
+                covered = len(result.output.matches)
+                if isinstance(result.output, PassageReview):
+                    covered += len(result.output.confirmed_lines)
+                row.update(
+                    review_items=covered + len(result.output.gaps),
+                    covered_items=covered,
+                )
+                findings = result.output.gaps
+            elif isinstance(result.output, (ArtifactQualityReview, SubjectReview)):
                 coverage = result.output.coverage
                 if isinstance(result.output, ArchitectureSubjectReview):
                     coverage = [*coverage, *result.output.requirements]
                 row.update(
                     review_items=len(coverage),
                     covered_items=sum(c.status == "covered" for c in coverage),
-                    material_findings=sum(
-                        f.severity in {"material", "blocker"}
-                        for f in result.output.findings
-                    ),
                 )
+                findings = result.output.findings
+            else:
+                findings = None
+            if findings is not None:
+                blocking = [
+                    f
+                    for f in findings
+                    if f.severity in {"material", "blocker"}
+                    and f.confidence in {"high", "medium"}
+                ]
+                row["material_findings"] = sum(
+                    f.severity in {"material", "blocker"} for f in findings
+                )
+                if blocking:
+                    # The input digest already includes the exact evidence and
+                    # candidate. Count a reworded finding at the same anchors
+                    # as the same rejection across worker restarts.
+                    anchors = ScopedRepairReview(
+                        coverage=[], decision_checks=[], findings=blocking
+                    ).defect_anchors()
+                    row["defect_hash"] = hashlib.sha256(
+                        json.dumps(anchors).encode()
+                    ).hexdigest()
             return result
         except BaseException as exc:
             if isinstance(exc, StructuredResponseError):
@@ -697,6 +996,21 @@ class ObservedProvider:
                 row["error_code"] = exc.error_code
             if isinstance(exc, ProviderUnavailableError):
                 row["error_code"] = exc.error_code
+                if dispatched and exc.error_code in TRANSPORT_ERRORS:
+                    exc.retry_after_seconds = int(metrics.get("retry_after_seconds", 0))
+                    exc.retry_stopped = (
+                        (scope, digest) in self.journal.interrupted_ms
+                        or metrics.get("timeout_origin") == "hard"
+                        or exc.retry_after_seconds >= request_limit(bounded)
+                    )
+                    exc.retry_locally = attempt.has_alternate or bool(
+                        metrics.get("timeout_origin")
+                        or metrics.get("generation_http_attempts")
+                    )
+                if metrics.get("visible_output"):
+                    exc.retry_stopped = True
+                if exc.retry_stopped:
+                    row["retry_stopped"] = True
             elif isinstance(exc, asyncio.CancelledError):
                 # A verifier may end speculative work before the provider replies.
                 # Keep the failure and unknown usage, without claiming a timeout.
@@ -706,6 +1020,13 @@ class ObservedProvider:
         finally:
             request_metrics.reset(token)
             row.update(metrics)
+            row["dispatched"] = dispatched
+            if dispatched:
+                health.finish(
+                    row.get("error_code"),
+                    int(metrics.get("retry_after_seconds", 0)),
+                    probe=probe,
+                )
             if not dispatched:
                 # A local failure before dispatch has known zero usage. A lost
                 # reply after dispatch still retains its conservative charge.

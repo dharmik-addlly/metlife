@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 
 const origin = "http://localhost:8000";
-const dist = fileURLToPath(new URL("../dist", import.meta.url));
+const dist = resolve(process.env.AIAE_BROWSER_DIST ?? fileURLToPath(new URL("../dist", import.meta.url)));
 const project = "728c27ff-e884-4133-9be3-70ef7e2fc9d4";
 const base = `/systems/${project}`;
 const notice = (id, version, state, read = false) => ({
@@ -35,6 +35,20 @@ async function verifyLiveNotificationReads(page, reads) {
   await page.evaluate(() => window.dispatchEvent(new Event("aiae:workflow-changed")));
   await page.clock.runFor(65000);
   assert.deepEqual(reads(), expected, "a healthy stream needs no workflow or idle refresh");
+  const setHidden = (hidden) => page.evaluate((value) => {
+    Object.defineProperty(document, "hidden", { configurable: true, value });
+    document.dispatchEvent(new Event("visibilitychange"));
+  }, hidden);
+  const connections = await page.evaluate(() => window.notificationConnections);
+  await setHidden(true);
+  await page.evaluate(() => window.dispatchEvent(new Event("aiae:workflow-changed")));
+  await page.clock.runFor(65000);
+  assert.equal(await page.evaluate(() => window.notificationStream.readyState), 2);
+  assert.equal(await page.evaluate(() => window.notificationConnections), connections);
+  assert.deepEqual(reads(), expected, "a hidden tab does not poll or reconnect");
+  await setHidden(false);
+  await expectRefresh(500, "returning to the tab reconciles missed notices once");
+  assert.equal(await page.evaluate(() => window.notificationConnections), connections + 1);
   await page.evaluate(() => {
     for (let i = 0; i < 5; i++) window.notificationStream.dispatchEvent(new Event("notifications-changed"));
   });
@@ -64,16 +78,18 @@ test("notification inbox updates live and opens a current review directly", asyn
     page.setDefaultTimeout(10000);
     await page.clock.install();
     await page.addInitScript(() => {
+      window.notificationConnections = 0;
       window.EventSource = class extends EventTarget {
         static CLOSED = 2;
         constructor(url, options) {
           super();
           window.notificationStream = this;
+          window.notificationConnections++;
           this.url = url;
           this.options = options;
           queueMicrotask(() => this.dispatchEvent(new Event("notifications-ready")));
         }
-        close() {}
+        close() { this.readyState = this.constructor.CLOSED; }
       };
     });
     const errors = [];
@@ -151,7 +167,8 @@ test("notification inbox updates live and opens a current review directly", asyn
       }
       if (api === "/notifications/unread-count") {
         countReads += 1;
-        return json({ unread: pending.filter((item) => !item.read_at).length, needs_action: 1 });
+        const items = pending.filter((item) => !url.searchParams.get("system_id") || item.system_id === url.searchParams.get("system_id"));
+        return json({ unread: items.filter((item) => !item.read_at).length, needs_action: 1 });
       }
       if (api === "/notifications") {
         requests.push(url.searchParams);
@@ -159,7 +176,8 @@ test("notification inbox updates live and opens a current review directly", asyn
         if (failList) return json({ message: "Temporary error" }, 503);
         const items = url.searchParams.get("view") === "history" ? [archived, earlierIssue]
           : url.searchParams.get("unread_only") === "true" ? pending.filter((item) => !item.read_at) : pending;
-        return json({ items, total: items.length, limit: 20, offset: 0 });
+        const scoped = items.filter((item) => !url.searchParams.get("system_id") || item.system_id === url.searchParams.get("system_id"));
+        return json({ items: scoped, total: scoped.length, limit: 20, offset: 0 });
       }
       if (api === "/notifications/read-all" && request.method() === "POST") {
         pending.forEach((item) => { item.read_at = new Date().toISOString(); });
@@ -245,6 +263,28 @@ test("notification inbox updates live and opens a current review directly", asyn
     await page.getByRole("menuitemradio", { name: "Current project" }).click();
     await inbox.getByText(/Version 3/).waitFor();
     assert.ok(requests.some((request) => request.get("system_id") === project));
+    const otherProject = { ...notice("other-project-review", 1, "active"), system_id: "other-project", project_name: "Other project", section: "Other project review" };
+    pending.push(otherProject);
+    await push();
+    await page.getByRole("button", { name: "Notifications, 3 unread" }).waitFor();
+    assert.equal(await inbox.getByText("Other project review", { exact: true }).count(), 0);
+    await inbox.getByRole("button", { name: "Close notifications" }).click();
+    const anotherProject = { ...otherProject, id: "another-project-review" };
+    pending.push(anotherProject);
+    await push();
+    await page.getByRole("button", { name: "Notifications, 4 unread" }).waitFor();
+    await bell.click();
+    await inbox.getByText(/Version 3/).waitFor();
+    assert.equal(await inbox.getByText("Other project review", { exact: true }).count(), 0);
+    await inbox.getByRole("button", { name: "Notification project scope" }).click();
+    await page.getByRole("menuitemradio", { name: "All my projects" }).click();
+    await inbox.getByText("Other project review", { exact: true }).first().waitFor();
+    await page.getByRole("button", { name: "Notifications, 4 unread" }).waitFor();
+    await inbox.getByRole("button", { name: "Notification project scope" }).click();
+    await page.getByRole("menuitemradio", { name: "Current project" }).click();
+    pending.splice(pending.indexOf(otherProject), 2);
+    await push();
+    await page.getByRole("button", { name: "Notifications, 2 unread" }).waitFor();
     await inbox.getByRole("button", { name: "History", exact: true }).click();
     await inbox.getByText(/Version 1/).waitFor();
     await inbox.getByText("Earlier issue in Code build").waitFor();
@@ -316,7 +356,9 @@ test("notification inbox updates live and opens a current review directly", asyn
     buildAlerts = [{ system_id: project, project: "Restricted project", run_id: "build-2" }];
     const callsBeforeBusinessVisit = buildAlertsCalls;
     await page.reload();
-    await page.getByRole("tab", { name: "People & access" }).waitFor();
+    await page.waitForURL(origin + "/systems");
+    await page.locator("#app-sidebar").getByRole("link", { name: "Approvals" }).waitFor();
+    assert.equal(await page.getByRole("link", { name: "Workspace settings" }).count(), 0);
     assert.equal(await activeBuilds.count(), 0);
     assert.equal(buildAlertsCalls, callsBeforeBusinessVisit);
     assert.deepEqual(errors, []);

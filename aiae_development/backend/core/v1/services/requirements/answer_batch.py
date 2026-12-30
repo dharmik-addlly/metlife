@@ -255,7 +255,11 @@ async def revise_answers(
             response_schema=schema,
             model=gemini_config.GEMINI_MODEL,
             prompt_version="requirement-answer-batch-v2",
-            thinking_level=gemini_config.GEMINI_THINKING_LEVEL,
+            thinking_level=(
+                gemini_config.GEMINI_REVIEW_THINKING_LEVEL
+                if schema is AnswerReview
+                else gemini_config.GEMINI_ROUTING_THINKING_LEVEL
+            ),
         )
 
     routed = await generate_chunk(

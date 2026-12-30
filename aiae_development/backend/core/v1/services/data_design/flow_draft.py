@@ -11,7 +11,12 @@ from typing import Literal
 
 from pydantic import Field, ValidationError
 
-from core.v1.services.agents.prompts import render_prompt
+from config.v1.metiq_config import gemini_config
+from core.v1.services.agents.prompts import (
+    AgentPromptName,
+    load_agent_prompt,
+    render_prompt,
+)
 from core.v1.services.agents.runtime.concurrency import run_independent
 from core.v1.services.agents.runtime.contracts import (
     AIMessage,
@@ -22,14 +27,18 @@ from core.v1.services.agents.runtime.contracts import (
     request_digest,
 )
 from core.v1.services.agents.runtime.schemas import StructuredOutput
+from core.v1.services.agents.runtime.structured_response import schema_error
 from core.v1.services.data_design.evidence import (
+    FLOW_SCENARIO_SECTIONS,
     compact_review_mapping,
-    flow_mapping_evidence,
     flow_prompt_sources,
     pack_rows,
     scope_flow_baseline,
+    scope_flow_baselines,
 )
-from core.v1.services.data_design.flow_views import _save, draft_graph
+from core.v1.services.data_design.flow_scope import flow_section_evidence
+from core.v1.services.data_design.flow_views import _save, draft_graph, scenario_regions
+from core.v1.services.data_design.model_inventory import MappingInventory
 from core.v1.services.data_design.rendering import (
     DataDesignRenderer,
     DataDesignValidationError,
@@ -46,9 +55,12 @@ from core.v1.services.data_design.schemas import (
     RecordWrite,
     ScenarioPath,
 )
+from core.v1.services.requirements.baseline_contract import pack_review_scenarios
+from core.v1.services.requirements.scenario_evidence import authority_index
 from core.v1.storage.artifact_storage import ArtifactStorage
 from core.v1.storage.json_cache import read_json
 from utils.v1.constant import DEFAULT_MAX_ARTIFACT_SIZE_BYTES
+from utils.v1.errors import ConflictError, ProviderUnavailableError
 
 
 class RouteEditRequired(DataDesignValidationError):
@@ -64,7 +76,7 @@ class RouteEdit(StructuredOutput):
 
 
 class JourneySelection(StructuredOutput):
-    """Bind an ambiguous journey to branches from the corrected outline."""
+    """Bind a missing or ambiguous selection to branches in the outline."""
 
     label: str
     required_branches: list[DataFlowBranchReference] = Field(min_length=1)
@@ -103,6 +115,21 @@ class WriteGuard(StructuredOutput):
     write_step_id: str
 
 
+class AuthorityCheck(StructuredOutput):
+    """Record a comparison, never a new grant, for one flagged case."""
+
+    scenario_id: str
+    resolution: Literal["approved_role", "denial", "different_operation", "conflict"]
+    grant: int | None = None
+
+
+class PlannedCreation(StructuredOutput):
+    """Bind a new record to the step where it must be created."""
+
+    step_id: str = Field(pattern=r"^STEP-[0-9]{3}$")
+    entity_id: str = Field(pattern=r"^ENT-[0-9]{3}$")
+
+
 class FlowOutline(StructuredOutput):
     """Define the shared workflow graph, write guards and section assignments."""
 
@@ -110,6 +137,8 @@ class FlowOutline(StructuredOutput):
     steps: list[PlannedStep]
     sections: list[FlowSection]
     write_guards: list[WriteGuard] = Field(default_factory=list)
+    creations: list[PlannedCreation] = Field(default_factory=list)
+    authority_checks: list[AuthorityCheck] = Field(default_factory=list)
     required_views: list[FlowViewTarget]
     non_flow_scenarios: list[DataFlowScenarioExclusion]
     non_data_requirements: list[NonDataRequirement]
@@ -130,12 +159,49 @@ class StepDetails(StructuredOutput):
     evidence: list[DataFlowCitation]
 
 
+class ScenarioLink(StructuredOutput):
+    """A writer's explicit attribution of its case to a shared operation."""
+
+    scenario_id: str
+    step_id: str
+
+
+class ScenarioLinks(StructuredOutput):
+    """Only explicit shared action citations, never a new operation or grant."""
+
+    scenario_links: list[ScenarioLink]
+
+
 class FlowPart(StructuredOutput):
     """Collect a section's step details, scenario paths and open questions."""
 
     steps: list[StepDetails]
     scenario_paths: list[ScenarioPath]
     unresolved_questions: list[str]
+    scenario_links: list[ScenarioLink] = Field(
+        default_factory=list, exclude_if=lambda links: not links
+    )
+
+
+def _check_authority(
+    outline: FlowOutline, candidates: dict[str, tuple[int, ...]]
+) -> None:
+    """Validate each supplied comparison before scheduling any section work."""
+    checks = {row.scenario_id: row for row in outline.authority_checks}
+    if (
+        len(checks) != len(outline.authority_checks)
+        or checks.keys() != candidates.keys()
+    ):
+        raise DataDesignValidationError(
+            f"Compare each flagged scenario once. Expected {sorted(candidates)}."
+        )
+    for key, row in checks.items():
+        if (row.grant is not None or row.resolution == "approved_role") and (
+            row.grant not in candidates[key]
+        ):
+            raise DataDesignValidationError(
+                f"Select a supplied grant for {key} or report an unresolved conflict."
+            )
 
 
 def _check_guards(outline: FlowOutline) -> None:
@@ -237,10 +303,24 @@ def _check_outline(outline: FlowOutline, scenarios: set[str]) -> None:
         raise DataDesignValidationError("Assign each step and case exactly once.")
     if any(not set(view.required_step_ids) <= known for view in outline.required_views):
         raise DataDesignValidationError("Use declared steps in each workflow.")
+    labels = {view.label.casefold() for view in outline.required_views}
+    if len(labels) != len(outline.required_views):
+        raise DataDesignValidationError("Give each required overview a distinct title.")
     if any(e.to_step_id not in known for s in outline.steps for e in s.transitions):
         # flow_topology identifies the exact dangling edges for a route-only edit.
         raise RouteEditRequired("Use only declared transition destinations.")
     _check_guards(outline)
+    by_id = {step.step_id: step for step in outline.steps}
+    seen = set()
+    for item in outline.creations:
+        pair = (item.step_id, item.entity_id)
+        if (
+            item.step_id not in by_id
+            or by_id[item.step_id].kind == "router"
+            or pair in seen
+        ):
+            raise DataDesignValidationError("Use one creation per step and entity.")
+        seen.add(pair)
 
 
 async def _repair_topology(
@@ -269,7 +349,12 @@ async def _repair_topology(
     else:
         guard_issue = None
     issues = DataDesignRenderer.flow_topology(outline.steps, outline.start_step_id)
-    issues.extend(_journey_issues(outline))
+    selections_only = not (
+        guard_issue
+        or issues
+        or DataDesignRenderer.ambiguous_journeys(outline.required_views)
+    )
+    issues.extend(_journey_issues(outline).values())
     if guard_issue and can_replan and not issues:
         # Edge-only edits freeze the guard and its protected operation. If every
         # path to a decision already crossed the write, revisit the assignment
@@ -318,8 +403,11 @@ async def _repair_topology(
         prompt_version=planner.prompt_version + "-routes",
     )
     patch = OutlineRepair.model_validate((await provider.generate(request)).output)
+    apply = partial(
+        _apply_routes, outline, scenarios=scenarios, selections_only=selections_only
+    )
     try:
-        return _apply_routes(outline, patch, scenarios)
+        return apply(patch)
     except DataDesignValidationError as error:
         if planner.recovery:
             raise
@@ -335,23 +423,40 @@ async def _repair_topology(
             request, messages=(*request.messages, AIMessage("user", correction))
         )
         revised = OutlineRepair.model_validate((await provider.generate(retry)).output)
-        return _apply_routes(outline, revised, scenarios)
+        return apply(revised)
 
 
-def _journey_issues(outline: FlowOutline) -> list[str]:
-    """Catch indistinguishable journeys before freezing writer assignments."""
-    return [
-        f"Give {label} a distinct journey selection branch."
+def _journey_issues(outline: FlowOutline) -> dict[str, str]:
+    """Identify only the selections that need repair before drafting details."""
+    issues = {
+        label: f"Give {label} a distinct journey selection branch."
         for label in sorted(
             DataDesignRenderer.ambiguous_journeys(outline.required_views)
         )
-    ]
+    }
+    edges = {(s.step_id, e.condition) for s in outline.steps for e in s.transitions}
+    for view in outline.required_views:
+        for branch in view.required_branches:
+            if (branch.from_step_id, branch.condition) not in edges:
+                issues[view.label] = (
+                    f"{view.label} needs an exact branch at {branch.from_step_id}. "
+                    "Select an existing condition."
+                )
+    return issues
 
 
 def _apply_routes(
-    outline: FlowOutline, patch: OutlineRepair, scenarios: set[str]
+    outline: FlowOutline,
+    patch: OutlineRepair,
+    scenarios: set[str],
+    *,
+    selections_only: bool = False,
 ) -> FlowOutline:
     """Apply one complete proposal, then recheck all guard and graph invariants."""
+    if selections_only and patch.edits:
+        raise DataDesignValidationError(
+            "Keep existing transitions. Correct only the invalid branch selections."
+        )
     edits = {item.step_id: item for item in patch.edits}
     if len(edits) != len(patch.edits) or edits.keys() - {
         s.step_id for s in outline.steps
@@ -367,11 +472,10 @@ def _apply_routes(
     if (
         (not edits and not selections)
         or len(selections) != len(patch.selections)
-        or selections.keys()
-        - DataDesignRenderer.ambiguous_journeys(outline.required_views)
+        or selections.keys() - _journey_issues(outline).keys()
     ):
         raise DataDesignValidationError(
-            "Correct edges or select branches once per ambiguous journey only."
+            "Select branches only for missing or ambiguous selections, once per view."
         )
     views = [
         view.model_copy(update={"required_branches": selections[view.label]})
@@ -393,14 +497,7 @@ def _apply_routes(
             )
     _check_outline(revised, scenarios)
     remaining = DataDesignRenderer.flow_topology(steps, revised.start_step_id)
-    remaining.extend(_journey_issues(revised))
-    edges = {(s.step_id, e.condition) for s in steps for e in s.transitions}
-    for view in views:
-        for branch in view.required_branches:
-            if (branch.from_step_id, branch.condition) not in edges:
-                remaining.append(
-                    f"{view.label} needs an exact branch at {branch.from_step_id}."
-                )
+    remaining.extend(_journey_issues(revised).values())
     if remaining:
         raise DataDesignValidationError("\n".join(remaining))
     return revised
@@ -441,13 +538,163 @@ def _distinct_exits(path: ScenarioPath, terminal: set[str]) -> ScenarioPath:
     return path
 
 
+def _link_scenarios(
+    graph: DataFlowDesign,
+    outline: FlowOutline,
+    parts: list[FlowPart],
+    repairs: list[ScenarioLink] | None = None,
+) -> dict[str, list[list[str]]]:
+    """Apply only explicit, reachable attributions before normal graph review."""
+    proposals: dict[str, set[str]] = {}
+    planned = {step.step_id: step for step in outline.steps}
+    visible = {}
+    for section, part in zip(outline.sections, parts, strict=True):
+        cases = set(section.scenario_ids)
+        owners = {case.partition("-SC-")[0] for case in cases}
+        shown = _section_steps(planned, set(section.step_ids), owners)
+        available = {s["step_id"] for s in shown if s["kind"] in {"action", "decision"}}
+        visible.update({case: available for case in cases})
+        for link in part.scenario_links:
+            if link.scenario_id in cases and link.step_id in available:
+                proposals.setdefault(link.scenario_id, set()).add(link.step_id)
+    for link in repairs or ():
+        proposals.setdefault(link.scenario_id, set()).add(link.step_id)
+
+    # A shared step can satisfy several runs. Never let one writer's link
+    # silently cover another missing case, or guess between conflicting links.
+    steps = {step.step_id: step for step in graph.steps}
+    pending: dict[str, set[str]] = {}
+    missing: dict[str, list[list[str]]] = {}
+    ineligible = {item.requirement_id for item in graph.non_data_requirements}
+    blocked = ineligible.copy()
+    for run, forward, backward in scenario_regions(graph):
+        owner, _, case = run.scenario_id.partition("-SC-")
+        region = forward & backward
+        if not case or any(owner in steps[key].requirement_ids for key in region):
+            continue
+        mandatory = {run.trigger_step_id, *run.required_step_ids}
+        choices = region & mandatory & visible[run.scenario_id]
+        links = proposals.get(run.scenario_id, set()) & choices
+        if len(links) != 1:
+            blocked.add(owner)
+            if choices and not proposals.get(run.scenario_id):
+                missing.setdefault(run.scenario_id, []).append(sorted(choices))
+            else:
+                ineligible.add(owner)
+        else:
+            pending.setdefault(owner, set()).update(links)
+    for owner, keys in pending.items():
+        if owner not in blocked:
+            for key in keys:
+                steps[key].requirement_ids.append(owner)
+    return {
+        case: runs
+        for case, runs in missing.items()
+        if case.partition("-SC-")[0] not in ineligible
+    }
+
+
+async def _repair_links(
+    provider: AIProvider,
+    request: AIRequest,
+    graph: DataFlowDesign,
+    outline: FlowOutline,
+    parts: list[FlowPart],
+    storage: ArtifactStorage | None,
+    scope: str | None,
+) -> None:
+    """Ask only for missing attributions before a full route correction."""
+    missing = _link_scenarios(graph, outline, parts)
+    if not missing:
+        return
+    baselines = [
+        source
+        for source in request.sources
+        if source.category == "requirement_baseline"
+    ]
+    if len(baselines) != 1 or not isinstance(baselines[0].content, str):
+        return
+    baseline = baselines[0]
+    if not baseline.content.startswith("# Requirement Story Baseline\n"):
+        return
+    scoped = scope_flow_baseline(baseline.content, set(missing))
+    headings = FLOW_SCENARIO_SECTIONS.findall(scoped)
+    if len(headings) != len(missing) or set(headings) != missing.keys():
+        return
+    steps = {key for runs in missing.values() for choices in runs for key in choices}
+    prompt = render_prompt(
+        "data_design/generation_messages",
+        "flow_scenario_links",
+        choices=json.dumps(missing, separators=(",", ":")),
+        steps=json.dumps(
+            pack_rows(
+                [
+                    s.model_dump(mode="json", exclude={"evidence"})
+                    for s in graph.steps
+                    if s.step_id in steps
+                ]
+            ),
+            ensure_ascii=False,
+            separators=(",", ":"),
+        ),
+    )
+    correction = replace(
+        request,
+        system_instruction=load_agent_prompt(AgentPromptName.SHARED_EVIDENCE_CONTRACT),
+        sources=tuple(
+            replace(s, content=scoped, cacheable=False) if s is baseline else s
+            for s in request.sources
+            if s.category in {"context_package", "requirement_baseline"}
+        ),
+        messages=(*request.messages, AIMessage("user", prompt)),
+        response_schema=ScenarioLinks,
+        recovery=True,
+        prompt_version=request.prompt_version + "-links",
+    )
+    key = None
+    saved = None
+    if storage and scope:
+        digest = request_digest(
+            correction, provider, scope=scope, graph=graph.model_dump(mode="json")
+        )
+        key = f"evidence/flow/{digest}.json"
+        saved = await read_json(storage, key, DEFAULT_MAX_ARTIFACT_SIZE_BYTES)
+    try:
+        raw = (
+            saved if saved is not None else (await provider.generate(correction)).output
+        )
+        response = ScenarioLinks.model_validate(raw)
+    except ValidationError:
+        return
+    except ProviderUnavailableError as exc:
+        if exc.retry_stopped or exc.error_code != "provider_invalid_response":
+            raise
+        return
+    selected: dict[str, set[str]] = {}
+    for link in response.scenario_links:
+        selected.setdefault(link.scenario_id, set()).add(link.step_id)
+    if (
+        selected.keys() != missing.keys()
+        or any(
+            len(selected[case] & set(run)) != 1
+            for case, runs in missing.items()
+            for run in runs
+        )
+        or any(selected[case] - set().union(*runs) for case, runs in missing.items())
+    ):
+        return
+    _link_scenarios(graph, outline, parts, response.scenario_links)
+    if key and saved is None:
+        await _save(storage, key, response.model_dump(mode="json"))
+
+
 def _merge(outline: FlowOutline, parts: list[FlowPart]) -> DataFlowDesign:
     """Join step details in graph order and deduplicate open questions."""
     details = {s.step_id: s for part in parts for s in part.steps}
     terminal = {
         s.step_id for s in outline.steps if s.kind == "outcome" and not s.transitions
     }
-    return DataFlowDesign(
+    graph = DataFlowDesign(
         start_step_id=outline.start_step_id,
         steps=[
             DataFlowStep.model_validate(
@@ -470,6 +717,209 @@ def _merge(outline: FlowOutline, parts: list[FlowPart]) -> DataFlowDesign:
             )
         ),
     )
+    return graph
+
+
+def _section_sources(
+    outline: FlowOutline,
+    steps: dict[str, PlannedStep],
+    sources: tuple[AISource, ...],
+) -> list[tuple[set[str], tuple[AISource, ...]]]:
+    """Partition the baseline once and retain shared evidence on every retry."""
+    owners = [
+        {owner for key in part.step_ids for owner in steps[key].requirement_ids}
+        | {case.partition("-SC-")[0] for case in part.scenario_ids}
+        for part in outline.sections
+    ]
+    groups = [
+        keys.union(part.scenario_ids)
+        for keys, part in zip(owners, outline.sections, strict=True)
+    ]
+    scoped = {
+        i: scope_flow_baselines(source.content, groups)
+        for i, source in enumerate(sources)
+        if source.category == "requirement_baseline" and isinstance(source.content, str)
+    }
+    return [
+        (
+            keys,
+            tuple(
+                replace(s, content=scoped[i][j], cacheable=False)
+                if i in scoped and keys
+                else s
+                for i, s in enumerate(sources)
+            ),
+        )
+        for j, keys in enumerate(owners)
+    ]
+
+
+class PathCorrections(StructuredOutput):
+    """Replace only paths with invalid landmarks in a validated section."""
+
+    scenario_paths: list[ScenarioPath]
+
+
+def _check_section_paths(
+    part: FlowPart, steps: dict[str, PlannedStep]
+) -> dict[str, str]:
+    """Catch unreachable results in their owning section before caching it."""
+    outgoing = {
+        key: [edge.to_step_id for edge in step.transitions]
+        for key, step in steps.items()
+    }
+    incoming: dict[str, list[str]] = {key: [] for key in steps}
+    for key, targets in outgoing.items():
+        for target in targets:
+            incoming[target].append(key)
+    issues = {}
+    for path in part.scenario_paths:
+        for run in path.runs():
+            if gaps := DataDesignRenderer._missing_landmarks(run, outgoing, incoming):
+                issues[path.scenario_id] = f"unreachable or missing {sorted(gaps)}"
+            elif all(steps[key].kind == "router" for key in run.result_step_ids):
+                issues[path.scenario_id] = "ends at routing without a result"
+    return issues
+
+
+async def _repair_paths(
+    provider: AIProvider,
+    request: AIRequest,
+    part: FlowPart,
+    steps: dict[str, PlannedStep],
+) -> FlowPart:
+    """Keep verified steps and other paths when just a few landmarks are wrong."""
+    issues = _check_section_paths(part, steps)
+    if not issues:
+        return part
+    detail = "\n".join(f"{key} {issue}" for key, issue in issues.items())
+    if len(part.scenario_paths) < 8 or len(issues) * 2 > len(part.scenario_paths):
+        raise DataDesignValidationError(detail)
+    sources = tuple(
+        replace(s, content=scope_flow_baseline(s.content, set(issues)), cacheable=False)
+        for s in request.sources
+        if s.category == "requirement_baseline" and isinstance(s.content, str)
+    )
+    if (
+        len(sources) != 1
+        or set(FLOW_SCENARIO_SECTIONS.findall(sources[0].content)) != issues.keys()
+    ):
+        raise DataDesignValidationError(detail)
+    prompt = render_prompt(
+        "data_design/generation_messages",
+        "flow_path_correction",
+        issues=detail,
+        steps=json.dumps(
+            pack_rows([s.model_dump() for s in steps.values()]), ensure_ascii=False
+        ),
+        paths=json.dumps(
+            [p.model_dump() for p in part.scenario_paths if p.scenario_id in issues]
+        ),
+    )
+    correction = replace(
+        request,
+        response_schema=PathCorrections,
+        system_instruction=load_agent_prompt(AgentPromptName.SHARED_EVIDENCE_CONTRACT),
+        messages=(*request.messages, AIMessage("user", prompt)),
+        sources=sources,
+        recovery=True,
+        prompt_version=request.prompt_version + "-paths",
+    )
+    patch = PathCorrections.model_validate((await provider.generate(correction)).output)
+    edits = {p.scenario_id: p for p in patch.scenario_paths}
+    if edits.keys() != issues.keys() or len(edits) != len(patch.scenario_paths):
+        raise DataDesignValidationError(detail)
+    fixed = part.model_copy(
+        update={
+            "scenario_paths": [edits.get(p.scenario_id, p) for p in part.scenario_paths]
+        }
+    )
+    if _check_section_paths(fixed, steps):
+        raise DataDesignValidationError(detail)
+    return fixed
+
+
+class WriteCorrection(StructuredOutput):
+    """Add only missing write declarations to one existing step."""
+
+    step_id: str
+    record_writes: list[RecordWrite]
+
+
+class WriteCorrections(StructuredOutput):
+    """Bind each corrected write declaration to its original flow step."""
+
+    edits: list[WriteCorrection]
+
+
+async def _complete_creations(
+    provider: AIProvider,
+    request: AIRequest,
+    part: FlowPart,
+    required: dict[str, set[str]],
+    inventory: MappingInventory,
+    *,
+    cached: bool,
+) -> FlowPart:
+    """Repair omitted declarations without guessing fields or changing routes."""
+    targets = {}
+    for step in part.steps:
+        planned = required.get(step.step_id, set())
+        created = {
+            write.entity_id
+            for write in step.record_writes
+            if write.operation == "create"
+        }
+        if missing := planned - created:
+            if cached or any(w.entity_id in missing for w in step.record_writes):
+                raise DataDesignValidationError(
+                    f"{step.step_id}: reconcile planned creations {sorted(missing)} "
+                    "with the step and its existing writes."
+                )
+            targets[step.step_id] = sorted(missing)
+    if not targets:
+        return part
+    affected = {step.step_id: step for step in part.steps if step.step_id in targets}
+    prompt = render_prompt(
+        "data_design/generation_messages",
+        "missing_creations",
+        targets=json.dumps(targets),
+        steps=json.dumps([s.model_dump(mode="json") for s in affected.values()]),
+        fields=json.dumps(
+            {
+                entity: inventory.fields[entity]
+                for entities in targets.values()
+                for entity in entities
+            }
+        ),
+    )
+    correction = replace(
+        request,
+        response_schema=WriteCorrections,
+        recovery=True,
+        messages=(*request.messages, AIMessage("user", prompt)),
+        prompt_version=request.prompt_version + "-writes",
+    )
+    result = WriteCorrections.model_validate(
+        (await provider.generate(correction)).output
+    )
+    edits = {edit.step_id: edit.record_writes for edit in result.edits}
+    if edits.keys() != targets.keys() or len(edits) != len(result.edits):
+        raise DataDesignValidationError("Return only the affected write declarations.")
+    for key, writes in edits.items():
+        if (
+            len(writes) != len(targets[key])
+            or {w.entity_id for w in writes} != set(targets[key])
+            or any(w.operation != "create" for w in writes)
+        ):
+            raise DataDesignValidationError(
+                "Supply each missing creation exactly once."
+            )
+        affected[key].record_writes.extend(writes)
+        for write in writes:
+            if write.entity_id not in affected[key].output_ids:
+                affected[key].output_ids.append(write.entity_id)
+    return part
 
 
 async def draft_sections(
@@ -480,6 +930,8 @@ async def draft_sections(
     scope: str | None,
     *,
     originals: tuple[AISource, ...] | None = None,
+    approved_sources: tuple[AISource, ...] = (),
+    inventory: MappingInventory | None = None,
 ) -> AIResult:
     """Reuse validated working copies after an interrupted parallel draft."""
     sources = flow_prompt_sources(request.sources)
@@ -496,16 +948,20 @@ async def draft_sections(
         or sum(len(doc.content.encode()) for doc in rules) > 24_576
     ):
         rules = ()
+    index = authority_index(approved_sources or request.sources)
+    candidates = index.candidates(scenarios)
+    plan_prompt = render_prompt("data_design/generation_messages", "flow_outline")
+    if candidates:
+        plan_prompt += "\n" + render_prompt(
+            "data_design/generation_messages",
+            "flow_authority",
+            evidence=index.evidence(candidates),
+        )
     planner = replace(
         request,
         sources=(*map(compact_review_mapping, sources), *rules),
         response_schema=FlowOutline,
-        messages=(
-            *request.messages,
-            AIMessage(
-                "user", render_prompt("data_design/generation_messages", "flow_outline")
-            ),
-        ),
+        messages=(*request.messages, AIMessage("user", plan_prompt)),
         prompt_version=request.prompt_version + "-outline",
     )
     key = None
@@ -520,13 +976,25 @@ async def draft_sections(
         if storage and key
         else None
     )
+
+    def check_plan(plan: FlowOutline) -> None:
+        """Reject unknown write targets before any section starts."""
+        _check_authority(plan, candidates)
+        for item in plan.creations:
+            if inventory is None or item.entity_id not in inventory.fields:
+                raise DataDesignValidationError(
+                    f"{item.step_id}: use an approved entity for {item.entity_id}."
+                )
+
+    outline = None
     try:
         if saved:
-            outline = FlowOutline.model_validate(saved)
+            outline = FlowOutline.model_validate(saved.get("pending_routes", saved))
         else:
             outline = FlowOutline.model_validate(
                 (await provider.generate(planner)).output
             )
+        check_plan(outline)
         _schedule_siblings(outline, scenarios)
         outline = await _repair_topology(
             provider, planner, outline, scenarios, can_replan=True
@@ -550,33 +1018,74 @@ async def draft_sections(
             raise DataDesignValidationError(
                 "Return a valid shared workflow outline."
             ) from invalid
-        if len(outline.sections) == 1 and not outline.write_guards:
+        check_plan(outline)
+        if (
+            not candidates
+            and len(outline.sections) == 1
+            and not outline.write_guards
+            and not outline.creations
+        ):
             return await draft_graph(provider, request, storage, scope)
         _schedule_siblings(outline, scenarios)
         outline = await _repair_topology(provider, retry, outline, scenarios)
-    await _save(storage, key, outline.model_dump(mode="json"))
+    except ProviderUnavailableError as error:
+        # Keep a completed planner response if the route editor lost its
+        # connection. Every resume must still validate the graph and grants
+        # before any writer can run. Never persist an approval here.
+        if key and not saved and outline is not None and error.recoverable:
+            await _save(
+                storage, key, {"pending_routes": outline.model_dump(mode="json")}
+            )
+        raise
+    blocked = [
+        check.scenario_id
+        for check in outline.authority_checks
+        if check.resolution == "conflict"
+    ]
+    if blocked:
+        issue = (
+            "Resolve the conflict between approved permissions and the required "
+            "actor in Business Requirements before creating Data Flow. Check "
+            + ", ".join(blocked[:8])
+            + "."
+        )
+        raise ConflictError(issue)
     steps = {s.step_id: s for s in outline.steps}
+    creations: dict[str, set[str]] = {}
+    for item in outline.creations:
+        creations.setdefault(item.step_id, set()).add(item.entity_id)
+    if key and (checked := outline.model_dump(mode="json")) != saved:
+        await _save(storage, key, checked)
+    # The graph is fixed. Section writers and local path and citation repairs
+    # share the design budget, including on a resumed plan.
+    request = replace(
+        request, thinking_level=gemini_config.GEMINI_DESIGN_THINKING_LEVEL
+    )
+    evidence_groups = _section_sources(outline, steps, sources)
 
-    async def write(section: FlowSection) -> FlowPart:
+    async def write(position: int, section: FlowSection) -> FlowPart:
         """Load or draft one section and verify its assignments and references."""
         owned = set(section.step_ids)
         cases = set(section.scenario_ids)
         case_owners = {key.partition("-SC-")[0] for key in cases}
         related = _section_steps(steps, owned, case_owners)
-        owners = {key for step in owned for key in steps[step].requirement_ids}
-        owners.update(case_owners)
-        evidence = tuple(
-            replace(
-                s,
-                content=scope_flow_baseline(s.content, cases | owners),
-                cacheable=False,
-            )
-            if s.category == "requirement_baseline" and owners
-            else s
-            for s in sources
-        )
+        owners, evidence = evidence_groups[position]
         # Scope from the approved design before sharing identical mapping fields.
-        evidence = flow_mapping_evidence(evidence, originals or request.sources, owners)
+        dependencies = owners | {
+            key for step in related for key in step["requirement_ids"]
+        }
+        dependencies.update(
+            entity for step in related for entity in creations.get(step["step_id"], ())
+        )
+        if not request.recovery and not any(
+            source.category.startswith("prior_") for source in request.sources
+        ):
+            evidence = flow_section_evidence(
+                evidence,
+                originals or request.sources,
+                dependencies,
+                references=set(),
+            )
         prompt = render_prompt(
             "data_design/generation_messages",
             "flow_part",
@@ -586,13 +1095,47 @@ async def draft_sections(
                 pack_rows(related), ensure_ascii=False, separators=(",", ":")
             ),
         )
+        if local := index.candidates(cases):
+            prompt += "\n" + render_prompt(
+                "data_design/generation_messages",
+                "flow_section_authority",
+                evidence=index.evidence(local),
+                comparisons=json.dumps(
+                    [
+                        row.model_dump()
+                        for row in outline.authority_checks
+                        if row.scenario_id in local
+                    ],
+                    separators=(",", ":"),
+                ),
+            )
         part_request = replace(
             request,
-            sources=tuple(map(compact_review_mapping, evidence)),
+            sources=tuple(
+                pack_review_scenarios(compact_review_mapping(s)) for s in evidence
+            ),
             response_schema=FlowPart,
             messages=(*request.messages, AIMessage("user", prompt)),
             prompt_version=request.prompt_version + "-part",
         )
+        planned = {
+            key: sorted(creations[key]) for key in sorted(owned) if key in creations
+        }
+        if planned:
+            part_request = replace(
+                part_request,
+                messages=(
+                    *part_request.messages,
+                    AIMessage(
+                        "user",
+                        render_prompt(
+                            "data_design/generation_messages",
+                            "flow_planned_creations",
+                            planned=json.dumps(planned),
+                        ),
+                    ),
+                ),
+            )
         part_key = None
         if storage and scope:
             part_key = (
@@ -620,18 +1163,59 @@ async def draft_sections(
                     raise DataDesignValidationError(
                         "Return each assigned step and scenario exactly once."
                     )
-                for step in part.steps:
+                if planned and inventory is not None:
+                    part = await _complete_creations(
+                        provider,
+                        part_request,
+                        part,
+                        creations,
+                        inventory,
+                        cached=bool(cached),
+                    )
+                # The flow citation checker needs typed steps with their planned IDs.
+                assigned = [
                     DataFlowStep.model_validate(
                         steps[step.step_id].model_dump() | step.model_dump()
                     )
-                DataDesignRenderer.reference_ids(part, request.sources)
-                await _save(storage, part_key, part.model_dump(mode="json"))
+                    for step in part.steps
+                ]
+                fragment = DataFlowDesign(
+                    start_step_id=outline.start_step_id,
+                    steps=assigned,
+                    unresolved_questions=[],
+                )
+                DataDesignRenderer.reference_ids(fragment, request.sources)
+                if inventory:
+                    issues = DataDesignRenderer.flow_access_issues(
+                        assigned, inventory.data_ids, set(steps)
+                    )
+                    if issues:
+                        raise DataDesignValidationError("\n".join(issues))
+                    inventory.check_required(fragment)
+                if not cached and attempt == 0:
+                    part = await _repair_paths(provider, request, part, steps)
+                elif invalid := _check_section_paths(part, steps):
+                    raise DataDesignValidationError(str(invalid))
+                if part_key and not cached:
+                    await _save(storage, part_key, part.model_dump(mode="json"))
                 return part
-            except (ValidationError, DataDesignValidationError) as error:
+            except (ValidationError, ProviderUnavailableError) as error:
+                failure = (
+                    schema_error(FlowPart, error, None, "section_validation")
+                    if isinstance(error, ValidationError)
+                    else error
+                )
+                if failure.retry_stopped or failure.error_code not in {
+                    "provider_invalid_response",
+                    "provider_output_truncated",
+                }:
+                    raise
                 if attempt:
-                    raise DataDesignValidationError(
-                        "Correct the assigned workflow details."
-                    ) from error
+                    # A section fault cannot justify replaying the entire outline.
+                    failure.retry_stopped = True
+                    if failure is error:
+                        raise
+                    raise failure from error
                 cached = None
                 part_request = replace(
                     part_request,
@@ -643,7 +1227,7 @@ async def draft_sections(
                             render_prompt(
                                 "data_design/generation_messages",
                                 "flow_part_retry",
-                                issue=getattr(error, "detail", str(error)[:400]),
+                                issue=getattr(failure, "detail", failure.error_code),
                             ),
                         ),
                     ),
@@ -651,9 +1235,10 @@ async def draft_sections(
         raise AssertionError("Unreachable workflow retry")
 
     parts = await run_independent(
-        partial(write, section) for section in outline.sections
+        partial(write, i, section) for i, section in enumerate(outline.sections)
     )
     graph = _merge(outline, parts)
+    await _repair_links(provider, request, graph, outline, parts, storage, scope)
     return AIResult(
         graph,
         "parallel-flow",

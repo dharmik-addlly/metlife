@@ -17,6 +17,7 @@ import {
   isActiveRun,
   isApproved,
   lifecycleViews,
+  needsRecheck,
   nextConversationStep,
 } from "./Lifecycle/stages";
 
@@ -30,6 +31,7 @@ function DeliveryStatus({ artifact, view }) {
   if (approvals.some((item) => item.status === "changes_requested")) {
     return <span className="tag" data-tone="warning">Changes requested</span>;
   }
+  if (needsRecheck(artifact)) return <span className="tag" data-tone="warning">Approval on hold</span>;
   if (approvals.length) {
     const accepted = approvals.filter((item) => item.status === "approved").length;
     return <span className="tag" data-tone="info">{accepted} of {approvals.length} approvals</span>;

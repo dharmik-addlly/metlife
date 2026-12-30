@@ -1,9 +1,12 @@
 """Exercise the prototype's bounded synthetic data preparation."""
 
 import asyncio
+import hashlib
+import json
 import unittest
 from dataclasses import replace
 from unittest.mock import AsyncMock, patch
+from uuid import uuid4
 
 from config.v1.agent_run_config import agent_run_config
 from config.v1.metiq_config import gemini_config
@@ -12,13 +15,28 @@ from core.v1.services.agents.runtime.model_work import (
     PendingPreparations,
     pending_preparations,
 )
-from core.v1.services.agents.runtime.quality_review_models import SubjectReview
+from core.v1.services.agents.runtime.quality_review_models import (
+    ArtifactQualityReview,
+    SubjectReview,
+)
+from core.v1.services.context.source_context_builder import (
+    SourceContext,
+    SourceObjectIdentity,
+)
+from core.v1.services.context.source_extractors import label_untrusted_text
+from core.v1.services.data_design.evidence import DataDesignEvidence, EvidenceItem
+from core.v1.services.delivery_stages.fixture_repair import (
+    FixtureSeedDraft,
+    FixtureSeries,
+)
+from core.v1.services.delivery_stages.schemas import CaseFixture, SyntheticDataset
 from core.v1.services.delivery_stages.service import draft_dataset
 from core.v1.services.planning.drafting import (
     draft_implementation_plan,
     draft_planning_outcomes,
     prepare_planning_tasks,
 )
+from core.v1.services.planning.generation import prepare_source_outcomes
 from core.v1.services.planning.schemas import (
     PlanningObligations,
     TaskPlan,
@@ -35,7 +53,7 @@ from tests.build_fixture import build_evidence
 from tests.delivery_stage_results import dataset, er_model
 from tests.planning_results import task_plan
 from tests.prototype_fixture import prototype_plan
-from utils.v1.errors import ProviderUnavailableError
+from utils.v1.errors import ConflictError, ProviderUnavailableError
 
 OUTCOMES = "core.v1.services.planning.drafting.draft_planning_outcomes"
 PREPARE = "core.v1.services.delivery_stages.service.draft_dataset"
@@ -43,22 +61,121 @@ PROTOTYPE = "core.v1.services.prototype.generation.draft_prototype"
 
 
 class StageOverlapTests(unittest.IsolatedAsyncioTestCase):
+    async def test_catalog_prepares_only_compatible_outcomes(self):
+        approved = build_evidence(
+            requirements={
+                f"REQ-{i:03}": "Only contact leads with confirmed consent."
+                for i in range(1, 7)
+            }
+        )
+        plan = task_plan()
+        plan.tasks[0].source_criteria = [
+            plan.tasks[0]
+            .source_criteria[0]
+            .model_copy(update={"requirement_id": f"REQ-{i:03}"})
+            for i in range(1, 7)
+        ]
+        provider = LifecycleProvider([_agent_result(plan, "planner")])
+        document = replace(
+            approved.source, category="business_requirements", artifact_id=uuid4()
+        )
+        context = SourceContext(
+            approved.system_version_id,
+            "hash",
+            (document.artifact_id,),
+            (document,),
+            (),
+            (),
+            approved.classification,
+            (),
+        )
+        evidence = DataDesignEvidence(
+            approved.system_version_id,
+            approved.classification,
+            approved.fingerprint,
+            (
+                EvidenceItem(
+                    approved.artifact_id,
+                    approved.object_id,
+                    approved.checksum_sha256,
+                    approved.source,
+                ),
+            ),
+            context,
+            (),
+            None,
+        )
+        with (
+            pending_preparations.set(PendingPreparations()),
+            patch.object(gemini_config, "GEMINI_EVIDENCE_MAX_CONCURRENCY", 4),
+        ):
+            changed = replace(context, sources=(replace(document, content=b"PDF"),))
+            self.assertIsNone(
+                prepare_source_outcomes(
+                    provider, replace(evidence, raw_context=changed), self.storage
+                )
+            )
+            task = prepare_source_outcomes(provider, evidence, self.storage)
+            self.assertIsNotNone(task)
+            await task
+            self.assertIn(
+                PlanningObligations, [r.response_schema for r in provider.requests]
+            )
+            provider.requests.clear()
+            result = await draft_planning_outcomes(
+                approved, provider, self.storage, context.sources, []
+            )
+            self.assertEqual(len(result.criteria), 7)
+            self.assertEqual(provider.requests, [])
+
     async def test_prepared_tasks_rechecked_only_for_same_screen_and_fixture(self):
         await self.check_prepared_tasks(interrupted=False)
 
     async def test_cancelled_prerequisite_audit_retains_unpublished_task_draft(self):
         await self.check_prepared_tasks(interrupted=True)
 
-    async def check_prepared_tasks(self, *, interrupted: bool):
+    async def test_large_plan_reuses_prepared_tasks_and_prerequisites(self):
+        await self.check_prepared_tasks(interrupted=False, count=65)
+
+    async def test_held_test_allows_prepared_tasks_with_exact_fixture_identity(self):
+        await self.check_prepared_tasks(interrupted=False, held=True)
+
+    async def check_prepared_tasks(
+        self, *, interrupted: bool, count: int = 1, held: bool = False
+    ):
+        cases = {
+            f"TC-{i:03}": "REQ-001: Check permission before contact."
+            for i in range(1, count + 1)
+        }
+        if held:
+            cases["TC-999"] = (
+                "REQ-001: Verify the external service.\n- **Mandatory:** No\n"
+                "- **Preconditions:**\n- Blocked until: Access approved.\n"
+                "- **Steps:**\n1. Connect."
+            )
         evidence = build_evidence(
             requirements={"REQ-001": "Only contact leads with confirmed consent."},
-            cases={"TC-001": "REQ-001: Check permission before contact."},
+            cases=cases,
         )
+        fixtures = dataset()
+        fixtures.scenario_coverage = [
+            fixtures.scenario_coverage[0].model_copy(update={"test_id": f"TC-{i:03}"})
+            for i in range(1, count + 1)
+        ]
+        if held:
+            fixtures.scenario_coverage.append(
+                CaseFixture(
+                    test_id="TC-999",
+                    rows=[],
+                    disposition="blocked",
+                    reason="Access approved.",
+                )
+            )
         evidence = replace(
             evidence,
             additional=tuple(
                 replace(
-                    row, source=replace(row.source, content=dataset().model_dump_json())
+                    row, source=replace(row.source, content=fixtures.model_dump_json())
                 )
                 if row.source.category == "synthetic_dataset"
                 else row
@@ -115,6 +232,7 @@ class StageOverlapTests(unittest.IsolatedAsyncioTestCase):
                 provider, updated, storage=self.storage
             )
             self.assertEqual(len(result.output.plan.tasks), 2)
+            self.assertEqual(len(result.output.test_dependencies), len(cases))
             self.assertEqual(
                 any(r.response_schema is TaskPlan for r in provider.requests),
                 bool(change),
@@ -150,6 +268,92 @@ class StageOverlapTests(unittest.IsolatedAsyncioTestCase):
         return await _draft_in_parallel(
             self.provider, evidence, self.events.append, self.storage, ()
         )
+
+    async def test_fixture_snapshots_use_verified_csv_even_on_cache_hits(self):
+        model = er_model()
+        fields = model.entities[0].fields
+        fields[0].data_type = "string"
+        fields.append(fields[1].model_copy(update={"name": "original_row"}))
+        model.relationships.clear()
+        evidence = replace(
+            self.evidence,
+            additional=tuple(
+                replace(
+                    row, source=replace(row.source, content=model.model_dump_json())
+                )
+                if row.source.category == "entity_relationship_design"
+                else row
+                for row in self.evidence.additional
+            ),
+        )
+        seed = dataset()
+        table = seed.tables[0]
+        table.columns.append("original_row")
+        table.rows = [["001", "normalized", "{}"], ["002", "other", "{}"]]
+        self.storage.values["sample"] = raw = (
+            b"\xef\xbb\xbfid,email,language,notes\r\n"
+            b'001,test@example.test,,"a,b\r\nc  "\r\n'
+        )
+        sample = replace(
+            evidence.source,
+            artifact_id=uuid4(),
+            category="data_sample",
+            display_name="sample.csv",
+            content="A prepared summary without original values",
+        )
+        context = SourceContext(
+            evidence.system_version_id,
+            "state",
+            (sample.artifact_id,),
+            (sample,),
+            (),
+            (),
+            evidence.classification,
+            (
+                SourceObjectIdentity(
+                    sample.artifact_id,
+                    uuid4(),
+                    hashlib.sha256(raw).hexdigest(),
+                    "sample",
+                    len(raw),
+                    ".csv",
+                ),
+            ),
+        )
+        provider = LifecycleProvider([_agent_result(seed, "d")])
+        for _ in range(2):
+            usage = []
+            result = await draft_dataset(
+                evidence,
+                provider,
+                self.storage,
+                context.sources,
+                usage,
+                source_context=context,
+            )
+            rows = result.tables[0].rows
+            self.assertEqual(
+                json.loads(rows[0][-1]),
+                {
+                    "id": "001",
+                    "email": "test@example.test",
+                    "language": "",
+                    "notes": "a,b\r\nc  ",
+                },
+            )
+            self.assertEqual(rows[0][1], "normalized")
+            self.assertEqual(rows[1][-1], "{}")
+        self.assertEqual(usage, [])
+        self.storage.values["sample"] = raw.replace(b"001", b"002")
+        with self.assertRaisesRegex(ConflictError, "stored source"):
+            await draft_dataset(
+                evidence,
+                provider,
+                self.storage,
+                context.sources,
+                [],
+                source_context=context,
+            )
 
     async def test_background_repairs_cannot_exhaust_prototype_retries(self):
         from core.v1.services.agents.runtime.contracts import AIRequest
@@ -211,6 +415,72 @@ class StageOverlapTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIs(await self.run_pair(self.evidence), self.result)
         self.assertTrue(drained.is_set())
         self.assertIn("paused", self.events[-1]["message"])
+
+    async def test_worker_retains_admitted_fixture_work_after_preview(self):
+        started, release = asyncio.Event(), asyncio.Event()
+        worker = PendingPreparations()
+
+        async def prepare(*args):
+            started.set()
+            await release.wait()
+            return dataset()
+
+        async def prototype(*args, **kwargs):
+            await started.wait()
+            return self.result
+
+        with (
+            pending_preparations.set(worker),
+            patch(PREPARE, prepare),
+            patch(PROTOTYPE, prototype),
+        ):
+            try:
+                self.assertIs(await self.run_pair(self.evidence), self.result)
+                pending = worker.tasks["prepare_synthetic_data"]
+                self.assertFalse(pending.done())
+                events = len(self.events)
+                release.set()
+                await worker.drain(completed=True)
+                self.assertEqual(pending.result(), dataset())
+                self.assertEqual(len(self.events), events)
+            finally:
+                await worker.drain(completed=False)
+
+    async def test_cancelling_planning_waiter_preserves_deferred_inputs(self):
+        worker = PendingPreparations()
+        started = asyncio.Event()
+        release = asyncio.Event()
+
+        async def prepare(*args):
+            started.set()
+            await release.wait()
+            return dataset()
+
+        async def prototype(*args, **kwargs):
+            plan = prototype_plan()
+            kwargs["on_inventory"](plan)
+            await started.wait()
+            await asyncio.sleep(0)
+            return _agent_result(
+                PrototypeBundle(prompt_version="test", inputs=[], plan=plan), "p"
+            )
+
+        with (
+            pending_preparations.set(worker),
+            patch(PREPARE, prepare),
+            patch(OUTCOMES, return_value=object()),
+            patch(PROTOTYPE, prototype),
+            patch.object(gemini_config, "GEMINI_EVIDENCE_MAX_CONCURRENCY", 3),
+        ):
+            try:
+                await asyncio.wait_for(self.run_pair(self.large_project(74)), 3)
+                pending = worker.tasks["prepare_synthetic_data"]
+                self.assertFalse(pending.done())
+                release.set()
+                await worker.drain(completed=True)
+                self.assertEqual(pending.result(), dataset())
+            finally:
+                await worker.drain(completed=False)
 
     async def test_worker_retains_only_matching_task_audit_after_prototype(self):
         for changed in (False, True):
@@ -313,6 +583,54 @@ class StageOverlapTests(unittest.IsolatedAsyncioTestCase):
         data.assert_not_awaited()
         self.assertFalse(self.events)
 
+    async def test_compatible_structured_sample_skips_writer_but_runs_review(self):
+        seed = FixtureSeedDraft.model_validate(dataset().model_dump())
+        seed.tables[1].rows = []
+        seed.series = [
+            FixtureSeries(
+                entity_id="ENT-002",
+                first=1,
+                count=3,
+                template=["{integer}", 1, "Boundary-{n}"],
+            )
+        ]
+        sample = replace(
+            self.evidence.source,
+            artifact_id=uuid4(),
+            display_name="sample.json",
+            category="data_sample",
+            content=label_untrusted_text(seed.model_dump_json()),
+        )
+        for item, expected in (
+            (sample, [ArtifactQualityReview]),
+            (
+                replace(sample, content=sample.content.replace("ENT-002", "ENT-999")),
+                [SyntheticDataset, ArtifactQualityReview],
+            ),
+            (
+                replace(sample, content=sample.content.replace("TC-001", "TC-002")),
+                [SyntheticDataset, ArtifactQualityReview],
+            ),
+        ):
+            with self.subTest(expected=expected):
+                provider = AsyncMock(
+                    wraps=LifecycleProvider([_agent_result(dataset(), "d")])
+                )
+                output = await draft_dataset(
+                    self.evidence, provider, self.storage, (item,), []
+                )
+                self.assertEqual(
+                    [
+                        call.args[0].response_schema
+                        for call in provider.generate.await_args_list
+                    ],
+                    expected,
+                )
+                if item is sample:
+                    self.assertEqual(output.tables[1].rows[-1], [3, 1, "Boundary-3"])
+                else:
+                    self.assertEqual(output, dataset())
+
     async def test_wrong_reviewed_artifact_type_cannot_be_used_as_fixture_data(self):
         with (
             patch(
@@ -401,6 +719,13 @@ class StageOverlapTests(unittest.IsolatedAsyncioTestCase):
                 replace(evidence, additional=(replace(tests, source=held),))
             ),
             0,
+        )
+        mixed = replace(held, content=held.content + "\n## TC-002\nCheck access.")
+        self.assertEqual(
+            _settled_case_count(
+                replace(evidence, additional=(replace(tests, source=mixed),))
+            ),
+            1,
         )
 
     async def test_three_independent_branches_then_plan_reuses_reviewed_outcomes(self):

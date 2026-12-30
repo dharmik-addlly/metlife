@@ -6,6 +6,7 @@ Restore exact approved field bindings and scope repair evidence to affected enti
 import json
 import re
 from collections import defaultdict
+from collections.abc import Iterator
 from dataclasses import dataclass, replace
 
 from pydantic import ValidationError
@@ -24,9 +25,11 @@ from core.v1.services.agents.runtime.quality_review import (
 )
 from core.v1.services.data_design.evidence import (
     compact_flow_sources,
+    packed_evidence,
     scope_flow_baseline,
 )
 from core.v1.services.data_design.mapping_repair import mapping_scope
+from core.v1.services.data_design.prompt_scope import scope_context
 from core.v1.services.data_design.rendering import (
     DataDesignValidationError,
     ModelValidationError,
@@ -38,6 +41,93 @@ from core.v1.services.data_design.schemas import (
     EntityRelationshipDesign,
     MappingFeasibilityDesign,
 )
+
+_TEMP_REFERENCE = re.compile(r"\[(?:ref|cite)-(?:\d+|N)\]")
+
+
+def _model_citation_key(
+    request: AIRequest, originals: tuple[AISource, ...]
+) -> dict[str, str]:
+    """A label is local to its document. Never choose between conflicting keys."""
+    targets = defaultdict(set)
+    for source in request.sources:
+        text = source.content
+        if not isinstance(text, str):
+            continue
+        if source.category in {"data_source_catalog", "data_mapping_feasibility"}:
+            if '"citation_key"' not in text:
+                continue
+            try:
+                data = json.loads(text)
+            except ValueError, RecursionError:
+                continue
+            if not isinstance(data, dict) or not isinstance(
+                data.get("citation_key"), dict
+            ):
+                continue
+            for label, ref in data["citation_key"].items():
+                if (
+                    re.fullmatch(r"\[ref-\d+\]", label)
+                    and isinstance(ref, str)
+                    and ref.strip()
+                    and not _TEMP_REFERENCE.search(ref)
+                ):
+                    targets[label].add(ref)
+        elif source.category in {"context_package", "requirement_baseline"}:
+            for label, ref in re.findall(
+                r"^(\[cite-\d+\]) = (\[[^\[\]\n]+ \| [0-9a-f-]{36}\])$", text, re.M
+            ):
+                targets[label].add(ref)
+    # A marker in a prior draft, decision or original upload was not created
+    # by this prompt. Never reinterpret that text through a newer register.
+    for text in [*(s.content for s in originals), *(m.text for m in request.messages)]:
+        if isinstance(text, str):
+            for label in _TEMP_REFERENCE.findall(text):
+                targets.pop(label, None)
+    return {
+        key: next(iter(values)) for key, values in targets.items() if len(values) == 1
+    }
+
+
+def restore_model_references(
+    draft: EntityRelationshipDesign,
+    request: AIRequest | None,
+    originals: tuple[AISource, ...],
+) -> EntityRelationshipDesign:
+    """Expand complete ER citations on a private copy before validation or storage."""
+
+    def references(model: EntityRelationshipDesign) -> Iterator[tuple[str, list[str]]]:
+        """Locate each citation list by its stable field or relationship name."""
+        for entity in model.entities:
+            for field in entity.fields:
+                yield f"{entity.entity_id}.{field.name}", field.source_references
+        for link in model.relationships:
+            yield link.relationship_id, link.source_references
+
+    if not any(
+        _TEMP_REFERENCE.search(ref) for _, refs in references(draft) for ref in refs
+    ):
+        return draft
+    labels = _model_citation_key(request, originals) if request else {}
+    bound = draft.model_copy(deep=True)
+    missing = []
+    for location, refs in references(bound):
+        refs[:] = [labels.get(ref.strip(), ref) for ref in refs]
+        if any(_TEMP_REFERENCE.search(ref) for ref in refs):
+            missing.append(location)
+    if missing:
+        raise DataDesignValidationError(
+            "Replace ambiguous or unknown temporary citations with original "
+            "source references for " + ", ".join(missing) + "."
+        )
+    return bound
+
+
+def model_edit_context(draft: EntityRelationshipDesign) -> str:
+    """Share repeated field names only on the editable prompt copy."""
+    original = draft.model_dump_json()
+    packed = packed_evidence(draft.model_dump(mode="json"))
+    return packed if len(packed.encode()) < len(original.encode()) else original
 
 
 def blocked_model_reference(request: AIRequest, version: str, checkpoint: str) -> str:
@@ -285,7 +375,21 @@ def model_revision_context(
         for source in approved
         if source.category in {*sliced, "requirement_baseline", "context_package"}
     )
-    return model_patch_view(draft, requested).model_dump_json(), compact_flow_sources(
+    if not draft.unresolved_questions and not draft.mapping_blockers:
+        contexts = {
+            str(s.artifact_id) for s in projected if s.category == "context_package"
+        }
+        projected = scope_context(
+            projected,
+            owners=owners,
+            references={
+                ref["locator"]
+                for step in steps
+                for ref in step["evidence"]
+                if ref["artifact_id"] in contexts
+            },
+        )
+    return model_edit_context(model_patch_view(draft, requested)), compact_flow_sources(
         projected, include_flow=True
     )
 

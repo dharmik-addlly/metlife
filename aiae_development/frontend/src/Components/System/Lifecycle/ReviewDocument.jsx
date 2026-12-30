@@ -6,6 +6,7 @@ import { BookOpenIcon, ChatBubbleLeftRightIcon, DocumentTextIcon, PencilSquareIc
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import RequirementEditor from "./RequirementEditor";
 import TestCaseEditor from "./TestCaseEditor";
+import TestCaseSummary from "./TestCaseSummary";
 import BoundedTable from "./BoundedTable";
 import LifecycleActions from "./LifecycleActions";
 import RequestChangesButton from "./RequestChangesButton";
@@ -34,12 +35,12 @@ function readBusinessUAT(value) {
     uat.steps.every((step) => typeof step === "string") && typeof uat.expected_result === "string" ? uat : null;
 }
 
-function BusinessUAT({ value }) {
+function BusinessUAT({ value, summary }) {
   const uat = readBusinessUAT(value);
   if (!uat) return <p>Business UAT details are unavailable.</p>;
   return <section className="space-y-2 border-l-2 border-line pl-3" aria-label="Business UAT">
     <h4 className="font-semibold">Business UAT</h4>
-    <p><strong>Scenario</strong> {uat.scenario}</p>
+    {uat.scenario !== summary && <p><strong>Scenario</strong> {uat.scenario}</p>}
     <ol className="list-decimal space-y-1 pl-5">
       {uat.steps.map((step, index) => <li key={index}>{step.replace(/^\s*\d+[.)]\s+/, "")}</li>)}
     </ol>
@@ -47,14 +48,14 @@ function BusinessUAT({ value }) {
   </section>;
 }
 
-export function ReviewDocument({ value }) {
+export function ReviewDocument({ value, caseSummary }) {
   return (
     <div className="space-y-2 break-words type-paragraph">
       {value.split("\n").filter((line) => line.trim()).map((line, index) => {
         if (line.startsWith("# ")) return <h3 key={index} className="type-section-title">{line.slice(2)}</h3>;
         if (line.startsWith("## ")) return <h3 key={index} className="border-b border-line pt-4 pb-2 type-section-title">{line.slice(3)}</h3>;
         if (line.startsWith("### ")) return <h4 key={index} className="pt-2 font-semibold text-ink">{line.slice(4)}</h4>;
-        if (line.startsWith("- **Business UAT:** ")) return <BusinessUAT key={index} value={line.slice("- **Business UAT:** ".length)} />;
+        if (line.startsWith("- **Business UAT:** ")) return <BusinessUAT key={index} value={line.slice("- **Business UAT:** ".length)} summary={caseSummary} />;
         if (line.startsWith("- ")) return <p key={index} className="border-l-2 border-line pl-3">{bold(line.slice(2))}</p>;
         return <p key={index}>{bold(line)}</p>;
       })}
@@ -301,7 +302,10 @@ export function ContextReviewDocument({ value, files = [], onOpenFile, understan
     };
   }).filter(({ statements }) => statements.length > 0);
   if (!blocks.length) {
-    return <section className="card p-6"><ReviewDocument value={value} /></section>;
+    return <section className="card p-6">
+      <div className="mb-3 flex flex-wrap justify-end gap-2 empty:hidden"><LifecycleActions /></div>
+      <ReviewDocument value={value} />
+    </section>;
   }
   if (!sections.length) return null;
   const evidenceProps = {
@@ -311,6 +315,7 @@ export function ContextReviewDocument({ value, files = [], onOpenFile, understan
 
   return (
     <div className="@container min-w-0">
+      <div className="mb-3 flex flex-wrap justify-end gap-2 empty:hidden"><LifecycleActions /></div>
       {selectedAnswer && <AnswerDetails key={answerId} entry={selectedAnswer} files={files}
         onOpenFile={onOpenFile} onClose={() => setAnswerId(null)} />}
       {isError && <p role="alert" className="mb-3 text-ui text-danger-700">
@@ -422,17 +427,16 @@ function CaseFilters({ rows, filters, onChange }) {
   </>;
 }
 
-function BusinessCaseDetails({ row }) {
+function BusinessCaseDetails({ row, summary }) {
   const setup = row.body.indexOf("- **Preconditions:**");
   const steps = row.body.indexOf("- **Steps:**");
-  if (setup < 0 || steps < setup) return <ReviewDocument value={row.body} />;
+  if (setup < 0 || steps < setup) return <ReviewDocument value={row.body} caseSummary={summary} />;
   const metadata = row.body.slice(0, setup).replace(/^- \*\*Business UAT:\*\* .*$/m, "");
   return <div className="space-y-4">
     <ReviewDocument value={row.body.slice(setup, steps)} />
-    <BusinessUAT value={parseField(row.body, "Business UAT")} />
+    <BusinessUAT value={parseField(row.body, "Business UAT")} summary={summary} />
     <details className="border-t border-line pt-3">
       <summary className="cursor-pointer font-semibold text-primary-ink">Technical steps and traceability</summary>
-      <h4 className="my-2 font-semibold">{row.name}</h4>
       <ReviewDocument value={metadata + row.body.slice(steps)} />
     </details>
   </div>;
@@ -455,15 +459,21 @@ function reviewSections(value) {
   });
 }
 
-function ReviewRowDetails({ row, cases }) {
-  if (cases && row.uat) return <BusinessCaseDetails key={row.id} row={row} />;
-  return <>
+function ReviewRowDetails({ row, cases, caseReviewStatus }) {
+  if (!cases) return <>
     <h3 className="type-section-title mb-4">{row.name}</h3>
-    <ReviewDocument value={cases ? row.body : requirementDetails(row.body)} />
+    <ReviewDocument value={requirementDetails(row.body)} />
+  </>;
+  const description = parseField(row.body, "Description") || row.uat?.scenario || row.name;
+  const body = row.body.replace(/^- \*\*Description:\*\* .*$/m, "");
+  return <>
+    <TestCaseSummary name={row.name} description={description} reviewStatus={caseReviewStatus} />
+    {row.uat ? <BusinessCaseDetails key={row.id} row={{ ...row, body }} summary={description} />
+      : <ReviewDocument value={body} />}
   </>;
 }
 
-export function ReviewTable({ value, cases = false, draftValue, draftChanges = [], showChanges, onEdit, onDelete, caseActionsDisabled = false, onRequestChanges, linkedId, linkedRequirementId, reviewAttachments = [] }) {
+export function ReviewTable({ value, cases = false, caseReviewStatus, draftValue, draftChanges = [], showChanges, onEdit, onDelete, caseActionsDisabled = false, onRequestChanges, linkedId, linkedRequirementId, reviewAttachments = [] }) {
   const tabHeader = useContext(TabHeaderContext);
   const [searchParams] = useSearchParams();
   const linkedSupport = searchParams.get("section");
@@ -584,7 +594,7 @@ export function ReviewTable({ value, cases = false, draftValue, draftChanges = [
         </section>
       ))}
       {(support || selected) && (
-        <Drawer title={support ? support.heading : selection.deleting ? "Delete test case" : selection.editing
+        <Drawer reviewDetails title={support ? support.heading : selection.deleting ? "Delete test case" : selection.editing
           ? cases ? "Edit test case" : "Edit requirement"
           : cases ? "Test case details" : "Requirement details"}
           description={selected?.id} onClose={() => setSelection(null)}
@@ -621,7 +631,7 @@ export function ReviewTable({ value, cases = false, draftValue, draftChanges = [
             : selection.editing && editable(selected) ? <RequirementEditor row={editorRow(editingRow)}
             onSave={finishEdit}
             onCancel={() => select(selected)} />
-            : <ReviewRowDetails row={selected} cases={cases} />}
+            : <ReviewRowDetails row={selected} cases={cases} caseReviewStatus={caseReviewStatus} />}
           </>}
         </Drawer>
       )}

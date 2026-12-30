@@ -9,7 +9,7 @@ import re
 from collections import Counter
 from uuid import NAMESPACE_URL, UUID, uuid5
 
-from sqlalchemy import String, cast, literal, select, union_all
+from sqlalchemy import String, cast, func, literal, select, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -21,7 +21,7 @@ from core.v1.services.agents.runtime.decision_evidence import (
 )
 from core.v1.services.conversation.review_reply import RESPONSE_SEPARATOR, REVIEW_HEADER
 from core.v1.services.lifecycle.review_answers import load_project_review_answers
-from model.database.v1 import Conversation, Message
+from model.database.v1 import Artifact, Conversation, Message
 from utils.v1.enum import LifecycleStage, MessageKind, MessageSenderType
 from utils.v1.errors import ProviderUnavailableError
 
@@ -93,12 +93,42 @@ def _decision_message(
     )
 
 
+def _clarification_evidence(
+    records: list[tuple[str, str, str, str]],
+    metadata: dict[str, dict],
+) -> tuple[AIMessage, ...]:
+    """Let the clarification model assess every latest reply, including uncertainty.
+
+    Do not collapse identically worded questions from different decisions. The
+    caller budgets the complete message with its history before dispatch.
+    """
+    if not records:
+        return ()
+    replies = tuple((key, q, a) for _, key, q, a in sorted(records, reverse=True))
+    entries = [
+        {"id": key, "question": question, "answer": answer, **metadata.get(key, {})}
+        for key, question, answer in replies
+    ]
+    return (
+        AIMessage(
+            "user",
+            render_prompt(
+                "shared/evidence_service_messages",
+                "clarification_replies",
+                replies=json.dumps(entries, ensure_ascii=False, separators=(",", ":")),
+            ),
+            decision_records=replies,
+        ),
+    )
+
+
 async def load_decision_messages(
     session: AsyncSession,
     system_id: UUID,
     version_id: UUID,
     *,
     included_answers: list[tuple[str, str]] | None = None,
+    for_clarification: bool = False,
 ) -> tuple[AIMessage, ...]:
     """Collect accepted replies for this project version at the start of a run."""
     records: list[tuple[str, str, str, str]] = []
@@ -117,6 +147,18 @@ async def load_decision_messages(
             records.append((row["created_at"], answer_id, question_text, answer))
 
     question = aliased(Message)
+    extra = ()
+    if for_clarification:
+        attachments = (
+            select(func.array_agg(Artifact.id))
+            .where(
+                Artifact.origin_message_id == Message.id,
+                Artifact.system_id == system_id,
+            )
+            .correlate(Message)
+            .scalar_subquery()
+        )
+        extra = (Message.question_batch_id, Message.answer_not_sure, attachments)
     scope = (
         Conversation.system_id == system_id,
         Conversation.system_version_id == version_id,
@@ -132,6 +174,7 @@ async def load_decision_messages(
                 Message.body,
                 cast(question.id, String),
                 question.is_required,
+                *extra,
             )
             .join(Conversation, Conversation.id == Message.conversation_id)
             .join(
@@ -151,6 +194,7 @@ async def load_decision_messages(
                 Message.body,
                 Conversation.view_key + ":" + Message.question_topic,
                 literal(True),
+                *(literal(None) for _ in extra),
             )
             .join(Conversation, Conversation.id == Message.conversation_id)
             .where(
@@ -165,15 +209,30 @@ async def load_decision_messages(
     )
     latest = set()
     optional = set()
-    for row_id, created, text, answer, target, required in sorted(
+    metadata = {}
+    for row_id, created, text, answer, target, required, *details in sorted(
         replies, key=lambda row: (row[1], row[0]), reverse=True
     ):
         if target in latest:
             continue
         latest.add(target)
         records.append((created.isoformat(), str(row_id), text, answer))
+        if for_clarification:
+            batch_id, not_sure, attachments = details
+            if batch_id is not None:
+                metadata[str(row_id)] = {
+                    "question_id": target,
+                    "batch_id": str(batch_id),
+                    "required": required,
+                    "answer_not_sure": not_sure,
+                    "attachment_ids": sorted(map(str, attachments or ())),
+                }
+            continue
         if required is False and not _RULE_OR_LINK.search(f"{text}\n{answer}"):
             optional.add(str(row_id))
+
+    if for_clarification:
+        return _clarification_evidence(records, metadata)
 
     mandatory = {
         question_key(text)

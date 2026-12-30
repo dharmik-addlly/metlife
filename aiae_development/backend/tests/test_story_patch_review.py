@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
-from core.v1.services.agents.runtime.contracts import AIRequest, AISource
+from core.v1.services.agents.runtime.contracts import AIMessage, AIRequest, AISource
 from core.v1.services.agents.runtime.quality_review import (
     ArtifactQualityReview,
     QualityReviewError,
@@ -194,6 +194,20 @@ class PatchReviewTests(unittest.IsolatedAsyncioTestCase):
             proof("FIX-1", path, "Check before midnight."),
             proof("REQ-002", path, "Check before midnight."),
         )
+        reply = AIMessage(
+            "user",
+            "Before midnight.",
+            decision_records=((str(uuid4()), "When?", "Before midnight."),),
+        )
+        request = AIRequest(
+            "Use evidence", (reply,), (), type(self.after), "fake", "test", "high"
+        )
+        self.assertIsNone(
+            await review_story_patch(
+                self.provider, request, self.before, self.after, self.error, None
+            )
+        )
+        self.provider.generate.assert_not_awaited()
         self.assertIsNotNone(await self.check())
         self.error.review.findings[0].location = "REQ-002.description"
         for baseline in (self.before, self.after):

@@ -30,6 +30,7 @@ from core.v1.services.agents.runtime.structured_response import (
     rejection_key,
     validation_summary,
 )
+from core.v1.services.lifecycle.review_draft import FLOW_REVIEW_PENDING
 from model.database.v1 import AgentRun, AgentRunEvent, Approval, LifecycleBudget
 from utils.v1.connections import DatabaseManager
 from utils.v1.connections.signals import PostgresSignals, run_key
@@ -52,6 +53,8 @@ async def _blocked_report(
 ) -> dict[str, object]:
     """Describe what survived without treating a task receipt as app acceptance."""
     gaps = error.build_gaps if isinstance(error, DomainError) else None
+    if isinstance(error, QualityReviewError):
+        return {"failure_category": "evidence_review", **(gaps or {})}
     if not isinstance(error, BudgetExhausted):
         return gaps or {}
     row = await session.get(LifecycleBudget, run.system_version_id)
@@ -116,16 +119,16 @@ async def _scheduled_retries(
     return int(await session.scalar(count) or 0)
 
 
-def _retry_after(error_code: str, attempts: int) -> datetime | None:
+def _retry_after(error_code: str, attempts: int, minimum: int = 0) -> datetime | None:
     """Release the worker during sustained throttling, retaining the checkpoint."""
-    if error_code not in {
+    if not minimum and error_code not in {
         "provider_quota",
         "provider_rate_limit",
         "provider_unavailable",
     }:
         return None
     seconds = min(120, 5 * 2 ** min(5, attempts) * uniform(0.8, 1.2))
-    return datetime.now(UTC) + timedelta(seconds=seconds)
+    return datetime.now(UTC) + timedelta(seconds=max(seconds, minimum))
 
 
 class AgentRunCancellationRequested(Exception):
@@ -236,7 +239,10 @@ class AgentRunWorkerState:
             if waiting:
                 awaiting_review = (run.current_step or "").endswith("approval")
                 message = (
-                    "Ready for your approval"
+                    FLOW_REVIEW_PENDING
+                    if run.current_step == "waiting_for_data_flow_approval"
+                    and run.current_message == FLOW_REVIEW_PENDING
+                    else "Ready for your approval"
                     if awaiting_review
                     else "Your input is needed"
                 )
@@ -485,7 +491,11 @@ class AgentRunWorkerState:
                         if repair_key
                         else "AIAE is retrying the build.",
                         error_code=error_code,
-                        eligible_at=_retry_after(error_code, run.attempt_count - 1),
+                        eligible_at=_retry_after(
+                            error_code,
+                            run.attempt_count - 1,
+                            getattr(error, "retry_after_seconds", 0),
+                        ),
                         repair_key=repair_key,
                         candidate_key=candidate_key,
                     )
@@ -493,28 +503,46 @@ class AgentRunWorkerState:
                     return
             failure_key = rejection_key(error)
             validation = validation_summary(error)
+            review_repair = (
+                isinstance(error, QualityReviewError)
+                and not error.retryable_generation
+                and error.can_repair_checkpoint
+                and error.recovery_origin is not None
+                and failure_key is not None
+            )
             if (
                 not is_build
                 and run.conversation_id
                 and isinstance(error, ProviderUnavailableError)
-                and error.retryable_generation
+                and (error.retryable_generation or review_repair)
                 and (checkpoint := error.recovery_checkpoint_id)
                 and await _scheduled_retries(session, run.id, "stage_retry_scheduled")
                 < _AUTOMATIC_RETRY_LIMIT
             ):
+                prior = (
+                    AgentRunEvent.payload["rejection_key"].as_string() == failure_key
+                )
+                if review_repair:
+                    # One correction across the whole run, even when the next
+                    # candidate or its review changes. Keep the shared retry cap.
+                    prior |= (
+                        AgentRunEvent.payload["failure_category"].as_string()
+                        == "evidence_review"
+                    )
                 repeated = failure_key and await session.scalar(
                     select(AgentRunEvent.id)
                     .where(
                         AgentRunEvent.run_id == run.id,
                         AgentRunEvent.event_type == "stage_retry_scheduled",
-                        AgentRunEvent.payload["rejection_key"].as_string()
-                        == failure_key,
+                        prior,
                     )
                     .limit(1)
                 )
                 if repeated:
                     validation = (
-                        f"{validation} The same output failed again. "
+                        f"{validation} Automatic correction stopped."
+                        if review_repair
+                        else f"{validation} The same output failed again. "
                         "Automatic retries stopped."
                     )
                 else:
@@ -528,15 +556,20 @@ class AgentRunWorkerState:
                         run,
                         "stage_retry_scheduled",
                         (
-                            "Resuming synthetic data from the saved draft after "
+                            "AIAE is retrying this step to address review findings."
+                            if review_repair
+                            else "Resuming synthetic data from the saved draft after "
                             f"{error.fixture_diagnostic['phase']}."
                             if getattr(error, "fixture_diagnostic", None)
                             else validation
                             or "AIAE is preparing to resume this step automatically."
                         ),
-                        eligible_at=_retry_after(error_code, run.attempt_count - 1),
+                        eligible_at=_retry_after(
+                            error_code, run.attempt_count - 1, error.retry_after_seconds
+                        ),
                         error_code=error_code,
                         rejection_key=failure_key,
+                        review_repair=review_repair,
                     )
                     await session.commit()
                     return

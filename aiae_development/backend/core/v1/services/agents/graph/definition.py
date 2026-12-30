@@ -27,6 +27,7 @@ from core.v1.services.agents.nodes import (
     context_package_agent,
 )
 from core.v1.services.agents.runtime.controller import Routes
+from core.v1.services.agents.runtime.preparation import private_drafts
 from core.v1.services.agents.runtime.state import (
     AgentOperation,
     AgentRuntimeContext,
@@ -114,7 +115,9 @@ async def _decision_gate(
         )
     )
     if payload.get("replaces_package_id"):
-        return await _save_answers(state, context, payload)
+        update = await _save_answers(state, context, payload)
+        _discard_replaced_preview(state)
+        return update
     request = ContextPackageDecisionRequest.model_validate(payload)
     response = await ContextApprovalService.decide(
         context.session,
@@ -126,6 +129,8 @@ async def _decision_gate(
         by_policy=by_policy,
     )
     context.results.set("decision", response)
+    if request.decision is ContextDecision.REQUEST_CHANGES:
+        _discard_replaced_preview(state)
     phase = (
         "requirements_started"
         if request.decision is ContextDecision.APPROVE
@@ -141,6 +146,17 @@ async def _decision_gate(
     if request.revise_after_request:
         update.update(phase="context_draft_started", operation="revision")
     return update
+
+
+def _discard_replaced_preview(state: ContextAgentState) -> None:
+    """Stop the exact superseded draft after the edit has been accepted."""
+    if pool := private_drafts.get():
+        key = (
+            UUID(state["system_id"]),
+            UUID(state["system_version_id"]),
+            UUID(state["conversation_id"]),
+        )
+        pool.finish(key, UUID(state["context_package_artifact_id"]))
 
 
 def _route_operation(state: ContextAgentState) -> AgentOperation:

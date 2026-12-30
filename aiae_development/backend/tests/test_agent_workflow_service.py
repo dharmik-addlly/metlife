@@ -249,6 +249,7 @@ class AgentWorkflowServiceTests(unittest.IsolatedAsyncioTestCase):
             attempt_count=1,
         )
         session = AsyncMock(spec=AsyncSession)
+        session.info = {}
         session.scalar.return_value = self.version_id
         session.scalars.return_value = []
         events = []
