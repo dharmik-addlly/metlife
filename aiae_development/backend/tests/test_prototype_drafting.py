@@ -34,6 +34,7 @@ from core.v1.services.prototype.application_revision import (
     apply_plan_revision,
     apply_revision,
     apply_revision_with_anchor_repair,
+    plan_revision_request,
     revision_request,
     syntax_repair_span,
 )
@@ -87,6 +88,47 @@ def plan_patch(plan, **changes):
 
 
 class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
+    def test_plan_patch_allowance_scales_for_broad_edits_and_honors_caller_limit(self):
+        request = AIRequest("Plan", (), (), PrototypePlan, "model", "v1", "low")
+        plan = prototype_plan()
+        broad = plan.model_copy(update={"screens": plan.screens * 60})
+        route = ["Invalid screen routes for dashboard"]
+        changes = ["Revise the screens, journeys and browser checks."]
+        self.assertEqual(plan_revision_request(request, plan, changes).max_output_tokens, 8192)
+        self.assertEqual(plan_revision_request(request, broad, route).max_output_tokens, 8192)
+        larger = plan_revision_request(request, broad, changes)
+        self.assertGreater(larger.max_output_tokens, 8192)
+        self.assertLessEqual(larger.max_output_tokens, 32768)
+        limited = replace(request, max_output_tokens=4096)
+        self.assertEqual(plan_revision_request(limited, broad, changes).max_output_tokens, 4096)
+        self.assertIsNone(request.max_output_tokens)
+
+    async def test_truncated_plan_patch_retries_the_same_findings_with_more_room(self):
+        plan = prototype_plan()
+        request = AIRequest("Plan", (), (), PrototypePlan, "model", "v1", "low")
+        provider = AsyncMock()
+        provider.generate.side_effect = [
+            StructuredResponseError(PrototypePlanRevision, "truncated", "Limit reached"),
+            _agent_result(plan_patch(plan, title="Revised"), "repair"),
+        ]
+        finding = "The task list needs a revised title."
+
+        def validate(candidate):
+            if candidate.title != "Revised":
+                invalid(finding)
+
+        result = await reviewed_draft(
+            provider, request, validate, None, [], None, max_attempts=2, initial_candidate=plan,
+        )
+        first, retry = (call.args[0] for call in provider.generate.await_args_list)
+        self.assertEqual(result.title, "Revised")
+        self.assertIs(first.response_schema, PrototypePlanRevision)
+        self.assertIs(retry.response_schema, PrototypePlanRevision)
+        self.assertEqual(first.revision_binding, retry.revision_binding)
+        self.assertEqual(first.max_output_tokens, 8192)
+        self.assertEqual(retry.max_output_tokens, 16384)
+        self.assertIn(finding, retry.messages[-1].text)
+
     async def test_small_browser_repair_uses_one_complete_suite(self):
         from core.v1.services.prototype.browser_review import precheck_failed_journeys
 

@@ -760,12 +760,17 @@ def finding_screen_index(location: str, plan: PrototypePlan) -> int | None:
 def omitted_screen_fixes(
     base: PrototypePlan, plan: PrototypePlan, review: ArtifactQualityReview
 ) -> list[ReviewFinding]:
-    """Spot an untouched control list even when another part of the screen changed."""
+    """Find explicit repair targets still untouched by a partial screen-plan edit."""
     if [s.screen_id for s in base.screens] != [s.screen_id for s in plan.screens]:
         return []
-    if not any(a != b for a, b in zip(base.screens, plan.screens, strict=True)):
+    guidance_only = (
+        base.design_guidance != plan.design_guidance
+        and base.model_copy(update={"design_guidance": plan.design_guidance}) == plan
+    )
+    if not guidance_only and base.screens == plan.screens:
         return []
     missing = []
+    check_owners = {row.requirement_id for row in base.coverage}
     for finding in review.findings:
         if (
             finding.severity == "minor"
@@ -774,18 +779,25 @@ def omitted_screen_fixes(
         ):
             continue
         location = candidate_pointer(finding.location, "PrototypePlan")
+        # A changed interaction or journey can repair a state or navigation
+        # finding elsewhere. The broader targets are conclusive only when
+        # the patch exclusively edited presentation guidance.
+        if guidance_only and finding.item_key in check_owners:
+            check = re.fullmatch(r"/browser_checks(?:/([0-9]{1,6}))?", location)
+            if check and (check[1] is None or int(check[1]) < len(base.browser_checks)):
+                missing.append(finding)
+                continue
         index = finding_screen_index(location, base)
-        control = re.search(r"/(fields|interactions)\)?$", location)
-        if index is None or not control:
+        if index is None:
             continue
         screen = base.screens[index]
-        current = plan.screens[index]
-        if getattr(screen, control[1]) == getattr(
-            current, control[1]
-        ) and finding.item_key in {
-            screen.screen_id,
-            *screen.requirement_ids,
-        }:
+        if finding.item_key not in {screen.screen_id, *screen.requirement_ids}:
+            continue
+        if guidance_only and location in {f"/screens/{index}", f"/screens/{index}/states"}:
+            missing.append(finding)
+            continue
+        control = re.search(r"/(fields|interactions)\)?$", location)
+        if control and getattr(screen, control[1]) == getattr(plan.screens[index], control[1]):
             missing.append(finding)
     return missing
 
