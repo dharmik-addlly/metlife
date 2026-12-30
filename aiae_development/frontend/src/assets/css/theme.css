@@ -24,6 +24,7 @@
 /* ---------------------------------------------------------------- tokens: light */
 :root {
   color-scheme: light;
+  --dock-pane-width: 420px;
 
   /* Brand (accent only — never a text colour, never a button fill) */
   --ml-blue: #0090da;
@@ -1316,7 +1317,7 @@ html,
 /* Details and chat share one dock below global navigation. Hidden content stays
    mounted so switching panes preserves drafts, selections and scroll. */
 body[data-docked-drawer] {
-  --drawer-pane-width: min(420px, var(--drawer-requested-width), calc(100vw - var(--drawer-sidebar-width, 264px) - 360px));
+  --drawer-pane-width: min(var(--dock-pane-width), var(--drawer-requested-width));
   --drawer-reserved-width: var(--drawer-pane-width);
 }
 
@@ -1457,11 +1458,11 @@ body[data-drawer-closing="true"] {
 
 @media (min-width: 1024px) {
   .conversation-panel {
-    width: 420px;
+    width: var(--dock-pane-width);
   }
 
   .chat-layout:has(.conversation-panel:not([data-closing])) .chat-content {
-    margin-right: 420px;
+    margin-right: var(--dock-pane-width);
   }
 
   .workspace-drawer {
@@ -1500,11 +1501,11 @@ body[data-drawer-closing="true"] {
   }
 }
 
-/* Keep the selected item readable while discussing it in these review stages. */
+/* Keep details and chat at the normal chat width when shown side by side. */
 @media (min-width: 1280px) {
   body[data-dock-split="true"] {
-    --review-dock-width: min(960px, calc(100vw - var(--drawer-sidebar-width, 264px) - 120px));
-    --review-column-width: calc(var(--review-dock-width) / 2);
+    --review-column-width: var(--dock-pane-width);
+    --review-dock-width: calc(var(--review-column-width) * 2);
   }
 
   body[data-dock-split="true"] > .workspace-drawer[data-side="right"] {

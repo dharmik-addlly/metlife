@@ -6,18 +6,21 @@ import { selectAuthUser } from "../../features/auth/authSlice";
 import { unwrapApi } from "../../features/auth/authUtils";
 import AboutRegion from "./AboutRegion";
 import WorkspacePeople from "./WorkspacePeople";
+import WorkspaceRoleAccess from "./WorkspaceRoleAccess";
 import InfoButton from "../../util/InfoButton";
 import { useWorkspaceInfo } from "../../features/systems/useSystems";
 
 const tabs = [
   { id: "people", label: "People & access" },
   { id: "region", label: "About this region" },
+  { id: "roles", label: "Role access" },
 ];
 
 export default function WorkspaceSettings() {
   const [tab, setTab] = useState(tabs[0].id);
   const tabList = useRef(null);
   const workspace = useWorkspaceInfo();
+  const [rolePreviews, setRolePreviews] = useState({});
   const principal = useSelector(selectAuthUser);
   const admin = principal?.is_workspace_admin === true;
   const alertsQuery = useGetWorkflowAlertsQuery(principal?.user_id, {
@@ -80,7 +83,17 @@ export default function WorkspaceSettings() {
                   role="tab"
                   aria-selected={active}
                   aria-controls={`settings-panel-${id}`}
+                  tabIndex={active ? 0 : -1}
                   onClick={() => setTab(id)}
+                  onKeyDown={(event) => {
+                    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+                    event.preventDefault();
+                    const index = tabs.findIndex((item) => item.id === id);
+                    const next = event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1
+                      : (index + (event.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
+                    setTab(tabs[next].id);
+                    document.getElementById(`settings-tab-${tabs[next].id}`)?.focus({ preventScroll: true });
+                  }}
                   className={`-mb-px shrink-0 border-b-2 px-3 py-3 text-sm whitespace-nowrap transition-colors sm:py-2.5 duration-150 ${
                     active
                       ? "border-primary font-semibold text-ink"
@@ -106,6 +119,10 @@ export default function WorkspaceSettings() {
             )}
             {tab === "region" && (
               <AboutRegion />
+            )}
+            {tab === "roles" && admin && (
+              <WorkspaceRoleAccess key={workspace.workspaceKey} preview={rolePreviews[workspace.workspaceKey]}
+                onPreviewChange={(next) => setRolePreviews((current) => ({ ...current, [workspace.workspaceKey]: next }))} />
             )}
           </div>
         </section>

@@ -21,8 +21,10 @@ function group(title, label, id, texts) {
 export function reviewNoteGroups(value, kind, sources = []) {
   if (kind === "requirement_baseline") return requirementNoteGroups(value);
   if (!value || typeof value !== "object") return [];
-  const questions = kind === "architecture_design" ? value.unresolved_inputs : value.unresolved_questions;
-  const groups = [group("Open questions", "Question", "question", [...new Set(questions ?? [])])];
+  const questions = kind === "architecture_design"
+    ? (value.unresolved_inputs ?? []).filter((text) => typeof text === "string" && text.trim() && text.trim() !== "None recorded").map((text) => text.trim())
+    : value.unresolved_questions ?? [];
+  const groups = [group("Open questions", "Question", "question", [...new Set(questions)])];
   if (kind === "data_mapping_feasibility") {
     const sourceNames = new Map(sources.map((source) => [source.source_id, source.name]));
     groups.push(group("Fields not mapped", "Unmapped field", "unmapped", (value.unmapped_fields ?? [])

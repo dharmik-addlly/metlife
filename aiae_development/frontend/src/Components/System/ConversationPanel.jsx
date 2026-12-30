@@ -55,6 +55,7 @@ import { useReviewQuestions } from "../../features/context/useReviewQuestions";
 import { useReviewRuns } from "../../features/context/useReviewRuns";
 import { composeReviewReply, reviewChatItems, reviewChatTurn, reviewCounts } from "./Lifecycle/reviewNoteAnswers";
 import { reviewNoteContext } from "./Lifecycle/requirementNotes";
+import ApprovalAction from "./Lifecycle/ApprovalAction";
 
 const ICON = { strokeWidth: 1.75 };
 const TERMINAL = new Set(["completed", "waiting_human", "failed", "cancelled"]);
@@ -879,10 +880,12 @@ function ContextSyncStatus({ system, state, trackedMessages }) {
     {pending && <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
       <Link className="link text-sm" to={`/systems/${system.id}/context/package?version=${artifact.revision}`}>Read this version</Link>
       {artifact.approvals.some((approval) =>
-        approval.status === "pending" && canApproveReview(approval, user, system.currentUserRoles)) && <button type="button" className="btn btn--secondary btn--sm"
-        disabled={active || approving || submitting.isLoading} onClick={() => run({ action: "decide_context_package",
+        approval.status === "pending" && canApproveReview(approval, user, system.currentUserRoles)) && <ApprovalAction
+        artifact={artifact} kind="context_package" systemId={system.id} fetchDocument
+        className="btn btn--secondary btn--sm" busy={active || approving || submitting.isLoading}
+        onApprove={() => run({ action: "decide_context_package",
           conversation_id: artifact.conversation_id, package_artifact_id: artifact.artifact_id, decision: "approve" },
-        `context-approve-${artifact.artifact_id}-${attempt ?? "initial"}`)}>{approving ? "Approving…" : "Approve Context"}</button>}
+        `context-approve-${artifact.artifact_id}-${attempt ?? "initial"}`)}>{approving ? "Approving…" : "Approve Context"}</ApprovalAction>}
     </div>}
     {!pending && failed && <p className="hint">{refresh.message || "The last approved Context has not changed."}</p>}
     {!pending && unchanged && <p className="hint">{refresh.message || "The approved Context already covers this change."}</p>}
@@ -994,10 +997,10 @@ function ChatChangeStatus({ system, runId, state, requirement }) {
       </span>
       {artifact && done && !failed && !unchanged &&
         <Link className="link" to={`/systems/${system.id}/${target}?version=${artifact.revision}`}>View version {artifact.revision}</Link>}
-      {canApprove && <button type="button" className="btn btn--secondary btn--sm"
-        disabled={approvingNow || state.runs.some(isActiveRun)} onClick={confirmReview}>
+      {canApprove && <ApprovalAction artifact={artifact} kind={view.kind} systemId={system.id} fetchDocument
+        className="btn btn--secondary btn--sm" busy={approvingNow || state.runs.some(isActiveRun)} onApprove={confirmReview}>
         {approvingNow ? "Approving…" : "Approve"}
-      </button>}
+      </ApprovalAction>}
     </div>
     {requirement?.affected_kinds?.length > 0 && !failed && !superseded && <>
       {approved && latestMatches && <RequirementSyncStatus system={system} state={state} kinds={requirement.affected_kinds} />}

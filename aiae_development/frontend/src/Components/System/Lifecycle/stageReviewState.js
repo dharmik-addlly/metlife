@@ -1,6 +1,8 @@
 import { canApproveReview, canReview, namedReviewerIds } from "../../../features/context/reviewAuthority.js";
 import { mapSystemMember, roleLabel } from "../../../features/systems/systemMappers.js";
 import { isApproved, needsRecheck, prerequisiteStep, retryStageCommand } from "./stages.js";
+import { reviewNoteGroups } from "./reviewNotes.js";
+import { applyReviewAnswers, reviewCounts } from "./reviewNoteAnswers.js";
 
 // A recheck is a decision on the exact pending revision. The service supplies
 // its saved findings, keeping generated review text out of the user's comment.
@@ -8,6 +10,92 @@ const recheckComments = {
   data_flow_design: "Resolve the outstanding Data Flow review findings and recheck the affected paths.",
   requirement_baseline: "Resolve the outstanding Business Requirements review findings and recheck the affected stories.",
 };
+
+const nonblank = (value) => typeof value === "string" && Boolean(value.trim());
+const populated = (value) => Array.isArray(value) && value.length > 0;
+export const ARCHITECTURE_QUESTIONS_BLOCKER = "Resolve the outstanding architecture inputs before approval.";
+
+export function architectureApprovalResolution({ artifact, document, answers, loading, error }) {
+  const groups = reviewNoteGroups(document?.data, "architecture_design");
+  if (!groups.some((group) => group.notes.length)) return null;
+  if (loading) return { canRecheck: false, message: "Checking saved answers before the Architecture recheck." };
+  if (error || !Array.isArray(answers)) return { canRecheck: false,
+    message: "Could not verify saved answers. Open Review in conversation and retry the answer check." };
+  const { open } = reviewCounts(applyReviewAnswers(groups, answers));
+  if (open) return { canRecheck: false,
+    message: `${open} ${open === 1 ? "question still needs" : "questions still need"} a saved answer. Open Review in conversation.` };
+  return { canRecheck: true,
+    message: `All questions have saved answers. Architecture Version ${artifact.revision} still has an approval hold. Recheck it to apply the saved decisions.` };
+}
+
+// Presentation readiness only. Reviewer authority and server approval gates still apply.
+export function approvalBlocker({ artifact, kind, systemId, document, loading }) {
+  if (!artifact) return "The review artifact is unavailable.";
+  if (needsRecheck(artifact)) return "Complete the draft review and recheck it before approval.";
+  if (artifact.requires_er_answers) return "Submit the saved ER answers for independent review before approval.";
+  if (artifact.requires_architecture_answers) return ARCHITECTURE_QUESTIONS_BLOCKER;
+  if (loading) return "Wait for this version to finish loading before approval.";
+  if (document?.error) return "Load this version successfully before approval. Use Retry loading in the review page.";
+  if (!document || document.artifactId !== artifact.artifact_id || document.systemId !== systemId || document.kind !== kind) {
+    return "Load the current version before approval.";
+  }
+  return contentApprovalBlocker(kind, document.data);
+}
+
+function contentApprovalBlocker(kind, value) {
+  if (value == null) return "This version has no review content.";
+  let ready = false;
+  switch (kind) {
+    case "context_package": ready = nonblank(value); break;
+    case "requirement_baseline": ready = typeof value === "string" && /^## REQ-\d+(?: · |\s*$)/m.test(value); break;
+    case "test_case_baseline": ready = typeof value === "string" && /^## TC-\d+(?: · |\s*$)/m.test(value); break;
+    case "data_mapping_feasibility":
+      ready = Array.isArray(value.target_entities) && Array.isArray(value.mappings) &&
+        (populated(value.target_entities) || populated(value.mappings) ||
+          (nonblank(value.design_rationale) && populated(value.feature_feasibility)));
+      break;
+    case "data_flow_design": {
+      if (!Array.isArray(value.steps)) break;
+      if (!value.steps.length) {
+        ready = value.start_step_id === null && !populated(value.unresolved_questions) &&
+          populated(value.non_data_requirements) && value.non_data_requirements.every((item) => nonblank(item?.reason));
+        break;
+      }
+      const ids = new Set(value.steps.map((step) => step?.step_id));
+      ready = ids.size === value.steps.length && ids.has(value.start_step_id) && value.steps.every((step) =>
+        nonblank(step?.step_id) && nonblank(step.name) && Array.isArray(step.transitions) &&
+        step.transitions.every((edge) => ids.has(edge?.to_step_id)));
+      break;
+    }
+    case "entity_relationship_design":
+      if (populated(value.mapping_blockers)) return "Resolve the ER mapping blockers and recheck this version before approval.";
+      ready = Array.isArray(value.entities) && Array.isArray(value.relationships) &&
+        (populated(value.entities) || nonblank(value.design_rationale));
+      break;
+    case "architecture_design":
+      if (populated(value.unresolved_inputs)) return ARCHITECTURE_QUESTIONS_BLOCKER;
+      ready = populated(value.views) && value.views.every((view) => populated(view?.nodes) ||
+        (Array.isArray(view?.nodes) && nonblank(view.not_applicable?.reason) && populated(view.not_applicable?.evidence)));
+      break;
+    case "html_prototype": ready = populated(value.plan?.screens) && nonblank(value.preview); break;
+    case "synthetic_dataset":
+      ready = nonblank(value.title) && Array.isArray(value.tables) && (value.tables.length
+        ? value.tables.every((table) => populated(table?.columns) && Array.isArray(table.rows) &&
+          (table.rows.length > 0 || nonblank(table.record_count_rationale)))
+        : populated(value.scenario_coverage));
+      break;
+    case "implementation_plan": ready = populated(value.plan?.tasks); break;
+    case "build_candidate":
+      if (value.status !== "checks_passed") return "Build checks must pass before approval.";
+      ready = populated(value.checks);
+      break;
+    case "final_test_report":
+      if (value.passed !== true) return "Application tests must pass before approval.";
+      ready = populated(value.cases);
+      break;
+  }
+  return ready ? null : "This version has no complete review content. Request changes to generate a reviewable version.";
+}
 
 function assignedReviewers(pending, reviewerName) {
   const ids = [...new Set(pending.flatMap(namedReviewerIds))];

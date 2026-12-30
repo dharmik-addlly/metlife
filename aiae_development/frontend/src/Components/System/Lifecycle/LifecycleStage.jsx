@@ -1,7 +1,8 @@
 import useConnectedRun from "../../../features/context/useConnectedRun";
 import { streamInterval } from "../../../features/context/streamHealth.js";
-import { stageReview, reviewRecovery, reviewStatus, reviewSubmission } from "./stageReviewState";
+import { approvalBlocker, stageReview, reviewRecovery, reviewStatus, reviewSubmission } from "./stageReviewState";
 import useStageDocument from "./useStageDocument";
+import ApprovalAction from "./ApprovalAction";
 import { formatElapsed } from "../../../util/useElapsed";
 import { isTechnicalBuildPause, technicalBuildReason } from "../Build/buildPresentation";
 import { useSelector } from "react-redux";
@@ -272,12 +273,13 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
     { skip: !acceptsFeedback },
   );
   const build = state.artifacts.build_candidate;
-  const { saved, retained, retryContent } = useStageDocument({
+  const { saved, retained, loading: documentLoading, retryContent } = useStageDocument({
     systemId: system.id, kind: view.kind, artifactId, historical, olderRevision,
     isHandover, isDataSources, isPrototype,
     sourceArtifactId: isMapping ? state.artifacts.data_source_catalog?.artifact_id : undefined,
     datasetDesignId: view.kind === "synthetic_dataset" ? artifact?.entity_design_artifact_id : undefined,
   });
+  const approvalIssue = approvalBlocker({ artifact, kind: view.kind, systemId: system.id, document: saved, loading: documentLoading });
   const hasPrototypePreview = isPrototype && Boolean(retained?.preview);
   const reviewScreen = isPrototype && saved && visiblePrototypeScreen?.artifactId === artifactId
     ? saved.data?.plan?.screens?.find((screen) => screen.screen_id === visiblePrototypeScreen.screenId)
@@ -333,6 +335,10 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
 
   const command = async (payload) => {
     if (!editable) return false;
+    if (payload.decision === "approve" && approvalIssue) {
+      setError(approvalIssue);
+      return false;
+    }
     setError("");
     setSending(true);
     try {
@@ -719,7 +725,7 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
               {isPlan && reviewIsCurrent && <p className="hint">Code build opens after plan approval.</p>}
               {!isHandover && decisions.length === 1 && !reviewWaived && <p className="hint">{decisionAuthor(decisions[0])}</p>}
             </div>
-            {!historical && <div className="ml-auto flex min-w-0 max-w-full flex-wrap justify-end gap-2 max-sm:[&>.btn]:px-2">
+            {!historical && <div className="ml-auto flex min-w-0 max-w-full flex-wrap justify-end gap-x-2 gap-y-1 max-sm:[&>.btn]:px-2">
               {canRequestChanges && <ReviewChangeAction prototype={isPrototype} expanded={showPreview}
                 screen={reviewScreen} onPrototype={requestPrototypeChanges} targets={changeTargets} onRequest={openFeedback} />}
               {canRequestChanges && submission && !prerequisite && <button type="button" className="btn btn--primary" disabled={busy}
@@ -729,7 +735,14 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
                   comment: submission.comment,
                 })}>{submission.label}</button>}
               {prerequisite && <Link className="btn btn--primary" to={`${base}/${prerequisite.path}`}>{prerequisite.label}</Link>}
-              {canApprove && !changes && <button type="button" disabled={busy} className="btn btn--approve" onClick={() => command(decisionPayload("approve"))}>{view.kind === "context_package" ? "Approve Context package" : hasPriorApproval ? "Continue with existing approval" : "Approve"}</button>}
+              {canApprove && !changes && <ApprovalAction artifact={artifact} kind={view.kind} systemId={system.id}
+                document={saved} loading={documentLoading} busy={busy} onApprove={() => command(decisionPayload("approve"))}
+                recheckAllowed={canRequestChanges} onRecheck={() => command({
+                  ...decisionPayload("request_changes"), revise_after_request: true,
+                  comment: "Apply the recorded answers to the outstanding Architecture inputs. Keep decisions already covered by the saved design, close the resolved questions, and produce a revised Architecture version for review. Keep any genuinely unresolved decisions explicit.",
+                })}>
+                {view.kind === "context_package" ? "Approve Context package" : hasPriorApproval ? "Continue with existing approval" : "Approve"}
+              </ApprovalAction>}
               {editable && changes && view.action && !isHandover && (
                 <button type="button" className="btn btn--secondary" onClick={() => openFeedback(undefined, true)}>View change request</button>
               )}

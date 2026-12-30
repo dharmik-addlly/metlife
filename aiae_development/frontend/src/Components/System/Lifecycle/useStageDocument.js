@@ -4,12 +4,13 @@ import { getErrorMessage } from "../../../features/auth/authUtils";
 export default function useStageDocument({
   systemId, kind, artifactId, historical, olderRevision,
   isHandover, isDataSources, isPrototype, sourceArtifactId, datasetDesignId,
+  enabled = true,
 }) {
   const configuredStack = kind === "architecture_design" && !olderRevision;
   const query = useGetStageDocumentQuery({
     systemId, kind, artifactId, configuredStack, sourceArtifactId, datasetDesignId,
   }, {
-    skip: !artifactId || isHandover || isDataSources,
+    skip: !enabled || !artifactId || isHandover || isDataSources,
     refetchOnMountOrArgChange: isPrototype || configuredStack,
   });
   const saved = query.isError
@@ -17,5 +18,5 @@ export default function useStageDocument({
     : query.currentData;
   const sameSection = query.data?.kind === kind && query.data.systemId === systemId;
   const retained = saved ?? (!historical && sameSection ? query.data : null);
-  return { saved, retained, retryContent: query.refetch };
+  return { saved, retained, loading: query.isFetching, retryContent: query.refetch };
 }
