@@ -19,17 +19,17 @@ test('project settings can cancel or confirm deletion and keep it deleted after 
       }
       return { deleted: !app.store.sys(id), retiredOnPage: /Consultation Request Fast-Track/.test(document.querySelector('main').innerText) };
     }
-    const gear = document.querySelector('.s-sysheader__end a[aria-label="Project settings"]');
+    const gear = document.querySelector('#s-sidebar a[href*="view=settings"]');
     if (ctx.view === 'overview') {
       const target = new URL(gear.href);
       return { heading: document.querySelector('#p-system-story-t').textContent,
         gearOpensSettings: target.pathname.endsWith('/system.html') && target.searchParams.get('sys') === id && target.searchParams.get('view') === 'settings',
-        sideSettingsRemoved: !document.querySelector('#s-sidebar a[href*="view=settings"]'),
-        menuRemoved: !document.querySelector('[data-action="shell-sys-menu"]') };
+        sideSettingsPresent: !!document.querySelector('#s-sidebar a[href*="view=settings"]'),
+        morePresent: !!document.querySelector('[data-action="shell-project-more"]') };
     }
     const gearSelected = gear.getAttribute('aria-current') === 'page';
     const button = document.querySelector('[data-action="p-system-delete"]');
-    const deleteAtEnd = !!button.closest('.p-system-settings__main > section:last-child');
+    const deleteAtEnd = !!button.closest('.p-project-settings-card') && document.querySelector('.p-system-settings-modern').dataset.section==='archive';
     button.click();
     document.querySelector('dialog [data-value="secondary"]').click();
     await wait();
@@ -45,7 +45,7 @@ test('project settings can cancel or confirm deletion and keep it deleted after 
   const pages = [
     'systems.html?u=1&coach=0&create=1',
     'system.html?sys=' + id + '&view=overview&coach=0',
-    'system.html?sys=' + id + '&view=settings&coach=0',
+    'system.html?sys=' + id + '&view=settings&section=archive&coach=0',
     'systems.html?u=1&coach=0'
   ];
   const run = spawnSync(process.execPath, ['dev/smoke.js', '--fresh', '--port', '14995',
@@ -54,7 +54,7 @@ test('project settings can cancel or confirm deletion and keep it deleted after 
   assert.equal(run.status, 0, run.stdout + run.stderr);
   const [initial, overview, deletion, reloaded] = JSON.parse(run.stdout).map(row => row.eval);
   assert.deepEqual(initial, { retiredInPicker: false, market: 'Japan', marketOption: false });
-  assert.deepEqual(overview, { heading: 'Progress so far', gearOpensSettings: true, sideSettingsRemoved: true, menuRemoved: true });
+  assert.deepEqual(overview, { heading: 'Progress so far', gearOpensSettings: true, sideSettingsPresent: true, morePresent: true });
   assert.deepEqual(deletion, { gearSelected: true, deleteAtEnd: true, survivedCancel: true, removed: true,
     destination: { page: 'systems', options: { ws: 'ws-jp-digital-sales' } } });
   assert.deepEqual(reloaded, { deleted: true, retiredOnPage: false });

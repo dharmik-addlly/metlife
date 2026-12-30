@@ -21,6 +21,7 @@ test('Admin Settings offers default roles and preserves workspace approval defau
     }
     ctx.session.userId = 'p-admin';
     AIAE.rerender();
+    document.querySelector('[data-tab=people]').click();
     const actions = document.querySelector('td.p-workspace-member-actions');
     const icons = actions.querySelector('span').getBoundingClientRect();
     const cell = actions.getBoundingClientRect();
@@ -36,10 +37,12 @@ test('Admin Settings offers default roles and preserves workspace approval defau
       !roles.includes('uatBiz') && !roles.includes('uatTech');
     document.querySelector('dialog [data-value="secondary"]').click();
     await new Promise(r=>setTimeout(r,230));
+    document.querySelector('[data-tab=roles]').click();
     document.querySelector('[data-action="p-workspace-role-access"][data-role="dataOwner"]').click();
     for (const input of document.querySelectorAll('dialog [name=screens]')) input.checked = input.value === 'data.mapping';
     document.querySelector('dialog [data-value="primary"]').click();
     const saved = ctx.session.p_wsRoleScreens[ctx.ws.id].dataOwner.join(',') === 'data.mapping';
+    document.querySelector('[data-tab=people]').click();
     return {
       page: ctx.pageKey,
       heading: document.querySelector('#p-ws-members')?.textContent,
@@ -68,8 +71,8 @@ test('Admin Settings offers default roles and preserves workspace approval defau
   for (const report of reports.slice(0, 4)) {
     assert.deepEqual(report, {
       page: 'workspace',
-      heading: 'People & access',
-      tabs: 0,
+      heading: 'People',
+      tabs: 1,
       createUser: true,
       addPerson: false,
       editAccess: true,
@@ -93,10 +96,12 @@ test('an admin can create a user with a password and restrict their project scre
     if (ctx.pageKey==='workspace' && ctx.params.setup==='1') {
       ctx.session.userId='p-admin';
       AIAE.rerender();
+      one('[data-tab=roles]').click();
       one('[data-action="p-workspace-role-access"][data-role="dataOwner"]').click();
       for(const input of document.querySelectorAll('dialog [name="screens"]')) input.checked=['data.mapping','prototype.admin'].includes(input.value);
       one('dialog [data-value="primary"]').click();
       await pause();
+      one('[data-tab=people]').click();
       one('[data-action="p-workspace-create-user"]').click();
       const create=one('dialog form');
       const password='TestOnly-Owner93';
@@ -147,8 +152,8 @@ test('an admin can create a user with a password and restrict their project scre
   const reports=JSON.parse(run.stdout);
   for(const report of reports)assert.deepEqual(report.errors,[],report.page);
   assert.deepEqual(reports.map(r=>r.eval),[{duplicateRejected:true,created:true,passwordHidden:true},
-    {rejectedSharedPassword:true,notInDemoAccounts:true,email:'account.test@example.com'},false,{view:'mapping',tabs:['Field mapping'],stages:['data','prototype'],files:false},
-    ['Admin Portal'],{view:'mapping',tabs:['Field mapping'],stages:['data','prototype'],files:false},'systems','systems','systems']);
+    {rejectedSharedPassword:true,notInDemoAccounts:true,email:'account.test@example.com'},false,{view:'mapping',tabs:[],stages:['data','prototype'],files:false},
+    ['Admin Portal'],{view:'mapping',tabs:[],stages:['data','prototype'],files:false},'systems','systems','systems']);
 });
 
 
@@ -166,6 +171,8 @@ test('only regional admins create markets and projects stay in their assigned ma
     if(ctx.params.adminSetup==='1'){
       A.store.commit('Select regional test account',st=>{st.session.userId='p-admin';});
       A.rerender();
+      one('[data-tab=region]').click();
+      one('.p-workspace-advanced').open=true;
       one('[data-action=p-workspace-create-market]').click();
       const form=await wait(()=>one('dialog[open] form'));
       const navigate=A.nav.go;
@@ -186,6 +193,7 @@ test('only regional admins create markets and projects stay in their assigned ma
     if(ctx.pageKey==='workspace'&&ctx.params.checkMarket==='1'){
       const wid='ws-market-sg';
       const persisted=ctx.ws.id===wid&&A.market('SG').tz==='Asia/Singapore';
+      one('[data-tab=roles]').click();
       one('[data-action=p-workspace-role-access][data-role=qaLead]').click();
       const form=await wait(()=>one('dialog[open] form'));
       const defaults=[...form.querySelectorAll('[name=screens]:checked')].map(input=>input.value);

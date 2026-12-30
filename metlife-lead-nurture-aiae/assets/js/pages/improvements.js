@@ -29,8 +29,8 @@
   function readOnly(ctx) { return A.preview || !M.canWrite(ctx.sys,ctx.user && ctx.user.id); }
   function reportsFor(ctx) { return M.state(ctx.sys).reports.filter(function (report) { return M.category(report) === logType(ctx); }); }
   function current(ctx) { var reports=reportsFor(ctx); return reports.find(function (report) { return report.id === ctx.params.report; }) || (!ctx.params.report ? reports.slice(-1)[0] : null); }
-  function heading(ctx, title, description) {
-    return h`<header class="wf-heading"><div><h1 id="s-page-title">${title}</h1><p>${description}</p></div></header>
+  function heading(ctx, description) {
+    return h`<header class="wf-heading"><div><p>${description}</p></div></header>
       ${!M.canWrite(ctx.sys,ctx.user && ctx.user.id) ? ctx.ui.banner({tone:'info',title:'Read-only access',body:'You can review logs and recommendations. A workspace contributor can add logs and prepare lifecycle changes.'}) : ''}
       ${A.preview ? ctx.ui.banner({tone:'info',title:'Sample walkthrough',body:'Open saved work to import logs and prepare an improvement.',actions:[{label:'Open saved work',href:savedLink(ctx),variant:'secondary'}]}) : ''}`;
   }
@@ -44,7 +44,7 @@
     var list=ctx.sim==='empty'?[]:M.state(ctx.sys).logs.filter(function (log) {return M.category(log)===type;});
     var reports=ctx.sim==='empty'?[]:reportsFor(ctx), report=ctx.sim==='empty'?null:current(ctx);
     if (!type) return '';
-    return h`${heading(ctx,'AI recommendations','Upload logs from this project to get recommendations from AIAE.')}
+    return h`${heading(ctx,'Upload logs from this project to get recommendations from AIAE.')}
       ${ctx.pageKey==='system'?h`<nav class="p-improvements-types" aria-label="Log type">${projectLogViews(ctx).map(function (view) {return h`<a class="c-btn c-btn--secondary c-btn--sm" href="${link(ctx,view.key)}" ${view.key===type?U.raw('aria-current="page"'):''}>${view.label}</a>`;})}</nav>`:''}
       <section class="wf-card"><header class="wf-card-head"><div><h2>Upload ${label.toLowerCase()}</h2><p>${business?'Add records of lead activity, follow-ups and outcomes.':'Add records of system errors, failed requests or other technical activity.'}</p></div></header>
         <form class="wf-card-body p-improvements-form" data-form="imp-import">

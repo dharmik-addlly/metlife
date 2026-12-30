@@ -298,8 +298,9 @@ for (const p of jsFiles) {
       PROJECT_OK.forEach((re) => { t = t.replace(re, ''); });
       const approvedProjectCopy = file === 'assets/js/data/japan-documents.js' || file === 'assets/js/pages/index.js' || file === 'assets/js/pages/systems.js' || file === 'assets/js/pages/test.js' || file === 'assets/js/data/delivery-artifacts.js' ||
         file === 'assets/js/data/tour-steps.js' ||
+        // Project overview/settings now use the React frontend's approved project terminology.
+        file === 'assets/js/pages/system.js' ||
         (file === 'assets/js/pages/context.js' && /Add a project input before answering clarification questions|Confirm the starting details for your project|Which workflows or lead segments should this project cover|A project input is needed|Add an input to this project|Add file to this project|This export belongs to a different project|Draft areas for the project|This local copy does not change the project|This display uses current project records|Project inputs changed|latest project inputs|belongs to another project/.test(s.text)) ||
-        (file === 'assets/js/pages/system.js' && /Delete project|delete-project-title|Project deleted\./.test(s.text)) ||
         (file === 'assets/js/pages/requirements.js' && /Current recorded project inputs are listed below/.test(s.text)) ||
         (file === 'assets/js/pages/data.js' && /Project owner|known project reviewer|current project reviewer|belongs to another project/.test(s.text)) ||
         (file === 'assets/js/data/context.js' && s.text === 'Which workflows or lead segments should this project cover?') ||

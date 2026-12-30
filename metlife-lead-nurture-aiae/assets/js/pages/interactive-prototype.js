@@ -42,7 +42,7 @@
       : approved ? 'Preview approved. Continue to the Build Plan.'
       : 'Next records your approval and opens the Build Plan.';
     return h`<div class="wf-page" data-tour="prototype-workspace">
-      <h1 id="s-page-title" class="sr-only">Interactive preview</h1>
+      <h2 id="s-page-title" class="sr-only">Interactive preview</h2>
       <div id="interactive-preview-panel" role="tabpanel" aria-labelledby="s-viewtabs-${previewSurface(ctx)}">
       ${previewAvailable ? prototypePreview(ctx)
         : ready ? h`<section class="wf-empty" role="status"><span class="c-spinner" aria-hidden="true"></span><h2>Preparing your interactive prototype</h2><p>Connecting the reviewed application screens and workflows…</p></section>`

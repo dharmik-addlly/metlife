@@ -147,7 +147,43 @@ async function getWsUrl(port, profile) {
       }
       if (!opt.walkTour || i === 0) await send('Page.navigate', { url });
       await sleep(opt.wait);
-      if(opt.walkTour){for(let ready=0;ready<60;ready++){try{const result=await send('Runtime.evaluate',{expression:'!!(document.readyState==="complete"&&window.AIAE?.tour?.activeStep()?.id===AIAE.tour.trackSteps()['+i+']?.id&&document.querySelector(".s-tour__narration"))',returnByValue:true});if(result.result.value)break;}catch(_){}await sleep(80);}await sleep(120);}
+      if (opt.walkTour) {
+        // A scheduled Next click may update the previous document before its
+        // navigation starts. Wait for the destination's own boot and URL, then
+        // require two stable samples before inspecting or advancing that step.
+        const deadline = Date.now() + 15000;
+        let ready = false, lastReadyDocument = null, lastStatus = null;
+        while (Date.now() < deadline) {
+          try {
+            const result = await send('Runtime.evaluate', { expression: `(() => {
+              const A = window.AIAE, loader = window.AIAE_LOAD;
+              const active = A?.tour?.activeStep(), expected = A?.tour?.trackSteps?.()[${i}];
+              const arrived = new URL(location.href).searchParams.get('tourId') === expected?.id;
+              const booted = !!(A?.booted && loader?.loaded.includes('boot.js'));
+              return {ready:document.readyState === 'complete' && booted && arrived &&
+                !!expected && active?.id === expected.id && !!document.querySelector('.s-tour__narration'),
+                url:location.href, document:performance.timeOrigin, booted,
+                expected:expected?.id, active:active?.id, failed:loader?.failed};
+            })()`, returnByValue: true });
+            lastStatus = result.result.value;
+            const identity = lastStatus?.ready && lastStatus.url + ':' + lastStatus.document;
+            if (identity && identity === lastReadyDocument) { ready = true; break; }
+            lastReadyDocument = identity || null;
+          } catch (_) { lastReadyDocument = null; /* navigation replaced the execution context */ }
+          await sleep(100);
+        }
+        if (!ready) {
+          current.page = lastStatus?.url || current.page;
+          current.errors.push('tour: destination did not finish booting at expected step ' + i + ' within 15s: ' + JSON.stringify(lastStatus));
+          current.ok = false;
+          delete current.reqs;
+          report.push(current);
+          if (opt.walkLog) fs.appendFileSync(opt.walkLog, JSON.stringify(current) + '\n');
+          failed = true;
+          break;
+        }
+        await sleep(120);
+      }
       const evalJson = async expr => {
         const r = await send('Runtime.evaluate', { expression: `(async()=>{try{return JSON.stringify(await (${expr}))}catch(e){return JSON.stringify({evalError:String(e)})}})()`, returnByValue: true, awaitPromise: true });
         try { return JSON.parse(r.result.value); } catch (_) { return r.result.value; }
@@ -175,7 +211,7 @@ async function getWsUrl(port, profile) {
           const active = A && A.tour.activeStep(), expected = list[${i}];
           const targets = active ? [...document.querySelectorAll(active.highlight)].filter(el => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden'; }) : [];
           const r = targets[0] && targets[0].getBoundingClientRect(), narration = document.querySelector('.s-tour__narration');
-          const headers = [...document.querySelectorAll('.s-appbar,.s-sysheader,.s-viewtabs,.s-subhead')].map(el => el.getBoundingClientRect()).filter(r => r.width && r.height && r.top >= 0 && r.top < innerHeight / 2);
+          const headers = [...document.querySelectorAll('.s-appbar,.s-sysheader,.s-viewtabs')].map(el => el.getBoundingClientRect()).filter(r => r.width && r.height && r.top >= 0 && r.top < innerHeight / 2);
           const drawer = targets[0] && targets[0].closest('.p-design-support-drawer');
           const top = drawer ? drawer.querySelector('.p-design-support-drawer__head').getBoundingClientRect().bottom : Math.max(0, ...headers.map(r => r.bottom));
           return { index: ${i}, expectedId: expected && expected.id, id: active && active.id, total: list.length, handoff: !!(expected && expected.handoff), chapter: expected && expected.chapter, view: c && c.view, url: location.href, sys: c && c.sys && c.sys.id || null, ws: c && c.ws && c.ws.id || null, readOnly: !!(A && A.preview), highlight: active && active.highlight, visibleTargets: targets.length, inViewport: !!r && r.bottom > top + 20 && r.top < innerHeight - 40, narration: narration && narration.textContent, readable: !!narration && narration.scrollHeight <= narration.clientHeight + 1, exposedMutationActions: [...document.querySelectorAll('main [data-action]')].filter(el => /(?:^|-)(?:approve|save|sign|execute|propose|submit|record)(?:-|$)/.test(el.dataset.action) && !el.disabled && el.getClientRects().length).map(el => el.dataset.action) };

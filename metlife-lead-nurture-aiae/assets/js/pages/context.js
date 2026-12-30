@@ -802,7 +802,7 @@
       <article class="p-context-package-doc" aria-labelledby="ctx-package-title">
         <header class="p-context-package-doc__cover" data-tour="context-page-intro">
           <div class="u-pkg-cover__left">
-            <h1 class="sr-only" id="ctx-package-title">Context Review</h1>
+            <h2 class="sr-only" id="ctx-package-title">Context Review</h2>
             <div class="ctx-pkg-meta">
               ${approved ? h`<span class="ctx-pkg-state" data-approved="true">Approved</span>` : ''}
               ${reopened ? h`<span>Version ${version.number || 1}</span>` : ''}

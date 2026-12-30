@@ -59,7 +59,7 @@ test('the projects dashboard restores the sidebar and distinguishes regional and
     assert.equal(page.selector,'All projects');
     assert.equal(page.sidebar,'full');
     assert.deepEqual(page.summary,['In progress','With outcome data','Waiting for you','Advisor handoffs']);
-    assert.deepEqual(page.nav,['Projects','Approvals','Admin Settings']);
+    assert.deepEqual(page.nav,['Projects','Approvals','Workspace settings']);
   }
   assert.equal(local.scope,'ws-jp-digital-sales');
   assert.equal(local.marketSwitcher,false);
@@ -106,10 +106,10 @@ test('regional market selection persists and a Japan market admin cannot select 
   assert.equal(market.selector,false);
   assert.equal(market.locked,true);
   assert.equal(market.createUser,true);
-  assert.match(market.title,/Admin Settings/);
+  assert.match(market.title,/Workspace settings/);
 });
 
-test('switching systems preserves a lifecycle page and its current view', () => {
+test('switching projects opens the project overview from lifecycle pages', () => {
   const expression = `(async () => {
     const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
     const seed = AIAE.registry.systemSeeds['jp-seminar'];
@@ -129,13 +129,13 @@ test('switching systems preserves a lifecycle page and its current view', () => 
   })()`;
   const report = smoke(expression, [
     'context.html?sys=jp-newsletter&view=conversation&at=context.questions&u=1'
-  ], 9442)[0];
+  ], 18032)[0];
   assert.deepEqual(report.errors, []);
   assert.match(report.eval.label, /Brochure.*Seminar/);
   assert.match(report.eval.label, /Context/);
-  assert.match(report.eval.href, /context\.html/);
+  assert.match(report.eval.href, /system\.html/);
   assert.match(report.eval.href, /sys=jp-seminar/);
-  assert.match(report.eval.href, /view=conversation/);
+  assert.match(report.eval.href, /view=overview/);
 });
 
 test('the My projects menu stays compact on mobile', () => {
@@ -153,4 +153,35 @@ test('the My projects menu stays compact on mobile', () => {
   assert.equal(report.eval.collapseControls, 0);
   assert.equal(report.eval.overflow, false);
   assert.ok(report.eval.width > 0 && report.eval.width <= 180);
+});
+
+test('project selection opens overview while explicit Settings and More preserve project tools',()=>{
+ const expression=`(async()=>{
+   for(let i=0;i<120&&!document.querySelector('.s-system-context');i++)await new Promise(r=>setTimeout(r,40));
+   const ctx=AIAE.ctx();
+   document.querySelector('.s-system-context').click();
+   const links=[...document.querySelectorAll('.s-system-option[data-system-option]:not([data-system-option=all])')].map(el=>({page:new URL(el.href).pathname.split('/').pop(),view:new URL(el.href).searchParams.get('view')}));
+   document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+   if(!ctx.sys)return {links};
+   const foot=document.querySelector('.s-sidebar__foot a');
+   const settings=foot&&{page:new URL(foot.href).pathname.split('/').pop(),view:new URL(foot.href).searchParams.get('view'),section:new URL(foot.href).searchParams.get('section')};
+   document.querySelector('[data-action=shell-project-more]').click();
+   const menu=[...document.querySelectorAll('[role=menuitem]')].map(el=>el.textContent.trim());
+   const repo=[...document.querySelectorAll('[role=menuitem][href]')].find(el=>el.textContent.includes('Code repository'));
+   const repository=repo&&new URL(repo.href).searchParams.get('section');
+   document.querySelector('[role=menuitem][data-action=shell-toggle-explorer]').click();
+   const files=AIAE.shell.state().explorer;AIAE.shell.openExplorer(false);
+   return {links,settings,menu,repository,files};
+ })()`;
+ const rows=smoke(expression,[
+ 'context.html?sys=jp-newsletter&view=conversation&at=context.questions&u=1&coach=0',
+ 'system.html?sys=jp-newsletter&view=settings&at=context.ready&u=1&coach=0',
+ 'workspace.html?u=1&coach=0'
+ ],18031,['--fresh']);
+ for(const row of rows){
+  assert.deepEqual(row.errors,[]);const r=row.eval;assert.equal(r.evalError,undefined,JSON.stringify(r));
+  assert.ok(r.links.length>0);assert.ok(r.links.every(link=>link.page==='system.html'&&link.view==='overview'));
+  if(r.settings){assert.deepEqual(r.settings,{page:'system.html',view:'settings',section:'general'});
+   assert.deepEqual(r.menu,['Progress so far','Project settings','Code repository','Show files','Conversation history','Audit logs','AI recommendations']);assert.equal(r.repository,'repository');assert.equal(r.files,true);}
+ }
 });

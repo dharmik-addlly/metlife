@@ -25,7 +25,7 @@ for(const width of [1440,390])test(`signed-in prototype users can upload UAT and
     const app=AIAE, before=app.ctx(), M=app.uatResponses;
     const wait=async(predicate)=>{for(let i=0;i<100;i++){if(predicate())return true;await new Promise(r=>setTimeout(r,30));}return false;};
     const signOffPage=before.view==='handover' && !document.querySelector('.s-viewtabs [role=tab]') &&
-      document.querySelector('.s-sysheader__name')?.textContent.trim()==='Business Sign-Off';
+      document.querySelector('.s-sysheader__name')?.textContent.trim()==='Handover';
     app.preview=false;app.jobs.stopTimers();
     const sys=before.sys, version=app.requirementsModel.ensureVersion(sys).number;
     // Reproduce a signed-in project user who is not a business/product owner.

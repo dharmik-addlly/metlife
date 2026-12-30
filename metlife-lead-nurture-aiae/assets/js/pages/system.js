@@ -163,7 +163,7 @@
     return h`<section class="p-system-head" data-tour="system-page-intro">
       <div class="p-system-head__main">
         <p class="p-system-head__eyebrow">System home</p>
-        <h1 class="p-system-head__title" id="s-page-title">${sys.name}</h1>
+        <h2 class="p-system-head__title" id="s-page-title">${sys.name}</h2>
         <p class="p-system-head__desc">${sys.description}</p>
         <div class="p-system-head__tags">${ui.marketTag(sys.market)}${tags}</div>
       </div>
@@ -371,167 +371,85 @@
   }
 
   /* ---------------------------------------------------------------- overview view */
-  function overview(ctx) {
-    var ui = ctx.ui, sys = ctx.sys;
-    if (ctx.sim === 'loading') return h`<div class="p-system-loading">${ui.skeleton({ kind: 'text', count: 3 })}${ui.skeleton({ kind: 'card', count: 3 })}</div>`;
-    if (ctx.sim === 'error') return ui.errorState({ title: "This system didn't load", body: 'AIAE could not read this lead management system. Your work is saved. Try again.', retryAction: 'p-system-retry' });
-    if (ctx.sim === 'empty') {
-      var empty = AIAE.util.clone(sys);
-      empty.artifacts = []; empty.sessions = []; empty.context = { sources: [], questions: [] };
-      ctx = Object.assign({}, ctx, { sys: empty });
+  var overviewPages = {}, activityPages = {};
+  var progressGroups = [
+    {label:'Requirements',stages:['context','requirements']}, {label:'Design',stages:['data','design']},
+    {label:'Validation',stages:['cases','synthetic','prototype']}, {label:'Build',stages:['plan','build']}, {label:'Handover',stages:['test']}
+  ];
+  function permittedRoute(ctx,page,view) {
+    var stage=AIAE.workspaceAccess.stageFor(page);
+    return (!stage || AIAE.workspaceAccess.canView(ctx,stage,view)) && AIAE.tour.allows(page,{view:view},ctx);
+  }
+  function selectedRecord(store) {
+    var versions=arr(store?.versions);
+    return versions.find(function(item){return String(item.id ?? item.number ?? item.v)===String(store.currentId);}) || versions.at(-1);
+  }
+  function recordNumber(record) { return record?.number ?? record?.v ?? record?.version ?? (typeof record?.id==='number' || /^\d+$/.test(String(record?.id || '')) ? record.id : null); }
+  function positiveApproval(value,record) {
+    if(!value || ['pending','rejected','changes_requested','changes-requested','invalidated'].includes(value.status))return false;
+    if(value.version!=null && String(value.version)!==String(recordNumber(record)))return false;
+    if(value.number!=null && String(value.number)!==String(recordNumber(record)))return false;
+    if(value.basis!=null && record.basis!=null && JSON.stringify(value.basis)!==JSON.stringify(record.basis))return false;
+    if(value.snapshot && JSON.stringify(value.snapshot)!==JSON.stringify(record))return false;
+    return value.status==='approved' || !!(value.by && value.at) || !!(value.approvedBy && value.approvedAt);
+  }
+  function savedReview(store,record) {return arr(store?.reviews).find(function(review){return String(review.version)===String(recordNumber(record)) && positiveApproval(review,record);});}
+  function savedWork(ctx) {
+    var sys=ctx.sys, c=sys.context || {}, rows=[], covered=new Set();
+    function add(title,page,view,record,gk,options) {
+      options=options || {};
+      if(!record || !permittedRoute(ctx,page,view))return;
+      var g=sys.gates?.[gk] || {}, approval=record.approval || options.approval;
+      var approved=!['invalidated','changes-requested'].includes(g.status) && (positiveApproval(approval,record) || record.status==='approved' || (gk==='code' && g.status==='approved' && String(g.version)===String(recordNumber(record))));
+      var status=options.status || (approved ? 'Approved' : g.status==='changes-requested' ? 'Changes requested' : g.status==='invalidated' ? 'Needs review' : 'Saved');
+      rows.push({title:title,page:page,view:view,version:options.version || (recordNumber(record)!=null?'Version '+recordNumber(record):'Not recorded'),status:status,
+        tone:['Approved','Recorded'].includes(status)?'success':status==='Changes requested'||status==='Needs review'?'warning':null,
+        href:pageHref(ctx,AIAE.stageByPage(page)?.key || 'context',view,options.params),icon:options.icon || 'file-text'});
+      (options.kinds || []).forEach(function(kind){covered.add(kind);});
     }
-
-    var inUse = sys.status === 'in-use';
-    var m = AIAE.market(sys.market) || {};
-    var isContextApproved = approved(sys, 'context');
-    var isReqApproved = approved(sys, 'requirements');
-    var protos = artsOf(sys, 'prototype');
-    var latestProto = protos.length ? protos[protos.length - 1] : null;
-
-    var numSources = arr(sys.context && sys.context.sources).length;
-    var numClarifications = arr(sys.context && sys.context.clarifications).filter(function (q) { return AIAE.contextKit.hasClearAnswer(q); }).length;
-
-    var packageVersion=arr(sys.context&&sys.context.packageVersions).slice(-1)[0],requirementItems=AIAE.requirementsModel.active(sys);
-    var targetAudience = arr(sys.journeys).join(', ') || 'Senior customer, Young professional';
-    var channelList = arr(sys.channels).map(function (c) { return c.label; }).join(', ') || 'WhatsApp, SMS, Email';
-    var repoName = (sys.repo && sys.repo.name) || 'lead-management-system';
-
-    return h`<div class="p-system-home">
-      ${header(ctx)}
-      ${approved(sys, 'uatRelease') ? ui.banner({ tone: 'success', title: 'Application testing approved', body: 'Download the Business UAT sheet, record test results and upload the completed sheet for sign-off.', actions: [ui.button({ label: 'Open Business Sign-Off', variant: 'secondary', size: 'sm', href: ctx.nav.href('test', { sys: sys.id, view: 'handover' }) })] }) : ''}
-      ${approved(sys, 'uatRelease') ? '' : playbookSection(ctx)}
-
-      ${story(ctx)}
-
-      <!-- Clean, unified 2-column Overview Console -->
-      <div class="u-console-layout">
-
-        <!-- Left Column: System Blueprint & Specifications -->
-        <section class="u-console-card u-console-card--main" data-tour="context-card">
-          <header class="u-console-card__head">
-            <span class="u-console-card__icon">${ui.icon('sliders', { size: 16 })}</span>
-            <div>
-              <h2 class="u-console-card__title">System Blueprint &amp; Rules</h2>
-              <p class="u-console-card__sub">Core operational parameters agreed across discovery and requirements</p>
-            </div>
-          </header>
-
-          <div class="u-specs-table">
-            <div class="u-spec-item">
-              <span class="u-spec-label">Target Audiences</span>
-              <span class="u-spec-value">${targetAudience}</span>
-            </div>
-            <div class="u-spec-item">
-              <span class="u-spec-label">Delivery Channels</span>
-              <span class="u-spec-value">${channelList}</span>
-            </div>
-            <div class="u-spec-item">
-              <span class="u-spec-label">Primary Match Key</span>
-              <span class="u-spec-value"><code class="u-mono-pill">phone_e164</code> <span class="u-muted">(Canonical)</span></span>
-            </div>
-            <div class="u-spec-item">
-              <span class="u-spec-label">Contact Window</span>
-              <span class="u-spec-value">09:00–21:00 IST <span class="u-muted">· Max 3 follow-ups</span></span>
-            </div>
-            <div class="u-spec-item">
-              <span class="u-spec-label">Sales Handoff</span>
-              <span class="u-spec-value">Salesforce Queue <span class="u-muted">at priority score ≥ 70 or call request</span></span>
-            </div>
-            <div class="u-spec-item">
-              <span class="u-spec-label">Supported Languages</span>
-              <span class="u-spec-value">English, Hindi</span>
-            </div>
-          </div>
-
-          <footer class="u-console-card__foot" data-tour="inputs-cards">
-            <span class="u-console-foot-text">
-              ${ui.icon('file-text', { size: 14 })}
-              <span>Based on <strong>${numSources} source documents</strong> and <strong>${numClarifications} clarification answers</strong>.</span>
-            </span>
-            <button type="button" class="c-btn c-btn--tertiary c-btn--sm" data-action="shell-toggle-explorer">
-              <span>View files</span>${ui.icon('arrow-right', { size: 12 })}
-            </button>
-          </footer>
-        </section>
-
-        <!-- Right Column: Deliverables & Governance -->
-        <section class="u-console-card u-console-card--side">
-          <header class="u-console-card__head">
-            <span class="u-console-card__icon">${ui.icon('layers', { size: 16 })}</span>
-            <div>
-              <h2 class="u-console-card__title">Deliverables &amp; Governance</h2>
-              <p class="u-console-card__sub">Signed-off specifications &amp; ownership</p>
-            </div>
-          </header>
-
-          <!-- Deliverables List -->
-          <div class="u-deliverables-group" data-tour="artifacts-cards">
-            <div class="u-deliv-row">
-              <div class="u-deliv-info">
-                <span class="u-deliv-name">Context Package</span>
-                <span class="u-deliv-meta">${packageVersion?'Version '+packageVersion.number+' · '+(packageVersion.areas||[]).length+' sections':'Not generated yet'}</span>
-              </div>
-              <div class="u-deliv-status">
-                <span class="u-badge ${isContextApproved ? 'u-badge--high' : 'u-badge--medium'}">${isContextApproved ? 'Approved' : 'In review'}</span>
-                <a class="u-link-action" href="${pageHref(ctx, 'context', 'package')}">View</a>
-              </div>
-            </div>
-
-            <div class="u-deliv-row">
-              <div class="u-deliv-info">
-                <span class="u-deliv-name">Requirements</span>
-                <span class="u-deliv-meta">${requirementItems.length} requirements</span>
-              </div>
-              <div class="u-deliv-status">
-                <span class="u-badge ${isReqApproved ? 'u-badge--high' : 'u-badge--medium'}">${isReqApproved ? 'Approved' : 'Active'}</span>
-                <a class="u-link-action" href="${ctx.nav.stageHref(sys, 'requirements')}">Open</a>
-              </div>
-            </div>
-
-            ${latestProto ? h`<div class="u-deliv-row" data-tour="prototype-card">
-              <div class="u-deliv-info">
-                <span class="u-deliv-name">HTML Prototype v${latestProto.version || 1}</span>
-                <span class="u-deliv-meta">Interactive demo</span>
-              </div>
-              <div class="u-deliv-status">
-                <span class="u-badge u-badge--high">Ready</span>
-                <a class="u-link-action" href="${ctx.nav.href('prototype', { sys: sys.id, v: latestProto.version || 1 })}" target="_blank" rel="noopener">Launch</a>
-              </div>
-            </div>` : ''}
-          </div>
-
-          <div class="u-console-divider"></div>
-
-          <!-- Governance details -->
-          <div class="u-gov-rows">
-            <div class="u-gov-item">
-              <span class="u-gov-label">Business Owner</span>
-              <span class="u-gov-val">${personName(sys.approvers && sys.approvers.businessOwner) || 'Priya Sharma'}</span>
-            </div>
-            <div class="u-gov-item">
-              <span class="u-gov-label">Data Owner</span>
-              <span class="u-gov-val">${personName(sys.approvers && sys.approvers.dataOwner) || 'Arjun Mehta'}</span>
-            </div>
-            <div class="u-gov-item">
-              <span class="u-gov-label">Repository</span>
-              <span class="u-gov-val u-repo-tag" title="${repoName}">${repoName}</span>
-            </div>
-            <div class="u-gov-item">
-              <span class="u-gov-label">Repository baseline</span>
-              <span class="u-gov-val">${ui.baselineStatus(sys)}${gate(sys, 'repoBaseline').status === 'approved' ? '' : h` <button type="button" class="u-link-action" data-action="open-repo-baseline">${AIAE.repositoryBaselineRequired===false?'View details':'Verify'}</button>`}</span>
-            </div>
-          </div>
-        </section>
-
-      </div>
-
-      <!-- Hidden tour anchors for automated check suite compatibility -->
-      <div class="sr-only" aria-hidden="true">
-        <span data-tour="artifacts-cards"></span>
-        <span data-tour="prototype-card"></span>
-        <span data-tour="sessions-list"></span>
-      </div>
-    </div>`;
+    var answers=arr(c.clarificationVersions).at(-1), answered=arr(c.clarifications).some(function(q){return q.status==='answered' && (q.answer || q.answerLabel);});
+    if(answers || answered)add('Clarification answers','context','conversation',answers || {},'context',{version:'Saved answers',status:'Recorded',icon:'check-circle'});
+    add('Saved Understanding','context','analysis',c.understandingApproval || arr(c.understandingApprovals).at(-1),'context',{approval:c.understandingApproval || arr(c.understandingApprovals).at(-1),kinds:['understanding']});
+    var packageRecord=arr(c.packageVersions).at(-1);
+    add('Context review','context','package',packageRecord,'context',{approval:c.packageApprovals?.[recordNumber(packageRecord)],kinds:['context-summary','source-register','journey-map','assumptions','context-package']});
+    var requirements=selectedRecord(sys.requirements);
+    add('Business requirements','requirements','review',requirements,'requirements',{approval:sys.requirements?.approvals?.[recordNumber(requirements)],kinds:['requirements','requirements-draft']});
+    add('Data sources','data','mapping',arr(sys.data?.sourceVersions).at(-1) || arr(sys.data?.sourceApprovals).at(-1),null,{status:'Saved',kinds:['data-sources']});
+    add('Field mapping','data','mapping',selectedRecord(sys.data?.mapping),'data',{approval:savedReview(sys.data?.mapping,selectedRecord(sys.data?.mapping)),kinds:['data-mapping']});
+    add('Data flow','data','flow',selectedRecord(sys.data?.flowContracts),'data',{approval:savedReview(sys.data?.flowContracts,selectedRecord(sys.data?.flowContracts)),kinds:['data-flow']});
+    add('ER diagram','data','model',selectedRecord(sys.data?.modelContracts),'data',{approval:savedReview(sys.data?.modelContracts,selectedRecord(sys.data?.modelContracts)),kinds:['database-design']});
+    add('Architecture','design','architecture',selectedRecord(sys.design?.contracts),'design',{approval:sys.design?.signoff,kinds:['architecture','ai-architecture']});
+    var cases=selectedRecord(sys.requirements?.cases);
+    add('Test cases','cases','cases',cases,'testCases',{approval:sys.requirements?.cases?.approvals?.[recordNumber(cases)],kinds:['test-scenarios','test-cases','uat-sheet-draft']});
+    add('Interactive prototype','interactive-prototype','prototype',arr(sys.design?.versions).at(-1),'preview',{approval:sys.interactivePrototype?.approval,kinds:['prototype','html-prototype']});
+    add('Synthetic test data','synthetic-data','data',selectedRecord(sys.syntheticData),'synthetic',{approval:sys.syntheticData?.approval,kinds:['synthetic-data','dataset']});
+    add('Implementation plan','plan','plan',selectedRecord(sys.plan),'plan',{approval:sys.plan?.approval,kinds:['build-plan']});
+    add('Code build','build','build',sys.build?.localRun || arr(sys.build?.localHistory).at(-1),'code',{kinds:['build-candidate']});
+    add('Application testing','test','final',sys.deliveryFinal || arr(sys.deliveryFinalHistory).at(-1),'uatRelease',{kinds:['final-test-report','test-report']});
+    arr(sys.artifacts).forEach(function(artifact) {
+      if(covered.has(artifact.kind))return;
+      var stage=AIAE.stage(artifact.stage), page=stage?.page, view=stage?.views?.[0]?.key;
+      if(!page || !view || !permittedRoute(ctx,page,view))return;
+      add(artifact.title,page,view,artifact,stage.gate,{status:artifact.status==='approved'?'Approved':artifact.status==='stale'?'Needs review':artifact.status==='drafting'?'Draft':'Saved',icon:artifact.icon || 'file-text'});
+    });
+    return rows;
+  }
+  function savedTable(ctx) {
+    var ui=ctx.ui, rows=ctx.sim==='empty'?[]:savedWork(ctx), state=overviewPages[ctx.sys.id] ||= {page:0,size:10};
+    var count=rows.length,pages=Math.max(1,Math.ceil(count/state.size));state.page=Math.min(state.page,pages-1);
+    var from=state.page*state.size;
+    return h`<section class="p-project-saved" aria-labelledby="saved-work-title"><header><h2 id="saved-work-title">Saved work</h2></header>
+      ${count ? h`<div class="p-project-table-scroll" tabindex="0" role="region" aria-label="Saved project work"><table class="c-table p-project-table"><caption class="sr-only">Saved project work</caption><thead><tr><th scope="col">No.</th><th scope="col">Deliverable</th><th scope="col">Version</th><th scope="col">Status</th><th scope="col" class="p-project-table__actions">Actions</th></tr></thead><tbody>${rows.slice(from,from+state.size).map(function(row,index){return h`<tr><td>${from+index+1}</td><td><a class="p-project-deliverable" href="${row.href}"><span>${ui.icon(row.icon,{size:16})}</span><strong>${row.title}</strong></a></td><td>${row.version}</td><td>${ui.tag({label:row.status,tone:row.tone})}</td><td class="p-project-table__actions">${ui.iconButton({label:'View '+row.title,icon:'eye',href:row.href,size:'sm'})}</td></tr>`;})}</tbody></table></div>
+      <footer class="p-project-pagination"><span>Showing ${from+1}–${Math.min(from+state.size,count)} of ${count} items</span><div><label class="sr-only" for="p-project-saved-size">Items per page</label><select id="p-project-saved-size">${[10,25,50].map(function(size){return h`<option value="${size}" ${raw(size===state.size?'selected':'')}>${size}</option>`;})}</select>${ui.iconButton({label:'Previous page',icon:'chevron-left',action:'p-project-saved-page',data:{direction:-1},disabled:state.page===0,disabledReason:'This is the first page.'})}<span aria-current="page" class="p-project-current-page">${state.page+1}</span>${ui.iconButton({label:'Next page',icon:'chevron-right',action:'p-project-saved-page',data:{direction:1},disabled:state.page>=pages-1,disabledReason:'This is the last page.'})}</div></footer>` : h`<div class="p-project-empty">${ui.emptyState({icon:'file-text',title:'No saved work yet',body:'Completed reviews and generated deliverables will appear here.'})}</div>`}</section>`;
+  }
+  function overview(ctx) {
+    var ui=ctx.ui,sys=ctx.sys,progress=L(ctx).progress(sys),next=L(ctx).nextStep(sys,ctx.user);
+    var group=progressGroups.find(function(item){return item.stages.includes(progress.currentStage);}) || progressGroups.at(-1);
+    var complete=progressGroups.filter(function(item){return item.stages.every(function(key){return progress.stages[key]?.status==='done';});}).length;
+    var pct=Math.max(0,Math.min(100,Math.round(progress.overallPct || 0)));
+    var job=Object.values(sys.jobs || {}).find(function(item){return item.status==='running';});
+    return h`<div class="p-system-overview" data-context-help="off"><section class="p-project-progress" data-tour="system-page-intro" aria-label="Project progress"><div class="p-project-progress__body"><div class="p-project-progress__title"><h2 id="p-system-story-t">Progress so far</h2><strong>${pct}%</strong></div>${ui.progressBar(pct,{size:6,label:'Project progress',autoTone:false})}<p>${group.label} · Stage ${progressGroups.indexOf(group)+1} of ${progressGroups.length} · ${complete} complete</p>${sys.description?h`<p class="p-project-progress__description">${sys.description}</p>`:''}</div>${job?h`<p class="p-project-progress__run" role="status">${job.label || job.title || 'AIAE is preparing the current stage.'}</p>`:''}${next?.href?h`<a class="c-btn c-btn--primary" href="${next.href}" data-tour="next-step">${next.label}${ui.icon('arrow-right',{size:16})}</a>`:''}</section>
+      <div class="p-project-overview-body">${ctx.sim==='loading'?ui.skeleton({kind:'table',count:5}):ctx.sim==='error'?ui.errorState({title:'Project progress could not be loaded',body:'Try loading your saved project again.',retryAction:'p-system-retry'}):savedTable(ctx)}</div></div>`;
   }
 
   /* ---------------------------------------------------------------- settings view */
@@ -540,51 +458,120 @@
     return !!(!AIAE.preview && sys && user && (user.admin || user.id === sys.createdBy ||
       user.id === sys.requesterId || user.id === (sys.approvers || {}).businessOwner));
   }
+  var generalDrafts = {}, reviewModes = {};
+  var settingsSections = [{key:'general',label:'General'},{key:'token-usage',label:'Token usage'},{key:'activity',label:'Activity',owner:true},{key:'reviews',label:'Review policy',admin:true},{key:'repository',label:'Code repository'},{key:'archive',label:'Archive and deletion',owner:true}];
+  function projectAdmin(ctx) { return AIAE.workspaceAccess.isAdmin(ctx.user,ctx.sys.workspaceId,ctx.session); }
+  function visibleSettings(ctx) { return settingsSections.filter(function(section){return (!section.admin || projectAdmin(ctx)) && (!section.owner || canDeleteProject(ctx.sys,ctx.user));}); }
+  function settingsSection(ctx) {
+    var key=ctx.params.section || (window.location.hash.match(/^#system-settings-([a-z-]+)/) || [])[1] || 'general';
+    key={people:'reviews',delete:'archive',repo:'repository'}[key] || key;
+    return visibleSettings(ctx).find(function(section){return section.key===key;})?.key || 'general';
+  }
+  function settingsHref(ctx,section) { return ctx.nav.systemHref(ctx.sys,{view:'settings',section:section}); }
+  function generalDraft(ctx) {
+    var sys=ctx.sys,draft=generalDrafts[sys.id];
+    if(!draft || (draft.name===draft.baseName && draft.description===draft.baseDescription && (draft.baseName!==sys.name || draft.baseDescription!==(sys.description || '')))) {
+      draft=generalDrafts[sys.id]={name:sys.name,description:sys.description || '',baseName:sys.name,baseDescription:sys.description || ''};
+    }
+    return draft;
+  }
+  function generalChanged(ctx) { var draft=generalDraft(ctx);return draft.name.trim()!==ctx.sys.name || draft.description.trim()!==(ctx.sys.description || '').trim(); }
+  function generalSettings(ctx) {
+    var ui=ctx.ui,draft=generalDraft(ctx);
+    return h`<section class="p-project-settings-card" aria-labelledby="p-set-general-t"><h2 id="p-set-general-t">Project details</h2><p>Update the name and description shown to everyone on the project.</p><form id="project-details-form" data-form="p-system-general" class="p-system-form">
+      ${ui.input({name:'name',label:'Project name',value:draft.name,required:true,maxlength:120})}${ui.textarea({name:'description',label:'Description',value:draft.description,rows:3,maxlength:2000})}
+      <p class="p-project-form-error" data-project-general-error role="alert" hidden></p>
+    </form></section>`;
+  }
+  function policyRows(ctx) {
+    var sys=ctx.sys,stageBased=!!sys.stageApprovers;
+    return stageBased ? AIAE.aiaeStages().filter(function(stage){return stage.key in sys.stageApprovers;}).map(function(stage){return {key:'stage-'+stage.key,label:AIAE.stageLabel(stage.key,sys.market),value:sys.stageApprovers[stage.key]};}) : APPROVER_ROLES.map(function(role){var value=sys.approvers?.[role];return {key:role,label:AIAE.model.roleLabel(role),value:Array.isArray(value)?value.find(function(id){return id!==ctx.user.id;}) || value[0]:value};});
+  }
+  function reviewSettings(ctx) {
+    var ui=ctx.ui,rows=policyRows(ctx),people=AIAE.workspaceAccess.members(ctx.session,AIAE.workspace(ctx.sys.workspaceId) || {}).map(function(member){return AIAE.person(member.userId);}).filter(function(person){return person && !person.admin && AIAE.workspaceAccess.ownerRoles(AIAE.workspaceAccess.members(ctx.session,AIAE.workspace(ctx.sys.workspaceId)).find(function(member){return member.userId===person.id;})).length;});
+    var common=rows[0]?.value,shared=common && rows.every(function(row){return row.value===common;}),mode=reviewModes[ctx.sys.id] || (shared?'same':'individual');
+    return h`<section class="p-project-settings-card" aria-labelledby="p-set-people-t"><h2 id="p-set-people-t">Review policy</h2><p>Assign reviewers to the ${rows.length} approval assignments supported by this project. Changing an assignment reopens affected approvals.</p>
+      <form id="project-review-form" data-form="p-system-people" class="p-system-form"><fieldset class="p-project-review-modes"><legend>Reviewer assignment</legend><label><input type="radio" name="reviewerMode" value="same" ${raw(mode==='same'?'checked':'')}> Same reviewer for all stages</label><label><input type="radio" name="reviewerMode" value="individual" ${raw(mode==='individual'?'checked':'')}> Individual reviewers</label></fieldset>
+      <div data-common-reviewer ${raw(mode==='same'?'':'hidden')}>${ui.select({name:'commonReviewer',label:'Reviewer for all stages',placeholder:'Choose a reviewer',value:shared?common:'',options:people.map(function(person){return {value:person.id,label:person.name};})})}</div>
+      <div class="p-project-review-rows">${rows.map(function(row){return h`<div><strong>${row.label}</strong><span>Approval required</span><div data-individual-reviewer ${raw(mode==='individual'?'':'hidden')}>${ui.select({name:row.key,label:row.label+' reviewer',value:row.value,required:true,options:people.map(function(person){return {value:person.id,label:person.name};})})}</div></div>`;})}</div></form>
+      <p class="p-project-review-note">Existing stage gates, version checks and execution evidence remain required.</p></section>`;
+  }
+  function repositorySettings(ctx) {
+    var repo=ctx.sys.repo || {},ui=ctx.ui;
+    return h`<section class="p-project-settings-card" id="p-set-repository" data-tour="repo-settings"><h2>Code repository</h2><p>Manage the repository and development branch used by AIAE.</p><div class="p-project-repository-summary">${ui.icon('git-branch',{size:24})}<div><strong>${repo.provider==='github'?'GitHub · PAT':'Azure Repos'}</strong><p>${[repo.org,repo.provider==='github'?'':repo.project,repo.name].filter(Boolean).join('/') || 'No repository configured'}</p></div>${ui.tag({label:repo.status==='connected'?'Demo connection saved':'Not connected',tone:repo.status==='connected'?'info':null})}</div>
+      ${ui.dl([{label:'Organisation',value:repo.org || 'Not configured'},{label:'Repository',value:repo.name || 'Not configured'},{label:'Main branch',value:repo.defaultBranch || 'Not configured'},{label:'AIAE working branch',value:repo.workBranch || 'Not configured'}])}<p class="p-project-review-note">Repository changes are saved in this browser. No remote connection is verified here.</p>${ui.button({label:'Change repository',variant:'secondary',icon:'edit',action:'p-system-change-repo',disabled:!!AIAE.preview,disabledReason:'Open saved work to change the repository.'})}</section>`;
+  }
+  function visibleConversations(ctx) {return AIAE.chat.conversations(ctx).filter(function(thread){var stage=AIAE.stage(thread.stage);return thread.messages.some(function(message){return message.role==='user';}) && (!stage || permittedRoute(ctx,stage.page,stage.views[0]?.key));});}
+  function projectActivity(ctx) {
+    var ui=ctx.ui,kind=['conversations','approvals','other'].includes(ctx.params.activity)?ctx.params.activity:'conversations';
+    var allowed=AIAE.projectAudit.rows(ctx),ids=new Set(allowed.map(function(row){return row.id;}));
+    var entries=arr(ctx.sys.audit).filter(function(entry){return ids.has(entry.id) && entry.actor?.type==='human';});
+    var rows=kind==='conversations' ? visibleConversations(ctx).map(function(thread){return {id:thread.id,title:thread.title,person:'Conversation',section:AIAE.chat.historyLabel(ctx,thread.stage),time:when(thread.updatedAt,ctx.sys),thread:thread};}) : allowed.filter(function(row){var entry=entries.find(function(item){return item.id===row.id;});return entry && (kind==='approvals'?!!entry.gate || /approv|sign.?off|reject|request.*change/i.test(entry.action):!entry.gate && !/approv|sign.?off|reject|request.*change/i.test(entry.action));}).map(function(row){return {id:row.id,title:row.action,person:row.actor,section:row.screen,time:row.time};});
+    var state=activityPages[ctx.sys.id+':'+kind] ||= {page:0,size:10};
+    var pages=Math.max(1,Math.ceil(rows.length/state.size));state.page=Math.min(state.page,pages-1);var start=state.page*state.size;
+    var empty={conversations:['No human conversations yet','Chats will appear after someone sends a message.'],approvals:['No human approval decisions yet','People’s approval decisions and feedback will appear here.'],other:['No other human activity yet','Saved edits, answers and document changes will appear here.']}[kind];
+    return h`<section class="p-project-settings-card p-project-activity"><h2>Project activity</h2><p>Review human conversations, approvals, and other saved actions in this project.</p><div class="p-project-activity-nav"><div role="tablist" aria-label="Project activity sections">${[['conversations','Conversations'],['approvals','Approvals'],['other','Other']].map(function(item){return h`<button type="button" role="tab" aria-selected="${kind===item[0]?'true':'false'}" data-action="p-project-activity-section" data-kind="${item[0]}">${item[1]}</button>`;})}</div>${ui.iconButton({label:'Refresh project activity',icon:'refresh',action:'p-project-refresh-activity'})}</div>
+      ${rows.length ? h`<div class="p-project-table-scroll" tabindex="0" role="region" aria-label="Project activity"><table class="c-table p-project-table"><thead><tr><th>No.</th><th>${kind==='conversations'?'Conversation':'Action'}</th><th>Person</th><th>Section</th><th>Recorded</th>${kind==='conversations'?h`<th>Actions</th>`:''}</tr></thead><tbody>${rows.slice(start,start+state.size).map(function(row,index){return h`<tr><td>${start+index+1}</td><td>${row.title}</td><td>${row.person}</td><td>${row.section}</td><td>${row.time}</td>${row.thread?h`<td>${ui.iconButton({label:'View '+row.title,icon:'eye',action:'p-project-conversation',data:{id:row.id}})}</td>`:''}</tr>`;})}</tbody></table></div><footer class="p-project-pagination"><span>Showing ${start+1}–${Math.min(start+state.size,rows.length)} of ${rows.length} items</span><div>${ui.iconButton({label:'Previous activity page',icon:'chevron-left',action:'p-project-activity-page',data:{direction:-1},disabled:state.page===0,disabledReason:'This is the first page.'})}<span class="p-project-current-page">${state.page+1}</span>${ui.iconButton({label:'Next activity page',icon:'chevron-right',action:'p-project-activity-page',data:{direction:1},disabled:state.page===pages-1,disabledReason:'This is the last page.'})}</div></footer>` : h`<div class="p-project-empty">${ui.emptyState({icon:'history',title:empty[0],body:empty[1]})}</div>`}</section>`;
+  }
+  function archiveSettings(ctx) {
+    var ui=ctx.ui;
+    return h`<section class="p-project-settings-card" aria-labelledby="p-set-delete-title"><h2 id="p-set-delete-title">Archive and deletion</h2><p>Manage whether this project remains in this browser.</p><div class="p-project-archive-row"><div><h3>Archive project</h3><p>Archiving is not available for this local project. Saved work remains available.</p></div>${ui.button({label:'Archive project',variant:'secondary',disabled:true,disabledReason:'Archiving is not supported for this local project.'})}</div><div class="p-project-archive-row"><div><h3>Delete project</h3><p>Permanently remove this project and its saved work from this browser.</p></div>${ui.button({label:'Delete project',variant:'danger',icon:'trash',action:'p-system-delete'})}</div></section>`;
+  }
+  var tokenDetails = {};
+  var tokenSamplePhases = Object.freeze([
+    {key:'requirements',label:'Requirements',steps:[{label:'Context review',input:150000,output:20000},{label:'Business requirements',input:204540,output:31100}]},
+    {key:'design',label:'Design',steps:[{label:'Field mapping',input:80000,output:8000},{label:'Data flow',input:70000,output:7000},{label:'ER diagram',input:40000,output:3840},{label:'Architecture',input:38310,output:5000}]},
+    {key:'validation',label:'Validation',steps:[{label:'Test cases',input:250000,output:15000},{label:'Interactive prototype',input:300000,output:18000},{label:'Synthetic test data',input:131615,output:5395}]},
+    {key:'build',label:'Build',steps:[{label:'Implementation plan',input:200000,output:15000},{label:'Code build',input:10458205,output:506857,partial:true}]},
+    {key:'handover',label:'Handover',input:null,output:null},
+    {key:'conversation',label:'Conversation',input:113860,output:138}
+  ].map(function(phase){
+    if(phase.steps){phase.steps=Object.freeze(phase.steps.map(function(step){return Object.freeze(step);}));phase.input=phase.steps.reduce(function(sum,step){return sum+step.input;},0);phase.output=phase.steps.reduce(function(sum,step){return sum+step.output;},0);phase.partial=phase.steps.some(function(step){return step.partial;});}
+    return Object.freeze(phase);
+  }));
+  var compactTokens = new Intl.NumberFormat('en-US',{notation:'compact',maximumFractionDigits:2});
+  var exactTokens = new Intl.NumberFormat('en-US');
+  function tokenSampleTotals() {
+    return tokenSamplePhases.reduce(function(total,phase){if(phase.input!=null){total.input+=phase.input;total.output+=phase.output;total.partial=total.partial || !!phase.partial;}return total;},{input:0,output:0,partial:false});
+  }
+  function tokenCount(value,partial) {
+    if(value==null)return h`<span class="p-project-token-missing">Not reported</span>`;
+    var exact=exactTokens.format(value)+' tokens'+(partial?', partial count':'');
+    return h`<span class="p-project-token-count" title="${exact}"><span aria-hidden="true">${compactTokens.format(value)}${partial?h`<sup>*</sup>`:''}</span><span class="sr-only">${exact}</span></span>`;
+  }
+  function tokenUsage(ctx) {
+    var totals=tokenSampleTotals(),projectTotal=totals.input+totals.output,opened=tokenDetails[ctx.sys.id] || {};
+    var metrics=[{key:'total',label:'Project total',value:projectTotal,partial:totals.partial},{key:'input',label:'Input',value:totals.input,partial:totals.partial},{key:'cached',label:'Cached input',value:null},{key:'output',label:'Output',value:totals.output,partial:totals.partial}];
+    return h`<section class="p-project-settings-card p-project-token-sample" data-token-sample="true"><div class="p-project-token-title"><h2>Token usage</h2>${ctx.ui.tag({label:'Sample data',tone:'info'})}</div><p>Illustrative token counts for this demo, not measured project usage.</p>
+      <dl class="p-project-token-summary" aria-label="Sample project token totals">${metrics.map(function(metric){return h`<div data-token-metric="${metric.key}" data-value="${metric.value==null?'':metric.value}"><dt>${metric.label}</dt><dd>${tokenCount(metric.value,metric.partial)}</dd></div>`;})}</dl>
+      <h3 class="p-project-token-subtitle">Usage by stage</h3><div class="p-project-token-table-wrap" role="region" aria-label="Sample token usage table" tabindex="0"><table class="p-project-token-table" aria-label="Sample project and stage token usage"><thead><tr><th scope="col">Stage</th><th scope="col">Input</th><th scope="col">Output</th><th scope="col">Total</th><th scope="col"><span class="sr-only">Stage details</span></th></tr></thead>
+      ${tokenSamplePhases.map(function(phase){
+        var total=phase.input==null?null:phase.input+phase.output,open=!!opened[phase.key],share=total==null?null:total/projectTotal;
+        var detailId='project-token-details-'+phase.key,buttonId='project-token-toggle-'+phase.key;
+        return h`<tbody class="p-project-token-phase"><tr data-token-stage="${phase.key}" data-input-tokens="${phase.input==null?'':phase.input}" data-output-tokens="${phase.output==null?'':phase.output}" data-total-tokens="${total==null?'':total}" data-partial="${phase.partial?'true':'false'}"><th scope="row">${phase.label}</th>${total==null?h`<td colspan="3" class="p-project-token-no-usage">No recorded usage</td>`:h`<td>${tokenCount(phase.input,phase.partial)}</td><td>${tokenCount(phase.output,phase.partial)}</td><td class="p-project-token-total">${tokenCount(total,phase.partial)}<div class="p-project-token-share" data-stage-share="${share}" role="img" aria-label="${phase.label}: ${(share*100).toFixed(2)}% of sample tokens"><span style="--token-share:${(share*100).toFixed(5)}%"></span></div></td>`}<td>${phase.steps?h`<button type="button" id="${buttonId}" class="c-btn c-btn--secondary c-btn--sm" data-action="p-project-token-details" data-phase="${phase.key}" aria-expanded="${open?'true':'false'}" aria-controls="${detailId}">${open?'Hide details':'View details'}<span class="sr-only"> for ${phase.label}</span></button>`:''}</td></tr></tbody>
+        ${phase.steps?h`<tbody id="${detailId}" class="p-project-token-details" ${raw(open?'':'hidden')}>${phase.steps.map(function(step){return h`<tr data-token-step="${phase.key}" data-input-tokens="${step.input}" data-output-tokens="${step.output}" data-total-tokens="${step.input+step.output}" data-partial="${step.partial?'true':'false'}"><th scope="row">${step.label}</th><td>${tokenCount(step.input,step.partial)}</td><td>${tokenCount(step.output,step.partial)}</td><td class="p-project-token-total">${tokenCount(step.input+step.output,step.partial)}</td><td></td></tr>`;})}</tbody>`:''}`;
+      })}</table></div><p class="p-project-token-footnote">Bars show each stage’s share of sample tokens. * Partial count.</p></section>`;
+  }
+
   function settings(ctx) {
-    var ui = ctx.ui, sys = ctx.sys;
-    if (ctx.sim === 'loading') return ui.skeleton({ kind: 'card', count: 3 });
-    if (ctx.sim === 'error') return ui.errorState({ title: "Settings didn't load", body: 'AIAE could not read the settings for this system. Nothing was changed. Try again.', retryAction: 'p-system-retry' });
-    var ws = AIAE.workspace(sys.workspaceId) || {};
-    var people = (ws.members || []).map(function (mm) { return AIAE.person(mm.userId); }).filter(Boolean);
-    var repo = sys.repo || {};
-    var nav = h`<nav class="p-system-snav" aria-label="Settings sections"><a href="#p-set-general">General</a><a href="#p-set-people">People</a><a href="#p-set-repository">Repository</a></nav>`;
-    return h`<div class="p-system-settings">${nav}<div class="p-system-settings__main">
-      <section class="p-system-set" id="p-set-general" aria-labelledby="p-set-general-t">
-        <header class="p-system-set__head"><h2 class="p-system-set__title" id="p-set-general-t">General</h2><p class="p-system-set__sub">The name and purpose everyone sees for this system.</p></header>
-        <form data-form="p-system-general" class="p-system-form">
-          ${ui.input({ name: 'name', label: 'System name', placeholder: 'Lead Management', value: sys.name, required: true, help: 'Describe the market, journey and outcome.' })}
-          ${ui.input({ name: 'shortName', label: 'Short name', placeholder: 'Lead Management', value: sys.shortName })}
-          ${ui.textarea({ name: 'description', label: 'Description', placeholder: 'Follow up on consultation enquiries and pass ready leads to advisors.', value: sys.description, rows: 3 })}
-          ${ui.input({ name: 'goal', label: 'Main goal', placeholder: 'Contact 90% of new enquiries within one working day.', value: sys.goal })}
-          <div class="p-system-form__foot"><button type="submit" class="c-btn c-btn--primary"><span class="c-btn__label">Save changes</span></button></div>
-        </form>
-      </section>
-      <section class="p-system-set" id="p-set-people" aria-labelledby="p-set-people-t">
-        <header class="p-system-set__head"><h2 class="p-system-set__title" id="p-set-people-t">People and approvals</h2><p class="p-system-set__sub">Who approves each stage of this system. Defaults come from ${ws.name}.</p></header>
-        <form data-form="p-system-people" class="p-system-form p-system-form--grid">
-          ${sys.stageApprovers ? AIAE.aiaeStages().filter(function (stage) { return stage.key in sys.stageApprovers; }).map(function (stage) {
-            return ui.peoplePicker({ name: 'stage-' + stage.key, label: stage.label + ' approver', value: sys.stageApprovers[stage.key], people: people.filter(function (person) { return !person.admin && (person.roles[sys.workspaceId] || []).some(function (role) { return role !== 'viewer'; }); }) });
-          }) : APPROVER_ROLES.map(function (r) {
-            var v = sys.approvers && sys.approvers[r];
-            if (Array.isArray(v)) v = v.filter(function (id) { return id !== ctx.session.userId; })[0] || v[0];
-            return ui.peoplePicker({ name: r, role: r, label: AIAE.model.roleLabel(r), value: v, people: people });
-          })}
-          <div class="p-system-form__foot"><button type="submit" class="c-btn c-btn--primary"><span class="c-btn__label">Save approvers</span></button></div>
-        </form>
-      </section>
-      <section class="p-system-set" id="p-set-repository" data-tour="repo-settings" aria-labelledby="p-set-repo-t">
-        <header class="p-system-set__head"><h2 class="p-system-set__title" id="p-set-repo-t">Code repository</h2><p class="p-system-set__sub">Where AIAE stores this system's code. It works on its own branch and proposes every change for code review; it never changes the main branch directly.</p></header>
-        <div class="p-system-repo">
-          <div class="p-system-repo__provider"><span class="p-system-repo__logo" aria-hidden="true">${ui.icon('git-branch', { size: 20 })}</span><div><span class="p-system-repo__name">${repo.provider === 'github' ? 'GitHub · PAT' : 'Azure Repos'}</span><span class="p-system-repo__path u-mono">${[repo.org, repo.provider === 'github' ? '' : repo.project, repo.name].filter(Boolean).join('/')}</span></div>${ui.statusChip(repo.status === 'connected' ? 'connected' : 'not-connected')}</div>
-          ${ui.dl([{ label: 'Organisation', value: repo.org }, { label: repo.provider === 'github' ? 'Authentication' : 'Azure area', value: repo.provider === 'github' ? 'Personal access token' : repo.project }, { label: 'Repository', value: repo.name }, { label: 'Main branch', value: repo.defaultBranch }, { label: 'AIAE working branch', value: repo.workBranch }, { label: 'Connected', value: repo.connectedAt ? U.fmtDateTime(repo.connectedAt, sys.market) : '' }])}
-          <div class="p-system-form__foot">${ui.button({ label: 'Change repository', variant: 'secondary', icon: 'edit', action: 'p-system-change-repo' })}</div>
-        </div>
-      </section>
-      ${canDeleteProject(sys, ctx.user) ? h`<section class="p-system-set" id="p-set-delete" aria-labelledby="p-set-delete-title">
-        <header class="p-system-set__head"><h2 class="p-system-set__title" id="p-set-delete-title">Delete project</h2><p class="p-system-set__sub">Permanently remove the saved work for this project from this browser.</p></header>
-        <div>${ui.button({ label: 'Delete project', variant: 'danger', icon: 'trash', action: 'p-system-delete' })}</div>
-      </section>` : ''}
-    </div></div>`;
+    var ui=ctx.ui,sys=ctx.sys,section=settingsSection(ctx),sections=visibleSettings(ctx),owner=AIAE.person(sys.createdBy || sys.requesterId || sys.approvers?.businessOwner);
+    var panel=section==='general'?generalSettings(ctx):section==='reviews'?reviewSettings(ctx):section==='repository'?repositorySettings(ctx):section==='activity'?projectActivity(ctx):section==='archive'?archiveSettings(ctx):tokenUsage(ctx);
+    var changed=section==='general' && generalChanged(ctx);
+    return h`<div class="p-system-settings-modern" data-section="${section}" data-context-help="off"><nav class="p-project-settings-nav" aria-label="Settings sections"><div class="p-project-settings-tabs">${sections.map(function(item){return h`<a href="${settingsHref(ctx,item.key)}" data-action="p-project-settings-section" data-section="${item.key}" ${raw(section===item.key?'aria-current="page"':'')}>${item.label}</a>`;})}</div><label class="sr-only" for="p-project-settings-section">Settings section</label><select id="p-project-settings-section" class="p-project-settings-select">${sections.map(function(item){return h`<option value="${item.key}" ${raw(section===item.key?'selected':'')}>${item.label}</option>`;})}</select></nav>
+      <div class="p-project-settings-body ${section==='activity'?'p-project-settings-body--activity':''}">${ctx.sim==='loading'?ui.skeleton({kind:'card',count:2}):ctx.sim==='error'?ui.errorState({title:'Settings could not be loaded',body:'Try loading this project again.',retryAction:'p-system-retry'}):h`${panel}${section!=='activity'?h`<aside class="p-project-summary" aria-label="Project summary"><h2>Project summary</h2><dl><div><dt>Project</dt><dd>${sys.name}</dd></div>${owner?h`<div><dt>Owner</dt><dd>${owner.name}</dd></div>`:''}</dl></aside>`:''}`}</div>
+      ${section==='general'?h`<footer class="p-project-settings-footer"><p data-project-save-state role="status">${changed?'You have unsaved changes.':'All changes saved.'}</p><button type="submit" form="project-details-form" class="c-btn c-btn--primary" data-project-general-save ${raw(!changed || AIAE.preview?'disabled':'')}>Save changes</button></footer>`:section==='reviews'?h`<footer class="p-project-settings-footer"><p>Reviewer changes reopen affected approvals.</p><div>${ui.button({label:'Discard changes',variant:'secondary',action:'p-project-review-discard'})}${ui.button({label:'Save review policy',variant:'primary',action:'p-project-review-confirm',disabled:!!AIAE.preview,disabledReason:'Open saved work to change reviewers.'})}</div></footer>`:''}</div>`;
+  }
+  function mountProject(ctx,root) {
+    root.querySelector('#p-project-saved-size')?.addEventListener('change',function(event){var state=overviewPages[ctx.sys.id];state.size=Number(event.target.value);state.page=0;AIAE.rerender();});
+    root.querySelector('#p-project-settings-section')?.addEventListener('change',function(event){ctx.nav.setView('settings',{section:event.target.value});});
+    var form=root.querySelector('[data-form=p-system-general]');
+    form?.addEventListener('input',function(){var draft=generalDraft(AIAE.ctx());draft.name=form.elements.name.value;draft.description=form.elements.description.value;var changed=generalChanged(AIAE.ctx());root.querySelector('[data-project-save-state]').textContent=changed?'You have unsaved changes.':'All changes saved.';root.querySelector('[data-project-general-save]').disabled=!changed || !draft.name.trim() || !!AIAE.preview;});
+    var review=root.querySelector('[data-form=p-system-people]');
+    review?.addEventListener('change',function(event){
+      var mode=review.querySelector('[name=reviewerMode]:checked').value;reviewModes[ctx.sys.id]=mode;
+      review.querySelector('[data-common-reviewer]').hidden=mode!=='same';review.querySelectorAll('[data-individual-reviewer]').forEach(function(field){field.hidden=mode!=='individual';});
+      if(mode==='same' && review.elements.commonReviewer.value)policyRows(ctx).forEach(function(row){review.elements[row.key].value=review.elements.commonReviewer.value;});
+    });
   }
 
   var auditColumns = AIAE.projectAudit.columns;
@@ -631,18 +618,8 @@
     requiresSystem: true,
     layout: 'dashboard',
     views: {
-      overview: { label: 'Overview', header: false, render: overview },
-      settings: {
-        label: 'Settings', render: settings,
-        title: function () { return 'Project settings'; },
-        subtitle: function () { return 'Details, people and the code repository for this system.'; },
-        mount: function (ctx) {
-          if (ctx.params.section) {
-            var el = document.getElementById('p-set-' + ctx.params.section);
-            if (el) setTimeout(function () { el.scrollIntoView({ block: 'start' }); }, 50);
-          }
-        }
-      },
+      overview: { label: 'Overview', header: false, localNavigation:false, render: overview, mount:mountProject },
+      settings: {label:'Settings',header:false,localNavigation:false,title:function(){return 'Project settings';},render:settings,mount:mountProject},
       logs: AIAE.logReview.view,
       audit: {
         label: 'Audit logs', compactHead: false, render: auditLogs,
@@ -659,6 +636,21 @@
       ...AIAE.logReview.actions,
       'p-system-audit-export': exportAudit,
       'p-system-retry': function () { AIAE.nav.setView(null, { sim: '' }); },
+      'p-project-token-details':function(ctx,el){
+        var phase=tokenSamplePhases.find(function(item){return item.key===el.dataset.phase && item.steps;});if(!phase)return;
+        var body=document.querySelector('.p-project-settings-body'),table=document.querySelector('.p-project-token-table-wrap'),top=body?.scrollTop || 0,left=table?.scrollLeft || 0;
+        var opened=tokenDetails[ctx.sys.id] ||= {};opened[phase.key]=!opened[phase.key];AIAE.rerender();
+        requestAnimationFrame(function(){var currentBody=document.querySelector('.p-project-settings-body'),currentTable=document.querySelector('.p-project-token-table-wrap');if(currentBody)currentBody.scrollTop=top;if(currentTable)currentTable.scrollLeft=left;document.getElementById('project-token-toggle-'+phase.key)?.focus({preventScroll:true});});
+      },
+      'p-project-settings-section':function(ctx,el,event){if(event&&(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey))return;ctx.nav.setView('settings',{section:el.dataset.section});return false;},
+      'p-project-saved-page':function(ctx,el){(overviewPages[ctx.sys.id] ||= {page:0,size:10}).page+=Number(el.dataset.direction);AIAE.rerender();},
+      'p-project-activity-section':function(ctx,el){ctx.nav.setView('settings',{section:'activity',activity:el.dataset.kind});},
+      'p-project-refresh-activity':function(){AIAE.rerender();},
+      'p-project-activity-page':function(ctx,el){var key=ctx.sys.id+':'+(ctx.params.activity || 'conversations');(activityPages[key] ||= {page:0,size:10}).page+=Number(el.dataset.direction);AIAE.rerender();},
+      'p-project-conversation':function(ctx,el){var thread=visibleConversations(ctx).find(function(item){return item.id===el.dataset.id;});if(thread)ctx.ui.modal.open({title:thread.title,description:AIAE.chat.historyLabel(ctx,thread.stage),body:AIAE.chat.historyBody(ctx,thread.messages),secondary:'Close'});},
+      'p-project-review-discard':function(ctx){delete reviewModes[ctx.sys.id];AIAE.rerender();},
+      'p-project-review-confirm':async function(ctx){if(AIAE.preview || !projectAdmin(ctx))return;var form=document.querySelector('[data-form=p-system-people]');if(!form || !form.reportValidity())return;var ok=await ctx.ui.confirm({title:'Confirm reviewer changes',body:'Save these reviewer assignments? Affected approvals will need review again.',confirmLabel:'Confirm changes'});if(ok)form.requestSubmit();},
+
       'p-system-delete': async function (ctx) {
         var id = ctx.sys.id;
         if (!canDeleteProject(ctx.sys, ctx.user)) return;
@@ -715,10 +707,15 @@
         var name = String(data.name || '').trim();
         if (!name) { ctx.ui.toast({ tone: 'error', text: 'Give the system a name before saving.' }); return; }
         var id = ctx.sys.id;
+        if (AIAE.preview) return;
+        delete generalDrafts[id];
         ctx.store.commit('Edit system details', function (st) {
           var s = st.systems[id];
-          s.name = name; s.shortName = String(data.shortName || '').trim() || name;
-          s.description = String(data.description || '').trim(); s.goal = String(data.goal || '').trim(); s.updatedAt = Date.now();
+          s.name = name;
+          if (Object.hasOwn(data,'shortName')) s.shortName = String(data.shortName || '').trim() || name;
+          s.description = String(data.description || '').trim();
+          if (Object.hasOwn(data,'goal')) s.goal = String(data.goal || '').trim();
+          s.updatedAt = Date.now();
         });
         ctx.ui.toast({ tone: 'success', text: 'System details saved.' });
       },

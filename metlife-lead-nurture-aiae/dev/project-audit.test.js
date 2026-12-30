@@ -18,10 +18,11 @@ for (const width of [1440,390]) test(`project audit logs and Excel export (${wid
     }
     if (ctx.view === 'settings') {
       const sys = ctx.sys, auditCount = sys.audit.length;
-      const tabs=[...document.querySelectorAll('#s-viewtabs [role=tab]')];
-      const auditTab=tabs.find(tab=>tab.textContent.trim()==='Audit logs');
+      document.querySelector('[data-action="shell-project-more"]').click();
+      const auditTab=[...document.querySelectorAll('[role=menuitem]')].find(tab=>tab.textContent.trim()==='Audit logs');
       const auditTarget=new URL(auditTab.href).searchParams;
-      const tabOpensAudit=tabs.map(tab=>tab.textContent.trim()).join(',')==='Overview,Settings,AI recommendations,Audit logs'&&auditTarget.get('view')==='audit'&&auditTarget.get('sys')===id;
+      const tabOpensAudit=auditTarget.get('view')==='audit'&&auditTarget.get('sys')===id;
+      A.ui.closePopover();
       const form = () => document.querySelector('[data-form=p-system-general]');
       form().querySelector('[name=name]').value='Audit test project updated';
       form().requestSubmit(); await wait();
