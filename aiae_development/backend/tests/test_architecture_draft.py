@@ -11,6 +11,7 @@ from config.v1.metiq_config import gemini_config
 from core.v1.integrations.gemini.schema_compatibility import compact_schema
 from core.v1.services.agents.prompts import AgentPromptName, load_agent_prompt
 from core.v1.services.agents.runtime.contracts import AIMessage, AIRequest, AISource
+from core.v1.services.data_design.evidence import pack_rows
 from core.v1.services.delivery_stages.architecture_draft import (
     InfrastructureDraft,
     ViewDraft,
@@ -19,10 +20,13 @@ from core.v1.services.delivery_stages.architecture_draft import (
     draft_architecture,
     view_requests,
 )
-from core.v1.services.delivery_stages.schemas import ArchitectureDesign
+from core.v1.services.delivery_stages.schemas import (
+    ArchitectureDesign,
+    ArchitectureRevision,
+)
 from core.v1.services.delivery_stages.service import architecture_review_subjects
 from core.v1.services.delivery_stages.validation import validate_architecture
-from core.v1.services.prototype.draft_cache import reviewed_draft
+from core.v1.services.prototype.draft_cache import _generate_candidate, reviewed_draft
 from tests.agent_stream_fakes import MemoryArtifactStorage
 from tests.agent_stream_results import _agent_result
 from tests.delivery_stage_results import azure_architecture
@@ -190,6 +194,10 @@ class ArchitectureDraftTests(IsolatedAsyncioTestCase):
         paths = graph["evidence"]["scenario_paths"]
         paths["columns"].append("result_step_ids")
         paths["rows"][0].append(["STEP-001"])
+        graph["evidence"]["non_flow_scenarios"] = {
+            "columns": ["reason", "scenario_id"],
+            "rows": [["Handled offline.", "REQ-001-SC-02"]],
+        }
         flow = replace(flow, content=json.dumps(graph))
         doc = source("source_document", "Retain the approval record.")
         original = replace(
@@ -234,6 +242,157 @@ class ArchitectureDraftTests(IsolatedAsyncioTestCase):
         for fallback in (invalid, replace(original, recovery=True)):
             await draft_architecture(provider, None, self.required, fallback)
             self.assertEqual(provider.generate.await_args.args[0], fallback)
+
+    async def test_single_writer_round_trips_shared_primary_and_alternate_routes(self):
+        baseline, context, flow, *rest = self.request.sources
+        graph = json.loads(flow.content)["evidence"]
+        steps = graph["steps"]["rows"]
+        steps.extend([[key, *steps[0][1:]] for key in ("STEP-012", "STEP-009")])
+        first = {
+            "trigger_step_id": "STEP-012",
+            "required_step_ids": ["STEP-001", "STEP-009"],
+            "result_step_ids": ["STEP-009", "STEP-012"],
+        }
+        second = {"trigger_step_id": "STEP-001", "result_step_ids": ["STEP-012"]}
+        cases = [
+            {
+                "scenario_id": f"REQ-001-SC-{index:02d}",
+                **first,
+                "additional_runs": (
+                    [second, second]
+                    if index % 2
+                    else [{**second, "required_step_ids": []}]
+                ),
+            }
+            for index in range(1, 13)
+        ]
+        graph["scenario_paths"] = pack_rows(cases)
+        graph["non_flow_scenarios"] = [
+            {"scenario_id": "REQ-001-SC-13", "reason": "Reviewed at handover."}
+        ]
+        flow = replace(
+            flow, content=json.dumps({"evidence": graph}, separators=(",", ":"))
+        )
+        baseline = replace(
+            baseline,
+            content="## REQ-001 · Review\n"
+            + "\n".join(
+                "### " + c["scenario_id"] + " · Positive\nApproved path." for c in cases
+            ),
+        )
+        req = replace(
+            self.request, sources=(baseline, context, flow, *rest), thinking_level="low"
+        )
+        provider = AsyncMock()
+        provider.generate.return_value = _agent_result(azure_architecture(), "design")
+        await _generate_candidate(
+            provider,
+            req,
+            None,
+            [],
+            [],
+            None,
+            self.required | {"ARCH-QUESTION-001"},
+            recovery=False,
+        )
+        sent = provider.generate.await_args.args[0]
+        graph_copy = json.loads(sent.sources[2].content)["evidence"]
+        table = graph_copy.pop("scenario_paths")
+        self.assertEqual(
+            graph_copy, {k: v for k, v in graph.items() if k != "scenario_paths"}
+        )
+        self.assertEqual(len(table["routes"]), 3)
+        self.assertEqual(sent.sources[2].artifact_id, flow.artifact_id)
+
+        def expand(index):
+            trigger, required, results = table["routes"][index]
+            row = {
+                "trigger_step_id": f"STEP-{trigger:03d}",
+                "result_step_ids": [f"STEP-{n:03d}" for n in results],
+            }
+            if required is not None:
+                row["required_step_ids"] = [f"STEP-{n:03d}" for n in required]
+            return row
+
+        self.assertEqual(
+            [
+                {
+                    "scenario_id": key,
+                    **expand(primary),
+                    "additional_runs": [expand(i) for i in more],
+                }
+                for key, primary, more in table["scenarios"]
+            ],
+            cases,
+        )
+        self.assertLess(
+            len(sent.sources[2].content.encode()), len(flow.content.encode())
+        )
+        self.assertIn(
+            "columns", json.loads(req.sources[2].content)["evidence"]["scenario_paths"]
+        )
+        revision_request = replace(req, response_schema=ArchitectureRevision)
+        base = azure_architecture()
+        decisions = [*base.decisions, "Keep connected tests gated on endpoint access."]
+        provider.generate.return_value = _agent_result(
+            ArchitectureRevision(decisions=decisions), "revision"
+        )
+        revised, _ = await _generate_candidate(
+            provider,
+            revision_request,
+            base,
+            [],
+            [],
+            None,
+            self.required,
+            recovery=False,
+        )
+        revision_call = provider.generate.await_args.args[0]
+        self.assertEqual(revision_call.sources[2], sent.sources[2])
+        self.assertEqual(revision_call.messages, req.messages)
+        self.assertIs(revision_request.sources[2], flow)
+        self.assertEqual(revised.decisions, decisions)
+        for table in (
+            pack_rows([{"scenario_id": c["scenario_id"], **second} for c in cases[:2]]),
+            {**graph["scenario_paths"], "extra_policy": "Keep all evidence."},
+        ):
+            with self.subTest(table=table.keys()):
+                graph["scenario_paths"] = table
+                original = replace(flow, content=json.dumps({"evidence": graph}))
+                fallback = replace(req, sources=(baseline, context, original, *rest))
+                await draft_architecture(provider, None, self.required, fallback)
+                self.assertIs(provider.generate.await_args.args[0].sources[2], original)
+
+    async def test_ambiguous_or_malformed_packed_exclusions_keep_full_input(self):
+        provider = AsyncMock()
+        baseline, context, flow, *rest = self.request.sources
+        graph = json.loads(flow.content)
+        paths = graph["evidence"]["scenario_paths"]
+        paths["columns"].append("result_step_ids")
+        paths["rows"][0].append(["STEP-001"])
+        for exclusions in (
+            {"columns": ["scenario_id"], "rows": [["REQ-001-SC-01"]]},
+            {"columns": ["scenario_id", "reason"], "rows": [["REQ-001-SC-02"]]},
+            {"columns": ["scenario_id"], "rows": [[None]]},
+            {
+                "columns": ["scenario_id", "scenario_id"],
+                "rows": [["REQ-001-SC-01", "REQ-001-SC-02"]],
+            },
+        ):
+            with self.subTest(exclusions=exclusions):
+                graph["evidence"]["non_flow_scenarios"] = exclusions
+                candidate = replace(
+                    self.request,
+                    sources=(
+                        baseline,
+                        context,
+                        replace(flow, content=json.dumps(graph)),
+                        *rest,
+                    ),
+                )
+                await draft_architecture(provider, None, self.required, candidate)
+                provider.generate.assert_awaited_once_with(candidate)
+                provider.generate.reset_mock()
 
     async def test_writers_overlap_and_assembled_result_gets_reviewed_once(self):
         gate = asyncio.Barrier(2)
@@ -325,3 +484,44 @@ class ArchitectureDraftTests(IsolatedAsyncioTestCase):
         self.assertEqual(seen.count(InfrastructureDraft), 1)
         self.assertEqual(seen.count(ViewDraft), 2)
         self.assertEqual(result.input_token_count, 12)
+
+    async def test_selects_compact_single_writer_and_reuses_it_after_ambiguous_views(
+        self,
+    ):
+        baseline, context, flow, mapping, er = self.request.sources
+        graph = json.loads(flow.content)
+        paths = graph["evidence"]["scenario_paths"]
+        paths["columns"].append("result_step_ids")
+        paths["rows"][0].append(["STEP-001"])
+        flow = replace(flow, content=json.dumps(graph))
+        self.parts[ViewDraft].view.nodes[0].node_id = "api"
+        self.parts[ArchitectureDesign] = azure_architecture()
+
+        for mapping_detail, expected_calls in (("", 1), ("field mapping " * 6000, 3)):
+            with self.subTest(expected_calls=expected_calls):
+                data = json.loads(mapping.content)
+                data["evidence"]["mappings"] = [mapping_detail]
+                request = replace(
+                    self.request,
+                    sources=(
+                        baseline,
+                        context,
+                        flow,
+                        replace(mapping, content=json.dumps(data)),
+                        er,
+                    ),
+                )
+                provider = AsyncMock()
+                provider.generate.side_effect = lambda req: _agent_result(
+                    self.parts[req.response_schema], "draft"
+                )
+                result = await draft_architecture(
+                    provider, None, self.required, request
+                )
+                self.assertEqual(result.output, self.parts[ArchitectureDesign])
+                self.assertEqual(provider.generate.await_count, expected_calls)
+                sent = provider.generate.await_args.args[0]
+                self.assertIs(sent.response_schema, ArchitectureDesign)
+                self.assertNotIn("Approved path.", sent.sources[0].content)
+                self.assertIn("Keep this offline condition.", sent.sources[0].content)
+                self.assertEqual(sent.sources[1:], request.sources[1:])

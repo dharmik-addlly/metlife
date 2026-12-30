@@ -4,6 +4,32 @@
 
 ## Data Flow generation
 
+<!-- Purpose: Supply the architecture contract for the shared outline. -->
+<!-- prompt: outline_contract -->
+Plan the application's business journeys from approved requirements, Context,
+catalog and mapping. Use approved resolutions for conflicts. Record unresolved
+decisions and hold affected paths. A prior draft is an editing reference.
+Use sequential STEP IDs starting at STEP-001. For independent triggers use
+a shared entry router. Include live operations, reads and visible outcomes.
+Keep each documented agent and human gate distinct and preserve their order.
+Represent access, denials, approvals, rework and recovery on actual edges.
+Cover applicable authentication, agent, approval, operations and recovery
+views and include an overview. Keep distinct journey IDs and entry branches.
+Assign every governed requirement and scenario. Only exclude an external
+scenario or non-data requirement with a specific reason. Use the supplied
+outline schema. Section writers will add field-level writes and citations.
+<!-- /prompt -->
+
+<!-- Purpose: Decode planning references in a large workflow. -->
+<!-- prompt: compact_outline -->
+Return the complete plan using the short keys in the supplied schema. Represent
+each step ID by its integer suffix everywhere (STEP-012 becomes 12). In case
+references retain both digit strings, including leading zeros: REQ-003-SC-07
+becomes "003.07". Keep requirement and entity IDs in full. Copy each branch
+condition exactly wherever a guard or required view selects it. Preserve all
+write guards, creations, authority comparisons, exclusions and unresolved questions.
+<!-- /prompt -->
+
 <!-- Purpose: Freeze the shared topology and ownership before independent drafting. -->
 <!-- prompt: flow_outline -->
 Plan one shared graph with stable step IDs, short names, kinds, requirement IDs
@@ -142,6 +168,23 @@ Correct only the outline contract. Preserve all approved cases. {issue}
 <!-- /prompt -->
 
 <!-- Purpose: Fill one workflow section without changing the shared topology. -->
+<!-- prompt: section_contract -->
+Complete the assigned operations and scenario paths in the existing graph.
+Use approved decisions, grants and mappings. Cite the supporting artifact
+UUID and specific locator for each step. Write short descriptions a business
+reader can follow, preserving names, limits, units, order and exceptions.
+Identify the actor, exact record scope, inputs, outputs, failure effect and
+recovery for each operation. In input_ids and output_ids use supplied SRC,
+MAP, ENT or existing STEP references. Include state records and separate
+history writes. For record_writes specify create, update or delete, the
+mapped entity and the exact fields written. Include required generated
+fields on creation and only changed fields on update. Distinguish an
+archive from deletion. On a protected action include the relevant session,
+assignment and permission checks. Preserve idempotency and approved atomic
+boundaries. Report any unresolved decision at the affected operation.
+<!-- /prompt -->
+
+<!-- Purpose: Draft the assigned graph section against its approved scenarios. -->
 <!-- prompt: flow_part -->
 Write only the details for the assigned steps and the paths for the assigned
 scenarios. Keep the graph IDs, conditions and destinations fixed. Use other
@@ -202,6 +245,18 @@ precise evidence reference per distinct claim unless more are needed.
 Step IDs: {steps}
 Scenario IDs: {cases}
 Shared plan, related operations and neighboring steps: {graph}
+<!-- /prompt -->
+
+<!-- Purpose: Encode complete section responses with shorter references. -->
+<!-- prompt: compact_part -->
+Use integer step suffixes (STEP-012 becomes 12) for id, start, via, ends and
+links.step. Keep all IDs inside inputs, outputs, entity and fields in full,
+including STEP references. Keep both digit strings of each case (REQ-003-SC-07
+becomes "003.07"). Encode each cited artifact UUID as its source number below
+and copy the exact locator into at. Use start, via and ends for the trigger,
+ordered required steps and results. Include additional independent runs under
+runs and shared case attributions under links.
+Source number to artifact ID: {sources}
 <!-- /prompt -->
 
 <!-- Purpose: Fix invalid landmarks while preserving the approved graph. -->
@@ -680,6 +735,9 @@ Put only genuinely new flow-backed fields in additional_fields
 using full definitions. Check for missing state even when all mapped fields are
 present. Preserve the key, evidence and privacy decisions for every
 field. Return the complete relationships, constraints, controls and recovery rules.
+Ask about dependent deletion only when a flow step, affirmative source rule or
+recorded owner decision calls for permanent deletion. Otherwise leave on_delete
+unset. Retaining receipts on withdrawal does not make the parent deletable.
 <!-- /prompt -->
 
 <!-- Purpose: Correct invalid compact field choices while retaining the full graph. -->
@@ -713,6 +771,9 @@ If equality is ambiguous, require unresolved_questions for equality and preserve
 the behavior below and above the threshold. Reject invented boundaries and any
 refresh before checking expiry or revival of an expired or ended session.
 Use recorded answers to resolve earlier suggestions for the same rule and scope.
+Check each deletion-policy question against an approved permanent-delete step,
+affirmative source rule or recorded owner decision. Flag an unsupported hypothetical
+question for removal. Preserve actual ownership, retention and deletion decisions.
 Accept this local extension with proposed status and empty mapping_ids. Never
 demand a catalog change or mapping blocker solely for such an internal field.
 If its write evidence is incomplete, request a field correction. Still require
@@ -790,7 +851,7 @@ from open business rules.
 
 <!-- Purpose: Carries the exact omitted field names into a retry. -->
 <!-- prompt: retry_missing_source_fields -->
- Restore these exact field names under their evidenced source and object, retaining their evidence status: {field_names}.
+{location}: restore these verified fields on this source: {field_names}.
 <!-- /prompt -->
 
 ## Validation issue
@@ -845,7 +906,7 @@ unrelated cases. Avoid cosmetic changes and unsupported branches.
 
 <!-- Purpose: Explains that discovered fields cannot be marked verified without field-level evidence. -->
 <!-- prompt: inventory_unverified_fields -->
-Discovery-only fields cannot be verified without field-level technical evidence. Keep supported names and use the evidence-backed lower status instead.
+{location}: these fields lack verified evidence on this source: {field_names}. Keep supported names with their evidenced availability.
 <!-- /prompt -->
 
 <!-- Purpose: Audit independent scenario selections using their approved acceptance criteria. -->
@@ -983,13 +1044,25 @@ Check the complete graph and all business views against original evidence and
 decisions. Verify the connections across workflows, shared decisions, handoffs,
 independent triggers, approval boundaries, landing screens and alternate exits.
 Check that every material decision appears in a relevant view. Require one
-coverage verdict for each requested parent requirement with an exact citation.
+coverage verdict with an exact citation starting with each requested parent ID.
+Mentioning a parent later in a sibling’s row does not cover that parent.
+For a separate claim about an external scenario, lead its evidence row with
+the exact scenario ID and cite its own exclusion reason. Check whether the
+approved scenario belongs outside the application. Each parent's runtime
+behavior still needs its own coverage row and evidence.
 For reports, reconcile every specified measure with its inputs, population,
 exclusions, aggregation, rounding and result. Flag missing measures or rules
 even when the screen and metric names exist.
 Permissions and state have independent reviewers. Flag any contradictions or
 missing dependencies across those boundaries, especially when a summary grants
 more authority than the original answer. Report concrete affected step IDs.
+<!-- /prompt -->
+
+<!-- Purpose: Locate the exact classifications in the parent-level graph review. -->
+<!-- prompt: flow_external_cases -->
+The candidate classifies these scenarios as external: {cases}. For each
+classification under review, use the scenario's own key and reason. Check
+that reason against the approved scope and flag any required runtime behavior.
 <!-- /prompt -->
 
 <!-- Purpose: Complete an omitted planned write before graph review. -->
@@ -1063,7 +1136,7 @@ or null for a shared rule, incomplete evidence or any uncertainty.
 
 <!-- Purpose: Identifies the source status that lacks technical evidence in the reviewed inventory. -->
 <!-- prompt: inventory_unsupported_status -->
-{label}={state} is unsupported by the reviewed inventory. Correct this status dimension to the highest evidenced value and leave independently supported statuses unchanged.
+{location}: {label}={state} is unsupported on this source. Use its evidenced status for this dimension.
 <!-- /prompt -->
 
 ## Verified upstream mapping correction

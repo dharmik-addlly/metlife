@@ -43,6 +43,7 @@ async def clarification_agent(
         context.correlation_id,
         progress=runtime.stream_writer,
         after_batch_id=UUID(previous_batch) if previous_batch else None,
+        exact_choice_reply_ids=frozenset(state.get("exact_choice_reply_ids", ())),
         on_complete_text=partial(context.results.set, "clarification_documents"),
     )
     context.results.set("clarification", response)

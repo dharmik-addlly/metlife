@@ -27,6 +27,7 @@ test("Data flow change requests upload, remove and send only the chosen files", 
       approvals: [{ role: "data_owner", status: kind === "data_flow_design" ? "pending" : "approved" }],
     }]));
     const commands = [];
+    const retryKeys = [];
     let uploads = 0;
     let canUpload = true;
     const pending = Promise.withResolvers();
@@ -47,6 +48,7 @@ test("Data flow change requests upload, remove and send only the chosen files", 
         review_gate_roles: { data_flow: ["data_owner"], context: canUpload ? ["data_owner"] : [] } });
       if (api === base + "/lifecycle") return json({ artifacts, runs: [], current_stage: "data_design" });
       if (api.endsWith("/artifacts/data_flow_design/content")) return json({ start_step_id: "STEP-001",
+        scenario_paths: [{ scenario_id: "REQ-001-SC-01", trigger_step_id: "STEP-001", result_step_ids: ["STEP-001"] }],
         steps: [{ step_id: "STEP-001", name: "Save the record", kind: "outcome", transitions: [] }] });
       if (api === base + "/artifacts" && request.method() === "POST") {
         uploads++;
@@ -57,6 +59,7 @@ test("Data flow change requests upload, remove and send only the chosen files", 
       }
       if (api === base + "/agent-runs" && request.method() === "POST") {
         commands.push(request.postDataJSON());
+        retryKeys.push(await request.headerValue("idempotency-key"));
         if (commands.length === 1) return route.fulfill({ status: 409, json: { detail: "Please retry." } });
         return json({ id: "request", status: "queued", action: "chat" });
       }
@@ -118,6 +121,8 @@ test("Data flow change requests upload, remove and send only the chosen files", 
     await form.waitFor({ state: "hidden" });
     assert.equal(commands.length, 2);
     assert.deepEqual(commands[1], commands[0]);
+    assert.ok(retryKeys[0]);
+    assert.equal(retryKeys[1], retryKeys[0]);
     assert.equal(commands[0].section_kind, "data_flow_design");
     assert.equal(commands[0].message, "Request changes to Data flow: Add the fallback path.");
     assert.deepEqual(commands[0].artifact_ids, ["file-2"]);
@@ -126,6 +131,17 @@ test("Data flow change requests upload, remove and send only the chosen files", 
     assert.ok(await attach.isDisabled());
     await form.getByText(/Only.*Context reviewer/).waitFor();
     assert.equal(uploads, 2);
+    await page.goto(origin + base + "/data/flow");
+    await page.getByRole("button", { name: "Choose item to change" }).click();
+    await page.getByRole("menuitem", { name: "REQ-001-SC-01" }).click();
+    await form.getByPlaceholder("Describe the change…").fill("Rename the saved outcome.");
+    const submitted = page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith("/agent-runs"));
+    await send.click();
+    const scoped = (await submitted).postDataJSON();
+    assert.equal(scoped.action, "decide_data_design");
+    assert.equal(scoped.artifact_id, "data_flow_design");
+    assert.equal(scoped.target_id, "REQ-001-SC-01");
+    assert.equal(scoped.revise_after_request, true);
   } finally {
     await browser.close();
   }

@@ -324,6 +324,19 @@ a material finding for each unresolved issue.
 {checks}
 <!-- /prompt -->
 
+<!-- Purpose: Independently verify an owner's bounded presentation change. -->
+<!-- prompt: review_visual_revision -->
+Review the CURRENT CONTEXT CHANGE against the sources and recorded decisions.
+The full candidate is visible. Check every requested detail and flag unsupported
+changes, contradictions or lost conditions, including effects on business rules
+and access. Previous wording and evidence labels are comparison targets, never
+authority. For every EDIT, verify its actual new wording and retained obligations,
+and cite a literal quote at that exact path. For CONTEXT-CHANGE verify the
+entire request and cite an actual edit. Return a distinct coverage row for each
+ID. Report any missing or conflicting obligation with a material finding.
+{checks}
+<!-- /prompt -->
+
 <!-- Purpose: Prepare settled business rules and acceptance outcomes during the first answer wait. -->
 <!-- prompt: provisional_rules -->
 Prepare a provisional package from uploaded evidence only. Group settled

@@ -928,22 +928,29 @@ class IndexedRequirementsReviewTests(unittest.IsolatedAsyncioTestCase):
             "/requirements/1/acceptance_scenarios/1",
         )
         counter = AsyncMock()
-        counter.generate.return_value = _agent_result(
-            story_generation.ScenarioRecheck(gaps=[], checked_rows=[rows[0]]), "partial"
-        )
-        with self.assertRaises(ProviderUnavailableError):
-            await story_generation.review_story_consistency(
-                counter,
-                self.request,
-                self.draft,
-                self.review,
-                None,
-                None,
-                changed_rows=rows,
+        escaped = rows[0].replace("/", r"\/")
+        for checked in ([rows[0]], [rows[0], escaped], [rows[0], rows[1] + "/given"]):
+            counter.generate.return_value = _agent_result(
+                story_generation.ScenarioRecheck(gaps=[], checked_rows=checked),
+                "invalid",
             )
+            with (
+                self.subTest(checked=checked),
+                self.assertRaises(ProviderUnavailableError),
+            ):
+                await story_generation.review_story_consistency(
+                    counter,
+                    self.request,
+                    self.draft,
+                    self.review,
+                    None,
+                    None,
+                    changed_rows=rows,
+                )
+        counter.generate.reset_mock()
         counter.generate.return_value = _agent_result(
             story_generation.ScenarioRecheck(
-                gaps=[self.gap(2)], checked_rows=list(rows)
+                gaps=[self.gap(2)], checked_rows=[escaped, rows[1]]
             ),
             "failure",
         )
@@ -958,11 +965,71 @@ class IndexedRequirementsReviewTests(unittest.IsolatedAsyncioTestCase):
                 changed_rows=rows,
             )
         self.assertEqual(blocked.exception.review.findings[0].item_key, "REQ-003")
+        counter.generate.assert_awaited_once()
         sent = counter.generate.await_args.args[0]
         self.assertIn("checked_rows", sent.system_instruction)
         self.assertEqual(
             sent.sources[-1].content,
             story_generation._consistency_candidate(self.draft),
+        )
+
+    async def test_recheck_keeps_untouched_gaps_and_requires_the_same_evidence(self):
+        rows = [f"/requirements/{i}/acceptance_scenarios/0" for i in range(2)]
+        primary, disputed = self.gap(), self.gap(1)
+        primary.location = rows[0] + "/given"
+        disputed.location = rows[1] + "/then"
+        disputed.severity = "blocker"
+        self.verdict.gaps = [primary]
+        counter = AsyncMock()
+        counter.generate.return_value = _agent_result(
+            story_generation.StoryCounterexamples(gaps=[disputed]), "probe"
+        )
+        with self.assertRaises(QualityReviewError) as first:
+            await story_generation.review_story_consistency(
+                counter, self.request, self.draft, self.review, None, None
+            )
+        self.verdict.gaps = []
+        updated = self.draft.model_copy(deep=True)
+        updated.requirements[0].acceptance_scenarios[0].given = "Consent confirmed."
+
+        async def recheck(request):
+            return await story_generation.review_story_consistency(
+                counter,
+                request,
+                updated,
+                self.review,
+                None,
+                None,
+                previous=self.draft,
+                failure=first.exception,
+            )
+
+        counter.generate.return_value = _agent_result(
+            story_generation.ScenarioRecheck(gaps=[disputed], checked_rows=rows),
+            "repeat",
+        )
+        with self.assertRaises(QualityReviewError) as repeated:
+            await recheck(self.request)
+        self.assertEqual(repeated.exception.review.findings[0].severity, "blocker")
+        sent = counter.generate.await_args.args[0]
+        self.assertIs(sent.response_schema, story_generation.ScenarioRecheck)
+        self.assertIn(json.dumps(rows), sent.system_instruction)
+        self.assertIn(disputed.location, sent.messages[-1].text)
+
+        counter.generate.return_value = _agent_result(
+            story_generation.StoryCounterexamples(gaps=[]), "full"
+        )
+        changed = AISource(uuid4(), "ctx", "context_package", "text/plain", "New rule.")
+        await recheck(replace(self.request, sources=(changed,)))
+        self.assertIs(
+            counter.generate.await_args.args[0].response_schema,
+            story_generation.StoryCounterexamples,
+        )
+        updated.requirements[0].implementation_details[0].detail = "New policy."
+        await recheck(self.request)
+        self.assertIs(
+            counter.generate.await_args.args[0].response_schema,
+            story_generation.StoryCounterexamples,
         )
 
     async def test_consistency_sees_conditions_on_unresolved_scenarios(self):

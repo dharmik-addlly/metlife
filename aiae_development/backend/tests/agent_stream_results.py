@@ -151,6 +151,26 @@ class LifecycleProvider:
                 r"\bREQ-\d{3,}-SC-\d{2,}\b", request.messages[-1].text
             )
             review_keys = list(dict.fromkeys([*subjects, *need_ids]))
+            if "decisions" in candidate and any(
+                key.startswith("ARCH-QUESTION-") for key in review_keys
+            ):
+                records = {
+                    key: answer
+                    for message in request.messages
+                    for key, _, answer in message.decision_records
+                }
+                for message in request.messages:
+                    if not message.text.startswith(
+                        "Questions on saved Architecture artifact "
+                    ):
+                        continue
+                    for key, row in json.loads(message.text.splitlines()[1]).items():
+                        for i, value in enumerate(candidate["decisions"]):
+                            if value == records.get(row["exact_answer_id"]):
+                                subjects[key] = (f"/decisions/{i}", value)
+                        for i, value in enumerate(candidate["unresolved_inputs"]):
+                            if value == row["question"]:
+                                subjects[key] = (f"/unresolved_inputs/{i}", value)
             if "start_step_id" in candidate:
                 for i, step in enumerate(candidate["steps"]):
                     for key in review_keys:

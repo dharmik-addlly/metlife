@@ -105,6 +105,13 @@ Each optional library in the stack must have a consuming component and support a
 approved requirement. Availability in the Build image is insufficient justification.
 Determine request encoding from the API contract. A browser form can submit JSON;
 select a multipart parser only when a route actually needs multipart input.
-Flag any approved obligation that needs an unprovisioned dependency and has no
-explicit unresolved provisioning decision. Verify that isolated acceptance is never
+For each assigned ARCH-QUESTION, compare the original question and saved reply
+with approved scope. Cite an exact quote at /decisions/N for a settled choice
+or /unresolved_inputs/N for a specific decision still needed now. Identify the
+supporting reply ID in the explanation, or state which choice remains unanswered.
+Reject a reopened paraphrase, lost fallback, missing future gate, or unsupported claim
+that the gate passed. An owner-authorized offline path may proceed while a
+connected test awaits verification. Flag an approved obligation with no viable
+path, or an answer that leaves a material scope conflict or choice unresolved
+without a corresponding open question. Verify that isolated acceptance is never
 presented as evidence of a deployment-only engine or integration.

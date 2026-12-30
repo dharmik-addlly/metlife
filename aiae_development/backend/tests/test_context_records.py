@@ -15,6 +15,7 @@ from core.v1.services.context.context_records import (
     read_clarification_record,
     read_context_record,
     reuse_complete_documents,
+    revision_inventory,
     save_clarification_record,
     save_context_record,
     stable_rule_ids,
@@ -356,6 +357,64 @@ class ContextRecordTests(IsolatedAsyncioTestCase):
             [self.question],
             quotes={str(self.question.id): [quote]},
         )
+
+    async def test_revising_an_unrelated_section_keeps_verified_rule_inventory(self):
+        from core.v1.services.agents.runtime.schemas import SourceInventoryItem
+        from core.v1.services.context.context_package_service import (
+            ContextPackageService,
+        )
+        from core.v1.services.context.package_revision import PackageRevision
+        from tests.agent_stream_results import _agent_result
+
+        quote = "TD-01: Owners may cancel their own records."
+        sources = replace(self.context, sources=(replace(self.source, content=quote),))
+        prior = self.md.replace(
+            "Own records [source 2]", "Own records · TD-01 [source 1]"
+        )
+        item = SourceInventoryItem(
+            source_reference=self.ref, kind="need", identifier="TD-01", quote=quote
+        )
+        await save_context_record(
+            self.storage, self.artifact_id, prior, sources, (), (), [item], None
+        )
+        change = PackageRevision(
+            edits=[
+                dict(
+                    heading="Design",
+                    old_text=None,
+                    statement=dict(
+                        text="Use dark backgrounds.",
+                        classification="supported",
+                        source_references=[str(self.answer.id)],
+                    ),
+                )
+            ]
+        )
+        provider = AsyncMock()
+        provider.generate.return_value = _agent_result(change, "edit")
+        with patch(
+            "core.v1.services.context.context_package_service._audit_package"
+        ) as audit:
+            result, text = await ContextPackageService._generate_markdown(
+                provider,
+                sources,
+                sources,
+                (self.answer,),
+                prior_markdown=prior,
+                prior_artifact_id=self.artifact_id,
+                storage=self.storage,
+            )
+        provider.generate.assert_awaited_once()
+        audit.assert_awaited_once()
+        self.assertEqual(result.output.source_inventory, [item])
+        self.assertIn("Use dark backgrounds.", text)
+        for modified, evidence in ((prior + "\n", sources), (prior, self.context)):
+            self.assertEqual(
+                await revision_inventory(
+                    self.storage, self.artifact_id, modified, evidence
+                ),
+                [],
+            )
 
     async def publish(self, review=None):
         await save_context_record(

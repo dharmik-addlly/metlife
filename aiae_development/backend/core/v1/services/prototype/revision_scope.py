@@ -214,3 +214,100 @@ def validate_markup_scope(previous: str, current: str, unaffected: set[str]) -> 
             + "."
         )
     return old.shared_content() != new.shared_content()
+
+
+# Only paint, typography and spacing declarations may vary in an appearance
+# edit. Layout/visibility controls and every executable byte stay comparable.
+_PAINT_PROPERTY = re.compile(
+    r"(?:color|background-color|font-(?:family|size|weight|style)|line-height|"
+    r"letter-spacing|text-align|border(?:-(?:top|right|bottom|left))?"
+    r"(?:-(?:color|width|style|radius))?|border-radius|box-shadow|"
+    r"(?:padding|margin)(?:-(?:top|right|bottom|left))?|(?:row-|column-)?gap)"
+)
+_ATTRIBUTE = re.compile(
+    r"""\s+([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?"""
+)
+
+
+def _paint_signature(tag: str) -> str:
+    """Remove only unambiguous inline decorative declarations from a start tag."""
+    start = re.match(r"<[^\s/>]+", tag)
+    if not start:
+        return tag
+    pos = start.end()
+    pieces = [tag[:pos]]
+    seen = False
+    while attr := _ATTRIBUTE.match(tag, pos):
+        pos = attr.end()
+        if attr[1].lower() != "style":
+            pieces.append(attr[0])
+            continue
+        if seen or attr[2] is None and attr[3] is None:
+            return tag
+        seen = True
+        style = attr[2] or attr[3] or ""
+        # Embedded CSS strings, escapes, entities and comments can change the
+        # meaning of a delimiter. Keep the entire attribute literal in that case.
+        if re.search(r"""['"\\&{}<>@]|/\*""", style):
+            return tag
+        kept = []
+        for declaration in style.split(";"):
+            if not declaration.strip():
+                continue
+            name, _, value = declaration.partition(":")
+            if not (
+                _PAINT_PROPERTY.fullmatch(name.strip().lower())
+                and re.fullmatch(r"""[\w\s.#,%()/'"+-]+""", value, re.ASCII)
+                and not re.search(r"(?:url|expression)\s*\(", value, re.I)
+            ):
+                kept.append(declaration)
+        if kept:
+            pieces.append(' style="' + ";".join(kept) + '"')
+    return "".join(pieces) + tag[pos:] if re.fullmatch(r"\s*/?>", tag[pos:]) else tag
+
+
+class _AppearanceMarkup(_ScreenMarkup):
+    def __init__(self, html: str, screen_id: str) -> None:
+        self.screen_id = screen_id
+        self.paint_tags: list[tuple[int, int, str]] = []
+        super().__init__(html)
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        selected = dict(attrs).get("data-screen-id", "")
+        if tag not in {"script", "style", "template"} and (
+            selected == self.screen_id
+            or any(screen == self.screen_id for _, screen, _ in self.stack)
+        ):
+            raw = self.get_starttag_text()
+            pos = self._index()
+            self.paint_tags.append((pos, pos + len(raw), _paint_signature(raw)))
+        super().handle_starttag(tag, attrs)
+
+    def signature(self) -> str | None:
+        if self.screen_id not in self.screens or len(self.screens) != len(self.spans):
+            return None
+        # Nested screen containers cannot be edited independently.
+        if any(a[1] > b[0] for a, b in pairwise(sorted(self.spans))):
+            return None
+        pieces = []
+        cursor = 0
+        for start, end, signature in self.paint_tags:
+            pieces.extend((self.html[cursor:start], signature))
+            cursor = end
+        return "".join((*pieces, self.html[cursor:]))
+
+
+def appearance_screen(html: str, screen_id: str) -> str | None:
+    """Return the exact editable container when it is uniquely addressable."""
+    parsed = _AppearanceMarkup(html, screen_id)
+    return parsed.screens.get(screen_id) if parsed.signature() is not None else None
+
+
+def validate_appearance(previous: str, current: str, screen_id: str) -> None:
+    """Reject changes to text, bindings, shared CSS or other screens before review."""
+    before = _AppearanceMarkup(previous, screen_id).signature()
+    if before is None or before != _AppearanceMarkup(current, screen_id).signature():
+        invalid(
+            f"Change only inline colors, fonts, borders or spacing inside {screen_id}. "
+            "Preserve all other markup, text, attributes, stylesheets and scripts."
+        )

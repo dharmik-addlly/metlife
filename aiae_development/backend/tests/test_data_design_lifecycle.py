@@ -58,8 +58,16 @@ from core.v1.services.delivery_stages.schemas import (
     ArchitectureRevision,
 )
 from core.v1.services.lifecycle.evidence_service import ArtifactEvidenceService
-from core.v1.services.lifecycle.review_draft import FLOW_REVIEW_PENDING, RECHECK_FLOW
-from core.v1.services.lifecycle.summary import load_review_versions
+from core.v1.services.lifecycle.review_draft import (
+    ER_ANSWERS_REQUIRED,
+    FLOW_REVIEW_PENDING,
+    MODEL_QUESTIONS_PENDING,
+    RECHECK_FLOW,
+)
+from core.v1.services.lifecycle.summary import (
+    load_lifecycle_summary,
+    load_review_versions,
+)
 from core.v1.services.requirements.approved_revision import RequirementAddition
 from core.v1.services.system import SystemService
 from core.v1.services.workspace import AccessService
@@ -75,6 +83,7 @@ from model.database.v1 import (
     Artifact,
     ArtifactChangeRequest,
     ArtifactObject,
+    AuditEvent,
     Conversation,
     Message,
     SourceCategory,
@@ -90,17 +99,21 @@ from tests.agent_stream_results import (
 from tests.delivery_stage_results import azure_architecture
 from tests.requirements_lifecycle_fixture import RequirementsLifecycleCase
 from utils.v1.connections import database
-from utils.v1.constant import PROJECT_CONVERSATION_VIEW_KEY
+from utils.v1.constant import (
+    EVENT_DATA_DESIGN_DECISION_RECORDED,
+    PROJECT_CONVERSATION_VIEW_KEY,
+)
 from utils.v1.enum import (
     ArtifactClassification,
     ArtifactExtractionStatus,
     ArtifactScanStatus,
     ArtifactStorageStatus,
+    ContextDecision,
     ConversationStatus,
     LifecycleStage,
     RoleKey,
 )
-from utils.v1.errors import ProviderUnavailableError
+from utils.v1.errors import ConflictError, ProviderUnavailableError
 
 
 def data_sources_result():
@@ -828,11 +841,13 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
         ):
             return await self._interrupt_design_run(action, entered)
 
-    async def _interrupt_design_run(self, action, entered):
+    async def _interrupt_design_run(self, action, entered, *, results=None):
         from tests.test_stage_job_recovery import isolated_stage_worker
 
         worker, events = isolated_stage_worker(self)
-        self.provider = LifecycleProvider([data_sources_result(), mapping_result()])
+        self.provider = LifecycleProvider(
+            [data_sources_result(), mapping_result()] if results is None else results
+        )
         admitted = await AgentRunService.submit(
             self.session, self.principal, self.system.id, action, uuid4()
         )
@@ -856,8 +871,8 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
         entered = asyncio.Event()
         persist = DataDesignPersistence.persist
 
-        async def interrupt_after_commit(*args):
-            response = await persist(*args)
+        async def interrupt_after_commit(*args, **kwargs):
+            response = await persist(*args, **kwargs)
             if response.step.value == step:
                 entered.set()
                 await asyncio.Future()
@@ -884,6 +899,145 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
 
     async def test_reclaim_after_mapping_commit_before_graph_checkpoint(self):
         await self._reclaim_after_design_commit("mapping")
+
+    async def _reclaim_flow_change_request(self, interrupt_at, *, newer_feedback=False):
+        from core.v1.services.data_design.decision import DataDesignDecisionService
+        from core.v1.services.data_design.persistence import DataDesignPersistence
+
+        thread = await self._complete_requirements()
+        original = flow_result(self.requirement_baseline_id)
+        self.provider = LifecycleProvider(
+            [data_sources_result(), mapping_result(), original]
+        )
+        started = await self._stream(
+            {"action": "start_data_design", "conversation_id": str(thread)}
+        )
+        mapping_id = self._event_data(started, "data_mapping_completed")[
+            "data_design_artifact_id"
+        ]
+        reached = await self._decide_data(thread, "mapping", mapping_id)
+        flow_id = UUID(
+            self._event_data(reached, "data_flow_completed")["data_design_artifact_id"]
+        )
+        comment = "Record an audit entry when the consent read fails."
+        action = DecideDataDesignAction(
+            action="decide_data_design",
+            step="flow",
+            artifact_id=flow_id,
+            conversation_id=thread,
+            decision="request_changes",
+            comment=comment,
+            revise_after_request=True,
+        )
+        step = original.output.steps[0].model_copy(
+            update={"failure_handling": [comment]}
+        )
+        revision = _agent_result(
+            DataFlowRevision(steps=[step], remove_step_ids=[]), "r"
+        )
+        entered = asyncio.Event()
+        decide = DataDesignDecisionService.decide
+        persist = DataDesignPersistence.persist
+
+        async def pause_after_decision(*args, **kwargs):
+            await decide(*args, **kwargs)
+            entered.set()
+            await asyncio.Future()
+
+        async def pause_during_review(provider, request, candidate, **options):
+            self.assertEqual(candidate.steps[0].failure_handling, [comment])
+            entered.set()
+            await asyncio.Future()
+
+        async def pause_after_revision(*args, **kwargs):
+            response = await persist(*args, **kwargs)
+            self.assertEqual(response.step.value, "flow")
+            self.assertNotEqual(response.artifact_id, flow_id)
+            entered.set()
+            await asyncio.Future()
+
+        interrupt = {
+            "review": patch(
+                "core.v1.services.data_design.generation.review_artifact",
+                pause_during_review,
+            ),
+            "decision": patch.object(
+                DataDesignDecisionService, "decide", pause_after_decision
+            ),
+            "revision": patch.object(
+                DataDesignPersistence, "persist", pause_after_revision
+            ),
+        }
+        with interrupt[interrupt_at]:
+            worker, run, events = await self._interrupt_design_run(
+                action, entered, results=[revision]
+            )
+        if newer_feedback:
+            from core.v1.services.lifecycle.decision_records import add_feedback
+
+            await add_feedback(
+                self.session,
+                thread,
+                self.principal.user_id,
+                "[data_design:flow] Change the approval owner before contact.",
+            )
+            await self.session.commit()
+        self.assertTrue(await worker.run_once())
+        await self.session.refresh(run)
+        if newer_feedback:
+            self.assertEqual(run.status, "failed", run.current_message)
+            self.assertNotIn("data_flow_completed", events)
+            self.assertNotIn("waiting_for_data_flow_approval", events)
+            return
+        self.assertEqual(
+            (run.status, run.attempt_count), ("waiting_human", 2), run.current_message
+        )
+        self.assertEqual(events.count("waiting_for_data_flow_approval"), 1)
+        self.assertEqual(events.count("data_flow_completed"), 1)
+        writers = [
+            r for r in self.provider.requests if r.response_schema is DataFlowRevision
+        ]
+        self.assertEqual(len(writers), 1)
+        self.assertIn(comment, "\n".join(m.text for m in writers[0].messages))
+        feedback = (
+            await self.session.scalars(
+                select(Message.id).where(
+                    Message.conversation_id == thread,
+                    Message.body == f"[data_design:flow] {comment}",
+                )
+            )
+        ).all()
+        self.assertEqual(len(feedback), 1)
+        audits = (
+            await self.session.scalars(
+                select(AuditEvent.id).where(
+                    AuditEvent.correlation_id == run.correlation_id,
+                    AuditEvent.event_type == EVENT_DATA_DESIGN_DECISION_RECORDED,
+                )
+            )
+        ).all()
+        self.assertEqual(len(audits), 1)
+        versions = (
+            await self.session.scalars(
+                select(Artifact.artifact_revision).where(
+                    Artifact.system_id == self.system.id,
+                    Artifact.kind == "data_flow_design",
+                )
+            )
+        ).all()
+        self.assertCountEqual(versions, [1, 2])
+
+    async def test_reclaim_flow_change_request_during_revision_review(self):
+        await self._reclaim_flow_change_request("review")
+
+    async def test_reclaim_flow_change_request_after_decision_commit(self):
+        await self._reclaim_flow_change_request("decision")
+
+    async def test_reclaim_flow_change_request_after_revision_commit(self):
+        await self._reclaim_flow_change_request("revision")
+
+    async def test_reclaim_flow_change_request_detects_newer_feedback(self):
+        await self._reclaim_flow_change_request("review", newer_feedback=True)
 
     async def test_reclaimed_design_start_resumes_mapping_review(self):
         await self._complete_requirements()
@@ -1802,6 +1956,70 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
             [str(selected)],
         )
 
+    async def test_chat_rename_keeps_approved_mapping_and_signed_evidence(self):
+        thread = await self._complete_requirements()
+        endpoint = f"/systems/{self.system.id}/agent-stream"
+        self.provider = LifecycleProvider(
+            [
+                data_sources_result(),
+                mapping_result(),
+                flow_result(self.requirement_baseline_id),
+            ]
+        )
+        started = await self.client.post(
+            endpoint,
+            json={"action": "start_data_design", "conversation_id": str(thread)},
+        )
+        mapping = self._event_data(started, "data_mapping_completed")[
+            "data_design_artifact_id"
+        ]
+        reached = await self._decide_data(thread, "mapping", mapping)
+        self._event_data(reached, "data_flow_completed")
+        version = self.system.working_version_id
+        before = await load_lifecycle_summary(
+            self.session, self.system.id, version, "data_design"
+        )
+        self.provider = LifecycleProvider([])
+        response = await self.client.post(
+            endpoint,
+            json={
+                "action": "chat",
+                "view_key": "project-conversation:data_mapping_feasibility",
+                "section_kind": "data_mapping_feasibility",
+                "stage_key": "data_design",
+                "message": (
+                    "Consent-based lead contact.  rename this to "
+                    "Lead contact with consent"
+                ),
+            },
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        event = self._event_data(response, "chat_completed")
+        reply = await self.session.get(Message, UUID(event["chat_message_id"]))
+        self.assertEqual(
+            reply.body,
+            "Renamed REQ-001 to “Lead contact with consent”. "
+            "No downstream updates needed.",
+        )
+        self.assertIsNone(reply.change_run_id)
+        self.assertIsNone(reply.requirement_change)
+        self.assertFalse(self.provider.requests)
+        after = await load_lifecycle_summary(
+            self.session, self.system.id, version, "data_design"
+        )
+        before["artifacts"]["requirement_baseline"]["requirement_titles"]["REQ-001"] = (
+            "Lead contact with consent"
+        )
+        self.assertEqual(after["artifacts"], before["artifacts"])
+        self.assertEqual(self.system.current_stage, "data_design")
+        signed = await self.session.scalar(
+            select(ArtifactObject).where(
+                ArtifactObject.artifact_id == self.requirement_baseline_id
+            )
+        )
+        raw = await ArtifactEvidenceService.read_verified(self.storage, signed)
+        self.assertIn("## REQ-001 · Consent-based lead contact", raw.decode())
+
     async def test_chat_adds_requirement_then_refreshes_mapping_and_pauses_for_reviewer(
         self,
     ):
@@ -2170,6 +2388,74 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
         self.assertEqual(approval.status, "approved")
         self.assertIsNone(approval.approver_id)
 
+    async def test_er_question_draft_exposes_gate_before_queuing_approval(self):
+        thread = await self._complete_requirements()
+        model = model_result()
+        model.output.unresolved_questions.append(
+            "How long should the workspace retain consent history?"
+        )
+        self.provider = LifecycleProvider(
+            [
+                data_sources_result(),
+                mapping_result(),
+                flow_result(self.requirement_baseline_id),
+                model,
+            ]
+        )
+        started = await self._stream(
+            {"action": "start_data_design", "conversation_id": str(thread)}
+        )
+        mapping = self._event_data(started, "data_mapping_completed")[
+            "data_design_artifact_id"
+        ]
+        waiting = await self._decide_data(thread, "mapping", mapping)
+        flow = self._event_data(waiting, "data_flow_completed")[
+            "data_design_artifact_id"
+        ]
+        waiting = await self._decide_data(thread, "flow", flow)
+        model_id = self._event_data(waiting, "data_model_completed")[
+            "data_design_artifact_id"
+        ]
+        self.assertIn(MODEL_QUESTIONS_PENDING, waiting.text)
+        approval = await self.session.scalar(
+            select(Approval).where(Approval.subject_id == UUID(model_id))
+        )
+        self.assertEqual(approval.scope_text, MODEL_QUESTIONS_PENDING)
+        versions = await load_review_versions(
+            self.session,
+            self.system.id,
+            approval.system_version_id,
+            "entity_relationship_design",
+        )
+        self.assertTrue(versions[0]["requires_er_answers"])
+        command = DecideDataDesignAction(
+            action="decide_data_design",
+            conversation_id=thread,
+            step="model",
+            artifact_id=UUID(model_id),
+            decision="approve",
+        )
+        with self.assertRaisesRegex(ConflictError, ER_ANSWERS_REQUIRED):
+            await AgentRunService.submit(
+                self.session, self.principal, self.system.id, command, uuid4()
+            )
+        runs = select(AgentRun).where(AgentRun.conversation_id == thread)
+        self.assertIsNone(await self.session.scalar(runs))
+        queued = await AgentRunService.submit(
+            self.session,
+            self.principal,
+            self.system.id,
+            command.model_copy(
+                update={
+                    "decision": ContextDecision.REQUEST_CHANGES,
+                    "comment": "Apply the saved answers.",
+                    "revise_after_request": True,
+                }
+            ),
+            uuid4(),
+        )
+        self.assertEqual(queued.status, "queued")
+
     async def test_flow_answer_queues_revision_and_flags_linked_approved_mapping(self):
         thread = await self._complete_requirements()
         endpoint = f"/systems/{self.system.id}/agent-stream"
@@ -2235,6 +2521,80 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
             )
         )
         self.assertEqual(list(requests), [change.change])
+
+    async def test_requirements_chat_checks_the_target_diagrams_approval(self):
+        thread = await self._complete_requirements()
+        endpoint = f"/systems/{self.system.id}/agent-stream"
+        self.provider = LifecycleProvider(
+            [
+                data_sources_result(),
+                mapping_result(),
+                flow_result(self.requirement_baseline_id),
+                model_result(),
+            ]
+        )
+        started = await self.client.post(
+            endpoint,
+            json={"action": "start_data_design", "conversation_id": str(thread)},
+        )
+        mapping = self._event_data(started, "data_mapping_completed")[
+            "data_design_artifact_id"
+        ]
+        reached = await self._decide_data(thread, "mapping", mapping)
+        flow = self._event_data(reached, "data_flow_completed")[
+            "data_design_artifact_id"
+        ]
+        approved = await self._decide_data(thread, "flow", flow)
+        self._event_data(approved, "data_model_completed")
+        reply = await self._rename_flow_from_requirements()
+        self.assertEqual(
+            reply.body,
+            "Data flow Version 1 is already approved. I left the diagram unchanged.",
+        )
+        self.assertIsNone(reply.change_run_id)
+        self.assertIsNone(reply.stage_change)
+        self.assertIsNone(
+            await self.session.scalar(
+                select(ArtifactChangeRequest).where(
+                    ArtifactChangeRequest.artifact_id == UUID(flow)
+                )
+            )
+        )
+
+    async def _rename_flow_from_requirements(self):
+        rename = (
+            'Rename "Display Candidate Lead Results List" to '
+            '"Display Candidate Search Results" without modifying any existing '
+            "business logic or workflow connections."
+        )
+        self.provider = LifecycleProvider(
+            [
+                _agent_result(
+                    GroundedChatOutput(
+                        answer="I can rename the step.",
+                        evidence_basis="conversation",
+                        change_intent="apply",
+                        stage_change=StageChangeOutput(
+                            kind="data_flow_design", change=rename
+                        ),
+                    ),
+                    "c",
+                )
+            ]
+        )
+        response = await self.client.post(
+            f"/systems/{self.system.id}/agent-stream",
+            json={
+                "action": "chat",
+                "view_key": "project-conversation:requirement_baseline",
+                "section_kind": "requirement_baseline",
+                "stage_key": "requirements",
+                "message": rename,
+            },
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        event = self._event_data(response, "chat_completed")
+        return await self.session.get(Message, UUID(event["chat_message_id"]))
 
     async def test_chat_revises_pending_data_flow_with_one_send(self):
         thread = await self._complete_requirements()
@@ -2364,6 +2724,11 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
             instructions,
             "\n".join(item.text for item in draft.messages),
         )
+        rename = await self._rename_flow_from_requirements()
+        self.assertIsNotNone(rename.change_run_id, rename.body)
+        revision = await self.session.get(AgentRun, rename.change_run_id)
+        self.assertEqual(revision.request_payload["artifact_id"], newer)
+        self.assertEqual(revision.request_payload["step"], "flow")
 
     async def test_reopened_er_keeps_thread_and_patches_architecture(self):
         from core.v1.services.lifecycle.reopening import reopen_artifact_for_qa
@@ -2973,16 +3338,17 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
 
     async def test_requested_mapping_changes_create_a_new_bound_revision(self) -> None:
         await self._complete_requirements()
+        mapping = mapping_result()
+        revised_row = mapping.output.mappings[0].model_copy(
+            update={
+                "transformation": "Copy the lead's confirmed permission before contact."
+            }
+        )
         self.provider = LifecycleProvider(
             [
                 data_sources_result(),
-                mapping_result(),
-                _agent_result(
-                    MappingRevision(
-                        design_rationale="Check the lead's consent before contact."
-                    ),
-                    "m",
-                ),
+                mapping,
+                _agent_result(MappingRevision(mappings=[revised_row]), "m"),
             ]
         )
         started = await self.client.post(
@@ -3000,6 +3366,7 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
                 "step": "mapping",
                 "artifact_id": str(mapping_id),
                 "decision": "request_changes",
+                "target_id": "MAP-001",
                 "comment": "Explain the lead to application mapping.",
             },
         )
@@ -3036,6 +3403,7 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
         self.assertEqual(revised_artifact.artifact_revision, 2)
         patch_request = self.provider.requests[-1]
         self.assertIs(patch_request.response_schema, MappingRevision)
+        self.assertEqual(patch_request.revision_binding, ("mapping", "MAP-001"))
         self.assertIn(
             "Explain the lead to application mapping.",
             " ".join(m.text for m in patch_request.messages),

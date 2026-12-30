@@ -23,3 +23,14 @@ virtual network. Copy artifact quotes as short contiguous spans from one
 field, including any intervening IDs and parentheses. During repair preserve
 correct rows and return only the requested changes.
 <!-- /prompt -->
+
+<!-- Purpose: Relate the predecessor's questions to scoped human responses without deciding their outcome. -->
+<!-- prompt: architecture_question_dispositions -->
+Questions on saved Architecture artifact {prior_id}, with exact wording matches where available:
+{questions}
+Earlier Architecture question replies in the supplied project decisions have IDs {answers}.
+Check the original question, answer and approved constraints even if the latest question was reworded.
+For each question, record the supported choice and any later verification gate in decisions.
+Keep a specific question in unresolved_inputs wherever the evidence still leaves a material design choice open.
+The ARCH-QUESTION keys are review checklist items. Only REQ IDs belong in design coverage.
+<!-- /prompt -->

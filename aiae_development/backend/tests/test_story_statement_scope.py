@@ -21,6 +21,7 @@ from core.v1.services.requirements.story_generation import (
     StoryPlanPatch,
     _example_assignment,
     _merge_plan,
+    _peer_context,
     _reconciled_plan,
     _story_sources,
     _validate_plan,
@@ -28,13 +29,20 @@ from core.v1.services.requirements.story_generation import (
     generate_stories,
     review_owners,
 )
-from core.v1.services.requirements.story_handoffs import SharedDecision, shared_evidence
+from core.v1.services.requirements.story_handoffs import (
+    SharedDecision,
+    StoryEvidence,
+    shared_evidence,
+)
 from core.v1.services.requirements.story_review import _stable
 from core.v1.services.requirements.story_scope import (
+    answer_citations,
     compact_sources,
     numbered_plan_sources,
     package_decisions,
     statement_headings,
+    writer_rule_labels,
+    writer_sources,
 )
 from tests.agent_stream_results import LifecycleProvider, requirements_result
 from utils.v1.errors import ProviderUnavailableError
@@ -97,6 +105,40 @@ class StatementScopeTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("One permitted action", item.text)
         self.assertNotIn(str(chat), item.text)
         self.assertNotIn(str(unused), item.text)
+        self.assertEqual(answer_citations(source), {str(answer): "[source 1]"})
+        mixed = replace(
+            source,
+            content=source.content.replace(
+                "Another condition. [source 1]",
+                f"Another condition. [Conversation answer | {answer}]",
+            ),
+        )
+        self.assertEqual(answer_citations(mixed), {})
+        self.assertEqual(package_decisions(mixed), (item,))
+
+    def test_second_trigger_stays_with_its_rule_after_a_writer_slice(self):
+        rule = (
+            "A withdrawal blocks release. "
+            "A changed request cancels old waits before review."
+        )
+        source = replace(
+            self.source, content=self.source.content.replace("Shared rule.", rule)
+        )
+        full = compact_sources((source,))
+        headings = statement_headings(full)
+        label = next(uid for uid, (_, line) in headings.items() if line == 8)
+        labels = writer_rule_labels(full, headings)
+        sliced = replace(
+            full[0],
+            content=full[0].content.replace(
+                "- **Supported:** First rule. [source 1]\n", ""
+            ),
+        )
+        for view in (full, (sliced,)):
+            (numbered,) = writer_sources(view, labels=labels)
+            self.assertEqual(numbered.content.count(rule), 1)
+            self.assertIn(f"{label}. {rule} [source 1]", numbered.content)
+        self.assertNotIn(f"{label}.", source.content)
 
     def _handoff(self):
         text = self.source.content.replace(
@@ -486,6 +528,77 @@ class StatementScopeTests(unittest.IsolatedAsyncioTestCase):
             {**expected, "REQ-002": "Revised prerequisite"},
         )
 
+    def test_linked_outcomes_have_independent_budgets_and_keep_full_conditions(self):
+        writer, first = self.plan.stories
+        other = first.model_copy(
+            update={"requirement_id": "REQ-003", "outcome": "Check assignment."}
+        )
+        reverse = first.model_copy(
+            update={
+                "requirement_id": "REQ-004",
+                "related_story_ids": [writer.requirement_id],
+            }
+        )
+        self.plan.stories.extend([other, reverse])
+        writer.related_story_ids = [first.requirement_id, other.requirement_id]
+        full = replace(self.source, content=self.source.content + "x" * 10000)
+
+        def peers():
+            return _peer_context(
+                self.plan,
+                writer,
+                StoryEvidence(),
+                (self.source,),
+                (full,),
+                baseline_review=True,
+                has_decisions=True,
+            )
+
+        expected = peers()
+        self.assertEqual(expected[first.requirement_id], first.outcome)
+        self.assertEqual(expected[other.requirement_id], other.outcome)
+        self.assertEqual(expected[reverse.requirement_id], reverse.title)
+        reverse.outcome = "Unrelated changes." * 500
+        self.assertEqual(peers(), expected)
+        first.outcome = "Require explicit approval before proceeding."
+        self.assertEqual(peers(), {**expected, first.requirement_id: first.outcome})
+        first.outcome *= 200
+        self.assertEqual(peers(), {**expected, first.requirement_id: first.title})
+
+    def test_shared_handoffs_keep_the_approved_rule_across_peer_rewording(self):
+        source, headings = self._handoff()
+        writer, owner, _ = self.plan.stories
+
+        def peer_and_source(source):
+            handoff = shared_evidence(self.plan, source.content, headings)[
+                writer.requirement_id
+            ]
+            sources = _story_sources((source,), self.plan, writer, handoff=handoff)
+            peers = _peer_context(
+                self.plan,
+                writer,
+                handoff,
+                sources,
+                (source,),
+                baseline_review=True,
+                has_decisions=True,
+            )
+            return peers[owner.requirement_id], sources[0].content
+
+        title, excerpt = peer_and_source(source)
+        self.assertEqual(title, owner.title)
+        self.assertIn("If eligible, continue to delivery", excerpt)
+        owner.outcome += " This is the handoff to the review screen."
+        self.assertEqual(peer_and_source(source), (title, excerpt))
+        changed = replace(
+            source,
+            content=source.content.replace("If eligible", "If eligible and authorised"),
+        )
+        self.assertIn(
+            "If eligible and authorised, continue to delivery",
+            peer_and_source(changed)[1],
+        )
+
     def test_writer_peers_keep_all_titles_on_ambiguous_or_unsettled_scope(self):
         first, second = self.plan.stories
         first.related_story_ids = second.related_story_ids = []
@@ -665,6 +778,14 @@ class StatementScopeTests(unittest.IsolatedAsyncioTestCase):
             if sent.response_schema is RequirementOutput:
                 self.assertNotIn("context_statement_ids", sent.messages[-1].text)
                 self.assertNotIn("related_story_ids", sent.messages[-1].text)
+                owner = next(
+                    s
+                    for s in self.plan.stories
+                    if s.requirement_id == result.output.requirement_id
+                )
+                for uid in owner.context_statement_ids:
+                    self.assertIn(str(uid), sent.messages[-1].text)
+                    self.assertIn(f"{uid}. ", source.content)
                 writers[result.output.requirement_id] = source
             if sent.response_schema is ArtifactQualityReview:
                 candidate = json.loads(sent.sources[-1].content)

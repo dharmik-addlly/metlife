@@ -14,7 +14,7 @@ from dataclasses import replace
 from time import perf_counter
 from uuid import NAMESPACE_URL, UUID, uuid5
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
@@ -32,7 +32,9 @@ from core.v1.services.agents.runtime.contracts import (
     AIRequest,
     AIResult,
     AISource,
+    single_revision_target,
 )
+from core.v1.services.agents.runtime.decision_evidence import question_key
 from core.v1.services.agents.runtime.progress import ProgressReporter, report_progress
 from core.v1.services.context.source_context_builder import SourceContext
 from core.v1.services.context.source_extractors import label_untrusted_text
@@ -45,6 +47,7 @@ from core.v1.services.delivery_stages.architecture_profile import (
     workspace_architecture_policy,
 )
 from core.v1.services.delivery_stages.architecture_review import (
+    ArchitectureClaimHistory,
     align_proposed_protocols,
     architecture_draft_request,
 )
@@ -60,6 +63,8 @@ from core.v1.services.delivery_stages.fixture_repair import (
     normalize_fixture_blanks,
     reconcile_isolated_fixture_counts,
     restore_explicit_fixture_inputs,
+    selected_fixture,
+    validate_owner_fixture,
 )
 from core.v1.services.delivery_stages.fixture_review import REVIEW_BATCH_SIZE
 from core.v1.services.delivery_stages.fixture_sources import (
@@ -115,7 +120,7 @@ from utils.v1.enum import ArtifactClassification
 from utils.v1.errors import ProviderUnavailableError
 
 PROMPT_VERSIONS = {
-    "architecture": "architecture-v26",
+    "architecture": "architecture-v27",
     "synthetic_data": "synthetic-data-v17",
 }
 
@@ -470,6 +475,43 @@ async def draft_dataset(
     except ValueError as error:
         invalid(str(error))
     deferred_cases = deferred_tests(baseline_text)
+    owner_base = None
+    target = single_revision_target(evidence.review_messages)
+    if target and evidence.prior and not evidence.revalidate_prior:
+        try:
+            prior = SyntheticDataset.model_validate_json(evidence.prior.source.content)
+        except ValidationError:
+            pass
+        else:
+            if (
+                prior.origin == "generated"
+                and all(isinstance(c, CaseFixture) for c in prior.scenario_coverage)
+                and {c.test_id for c in prior.scenario_coverage} == set(expected_cases)
+                and selected_fixture(prior, target) is not None
+            ):
+                owner_base = prior
+                if deferred_cases:
+                    # The host adds deferred rows after review. Never send them
+                    # to a writer that is validating only runnable scenarios.
+                    owner_base = prior.model_copy(
+                        update={
+                            "scenario_coverage": [
+                                c
+                                for c in prior.scenario_coverage
+                                if c.test_id not in deferred_cases
+                            ]
+                        }
+                    )
+                    request = replace(
+                        request,
+                        sources=tuple(
+                            replace(s, content=owner_base.model_dump_json())
+                            if s is evidence.prior.source
+                            else s
+                            for s in request.sources
+                        ),
+                    )
+                request = replace(request, owner_patch_target=target)
     if deferred_cases:
         expected_cases = {
             test_id: section
@@ -580,6 +622,8 @@ async def draft_dataset(
         validate_fixture_coverage(
             output, expected_cases, approved_totals=database_totals
         )
+        if owner_base is not None and target:
+            validate_owner_fixture(owner_base, output, target)
         fixture_review_sources = (fixture_schema,)
         warnings = fixture_link_warnings(output, data_model)
         if warnings:
@@ -642,6 +686,51 @@ async def draft_dataset(
     return output
 
 
+def _architecture_questions(
+    evidence: ApprovedEvidence,
+) -> tuple[set[str], tuple[AIMessage, ...]]:
+    """Give the writer and reviewer the predecessor's questions and saved answer IDs."""
+    prior = evidence.prior
+    if prior is None or not evidence.architecture_answer_ids:
+        return set(), ()
+    try:
+        previous = json.loads(prior.source.content)
+    except ValueError:
+        return set(), ()
+    # Older diagrams can still have valid saved questions even when another
+    # part of their design no longer satisfies today's writer schema.
+    pending = previous.get("unresolved_inputs") if isinstance(previous, dict) else None
+    if (
+        not isinstance(pending, list)
+        or not pending
+        or not all(isinstance(q, str) for q in pending)
+    ):
+        return set(), ()
+    answers = {
+        question_key(question): key
+        for message in evidence.decision_messages
+        for key, question, _ in message.decision_records
+        if key in evidence.architecture_answer_ids
+    }
+    if not answers:
+        return set(), ()
+    questions = {
+        f"ARCH-QUESTION-{i:03d}": {
+            "question": question,
+            "exact_answer_id": answers.get(question_key(question)),
+        }
+        for i, question in enumerate(pending, 1)
+    }
+    note = render_prompt(
+        "shared/service_messages",
+        "architecture_question_dispositions",
+        prior_id=str(prior.artifact_id),
+        answers=json.dumps(sorted(answers.values())),
+        questions=json.dumps(questions, ensure_ascii=False),
+    )
+    return set(questions), (AIMessage(role="user", text=note),)
+
+
 async def _draft_architecture(
     evidence: ApprovedEvidence,
     provider: AIProvider,
@@ -674,6 +763,9 @@ async def _draft_architecture(
     request = _draft_request(
         evidence, "architecture", approved_inputs, documents, instruction
     )
+    question_ids, question_messages = _architecture_questions(evidence)
+    if question_messages:
+        request = replace(request, messages=(*request.messages, *question_messages))
     request = architecture_draft_request(request, requirement_ids)
 
     def validate(output: ArchitectureDesign) -> None:
@@ -706,9 +798,10 @@ async def _draft_architecture(
     review_request = replace(
         request,
         system_instruction=artifact_review_prompt(ArchitectureDesign.__name__),
-        messages=evidence.generation_messages,
-        prompt_version="architecture-review-v24",
+        messages=(*evidence.generation_messages, *question_messages),
+        prompt_version="architecture-review-v25",
     )
+    claims = ArchitectureClaimHistory(evidence, question_messages=question_messages)
     output = await reviewed_draft(
         provider,
         request,
@@ -728,9 +821,10 @@ async def _draft_architecture(
         review_messages=evidence.review_messages,
         review_request=review_request,
         original_documents=documents,
-        required_coverage_ids=requirement_ids,
+        required_coverage_ids=requirement_ids | question_ids,
+        architecture_history=claims,
     )
-    return record_architecture_profile(
+    published = record_architecture_profile(
         output,
         profile,
         approved_model_sources=(
@@ -739,3 +833,5 @@ async def _draft_architecture(
             if isinstance(source.content, str)
         ),
     )
+    await claims.save(storage, output, published)
+    return published

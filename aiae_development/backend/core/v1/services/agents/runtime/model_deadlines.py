@@ -67,28 +67,6 @@ async def stream_watch(request: AIRequest) -> AsyncIterator[Callable[[], None]]:
         metrics["idle_limit_ms"] = round(idle * 1000)
     timer = asyncio.timeout(first)
 
-    def check_peers() -> None:
-        """Shorten only a silent opening with enough comparable completed work."""
-        if last is not None or request.peer_first_frame_ms is None:
-            return
-        estimate = request.peer_first_frame_ms()
-        if estimate is None:
-            return
-        # The estimate includes the journal's margin. Leave twice that much
-        # time for an outlier and never shorten a known slow opening.
-        limit = max(45, 2 * estimate / 1000)
-        if limit < first:
-            timer.reschedule(started + limit)
-            if metrics is not None:
-                metrics["first_response_limit_ms"] = round(limit * 1000)
-                metrics["expected_first_frame_ms"] = estimate
-
-    peer_check = (
-        loop.call_later(45, check_peers)
-        if request.peer_first_frame_ms and first > 45
-        else None
-    )
-
     def progress() -> None:
         """Record frame timing and renew the stream idle deadline."""
         nonlocal last
@@ -115,9 +93,6 @@ async def stream_watch(request: AIRequest) -> AsyncIterator[Callable[[], None]]:
         failure = ProviderUnavailableError("provider_timeout")
         failure.first_frame_timeout = last is None
         raise failure from exc
-    finally:
-        if peer_check is not None:
-            peer_check.cancel()
 
 
 @asynccontextmanager

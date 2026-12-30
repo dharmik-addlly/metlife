@@ -10,8 +10,14 @@ from sqlalchemy import Select, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.services.agents.jobs.build_runs import build_runs, is_build_execution
+from core.v1.services.lifecycle.deliverable import PENDING_ARCHITECTURE_DECISIONS
+from core.v1.services.lifecycle.evidence_queries import requirement_titles
 from core.v1.services.lifecycle.execution_service import ExecutionService
-from core.v1.services.lifecycle.review_draft import review_metadata
+from core.v1.services.lifecycle.review_draft import (
+    ER_ANSWERS_REQUIRED,
+    MODEL_QUESTIONS_PENDING,
+    review_metadata,
+)
 from model.database.v1 import (
     AgentRun,
     Approval,
@@ -124,6 +130,11 @@ async def artifact_review_records(
 ) -> list[dict]:
     """Return workflow links and decisions for the requested artifact revisions."""
     artifact_ids = [artifact.id for artifact in artifacts]
+    titles = await requirement_titles(
+        session,
+        version_id,
+        {a.artifact_revision for a in artifacts if a.kind == "requirement_baseline"},
+    )
     executions = {
         execution.output_artifact_id: execution
         for execution in await session.scalars(
@@ -137,6 +148,7 @@ async def artifact_review_records(
         )
     }
     approvals = {artifact_id: [] for artifact_id in artifact_ids}
+    answer_scopes = {}
     query = select(Approval).where(
         Approval.system_id == system_id,
         Approval.system_version_id == version_id,
@@ -148,6 +160,11 @@ async def artifact_review_records(
     for approval in await session.scalars(
         query.order_by(Approval.requested_at, Approval.id)
     ):
+        if approval.scope_text in {
+            MODEL_QUESTIONS_PENDING,
+            PENDING_ARCHITECTURE_DECISIONS,
+        }:
+            answer_scopes[approval.subject_id] = approval.scope_text
         approvals[approval.subject_id].append(
             {
                 "role": approval.required_role_key,
@@ -212,8 +229,23 @@ async def artifact_review_records(
             "conversation_id": execution.thread_id if execution else None,
             "approvals": approvals[artifact.id],
         }
-        if artifact.kind == "data_flow_design" and execution is not None:
+        if (
+            artifact.kind == "entity_relationship_design"
+            and answer_scopes.get(artifact.id) == MODEL_QUESTIONS_PENDING
+        ):
+            record["requires_er_answers"] = True
+        if (
+            artifact.kind == "architecture_design"
+            and answer_scopes.get(artifact.id) == PENDING_ARCHITECTURE_DECISIONS
+        ):
+            record["requires_architecture_answers"] = True
+        if (
+            artifact.kind in {"data_flow_design", "requirement_baseline"}
+            and execution is not None
+        ):
             record.update(review_metadata(execution.result_summary))
+        if artifact.kind == "requirement_baseline":
+            record["requirement_titles"] = titles.get(artifact.artifact_revision, {})
         if artifact.kind == "data_source_catalog" and execution is not None:
             selection = execution.source_selection_text
             if selection is not None and "," not in selection:
@@ -248,22 +280,34 @@ async def _recent_runs(
         .limit(30)
     )
     runs = list(runs)
-    active = [run.correlation_id for run in runs if run.status == "running"]
+    active = [
+        run.id
+        for run in runs
+        if run.status == "running" or (run.status == "queued" and run.started_at)
+    ]
     stages = {}
     if active:
-        # A single automatic run can span several stages. The catalog and
-        # field mapping even share a route and a workflow stage name.
-        for correlation, kind, started in await session.execute(
-            select(Execution.correlation_id, Execution.run_type, Execution.started_at)
-            .where(
-                Execution.system_id == system_id,
-                Execution.correlation_id.in_(active),
-                Execution.status == "running",
-                Execution.run_type != "task_build_candidate",
+        # A run can span several deliverables and retry one of them. Identify
+        # the latest deliverable, but time it from its first attempt.
+        for run_id, kind, started in await session.execute(
+            select(
+                AgentRun.id,
+                Execution.run_type,
+                func.min(Execution.started_at),
             )
-            .order_by(Execution.started_at, Execution.id)
+            .join(Execution, Execution.correlation_id == AgentRun.correlation_id)
+            .where(
+                AgentRun.id.in_(active),
+                Execution.system_id == system_id,
+                Execution.system_version_id == version_id,
+                Execution.started_at
+                >= func.coalesce(AgentRun.started_at, AgentRun.created_at),
+                Execution.run_type.in_((*REVIEWED_KINDS, "context_clarification")),
+            )
+            .group_by(AgentRun.id, Execution.run_type)
+            .order_by(func.max(Execution.started_at), Execution.run_type)
         ):
-            stages[correlation] = {"stage_started_at": started, "stage_run_type": kind}
+            stages[run_id] = {"stage_started_at": started, "stage_run_type": kind}
     build_ids = {run.id for run in runs if is_build_execution(run)}
     unstaged = [
         run.id
@@ -294,7 +338,7 @@ async def _recent_runs(
             "created_at": run.created_at,
             "started_at": run.started_at,
             "event_sequence": run.event_sequence,
-            **stages.get(run.correlation_id, {}),
+            **stages.get(run.id, {}),
             **(
                 {"retry_eligible_at": run.lease_expires_at}
                 if run.status == "queued"
@@ -321,6 +365,27 @@ async def _recent_runs(
             and run.status == "failed"
             and public_build_pause(run.error_code) is not None,
             "error_code": run.error_code,
+            **(
+                {"requires_er_answers_for": run.request_payload.get("artifact_id")}
+                if run.status == "failed"
+                and run.action == "decide_data_design"
+                and run.request_payload.get("step") == "model"
+                and run.request_payload.get("decision") == "approve"
+                and run.current_message == ER_ANSWERS_REQUIRED
+                else {}
+            ),
+            **(
+                {
+                    "requires_architecture_answers_for": run.request_payload.get(
+                        "artifact_id"
+                    )
+                }
+                if run.status == "failed"
+                and run.action == "decide_architecture"
+                and run.request_payload.get("decision") == "approve"
+                and run.current_message == PENDING_ARCHITECTURE_DECISIONS
+                else {}
+            ),
             **(
                 {
                     "deferred": run.status == "queued"

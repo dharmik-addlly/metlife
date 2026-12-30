@@ -22,7 +22,9 @@ from core.v1.services.agents.graph.validation import (
 from core.v1.services.agents.runtime.state import AgentRuntimeContext, ContextAgentState
 from core.v1.services.context.context_approval_service import ContextApprovalService
 from core.v1.services.lifecycle.decision_records import actor_approval
+from core.v1.services.lifecycle.deliverable import PENDING_ARCHITECTURE_DECISIONS
 from core.v1.services.lifecycle.evidence_queries import latest_artifact_object
+from core.v1.services.lifecycle.review_draft import has_pending_review_questions
 from model.api.v1.build import DecideBuildAction
 from model.api.v1.context import (
     ClarificationAnswersRequest,
@@ -238,6 +240,18 @@ async def prepare_requirements_decision_resume(
             )
             await graph.ainvoke(None, config=config, context=runtime_context)
             config = graph_config(expected_state)
+    if (
+        isinstance(request, DecideArchitectureAction)
+        and request.decision is ContextDecision.APPROVE
+        and await has_pending_review_questions(
+            runtime_context.session,
+            UUID(expected_state["system_id"]),
+            UUID(expected_state["system_version_id"]),
+            request.artifact_id,
+            PENDING_ARCHITECTURE_DECISIONS,
+        )
+    ):
+        raise ConflictError(PENDING_ARCHITECTURE_DECISIONS)
     return config, _resume_command(request)
 
 

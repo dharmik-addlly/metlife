@@ -5,6 +5,7 @@ limits request scope; the combined suite still must cover the exact original bas
 """
 
 import asyncio
+import fcntl
 import hashlib
 import json
 import re
@@ -894,6 +895,26 @@ async def _draft_contract(
     return contract
 
 
+async def _shared_contract(
+    provider: AIProvider,
+    request: AIRequest,
+    cases: set[str],
+    profile: BuildRuntimeProfile,
+    path: Path,
+) -> VerificationContract:
+    """Use one contract writer and reviewer for matching Planning and Build inputs."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    # Lock a stable sibling because checkpoint writes replace the original file.
+    with path.with_suffix(".lock").open("a") as lock:
+        while True:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                await asyncio.sleep(0.1)
+        return await _draft_contract(provider, request, cases, profile, path)
+
+
 async def _draft_verification(
     provider: AIProvider,
     request: AIRequest,
@@ -944,11 +965,10 @@ async def _draft_verification(
         and contract_path
         and not contract_path.exists()
         and not contract_path.with_suffix(".repair.json").exists()
-        and (prepared.exists() or prepared.with_suffix(".repair.json").exists())
     ):
-        # Resume the independent review if planning finished mid-call. Only a
-        # fully reviewed contract may be copied into the build-specific cache.
-        contract = await _draft_contract(provider, request, cases, profile, prepared)
+        # Planning may still be writing the first response. Join before reading
+        # either checkpoint and publish to Build only after independent review.
+        contract = await _shared_contract(provider, request, cases, profile, prepared)
         save_snapshot(contract_path, contract)
     else:
         contract = await _draft_contract(
@@ -1356,7 +1376,7 @@ async def prepare_verification_contract(
     """Publish only the reviewed contract, isolating all partial work from Build."""
     path = _prepared_contract_path(request, profile, root, image_id, cases)
     current, _ = _qa_request(request, profile)
-    await _draft_contract(provider, current, cases, profile, path)
+    await _shared_contract(provider, current, cases, profile, path)
 
 
 async def draft_verification(

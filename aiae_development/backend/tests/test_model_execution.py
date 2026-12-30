@@ -18,6 +18,7 @@ from core.v1.services.agents.jobs.worker_state import _retry_after
 from core.v1.services.agents.runtime.contracts import (
     AIRequest,
     AISource,
+    FirstFrameRetry,
     request_digest,
     request_metrics,
 )
@@ -36,7 +37,7 @@ from core.v1.services.telemetry.observations import (
     ObservedProvider,
     WorkflowObservations,
 )
-from tests.agent_stream_results import _agent_result
+from tests.agent_stream_results import _agent_result, requirements_result
 from tests.test_lifecycle_budget import FakeBudget
 from utils.v1.errors import ProviderUnavailableError
 
@@ -100,45 +101,40 @@ class ModelExecutionTests(unittest.IsolatedAsyncioTestCase):
         self.assertGreater(row["stream_frames"], 0)
         self.alternate.generate.assert_not_called()
 
-    async def test_silent_writer_uses_live_peer_sample_only_before_first_frame(self):
+    async def test_story_writer_can_outlast_fast_peers_within_first_response_limit(
+        self,
+    ):
+        story = requirements_result(uuid4()).output.requirements[0]
+        request = replace(self.request, response_schema=type(story))
         loop = asyncio.get_running_loop()
         clock = loop.time
         offset = 0
+
+        async def send(request):
+            nonlocal offset
+            async with stream_watch(request) as progress:
+                for advance in (46, 20):
+                    offset += advance
+                    await asyncio.sleep(0.001)
+                progress()
+                return _agent_result(story, "draft")
+
+        def deadline(_request, row):
+            row["expected_first_frame_ms"] = 29027
+            return 600
+
+        self.primary.generate.side_effect = send
         with (
             patch.object(loop, "time", side_effect=lambda: clock() + offset),
             patch.object(loop, "slow_callback_duration", 120),
             patch.object(settings, "AIAE_MODEL_FIRST_RESPONSE_SECONDS", 120),
-            patch.object(settings, "AIAE_MODEL_IDLE_SECONDS", 120),
+            patch.object(self.journal, "deadline", side_effect=deadline),
         ):
-            for estimate, started in ((None, False), (65000, False), (26374, True)):
-                metrics = {}
-                token = request_metrics.set(metrics)
-                try:
-                    call = replace(
-                        self.request, peer_first_frame_ms=lambda value=estimate: value
-                    )
-                    async with stream_watch(call) as progress:
-                        if started:
-                            progress()
-                        offset += 46
-                        await asyncio.sleep(0)
-                        await asyncio.sleep(0)
-                        self.assertEqual(metrics["first_response_limit_ms"], 120000)
-                        if started:
-                            offset += 10
-                            await asyncio.sleep(0)
-                            progress()
-                finally:
-                    request_metrics.reset(token)
-            call = replace(self.request, peer_first_frame_ms=lambda: 26374)
-            with self.assertRaises(ProviderUnavailableError) as caught:
-                async with stream_watch(call):
-                    offset += 46
-                    await asyncio.sleep(0)
-                    await asyncio.sleep(0)
-                    offset += 8
-                    await asyncio.sleep(0.001)
-            self.assertTrue(caught.exception.first_frame_timeout)
+            result = await self.provider.generate(request)
+        self.assertEqual(result.output, story)
+        self.primary.generate.assert_awaited_once()
+        self.alternate.generate.assert_not_called()
+        self.assertEqual(self.journal.rows[0]["first_response_limit_ms"], 120000)
 
     async def test_idle_only_retries_failed_member_with_fresh_budget_and_route(self):
         async def stall(request):
@@ -149,19 +145,78 @@ class ModelExecutionTests(unittest.IsolatedAsyncioTestCase):
         self.primary.generate.side_effect = stall
         self.journal.budget = FakeBudget()
         with patch.object(settings, "AIAE_MODEL_IDLE_SECONDS", 0.02):
-            await asyncio.wait_for(self.provider.generate(self.request), 2)
+            request = replace(
+                self.request, first_frame_retry=FirstFrameRetry((), "medium")
+            )
+            await asyncio.wait_for(self.provider.generate(request), 2)
         first, retry = self.journal.rows
         self.assertEqual(first["timeout_origin"], "idle")
         self.assertEqual(first["input_hash"], retry["input_hash"])
         self.assertEqual(retry["transport_attempt"], 2)
         self.assertLess(retry["timeout_seconds"], first["timeout_seconds"])
         self.assertTrue(retry["fallback"])
+        self.assertNotIn("retry_input_hash", retry)
+        self.assertEqual(retry["thinking_level"], first["thinking_level"])
         self.assertEqual(retry["model"], "other")
         self.assertEqual(retry["route"], "openai")
         self.assertEqual(self.alternate.generate.await_args.args[0].model, "other")
         self.assertEqual(len(self.journal.budget.ledger.charges), 2)
         self.assertEqual(retry["budget_pool"], "recovery")
         self.assertEqual(self.journal.unknown_calls, 1)
+
+    async def test_first_frame_retry_uses_remaining_budget_and_survives_worker_restart(
+        self,
+    ):
+        source = AISource(
+            uuid4(), "approved.md", "context_package", "text/plain", "approved evidence"
+        )
+        smaller = replace(source, content="evidence")
+        request = replace(
+            self.request,
+            sources=(source,),
+            thinking_level="high",
+            first_frame_retry=FirstFrameRetry((smaller,), "medium"),
+        )
+
+        async def silent(_request):
+            async with stream_watch(_request):
+                await asyncio.Event().wait()
+
+        self.primary.generate.side_effect = silent
+        with patch.object(settings, "AIAE_MODEL_FIRST_RESPONSE_SECONDS", 0.02):
+            result = await asyncio.wait_for(self.provider.generate(request), 2)
+        self.assertEqual(result.output, self.result.output)
+        first, retry = self.journal.rows
+        self.assertEqual(first["timeout_origin"], "first_frame")
+        self.assertEqual(retry["source_bytes"], len(smaller.content))
+        self.assertEqual(retry["thinking_level"], "medium")
+        self.assertEqual(retry["transport_attempt"], 2)
+        self.assertFalse(retry["repeated_input"])
+        self.assertTrue(retry["recovery"])
+        self.assertTrue(retry["fallback"])
+        self.assertNotEqual(retry["input_hash"], retry["retry_input_hash"])
+        self.assertLess(retry["timeout_seconds"], first["timeout_seconds"])
+
+        # An interruption between the two sends must resume the lighter request.
+        replay = ObservedProvider(self.routes, WorkflowObservations([first]))
+        self.alternate.generate.side_effect = silent
+        with (
+            patch.object(settings, "AIAE_MODEL_FIRST_RESPONSE_SECONDS", 0.02),
+            self.assertRaises(ProviderUnavailableError) as interrupted,
+        ):
+            await asyncio.wait_for(replay.generate(request), 2)
+        self.assertTrue(interrupted.exception.retry_stopped)
+        (second,) = replay.journal.rows
+        self.assertEqual(second["retry_input_hash"], retry["retry_input_hash"])
+        self.assertEqual(second["transport_attempt"], 2)
+        replay = ObservedProvider(self.routes, WorkflowObservations([first, second]))
+        with self.assertRaises(ProviderUnavailableError) as exhausted:
+            await replay.generate(request)
+        self.assertEqual(
+            exhausted.exception.error_code, "stage_recovery_budget_exhausted"
+        )
+        self.primary.generate.assert_awaited_once()
+        self.assertEqual(self.alternate.generate.await_count, 2)
 
     async def test_two_interruptions_survive_restart_and_do_not_block_new_input(self):
         self.primary.generate.side_effect = ProviderUnavailableError("provider_timeout")

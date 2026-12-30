@@ -28,6 +28,8 @@ from core.v1.services.agents.runtime.contracts import (
     AIResult,
     AISource,
     request_digest,
+    single_revision_target,
+    source_identity,
 )
 from core.v1.services.agents.runtime.draft_groups import read_draft, save_draft
 from core.v1.services.agents.runtime.progress import ProgressReporter, report_progress
@@ -35,7 +37,7 @@ from core.v1.services.agents.runtime.quality_review import QualityReviewError
 from core.v1.services.data_design.complexity import simple_application_design
 from core.v1.services.data_design.evidence import compact_flow_sources
 from core.v1.services.lifecycle.evidence_service import ApprovedEvidence
-from core.v1.services.planning.schemas import PlanningBundle
+from core.v1.services.planning.schemas import PlanningBundle, TaskPlan
 from core.v1.services.planning.validation import requirement_sections
 from core.v1.services.prototype.application_revision import assignment_hint
 from core.v1.services.prototype.browser_review import (
@@ -52,11 +54,18 @@ from core.v1.services.prototype.check_repair import (
     plan_check_targets,
 )
 from core.v1.services.prototype.controls import refresh_decision_control
-from core.v1.services.prototype.draft_cache import _simple_screen_plan, reviewed_draft
+from core.v1.services.prototype.draft_cache import (
+    _first_implementation_pass,
+    _first_prototype_request,
+    _simple_screen_plan,
+    reviewed_draft,
+)
 from core.v1.services.prototype.revision_scope import (
     affected_screens,
+    appearance_screen,
     keep_screen_plan,
     retain_protected_markup,
+    validate_appearance,
     validate_markup_scope,
     validate_plan_scope,
 )
@@ -140,16 +149,11 @@ def _check_fresh_entry(plan: PrototypePlan) -> None:
         )
 
 
-async def draft_prototype(
-    provider: AIProvider,
+def _inventory_request(
     evidence: ApprovedEvidence,
-    progress: ProgressReporter | None = None,
-    *,
-    storage: ArtifactStorage | None = None,
-    source_documents: tuple[AISource, ...] = (),
-    on_inventory: Callable[[PrototypePlan], None] | None = None,
-) -> AIResult:
-    """Return a reviewed prototype bound to the exact approved input identities."""
+    source_documents: tuple[AISource, ...],
+) -> tuple[AIRequest, set[str], TaskPlan | None, bool]:
+    """Build the same inventory inputs for the first writer and independent review."""
     sources = (
         evidence.source,
         *(item.source for item in evidence.additional),
@@ -215,7 +219,69 @@ async def draft_prototype(
         evidence.prior or tasks or evidence.review_messages
     ) and simple_application_design(request, requirement_ids)
     sources = compact_flow_sources(sources, include_flow=True, include_er=True)
-    request = replace(request, sources=sources)
+    return replace(request, sources=sources), requirement_ids, tasks, simple
+
+
+def _inventory_key(
+    provider: AIProvider,
+    request: AIRequest,
+    evidence: ApprovedEvidence,
+    documents: tuple[AISource, ...],
+) -> str:
+    """Bind the compact writer prompt to the complete versioned inputs."""
+    digest = request_digest(
+        request,
+        provider,
+        version=str(evidence.system_version_id),
+        classification=str(evidence.classification),
+        objects=[
+            (str(item.artifact_id), str(item.object_id), item.checksum_sha256)
+            for item in (evidence, *evidence.additional)
+        ],
+        originals=[source_identity(source) for source in documents],
+    )
+    return f"prototype-cache/{digest}.initial-inventory.json"
+
+
+async def prepare_screen_inventory(
+    provider: AIProvider,
+    evidence: ApprovedEvidence,
+    storage: ArtifactStorage,
+    source_documents: tuple[AISource, ...],
+) -> None:
+    """Draft only the first inventory while its source test cases await approval."""
+    if (
+        evidence.prior
+        or evidence.review_messages
+        or not any(
+            row.source.category == "test_case_baseline" for row in evidence.additional
+        )
+    ):
+        return
+    request, _, _, _ = _inventory_request(evidence, source_documents)
+    if source_documents:
+        request = _first_implementation_pass(request, source_documents)
+    request = _first_prototype_request(request)
+    key = _inventory_key(provider, request, evidence, source_documents)
+    if await read_draft(storage, key, request) is None:
+        result = await provider.generate(request)
+        await save_draft(storage, key, PrototypePlan.model_validate(result.output))
+
+
+async def draft_prototype(
+    provider: AIProvider,
+    evidence: ApprovedEvidence,
+    progress: ProgressReporter | None = None,
+    *,
+    storage: ArtifactStorage | None = None,
+    source_documents: tuple[AISource, ...] = (),
+    on_inventory: Callable[[PrototypePlan], None] | None = None,
+) -> AIResult:
+    """Return a reviewed prototype bound to the exact approved input identities."""
+    request, requirement_ids, tasks, simple = _inventory_request(
+        evidence, source_documents
+    )
+    sources = request.sources
     usage: list[AIResult] = []
     identities = [
         (
@@ -237,6 +303,7 @@ async def draft_prototype(
     prior_application = None
     previous_plan = None
     recheck_plan_first = False
+    appearance_target = None
     affected = None
     edit_prior = bool(evidence.review_messages)
     if evidence.prior:
@@ -275,19 +342,40 @@ async def draft_prototype(
             # deliverable as the patch base, never as proof of current coverage.
             prior_application = prior_bundle.application
             previous_plan = prior_bundle.plan
+            selected = single_revision_target(
+                evidence.review_messages, mode="appearance_only"
+            )
+            if (
+                selected
+                and prior_inputs == current_inputs
+                and not evidence.revalidate_prior
+                and prior_application is not None
+                and selected in {s.screen_id for s in previous_plan.screens}
+                and not previous_plan.open_decisions
+                and not any(s.open_decisions for s in previous_plan.screens)
+                and appearance_screen(prior_application.html, selected)
+            ):
+                appearance_target = selected
             recheck_plan_first = (
                 prior_inputs == current_inputs
                 and not evidence.revalidate_prior
                 and not previous_plan.open_decisions
                 and not any(s.open_decisions for s in previous_plan.screens)
-                and keep_screen_plan(evidence.review_messages)
+                and (
+                    appearance_target is not None
+                    or keep_screen_plan(evidence.review_messages)
+                )
             )
             if (
                 prior_inputs == current_inputs
                 or qa_only_change
                 or evidence.revalidate_prior
             ):
-                affected = affected_screens(evidence.review_messages, previous_plan)
+                affected = (
+                    {appearance_target}
+                    if appearance_target
+                    else affected_screens(evidence.review_messages, previous_plan)
+                )
             else:
                 edit_prior = True
         except ValidationError:
@@ -303,6 +391,16 @@ async def draft_prototype(
                 [(str(a), str(o), k, h) for a, o, k, h in identities],
                 str(evidence.prior.object_id) if evidence.prior else None,
                 [(m.role, m.text) for m in evidence.generation_messages],
+                *(
+                    [
+                        [
+                            (m.revision_target, m.revision_mode)
+                            for m in evidence.review_messages
+                        ]
+                    ]
+                    if any(m.revision_target for m in evidence.review_messages)
+                    else []
+                ),
                 [
                     (
                         str(s.artifact_id),
@@ -320,6 +418,28 @@ async def draft_prototype(
     ).hexdigest()
 
     recheck_notes: tuple[AIMessage, ...] = ()
+
+    cases = next(
+        (i for i in evidence.additional if i.source.category == "test_case_baseline"),
+        None,
+    )
+
+    async def prepared_inventory(writer: AIRequest) -> AIResult | None:
+        """Join the matching private writer and recheck its exact input identity."""
+        from core.v1.services.agents.runtime.review_work import join_review_draft
+
+        assert storage is not None and cases is not None
+        key = _inventory_key(provider, writer, evidence, source_documents)
+        saved = await read_draft(storage, key, writer)
+        if saved is None and await join_review_draft(
+            "prototype", str(cases.artifact_id)
+        ):
+            saved = await read_draft(storage, key, writer)
+        if saved is not None:
+            from core.v1.services.telemetry.observations import record_preparation_reuse
+
+            record_preparation_reuse("interactive_prototype")
+        return saved
 
     async def generate(
         current: AIRequest,
@@ -370,6 +490,13 @@ async def draft_prototype(
             original_documents=source_documents,
             screen_designs=tuple(item.source for item in evidence.additional),
             light_first_review=simple_preview,
+            prepared_inventory=prepared_inventory
+            if current.response_schema is PrototypePlan
+            and cases is not None
+            and storage is not None
+            and evidence.prior is None
+            and not evidence.review_messages
+            else None,
             precheck=precheck,
             repair_review_evidence=route_check_gap,
         )
@@ -464,6 +591,10 @@ async def draft_prototype(
             """Validate generated markup against the approved prototype plan."""
             nonlocal browser_evidence, browser_image, warned_assignment
             browser_evidence = ()
+            if appearance_target and prior_application is not None:
+                validate_appearance(
+                    prior_application.html, value.html, appearance_target
+                )
             if prior_application is not None and affected is not None:
                 screens = [screen.screen_id for screen in plan.screens]
                 protected = set(screens) - affected
@@ -485,7 +616,7 @@ async def draft_prototype(
             )
             if entry_transitions and not browser_image:
                 browser_image = await prepare_prototype_browser()
-            if transitions or entry_transitions or checks:
+            if transitions or entry_transitions or checks or appearance_target:
                 key = hashlib.sha256(value.html.encode()).digest()
                 if key not in verified_navigation:
                     report_progress(
@@ -585,6 +716,7 @@ async def draft_prototype(
                         AgentPromptName.PROTOTYPE_APPLICATION
                     ),
                     response_schema=PrototypeApplication,
+                    owner_patch_target=appearance_target,
                     # Planning and independent review still use configured reasoning.
                     # Reserve the HTML response budget for code rather than thinking.
                     thinking_level="low",

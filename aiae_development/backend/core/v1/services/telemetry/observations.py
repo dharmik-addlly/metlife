@@ -32,6 +32,7 @@ from core.v1.services.agents.runtime.contracts import (
     AIProvider,
     AIRequest,
     AIResult,
+    request_digest,
     request_metrics,
 )
 from core.v1.services.agents.runtime.model_deadlines import request_limit, request_watch
@@ -89,6 +90,8 @@ def canonical_stage(value: str) -> str:
         "clarification": "context",
         "prepare_context": "context",
         "prepare_requirements": "requirements",
+        "prepare_test_cases": "test_cases",
+        "prepare_prototype": "interactive_prototype",
         "understanding": "context",
         "context_package": "context",
         "data_sources": "data_design",
@@ -125,6 +128,7 @@ class WorkflowObservations:
         self.repeated_defects: dict[tuple[str, str], tuple[str, int]] = {}
         self.interruptions: Counter[tuple[str, str]] = Counter()
         self.interrupted_ms: Counter[tuple[str, str]] = Counter()
+        self.first_frame_stalls: set[tuple[str, str]] = set()
         self.stage_started: dict[str, float] = {}
         self.task_calls: Counter[str] = Counter()
         self.task_ms: Counter[str] = Counter()
@@ -165,6 +169,10 @@ class WorkflowObservations:
             self.stage_started[node] = perf_counter() - max(0, age.total_seconds())
         if (scope := row.get("recovery_scope")) and (digest := row.get("input_hash")):
             identity = (scope, digest)
+            if row.get("timeout_origin") == "first_frame":
+                self.first_frame_stalls.add(identity)
+            elif row.get("status") != "running":
+                self.first_frame_stalls.discard(identity)
             if row.get("status") == "completed":
                 self.interruptions.pop(identity, None)
                 self.interrupted_ms.pop(identity, None)
@@ -594,15 +602,27 @@ def record_preparation_reuse(stage: str) -> None:
 class ObservedProvider:
     """Wrap every logical model request, including reviewers, retries and failures."""
 
-    def __init__(self, provider: AIProvider, journal: WorkflowObservations) -> None:
+    def __init__(
+        self,
+        provider: AIProvider,
+        journal: WorkflowObservations,
+        *,
+        one_dispatch: bool = False,
+    ) -> None:
         """Reuse the already authorized provider; do not own its lifetime."""
         self.provider, self.journal = provider, journal
         self._capacity = gemini_config.GEMINI_EVIDENCE_MAX_CONCURRENCY
+        self._remaining_dispatches = 1 if one_dispatch else None
         self._healthy = 0
         self._slots = ModelSlots(self._capacity)
         self._work = ModelWork()
         self._health = defaultdict(ModelHealth)
         self.route_identity = getattr(provider, "route_identity", None)
+
+    @property
+    def concurrency_limit(self) -> int:
+        """Expose the current admission limit to callers scheduling optional work."""
+        return self._slots.limit
 
     async def generate(self, request: AIRequest) -> AIResult:
         """Share structured work across callers within this node only."""
@@ -625,6 +645,10 @@ class ObservedProvider:
         self, request: AIRequest, on_text: Callable[[str], None] | None = None
     ) -> AIResult:
         """Bound nested fan-out across a workflow, including streaming and retries."""
+        if self._remaining_dispatches is not None:
+            if self._remaining_dispatches == 0:
+                raise ProviderUnavailableError("agent_task_limit")
+            self._remaining_dispatches -= 1
         queued = perf_counter()
         await self._slots.acquire()
         limit = self._slots.limit
@@ -637,15 +661,32 @@ class ObservedProvider:
                 self.journal.interrupted_ms,
                 self._health,
             )
+            # Select the route and enforce the retry ceiling against the original
+            # logical request. Meter the evidence actually sent on the second call.
+            retry_hash = None
+            retry = request.first_frame_retry
+            if (
+                retry
+                and (attempt.scope, attempt.digest) in self.journal.first_frame_stalls
+            ):
+                request = replace(
+                    request, sources=retry.sources, thinking_level=retry.thinking_level
+                )
+                retry_hash = request_digest(request, self.provider)
             request = attempt.route.resolve(request)
             step = (
                 "ArtifactQualityReview"
                 if request.response_schema in (SubjectReview, ArchitectureSubjectReview)
                 else request.response_schema.__name__
             )
+            shared = workflow_slots.get()
+            if self._remaining_dispatches is not None and isinstance(
+                shared, SpareCapacity
+            ):
+                shared = shared.immediately()
             async with (
                 self.journal.reserve(request, step) as (reserved, bounded),
-                workflow_slots.get() or nullcontext(),
+                shared or nullcontext(),
             ):
                 health = attempt.health
                 completed, interrupted = health.completions, health.interruptions
@@ -658,6 +699,7 @@ class ObservedProvider:
                     reserved,
                     step,
                     attempt,
+                    retry_hash,
                 )
         except ProviderUnavailableError as error:
             # A slow first frame can outlive an entire wave of successful
@@ -697,6 +739,7 @@ class ObservedProvider:
         reserved: int,
         step: str,
         attempt: Dispatch,
+        retry_hash: str | None = None,
     ) -> AIResult:
         """Emit only allow-listed metadata for model observations."""
         node, scope, digest = attempt.node, attempt.scope, attempt.digest
@@ -774,6 +817,7 @@ class ObservedProvider:
             if isinstance(configured_model, str)
             else request.model,
             "input_hash": digest,
+            **({"retry_input_hash": retry_hash} if retry_hash else {}),
             "thinking_level": request.thinking_level,
             "source_count": len(request.sources),
             "source_bytes": sum(
@@ -800,7 +844,7 @@ class ObservedProvider:
                 else {}
             ),
             "recovery": request.recovery or repeated,
-            "repeated_input": repeated,
+            "repeated_input": repeated and retry_hash in {None, digest},
             "concurrency_limit": limit,
             "reserved_tokens": reserved,
             "max_output_tokens": bounded.max_output_tokens,
@@ -854,6 +898,8 @@ class ObservedProvider:
             )
         self.journal.rows.append(row)
         metrics: dict[str, int | str | bool] = {}
+        if self._remaining_dispatches is not None:
+            metrics["single_dispatch"] = True
         if budget:
             metrics["project_budget"] = True
         token = request_metrics.set(metrics)
@@ -877,28 +923,14 @@ class ObservedProvider:
             row["soft_timeout_seconds"] = soft
             if expected := row.get("expected_first_frame_ms"):
                 metrics["expected_first_frame_ms"] = expected
-            if (
-                step == "RequirementOutput"
-                and not row["recovery"]
-                and request.timeout_seconds is None
-                and on_text is None
-            ):
-                # Other writers can finish after this request starts. Reuse the
-                # same model, route, prompt and size filters on a private copy.
-                def peer_estimate() -> int | None:
-                    """Refresh the arrival estimate from matching completed writers."""
-                    sample = row.copy()
-                    sample.pop("expected_first_frame_ms", None)
-                    self.journal.deadline(request, sample)
-                    return sample.get("expected_first_frame_ms")
-
-                bounded = replace(bounded, peer_first_frame_ms=peer_estimate)
             start_event = {
                 "kind": "workflow_observation",
                 "stage": stage,
                 "step": row["step"],
                 "status": "running",
-                "message": "Model request started",
+                "message": "Retrying the outline after a first-response timeout"
+                if retry_hash
+                else "Model request started",
                 "observation": dict(row),
             }
             if pending and preparation in pending.tasks:
@@ -1007,7 +1039,7 @@ class ObservedProvider:
                         metrics.get("timeout_origin")
                         or metrics.get("generation_http_attempts")
                     )
-                if metrics.get("visible_output"):
+                if metrics.get("visible_output") or metrics.get("single_dispatch"):
                     exc.retry_stopped = True
                 if exc.retry_stopped:
                     row["retry_stopped"] = True

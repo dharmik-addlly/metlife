@@ -2,7 +2,7 @@ import { runInterval } from "../../features/context/streamHealth.js";
 import useConnectedRun from "../../features/context/useConnectedRun";
 import { canEditSection } from "../../features/context/reviewAuthority";
 import { useSelector } from "react-redux";
-import { requestKey, requestLabel } from "../../util/reviewWorkspace";
+import { requestKey, requestLabel, selectedRevision } from "../../util/reviewWorkspace";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useDispatch } from "react-redux";
@@ -304,8 +304,8 @@ export default function ConversationPanel({
       if (run.status === "completed" && reviewResult?.intent !== "suggest") {
         dispatch(contextApi.util.invalidateTags([
           { type: "Artifact", id: `review-answers-project:${systemId}` },
+          { type: "Lifecycle", id: systemId },
           ...(reviewResult?.intent === "answer" ? [
-            { type: "Lifecycle", id: systemId },
             { type: "AgentRun", id: "LIST:" + systemId },
             { type: "Conversation", id: "LIST:" + systemId },
           ] : []),
@@ -401,13 +401,13 @@ export default function ConversationPanel({
     inputRef.current?.focus();
   };
 
-  const startChat = async (body, reviewIntent, reviewArtifactId, targetKind = sectionKind, documents = []) => {
+  const startChat = async (body, reviewIntent, reviewArtifactId, targetKind = sectionKind, documents = [], selection, retryKey) => {
     const existing = threadId && !readOnly && (!threadSection || threadSection === targetKind);
     const nextMode = existing || mode === "separate" ? mode : "project";
     const stage = Object.values(lifecycleViews).find((view) => view.kind === targetKind)?.stage ?? stageKey;
     const result = await submit({
       systemId,
-      idempotencyKey: createUuid(),
+      idempotencyKey: retryKey ?? createUuid(),
       command: {
         action: "chat",
         section_kind: targetKind,
@@ -418,6 +418,7 @@ export default function ConversationPanel({
         }),
         ...(reviewIntent ? { review_intent: reviewIntent } : documents.length > 0 ? { artifact_ids: documents.map((file) => file.id) } : {}),
         ...(reviewArtifactId ? { review_artifact_id: reviewArtifactId } : {}),
+        ...selection,
       },
     }).unwrap();
     setMode(nextMode);
@@ -456,7 +457,7 @@ export default function ConversationPanel({
     }
   };
 
-  const send = async (text, targetKind, documents = attached) => {
+  const send = async (text, targetKind, documents = attached, selection, retryKey) => {
     if (savingAnswer.isLoading) return;
     if (decisionId && !targetKind) return sendDecision(text);
     const message = text.trim();
@@ -491,7 +492,7 @@ export default function ConversationPanel({
         }
       }
       setQueuedText(body);
-      await startChat(body, undefined, reviewArtifactId, targetKind, documents);
+      await startChat(body, undefined, reviewArtifactId, targetKind, documents, selection, retryKey);
       setAttachedNotes([]);
       setDraft("");
       if (!targetKind) setAttached([]);
@@ -642,8 +643,9 @@ export default function ConversationPanel({
         draft={draft} setDraft={setDraft} notes={selectedNotes} onRemoveNote={removeNote} onLockNotes={setRequestNotesLocked}
         onView={() => showDockPane("details")} onClear={clearRequest}
         canUpload={canUpload} chatBusy={busy || (loadingThread && !threadError) || savingAnswer.isLoading}
-        onAssess={async (comment, documents) => {
-          const sent = await send("Request changes to " + request.title + ": " + comment, request.kind, documents);
+        onAssess={async (comment, documents, selection, retryKey) => {
+          const selected = selection.target_id ? { ...selection, change_artifact_id: request.artifactId } : undefined;
+          const sent = await send("Request changes to " + request.title + ": " + comment, request.kind, documents, selected, retryKey);
           if (sent) {
             onClearRequest();
             setSurface("chat");
@@ -906,6 +908,8 @@ const revisionEvents = {
 };
 
 function reviewHold(artifact, kind) {
+  if (artifact?.requires_er_answers) return "ER answers required before approval";
+  if (artifact?.requires_architecture_answers) return "Architecture answers required before approval";
   if (needsRecheck(artifact)) return "Draft saved · Approval on hold";
   if (!artifact || artifact.approvals.length) return null;
   if (kind === "build_candidate") return "Build checks failed";
@@ -1097,7 +1101,9 @@ function LinkedChangeRequest({ system, systemId, request, workflowState, onView,
   const [queue, setQueue] = useState({ pending: 0, uploading: false });
   const reportQueue = useCallback((pending, uploading) => setQueue({ pending, uploading }), []);
   // Direct approval and feedback APIs only accept text. The chat API binds files to the request.
-  const assess = documents.length > 0 || ["context_package", "architecture_design", "data_flow_design",
+  const selection = selectedRevision(request, notes, documents);
+  const scopedDecision = Boolean(command && reviseAfterRequest && selection.target_id);
+  const assess = documents.length > 0 || !scopedDecision && ["context_package", "architecture_design", "data_flow_design",
     "synthetic_dataset", "entity_relationship_design", "html_prototype"].includes(request.kind);
   const key = useRef(null);
   const [submit, submitting] = useCreateAgentRunMutation();
@@ -1114,12 +1120,15 @@ function LinkedChangeRequest({ system, systemId, request, workflowState, onView,
     const message = draft.trim();
     if (draft.length > 2000) { setError("Use 2,000 characters or fewer."); return; }
     if (!message || sendDisabled) return;
-    const comment = prefix + noteContext + message;
+    const comment = prefix + (request.revisionMode === "appearance_only" ? "Appearance only. " : "") + noteContext + message;
+    const identity = JSON.stringify([artifactId, command, reviseAfterRequest, request.canDraftRequirement,
+      selection, documents.map((file) => file.id), comment]);
+    if (key.current?.identity !== identity) key.current = { identity, id: createUuid() };
     if (assess) {
       setError("");
       setAssessing(true);
       try {
-        await onAssess(comment, documents);
+        await onAssess(comment, documents, selection, key.current.id);
       } catch (cause) {
         setError(getErrorMessage(cause, "Could not send your change request."));
       } finally {
@@ -1127,18 +1136,17 @@ function LinkedChangeRequest({ system, systemId, request, workflowState, onView,
       }
       return;
     }
-    if (key.current?.comment !== comment) key.current = { comment, id: createUuid() };
     onLockNotes(true);
     setError("");
     try {
       if (command) {
         const response = await submit({ systemId, idempotencyKey: key.current.id, command: {
-          ...command, comment,
+          ...command, comment, ...selection,
           ...(reviseAfterRequest && { revise_after_request: true }),
         } }).unwrap();
         setResult({ message, runId: response.id });
       } else {
-        const response = await save({ systemId, artifactId, id: key.current.id, comment, startRevision: request.canDraftRequirement }).unwrap();
+        const response = await save({ systemId, artifactId, id: key.current.id, comment, selection, startRevision: request.canDraftRequirement }).unwrap();
         setResult({ message, runId: response.draft_run_id });
       }
       setDraft("");

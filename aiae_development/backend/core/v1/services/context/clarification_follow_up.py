@@ -142,7 +142,10 @@ def worksheet_excerpt(source: AISource, selected: dict[int, str]) -> str | None:
 
 
 def selected_lines(
-    record: ClarificationRecord, questions: dict[UUID, str]
+    record: ClarificationRecord,
+    questions: dict[UUID, str],
+    *,
+    allow_full_files: bool = False,
 ) -> dict[str, dict[int, str]] | None:
     """Resolve every current question to its original cited source lines."""
     if {q.id: q.question for q in record.questions} != {
@@ -151,9 +154,13 @@ def selected_lines(
         return None
     passages = {p.id: p for p in record.passages}
     selected = defaultdict(dict)
+    full_files = set()
     for q in record.questions:
         if not q.passage_ids:
-            return None
+            if not allow_full_files or not q.source_references:
+                return None
+            full_files.update(q.source_references)
+            continue
         for key in q.passage_ids:
             passage = passages.get(key)
             if (
@@ -161,9 +168,12 @@ def selected_lines(
                 or not passage.line
                 or passage.source_id not in q.source_references
             ):
-                return None
+                if not allow_full_files or not q.source_references:
+                    return None
+                full_files.update(q.source_references)
+                break
             selected[passage.source_id][passage.line] = passage.text
-    return selected
+    return {ref: lines for ref, lines in selected.items() if ref not in full_files}
 
 
 async def focused_request(
@@ -205,31 +215,36 @@ async def focused_request(
             return None
 
     record = await read_clarification_record(storage, context)
-    if not record or not (selected := selected_lines(record, questions)):
-        return None
-    # Excerpts answer known questions. They cannot rule out a separate
-    # decision in an upload that the first pass never cited.
-    if selected.keys() != {str(source.artifact_id) for source in context.sources}:
+    if not record or not (
+        selected := selected_lines(record, questions, allow_full_files=True)
+    ):
         return None
     sources = []
     for source in context.sources:
-        target = selected[str(source.artifact_id)]
+        target = selected.get(str(source.artifact_id))
+        if not target:
+            sources.append(source)
+            continue
         lines = source.content.splitlines()
         if any(
             not 1 <= n <= len(lines) or lines[n - 1] != text
             for n, text in target.items()
         ):
-            return None
+            sources.append(source)
+            continue
         if source.display_name.lower().endswith(".xlsx"):
             content = worksheet_excerpt(source, target)
-            if not content:
-                return None
-            sources.append(replace(source, content=content, cacheable=False))
+            sources.append(
+                replace(source, content=content, cacheable=False)
+                if content and len(content) < len(source.content)
+                else source
+            )
             continue
         if source.category == "data_sample" or source.display_name.lower().endswith(
             (".csv", ".xls")
         ):
-            return None
+            sources.append(source)
+            continue
         indexes = {
             i for n in target for i in range(max(0, n - 3), min(len(lines), n + 2))
         }
@@ -253,7 +268,7 @@ async def focused_request(
     instructions = (
         load_agent_prompt(AgentPromptName.SHARED_EVIDENCE_CONTRACT) + "\n\n" + guidance
     )
-    if len(sources) != len(selected) or sum(
+    if tuple(sources) == context.sources or sum(
         len(s.content.encode()) for s in sources
     ) + len(instructions.encode()) >= sum(
         len(s.content.encode()) for s in context.sources
@@ -268,14 +283,19 @@ async def focused_request(
 
 
 def resolved(
-    output: ClarificationBatchOutput, questions: set[str], evidence: set[str]
+    output: ClarificationBatchOutput,
+    questions: set[str],
+    evidence: set[str],
+    *,
+    exact_questions: set[str] | frozenset[str] = frozenset(),
 ) -> bool:
     """Accept the focused reply only if each submitted decision is settled once."""
     rows = output.decision_reviews
+    reviewed = {row.question_id for row in rows}
     return (
         not output.questions
-        and len(rows) == len(questions)
-        and {row.question_id for row in rows} == questions
+        and len(rows) == len(reviewed)
+        and questions - exact_questions <= reviewed <= questions
         and all(
             row.status == "resolved"
             and row.follow_up_number is None

@@ -56,6 +56,7 @@ def snapshot(head: Transition | None) -> Snapshot:
         (head.gate,) if head.gate else (),
         {
             "aiae_workflow_correlation_id": checkpoint.command,
+            "aiae_head_command": head.command,
             "aiae_draft_origin": head.origin,
             "aiae_transition_kind": head.kind,
         },

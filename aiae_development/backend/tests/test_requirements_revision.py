@@ -28,6 +28,73 @@ from utils.v1.enum import RoleKey
 
 
 class RequirementsRevisionTests(RequirementsLifecycleCase):
+    async def test_title_edits_preserve_the_approved_baseline_and_stage(self):
+        context_id = await self.approve_context()
+        self.grant_roles(RoleKey.BUSINESS_OWNER)
+        await self.session.commit()
+        event = self._event_data(
+            self.requirements_started_response, "requirements_completed"
+        )
+        base_id = event["requirement_baseline_artifact_id"]
+        approved = await self.decide(
+            event["conversation_id"], "decide_requirements", base_id
+        )
+        self.assertEqual(approved.status_code, 200, approved.text)
+        self.app.include_router(lifecycle_router, prefix="/systems")
+        project = f"/systems/{self.system.id}"
+        base = f"{project}/requirements/{base_id}"
+        story = requirements_result(context_id).output.requirements[0]
+        patch = {
+            "title": "Lead contact consent",
+            "original_title": story.title,
+            "priority": story.priority,
+            "description": story.description,
+        }
+        item_url = f"{base}/working-draft/items/REQ-001"
+        staged = await self.client.put(item_url, json=patch)
+        self.assertEqual(staged.status_code, 200, staged.text)
+        self.assertTrue(staged.json()["title_only"])
+        submitted = await self.client.post(
+            f"{base}/working-draft/submit",
+            json={"change_ids": [staged.json()["change_id"]]},
+        )
+        self.assertEqual(submitted.status_code, 202, submitted.text)
+        self.assertEqual(submitted.json()["renamed"], ["REQ-001"])
+        self.assertEqual(
+            (await self.client.get(f"{base}/working-draft")).json()["changes"], []
+        )
+        stale = await self.client.put(item_url, json={**patch, "title": "Older title"})
+        self.assertEqual(stale.status_code, 409, stale.text)
+        direct = await self.client.post(
+            f"{base}/items/REQ-001/revisions",
+            json={**patch, "original_title": patch["title"], "title": "Lead consent"},
+        )
+        self.assertEqual(direct.status_code, 201, direct.text)
+        self.assertEqual(direct.json()["renamed"], ["REQ-001"])
+        history = await self.client.get(
+            f"{project}/lifecycle/requirement_baseline/versions"
+        )
+        self.assertEqual(len(history.json()), 1)
+        self.assertEqual(
+            history.json()[0]["requirement_titles"]["REQ-001"], "Lead consent"
+        )
+        self.assertEqual(history.json()[0]["approvals"][0]["status"], "approved")
+        await self.session.refresh(self.system)
+        self.assertEqual(self.system.current_stage, "data_design")
+        self.assertIsNone(
+            await self.session.scalar(
+                select(AgentRun).where(AgentRun.system_id == self.system.id)
+            )
+        )
+        changed = await self.client.put(
+            item_url,
+            json={**patch, "original_title": "Lead consent", "priority": "should"},
+        )
+        self.assertFalse(changed.json()["title_only"])
+        review = await self.client.post(f"{base}/working-draft/submit")
+        self.assertEqual(review.status_code, 202, review.text)
+        self.assertEqual(review.json()["action"], "start_requirements")
+
     async def test_working_draft_batches_feedback_and_manual_edits(self) -> None:
         def results(context_id):
             initial = requirements_result(context_id)

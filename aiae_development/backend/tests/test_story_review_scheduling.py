@@ -228,6 +228,105 @@ class StoryReviewSchedulingTests(unittest.IsolatedAsyncioTestCase):
             item.priority_recommendation = "Enables the main workflow."
         self.assertEqual(result.output, expected)
 
+    async def test_revised_plan_keeps_a_pair_only_while_a_writer_needs_it(self):
+        self.add_story()
+        self.add_story()
+        for changed_count in (1, 2):
+            with self.subTest(changed_count=changed_count):
+                await self.assert_pair_lifetime(changed_count)
+
+    async def assert_pair_lifetime(self, changed_count):
+        provider = LifecycleProvider([self.draft])
+        generate = provider.generate
+        first_pair = []
+        started = asyncio.Event()
+        release = asyncio.Event()
+        cancelled = asyncio.Event()
+        changed = set()
+        plan = None
+        patched = False
+        written = []
+
+        async def track(sent):
+            nonlocal plan, patched
+            if sent.response_schema is RequirementsBaselineOutput:
+                ids = [
+                    json.loads(message.text.splitlines()[1])["requirement_id"]
+                    for message in sent.messages[-2:]
+                ]
+                written.extend(ids)
+                if not first_pair:
+                    first_pair.extend(ids)
+                    started.set()
+                    try:
+                        await release.wait()
+                    except asyncio.CancelledError:
+                        cancelled.set()
+                        raise
+                rows = [
+                    row
+                    for row in self.draft.output.requirements
+                    if row.requirement_id in ids
+                ]
+                return _agent_result(
+                    RequirementsBaselineOutput(requirements=rows), "pair"
+                )
+            if sent.response_schema is StoryPlanPatch:
+                patched = True
+                return _agent_result(
+                    StoryPlanPatch(
+                        stories=[
+                            row.model_copy(update={"outcome": row.outcome + " Daily."})
+                            for row in plan.stories
+                            if row.requirement_id in changed
+                        ]
+                    ),
+                    "patch",
+                )
+            result = await generate(sent)
+            if sent.response_schema is StoryPlan:
+                plan = result.output
+                for story in plan.stories:
+                    story.related_story_ids = []
+            elif sent.response_schema is RequirementOutput:
+                written.append(result.output.requirement_id)
+            elif sent.response_schema is ArtifactQualityReview:
+                if patched:
+                    self.assertEqual(cancelled.is_set(), changed_count == 2)
+                    release.set()
+                elif not changed:
+                    await started.wait()
+                    changed.update(first_pair[:changed_count])
+                    for i, story in enumerate(plan.stories):
+                        if story.requirement_id in changed:
+                            result.output.findings.append(
+                                ReviewFinding(
+                                    location=f"/stories/{i}/outcome",
+                                    item_key=story.requirement_id,
+                                    issue="The cadence is missing.",
+                                    evidence="Daily.",
+                                    correction="Include the approved cadence.",
+                                    severity="material",
+                                    confidence="high",
+                                )
+                            )
+            return result
+
+        provider.generate = track
+        async with asyncio.timeout(3):
+            result = await generate_stories(
+                provider,
+                self.request,
+                baseline_review=True,
+                dual_review=True,
+            )
+        self.assertEqual(len(result.output.requirements), 4)
+        self.assertTrue(patched)
+        self.assertEqual(cancelled.is_set(), changed_count == 2)
+        self.assertCountEqual(
+            written, [r.requirement_id for r in plan.stories] + list(changed)
+        )
+
     async def test_dual_assembled_review_keeps_uncertain_stories_local(self):
         self.add_story()
         self.first.dependencies = ["REQ-002"]
@@ -723,6 +822,7 @@ class StoryReviewSchedulingTests(unittest.IsolatedAsyncioTestCase):
             ("mixed", True, ["REQ-001"]),
             ("sections", False, ["REQ-001", "REQ-002"]),
             ("corrected", True, []),
+            ("shared", True, ["REQ-001"]),
         ):
             with self.subTest(route=route, opt_in=opt_in):
                 async with asyncio.timeout(3):
@@ -1059,6 +1159,8 @@ class StoryReviewSchedulingTests(unittest.IsolatedAsyncioTestCase):
 
     async def assert_schedule(self, route, opt_in, early):
         request = self.request
+        if route == "shared":
+            request = replace(request, messages=request.messages[:1])
         if route == "notes":
             request = replace(
                 request, messages=(*request.messages, AIMessage("user", "Uncertain."))
@@ -1077,15 +1179,23 @@ class StoryReviewSchedulingTests(unittest.IsolatedAsyncioTestCase):
 
         async def track(sent):
             if sent.response_schema is StoryPlanPatch:
-                row = scopes[0][1]
-                updated = {**row, "context_sections": ["Overview", "Details"]}
+                if route == "shared":
+                    updated = {**scopes[0][0], "exclusive_context_sections": []}
+                else:
+                    updated = {
+                        **scopes[0][1],
+                        "context_sections": ["Overview", "Details"],
+                    }
                 return _agent_result(StoryPlanPatch(stories=[updated]), "patch")
             result = await generate(sent)
             if sent.response_schema is StoryPlan:
                 first, second = result.output.stories
                 first.context_sections = ["Overview"]
                 second.context_sections = ["Details"]
-                if route == "mixed":
+                if route == "shared":
+                    first.context_sections = second.context_sections = []
+                    first.exclusive_context_sections = ["Details"]
+                elif route == "mixed":
                     first.context_sections.append("Details")
                 elif route == "rows":
                     second.context_sections = ["Overview"]
@@ -1129,11 +1239,13 @@ class StoryReviewSchedulingTests(unittest.IsolatedAsyncioTestCase):
                         self.assertFalse(reviewed)
                     if len(scopes) == 1:
                         self.assertCountEqual(written, early)
-                        if route == "corrected":
+                        if route in {"corrected", "shared"}:
                             started.clear()
                             result.output.findings.append(
                                 ReviewFinding(
-                                    location="/stories/1/context_sections",
+                                    location="/stories/0/exclusive_context_sections"
+                                    if route == "shared"
+                                    else "/stories/1/context_sections",
                                     issue="Missing source",
                                     evidence="Overview",
                                     correction="Include the overview.",
@@ -1156,7 +1268,7 @@ class StoryReviewSchedulingTests(unittest.IsolatedAsyncioTestCase):
             baseline_review=opt_in,
             allow_speculation=route != "no_overlap",
         )
-        self.assertEqual(len(scopes), 2 if route == "corrected" else 1)
+        self.assertEqual(len(scopes), 2 if route in {"corrected", "shared"} else 1)
         messages = [p["message"] for p in progress if p["step"] == "reviewing_scope"]
         self.assertIn("alongside" if early else "before", messages[0])
         self.assertCountEqual(written, expected)

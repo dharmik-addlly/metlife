@@ -51,7 +51,7 @@ Return the complete inventory for the supplied extraction or merge scope in the 
 
 <!-- Purpose: Requests a full replacement inventory containing exact field names omitted during merging. -->
 <!-- prompt: the_combined_inventory_omitted_these_exact_field -->
-Restore these missing [system, object or source name, direction, origin, field] entries: {ensure_ascii_false}. Return a complete replacement that restores each named field under its evidenced source and object, preserving the original status and other valid entries.
+Restore these missing [system, object or source name, direction, origin, source type, filename if applicable, field] entries: {ensure_ascii_false}. Return a complete replacement that restores each named field under its evidenced source and object, preserving the original status and other valid entries.
 <!-- /prompt -->
 
 ## Inventory this section and preserve every named

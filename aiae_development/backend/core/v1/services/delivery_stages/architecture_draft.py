@@ -30,6 +30,7 @@ from core.v1.services.agents.runtime.draft_groups import repair_groups
 from core.v1.services.agents.runtime.schemas import StructuredOutput
 from core.v1.services.data_design.flow_scope import (
     approved_paths,
+    pack_scenario_routes,
     scoped_path_baseline,
 )
 from core.v1.services.delivery_stages.schemas import (
@@ -190,24 +191,32 @@ def _single_writer_request(request: AIRequest, required: set[str] | None) -> AIR
     if len(flows) != 1 or len(baselines) != 1:
         return request
     baseline = baselines[0]
+    flow = flows[0]
     try:
-        paths = approved_paths(flows[0], require_outcomes=True)
+        paths = approved_paths(flow, require_outcomes=True)
         scoped = _scope_design(baseline, "combined", required, paths)
     except KeyError, TypeError, IndexError, ValueError, RecursionError, AttributeError:
         return request
+    packed = pack_scenario_routes(flow)
     if len(scoped.content) >= len(baseline.content):
+        scoped = baseline
+    if scoped is baseline and packed is flow:
         return request
+    sources = {"requirement_baseline": scoped, "data_flow_design": packed}
     return replace(
         request,
-        sources=tuple(
-            replace(scoped, cacheable=False) if s is baseline else s
-            for s in request.sources
-        ),
-        prompt_version=request.prompt_version + "-paths-v1",
+        sources=tuple(sources.get(s.category, s) for s in request.sources),
+        prompt_version=request.prompt_version
+        + ("-paths-v1" if packed is flow else "-routes-v1"),
     )
 
 
-def view_requests(request: AIRequest, required: set[str] | None) -> list[AIRequest]:
+def view_requests(
+    request: AIRequest,
+    required: set[str] | None,
+    *,
+    single_writer: AIRequest | None = None,
+) -> list[AIRequest]:
     """Split only complete, compatible initial designs that reduce total input."""
     if (
         not required
@@ -251,7 +260,8 @@ def view_requests(request: AIRequest, required: set[str] | None) -> list[AIReque
     except KeyError, TypeError, IndexError, ValueError, RecursionError, AttributeError:
         # Preserve all evidence on legacy or partially recognized formats.
         return []
-    return parts if sum(map(_size, parts)) < _size(request) else []
+    single_writer = single_writer or _single_writer_request(request, required)
+    return parts if sum(map(_size, parts)) < _size(single_writer) else []
 
 
 def _stack(parts: tuple[ViewDraft, ...]) -> list[ArchitectureStackItem]:
@@ -351,9 +361,10 @@ async def draft_architecture(
 ) -> AIResult:
     """Restore interrupted view work only against the same full input contract."""
     started = perf_counter()
-    parts = view_requests(request, required)
+    single_writer = _single_writer_request(request, required)
+    parts = view_requests(request, required, single_writer=single_writer)
     if not parts:
-        return await provider.generate(_single_writer_request(request, required))
+        return await provider.generate(single_writer)
     results = await repair_groups(
         provider,
         parts,
@@ -363,8 +374,7 @@ async def draft_architecture(
     try:
         output = assemble_views(results[0].output, results[1].output, required)
     except KeyError, ValueError:
-        # The views cannot be joined unambiguously. Use the original request
-        # and charge both partial drafts. Transport and quota errors propagate.
-        results.append(await provider.generate(request))
+        # Keep the complete graph and charge both partial drafts.
+        results.append(await provider.generate(single_writer))
         output = results[-1].output
     return combine_results(results, output, started)

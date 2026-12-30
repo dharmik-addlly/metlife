@@ -78,6 +78,7 @@ from core.v1.storage.json_cache import read_json, save_json
 from utils.v1.errors import DomainError, ProviderUnavailableError
 
 logger = logging.getLogger(__name__)
+ARTIFACT_REVIEW_VERSION = "artifact-quality-review-v18"
 
 
 class InvalidReviewResponseError(ProviderUnavailableError):
@@ -483,6 +484,21 @@ def _quote_location(
 
 _NEED_ID = re.compile(r"\b[A-Z][A-Z0-9_]*-[0-9]+\b")
 COVERAGE_ID = re.compile(r"^\s*(?:\*\*|`)?([\w-]+)(?=[\s:`*]|$)")
+_FLOW_CASE_HEADING = re.compile(r"^(REQ-\d+)\s*[:/]\s*(REQ-\d+-SC-\d+)\b")
+
+
+def _qualified_flow_case(text: str) -> str | None:
+    """Read a single parent/child heading. An empty value marks an ambiguous claim."""
+    heading = _FLOW_CASE_HEADING.match(text)
+    if not heading:
+        return None
+    parent, case = heading.groups()
+    title = text[heading.start(2) :].partition(":")[0]
+    if case.partition("-SC-")[0] != parent or set(
+        re.findall(r"\bREQ-\d+-SC-\d+\b", title)
+    ) != {case}:
+        return ""
+    return case
 
 
 _DESIGN_POINTER = r"/[a-z_]+(?:/[a-z_0-9]+)*"
@@ -548,6 +564,7 @@ class ReviewFieldIndex:
     references: dict[str, str]
     eligible: dict[str, set[str]]
     prompt_content: str | None = None
+    flow_case_ids: frozenset[str] | None = None
 
     def scoped_references(self, keys: set[str]) -> dict[str, str]:
         """Expose only the fields eligible for this batch of coverage IDs."""
@@ -568,6 +585,21 @@ class ReviewFieldIndex:
     def paths(self, check: CoverageCheck) -> set[str] | None:
         """Return the candidate fields eligible to support this coverage claim."""
         match = COVERAGE_ID.match(check.evidence)
+        if self.flow_case_ids is not None:
+            case = _qualified_flow_case(check.evidence)
+            if case is not None:
+                if case not in self.flow_case_ids:
+                    return set()
+                # The parent consistency graph omits runtime case paths. A
+                # verified parent/case heading may use that parent's fields.
+                parent = case.partition("-SC-")[0]
+                return self.eligible.get(case, self.eligible.get(parent, set()))
+            if match and "-SC-" in match[1]:
+                return (
+                    self.eligible.get(match[1], set())
+                    if match[1] in self.flow_case_ids
+                    else set()
+                )
         return self.eligible.get(match[1]) if match else None
 
     def citation_message(
@@ -955,11 +987,26 @@ def _field_owners(locations: dict[str, object]) -> dict[str, set[str]]:
 
 
 def _requirement_quote_path(
-    check: CoverageCheck, matches: list[str], owners: dict[str, set[str]]
+    check: CoverageCheck, locations: dict[str, object], owners: dict[str, set[str]]
 ) -> str | None:
-    """Recover a missing handle only for a uniquely quoted requirement field."""
-    if check.candidate_location != "ref" or check.candidate_reference is not None:
+    """Recover a bare or prefixed ref only when its quote identifies one field."""
+    location, reference = check.candidate_location, check.candidate_reference
+    if reference and not reference.startswith("/ref/requirements/"):
         return None
+    if (
+        location != "ref"
+        and not location.startswith("/ref/requirements/")
+        and reference != "/ref" + location
+    ):
+        return None
+    quote = " ".join((check.candidate_quote or "").split())
+    if not quote:
+        return None
+    matches = [
+        path
+        for path, value in locations.items()
+        if isinstance(value, str) and quote in " ".join(value.split())
+    ]
     if (
         len(matches) != 1
         or not matches[0].startswith("/requirements/")
@@ -967,11 +1014,17 @@ def _requirement_quote_path(
     ):
         return None
     path = matches[0]
+    if location not in {"ref", path, "/ref" + path}:
+        return None
+    if reference and reference != "/ref" + path:
+        return None
     subject = COVERAGE_ID.match(check.evidence)
     if subject and subject[1].startswith("REQ-"):
         roots = owners.get(subject[1], set())
         if not any(path.startswith(root + "/") for root in roots):
             return None
+    if reference:
+        check.candidate_reference = path
     return path
 
 
@@ -1286,7 +1339,23 @@ class _CoverageValidation:
         case_names: dict[str, str],
     ) -> None:
         """Resolve each subject and executable proof against the current candidate."""
+        # An external case may be discussed alongside its parent in the graph
+        # review. Its classification cannot prove the parent's runtime behavior.
+        excluded_cases = (
+            {
+                ref.partition("/")[0]
+                for ref, path in field_refs.items()
+                if path.startswith("/non_flow_scenarios/")
+            }
+            if candidate_type == "DataFlowDesign"
+            else set()
+        )
         for index, check in enumerate(review.coverage):
+            if (
+                excluded_cases
+                and (case := _qualified_flow_case(check.evidence)) in excluded_cases
+            ):
+                check.evidence = check.evidence[check.evidence.index(case) :]
             if candidate_type == "DataFlowDesign" and check.candidate_reference:
                 # Rejoin the exact two pieces from the compact flow index before
                 # the usual quote, owner and selected-branch checks.
@@ -1527,6 +1596,9 @@ class _CoverageValidation:
                 _resolve_field_reference(check, field_refs, locations, owners)
             return
         requirements = isinstance(output, RequirementsBaselineOutput)
+        if requirements and (path := _requirement_quote_path(check, locations, owners)):
+            # Recovered fields still need the normal owner and scope checks.
+            check.candidate_location = path
         if check.candidate_reference is not None and not _resolve_field_reference(
             check, field_refs, locations, owners, requirements=requirements
         ):
@@ -1549,6 +1621,23 @@ class _CoverageValidation:
             location = _design_quote_pointer(
                 check.candidate_location, check.candidate_quote or "", locations
             )
+        if (
+            type(output).__name__ == "ArchitectureDesign"
+            and (subject := COVERAGE_ID.match(check.evidence))
+            and subject[1].startswith("ARCH-QUESTION-")
+            and subject[1] in required_ids
+            and not re.fullmatch(
+                r"/(?:decisions|unresolved_inputs)/\d+", location or ""
+            )
+        ):
+            self.invalid_indices.add(index)
+            self.invalid.append(
+                f"{subject[1]}: quote the corresponding decision or open question"
+            )
+            self.issues.append(
+                {"code": "candidate_scope_mismatch", "coverage_index": index}
+            )
+            return
         mapping = type(output).__name__ == "MappingFeasibilityDesign"
         if (
             location is not None
@@ -1624,7 +1713,13 @@ class _CoverageValidation:
                 return
         if location is not None and field_index:
             allowed = field_index.paths(check)
-            if allowed is not None and location not in allowed:
+            # A reason proves only the named external classification. An unknown
+            # subject has no eligible route and cannot claim another case's reason.
+            if (allowed is not None and location not in allowed) or (
+                type(output).__name__ == "DataFlowDesign"
+                and location.startswith("/non_flow_scenarios/")
+                and not allowed
+            ):
                 self.invalid_indices.add(index)
                 self.invalid.append(
                     f"{check.evidence}: cite a field on the selected route"
@@ -1646,11 +1741,6 @@ class _CoverageValidation:
             if quote
             else []
         )
-        if isinstance(output, RequirementsBaselineOutput):
-            recovered = _requirement_quote_path(check, matches, owners)
-            if recovered is not None:
-                check.candidate_location = recovered
-                return
         self.invalid_indices.add(index)
         self.invalid.append(
             f"{check.evidence}: cite an exact quote from its candidate location"
@@ -1745,6 +1835,10 @@ class _CitationScope:
             for row in patch.corrections:
                 if self.patch_index and row.status != "covered":
                     continue
+                if self.candidate_type == "RequirementsBaselineOutput" and (
+                    path := _requirement_quote_path(row, self.locations, self.owners)
+                ):
+                    row.candidate_location = path
                 if (
                     self.candidate_type == "RequirementsBaselineOutput"
                     and row.candidate_reference
@@ -2575,7 +2669,16 @@ def _review_fields(
 
     if field_index and required_coverage_ids:
         # Each pass may cite only its own steps, selected branches and exclusions.
-        return field_index.scoped_references(required_coverage_ids)
+        keys = required_coverage_ids
+        if type(output).__name__ == "DataFlowDesign" and output.non_flow_scenarios:
+            # Offer external-case reasons alongside the requested parent. The
+            # validator still binds each reason solely to the exact scenario ID.
+            keys = keys | {
+                row.scenario_id
+                for row in output.non_flow_scenarios
+                if row.scenario_id.partition("-SC-")[0] in keys
+            }
+        return field_index.scoped_references(keys)
     return field_refs
 
 
@@ -3196,7 +3299,7 @@ async def review_artifact(
         prompt_version=request.prompt_version
         if review_instruction is not None
         else (
-            "artifact-quality-review-v18"
+            ARTIFACT_REVIEW_VERSION
             + ("-focused" if focus else "")
             + ("-independent" if not include_generation_contract else "")
         ),
@@ -3987,6 +4090,7 @@ async def review_artifact(
         gate_inventory,
         required_ids,
         bind_coverage_subjects=field_index is not None,
+        coverage_subjects=coverage_subjects,
         usage=tuple(review_results),
         locations=locations or None,
     )
@@ -4077,6 +4181,45 @@ def _architecture_repair_sources(
     return finding.repair_source_ids
 
 
+def _bind_control_finding(
+    review: ArtifactQualityReview, subjects: dict[str, tuple[str, str]]
+) -> CoverageCheck | None:
+    """Keep the reviewer's evidence on a single failed, host-assigned control."""
+    if len(review.findings) != 1 or any(
+        d.status != "consistent" for d in review.decision_checks
+    ):
+        return None
+    finding = review.findings[0]
+    if finding.confidence != "high" or finding.repair_source_ids is None:
+        return None
+    failed = [row for row in review.coverage if row.status != "covered"]
+    if len(failed) != 1 or failed[0].status != "unsupported":
+        return None
+    check = failed[0]
+    if finding.item_key != check.evidence or not re.fullmatch(
+        r"ARCH-(?:AI|INFRASTRUCTURE)-CONTROL-\d{3,}", check.evidence
+    ):
+        return None
+    subject = subjects.get(check.evidence)
+    if (
+        not subject
+        or not re.fullmatch(r"/views/\d+/controls/\d+", subject[0])
+        or _candidate_pointer(check.candidate_location) != subject[0]
+        or _candidate_pointer(finding.location) != subject[0]
+    ):
+        return None
+    # An unsupported verdict blocks the draft even when the written finding
+    # calls it minor. Preserve both explanations, including their source IDs.
+    check.candidate_location = subject[0]
+    review.findings[0] = finding.model_copy(
+        update={
+            "location": subject[0],
+            "severity": "material" if finding.severity == "minor" else finding.severity,
+        }
+    )
+    return check
+
+
 def _require_review_pass(
     review: ArtifactQualityReview,
     output: BaseModel,
@@ -4085,6 +4228,7 @@ def _require_review_pass(
     required_ids: set[str],
     *,
     bind_coverage_subjects: bool,
+    coverage_subjects: dict[str, tuple[str, str]] | None = None,
     usage: tuple[AIResult, ...] = (),
     locations: dict[str, object] | None = None,
 ) -> None:
@@ -4096,7 +4240,14 @@ def _require_review_pass(
     explicit = (
         review.findings.copy() if isinstance(output, TestCaseBaselineOutput) else []
     )
+    control = (
+        _bind_control_finding(review, coverage_subjects)
+        if type(output).__name__ == "ArchitectureDesign" and coverage_subjects
+        else None
+    )
     for check in review.coverage:
+        if check is control:
+            continue
         if _reported_case_gap(check, explicit, output):
             # _group_item_findings includes failed coverage for this exact case.
             continue

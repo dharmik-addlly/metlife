@@ -53,6 +53,7 @@ from model.database.v1 import (
     AgentRunEvent,
     Artifact,
     Conversation,
+    Execution,
     LifecycleBudget,
     Message,
 )
@@ -228,6 +229,50 @@ class StageJobRecoveryTests(AgentLifecycleCase):
         await self.worker.run_once()
         await self.session.refresh(run)
 
+    async def test_stage_timer_spans_automatic_retries_and_changes_on_handoff(self):
+        run = await self.submit()
+        run.started_at = datetime.now(UTC) - timedelta(minutes=15)
+        run.created_at = run.started_at - timedelta(seconds=1)
+        run.status = "running"
+
+        def execution(kind, minute, status):
+            row = Execution(
+                system_id=run.system_id,
+                system_version_id=run.system_version_id,
+                correlation_id=run.correlation_id,
+                run_type=kind,
+                status=status,
+                started_at=run.started_at + timedelta(minutes=minute),
+            )
+            self.session.add(row)
+            return row
+
+        async def check_stage(kind, started):
+            await self.session.flush()
+            summary = await load_lifecycle_summary(
+                self.session, run.system_id, run.system_version_id, run.current_stage
+            )
+            current = next(item for item in summary["runs"] if item["id"] == run.id)
+            self.assertEqual(current["stage_run_type"], kind)
+            self.assertEqual(current["stage_started_at"], started)
+
+        run.current_stage = "interactive_prototype"
+        # A handoff can reuse the previous command's correlation ID.
+        execution("html_prototype", -5, "succeeded")
+        execution("test_case_baseline", 0, "succeeded")
+        first = execution("html_prototype", 2, "failed")
+        retry = execution("html_prototype", 8, "running")
+        execution("workflow_observation", 9, "succeeded")
+        await check_stage("html_prototype", first.started_at)
+        retry.status, run.status = "failed", "queued"
+        retry.state_version += 1
+        await check_stage("html_prototype", first.started_at)
+        run.status = "running"
+        execution("html_prototype", 10, "succeeded")
+        run.current_stage = "synthetic_data"
+        next_stage = execution("synthetic_dataset", 12, "running")
+        await check_stage("synthetic_dataset", next_stage.started_at)
+
     async def test_first_context_start_from_intake_with_worker_autoflush_disabled(self):
         self.system.current_stage = LifecycleStage.INTAKE
         await self.session.commit()
@@ -332,6 +377,8 @@ class StageJobRecoveryTests(AgentLifecycleCase):
             )
 
         window = question("booking window", "How many days ahead can staff book?")
+        window.answer_mode = QuestionAnswerMode.SINGLE_CHOICE
+        window.suggested_answers = ["30 days", "45 days"]
         approver = question("exceptions", "Who can approve booking exceptions?")
         regional = question(
             "exceptions", "Can regional supervisors approve exceptions?"
@@ -402,9 +449,6 @@ class StageJobRecoveryTests(AgentLifecycleCase):
         batch, questions = await latest_questions()
         self.provider.results[0].output.decision_reviews = [
             ClarificationDecisionOutput(
-                question_id=str(questions[window.question]), status="resolved"
-            ),
-            ClarificationDecisionOutput(
                 question_id=str(questions[approver.question]),
                 status="unknown",
                 follow_up_number=1,
@@ -414,7 +458,7 @@ class StageJobRecoveryTests(AgentLifecycleCase):
             batch,
             [
                 ClarificationAnswerItem(
-                    question_id=questions[window.question], custom_answer="45 days"
+                    question_id=questions[window.question], selected_answers=["45 days"]
                 ),
                 ClarificationAnswerItem(
                     question_id=questions[approver.question], not_sure=True
@@ -473,6 +517,7 @@ class StageJobRecoveryTests(AgentLifecycleCase):
         ]
         self.assertIn("same observable behavior", clarification[0])
         self.assertIn("privately try to write an acceptance test", clarification[0])
+        self.assertIn("The owner explicitly selected listed answers", clarification[1])
         for recheck in clarification[1:]:
             self.assertIn("including downstream requirements and tests", recheck)
             self.assertIn("Leave routine design choices to engineering", recheck)

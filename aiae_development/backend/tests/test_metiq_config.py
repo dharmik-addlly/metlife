@@ -34,7 +34,7 @@ class GeminiConfigTests(unittest.TestCase):
         self.assertEqual(config.GEMINI_REVIEW_THINKING_LEVEL, "medium")
         self.assertEqual(
             config.GEMINI_CLARIFICATION_PROMPT_VERSION,
-            "clarification-v21",
+            "clarification-v22",
         )
         self.assertEqual(config.GEMINI_CLARIFICATION_THINKING_LEVEL, "low")
         self.assertEqual(
@@ -45,7 +45,7 @@ class GeminiConfigTests(unittest.TestCase):
             config.GEMINI_CONTEXT_PACKAGE_PROMPT_VERSION,
             "context-package-v30",
         )
-        self.assertEqual(config.GEMINI_REQUIREMENTS_PROMPT_VERSION, "requirements-v30")
+        self.assertEqual(config.GEMINI_REQUIREMENTS_PROMPT_VERSION, "requirements-v31")
         self.assertEqual(config.GEMINI_TEST_CASES_PROMPT_VERSION, "test-cases-v29")
         self.assertEqual(config.GEMINI_HISTORY_MESSAGE_LIMIT, 40)
         self.assertEqual(config.GEMINI_MAX_SOURCE_ARTIFACTS, 20)

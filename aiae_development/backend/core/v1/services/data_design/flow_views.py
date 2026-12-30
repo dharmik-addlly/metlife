@@ -971,7 +971,7 @@ async def select_views(
     rejected: dict[str, str] | None = None,
     corrections: dict[str, list[str]] | None = None,
     *,
-    on_selection: Callable[[], None] | None = None,
+    on_selection: Callable[[asyncio.Semaphore | None], None] | None = None,
 ) -> AIResult:
     """Keep valid paths across patches and review the final merged design."""
     graph = result.output
@@ -1040,7 +1040,14 @@ async def select_views(
     # Leave two slots for independent state and permission checks, including
     # when a truncated selection has to split into smaller concurrent calls.
     width = gemini_config.GEMINI_EVIDENCE_MAX_CONCURRENCY
+    if on_selection:
+        width = min(width, getattr(provider, "concurrency_limit", width))
+        if width < 4:
+            on_selection = None
     limit = asyncio.Semaphore(width - 2 if on_selection else width)
+    # A scenario can borrow one unused selector slot. Split selectors regain
+    # its capacity as soon as that check completes.
+    spare = limit if len(groups) < width - 2 else None
     calls = []
     validated = 0
     failed = 0
@@ -1107,7 +1114,7 @@ async def select_views(
             try:
                 async with limit:
                     if on_selection:
-                        on_selection()
+                        on_selection(spare)
                     reply = await provider.generate(current)
                 calls.append(reply)
                 output = reply.output

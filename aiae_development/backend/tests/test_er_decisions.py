@@ -98,6 +98,39 @@ def large_design(count=64):
 
 
 class ERDecisionTests(unittest.IsolatedAsyncioTestCase):
+    def test_malformed_route_inputs_keep_the_original_request(self):
+        cases = [
+            {
+                "scenario_id": f"REQ-001-SC-{n:02d}",
+                "trigger_step_id": "STEP-001",
+                "result_step_ids": ["STEP-001"],
+            }
+            for n in range(1, 31)
+        ]
+        for change in (
+            {"scenario_id": cases[0]["scenario_id"]},
+            {"trigger_step_id": "STEP-002"},
+            {"result_step_ids": "STEP-001"},
+            {"additional_runs": {"rows": [], "columns": ["new_policy"]}},
+            {"future_policy": "preserve"},
+        ):
+            with self.subTest(change=change):
+                graph = {
+                    "steps": [{"step_id": "STEP-001"}],
+                    "scenario_paths": [*cases[:-1], {**cases[-1], **change}],
+                }
+                flow = AISource(
+                    uuid4(),
+                    "flow",
+                    "data_flow_design",
+                    "application/json",
+                    json.dumps({"evidence": graph}),
+                )
+                request = AIRequest(
+                    "ER", (), (flow,), EntityRelationshipDesign, "fake", "v1", "low"
+                )
+                self.assertIs(model_draft_request(request, None), request)
+
     def test_fresh_er_uses_verified_path_inventory_and_retains_non_flow_cases(self):
         mapping, _ = large_design()
         mapping.unresolved_questions = []

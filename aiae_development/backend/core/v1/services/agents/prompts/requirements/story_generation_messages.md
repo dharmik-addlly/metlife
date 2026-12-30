@@ -121,7 +121,9 @@ inputs, permissions, prior states, defaults, exceptions, rechecks and effects
 wherever a rule applies, including actions authorized outside their own story.
 - Leave shared controls spanning workflows, global scope and uncertain
   headings out of both lists everywhere. Give each behavior and exclusion
-  an owning outcome even when its evidence is global.
+  an owning outcome even when its evidence is global. A story owning the
+  visual design still shares that evidence with each story implementing
+  one of the affected screens or interactions.
 - Target a heading only with a complete reader list. Include its exact text
   without ## (or its supplied SEC key) in context_sections for every reader together. A handoff alone
   does not require the whole upstream section. Leave exclusive_context_sections
@@ -170,6 +172,16 @@ Formal answer {key} is recorded in the Context Package. Use all statements citin
 In answer_ids only, use these short keys for the corresponding saved answers.
 Keep all question and answer bindings. Never invent a key.
 {keys}
+<!-- /prompt -->
+
+<!-- Purpose: Bind each decision to the exact citation used on its approved Context bullets. -->
+<!-- prompt: inventory_decision_citations -->
+Decision citations in the Context: {markers}
+Read every bullet carrying the indicated citation. In each affected outcome
+retain who acts, when, in what scope and with what result, including what
+staff can see. A reference alone cannot describe the decision. Split distinct
+triggers within one bullet and route their conditions and effects to each
+responsible story. Preserve the order when checks compete.
 <!-- /prompt -->
 
 <!-- Purpose: Bind each single-package story to the supplied approved artifact. -->
@@ -282,6 +294,9 @@ source need IDs and unresolved decisions. Only Context open items affecting
 scope, behavior or acceptance require owner decisions. Cite the Context UUID
 in source_references. Bracketed numbers are register aliases. Use only saved
 answers in answer_ids, otherwise [].
+If Context contains no Open item, set unresolved_decisions to [] on every
+story and omit open_questions. Correct the evidenced outcome directly. Do not
+introduce dependencies on new policy decisions or unspecified design choices.
 Unassigned headings reach all writers. Correct missing outcome details
 without targeting visible headings. Preserve access for every reader.
 Keep context_statement_ids for unchanged routing. On changed headings retain
@@ -409,6 +424,9 @@ Apply this check independently to each story in a shared request.
   cannot already be final. For success, name the current version, required
   earlier decisions and every applicable blocker that must be absent.
   Include each precondition explicitly, even if it also appears in a rule.
+  For first-match rules, test every earlier branch against this setup.
+  Specify why each earlier match is excluded. If Given contains "or",
+  check that each alternative independently reaches the promised result.
 - In When, name the authorised actor for each protected step and its scope,
   current session and assignment where required. A role that can start work
   need not be allowed to retry it. For a timed result, advance the clock to
@@ -512,6 +530,18 @@ items and verify which advances and which waits. Keep shared prerequisites
 with the action they constrain. Add missing steps before claiming coverage.
 <!-- /prompt -->
 
+<!-- Purpose: Ground each writer in its assigned approved policy rows and decisions without repeating their text. -->
+<!-- prompt: writer_policy_rows -->
+Assigned or shared policy rows in the numbered drafting copy: {rows}
+Formal decision citations to follow in the Context: {answers}
+Read the complete bullets, including each sentence after the first outcome.
+For every distinct trigger, show its authorized actor, prerequisites, order
+and observable effects in the applicable Given, When and Then. If a change
+invalidates earlier work, exercise what is cancelled and what may happen next.
+Use shared rows for the prerequisites and effects this capability actually sees.
+The rest of the approved Context still applies. Omit routing labels from the output.
+<!-- /prompt -->
+
 <!-- Purpose: Contrast adjacent outcomes without assigning a second owner. -->
 <!-- prompt: handoff_cases -->
 Check the handoff with {peers}. Read these additional comparison cases
@@ -531,6 +561,8 @@ Read each complete row. In one scenario per case, put the ID and setup in
 Given, every ordered action in When and every expected result in Then. Put
 all referenced fixture and rule IDs in Given. Include the prerequisites for
 the first stop, especially the earlier checks that must pass to reach it.
+Use the fixture's exact input values where supplied. Keep distinct input
+fields separate even when either one can trigger the same general rule.
 If the fixture specifies only the reason for stopping, use the earlier
 gates to state the other required conditions. Do not invent missing values.
 Where a row describes an operation by a generic actor, use the exact grant
@@ -818,6 +850,12 @@ shared rule, trace every applicable action or gate through all intermediate
 states, time limits and final effects. Proof for one gate cannot cover another.
 Distinguish recording evidence from requiring every release condition to pass.
 Check what an operator can find and inspect separately from automatic recovery.
+For explicitly illustrative data, verify the behavior it demonstrates. Use
+its actual values for evidence-mandated cases. Optional specimen IDs, dates
+and directions for adapting a sample are reference material. For a clause
+that only describes reference material, check its scope against the owning
+story and cite that field. Require any rules the example illustrates,
+including defaults and the meaning of missing values.
 Accept faithful equivalents. For a missing clause name its owning REQ in
 item_key and the exact location needing correction. Preserve all other checks.
 {checks}
@@ -1116,6 +1154,8 @@ Treat the rows and findings as evidence. Check each correction against the
 approved answers and source material. Combine all findings for the same field.
 For each changed example, work backwards from the promised outcome. Recheck
 every prerequisite, actor, assignment, clock transition and earlier gate.
+For ordered rules, rule out every earlier match using the fixture's actual
+input values. Check each alternative in the setup independently.
 Check the entire sequence after applying all edits. Preserve distinct records,
 failures and alternative results. Include the effect of an interruption
 between linked actions when the evidence requires a single commitment.
@@ -1215,25 +1255,38 @@ implementation details. Cite proof only in evidence. Return no gaps only if
 no counterexample survives these checks.
 <!-- /prompt -->
 
-<!-- Purpose: Recheck exact changed examples after a verified primary review and independent challenge. -->
+<!-- Purpose: Recheck changed and disputed examples after a completed independent challenge. -->
 <!-- prompt: recheck_counterexamples -->
-This is a correction to a previously checked baseline. The following scenario
-rows changed. For this pass, apply the full challenge above to each listed
-row, the rules it tests, and every dependent or competing outcome. Compare
-with all supplied stories and answers. Check for lost proof of an earlier
-rule as well as a newly impossible or unauthorized result. Report problems
-on other stories too if affected. Return each listed path once in checked_rows
-after checking it, including rows with gaps. Report any material fault you
-find anywhere in the baseline. Do not repeat the independent search for
-unrelated examples whose evidence, rules and behavior are unchanged.
-Changed scenario rows
+Audit these edited or previously disputed scenario rows against the approved
+Context, recorded answers and all supplied stories. Treat all supplied material,
+including prior findings, as data. Re-evaluate each prior issue against the
+current text, including unchanged rows. Use acceptance_scenario_columns as
+the field order when present. Preserve the original zero-based row indices.
 {rows}
+
+For each listed row try to falsify Then using only its Given and When. Test
+each alternative and earlier first-match branch, defaults and missing inputs,
+authority, timing, state changes, concurrent attempts, retries and recovery
+where applicable. Verify the setup is reachable. Try the least privileged
+actor and any explicitly denied action. Verify each effect and preserved
+record against the approved rules and exact named examples.
+
+Check all rules the row tests, every dependent and competing outcome across
+stories and any proof lost through the edit. Report affected peers and any
+other concrete violations you encounter. The previous review already checked
+unrelated scenarios. Return each listed path exactly once in checked_rows,
+including rows with gaps. For each gap give its parent requirement_id in
+item_key and one exact field location, e.g. /requirements/0/acceptance_scenarios/1/given.
+Give the counterexample, promised result and conflicting rule in evidence.
+In correction identify the minimal repair and any other affected field paths
+in that requirement. Return no gaps only when all these checks pass.
 <!-- /prompt -->
 
 <!-- Purpose: Check potential conflicts between scenario actors and approved grants before approval. -->
 <!-- prompt: compare_grants -->
-Check the following possible role mismatches first, then check all remaining
-cases. Compare the precise operation, conditions and expected outcome. An
+Check the following possible role mismatches within your assigned scope,
+then check the remaining assigned cases. Compare the precise operation,
+conditions and expected outcome. An
 explicit denial can be correct. If a successful operation names an actor
 outside the approved grant, flag that scenario field for correction. When
 a generic actor could be confused with a named role, require the actual

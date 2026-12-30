@@ -185,6 +185,24 @@ class CorrectionImpactTests(IsolatedAsyncioTestCase):
         self.assertTrue(_stop_story_repairs(revised, self.error, 2, True))
         self.assertFalse(revised.retryable_generation)
 
+    def test_large_review_reserves_final_repair_for_verified_scenario_edits(self):
+        self.assertFalse(
+            _stop_story_repairs(self.error, None, 0, True, large_baseline=True)
+        )
+        self.assertTrue(
+            _stop_story_repairs(self.error, None, 1, True, large_baseline=True)
+        )
+        scoped = QualityReviewError(self.error.review.model_copy(deep=True))
+        scoped.verified_primary = scoped.review.model_copy(update={"findings": []})
+        scoped.item_reviews = {"REQ-001": scoped.unresolved}
+        self.assertFalse(
+            _stop_story_repairs(scoped, None, 1, True, large_baseline=True)
+        )
+        scoped.review.findings[
+            0
+        ].location = "/requirements/0/implementation_details/0/detail"
+        self.assertTrue(_stop_story_repairs(scoped, None, 1, True, large_baseline=True))
+
     def corrections(self):
         return story_corrections(
             self.before, self.after, self.error, self.required, labelled=self.labelled

@@ -9,11 +9,13 @@ from uuid import UUID, uuid4
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
+from config.v1.agent_run_config import agent_run_config
 from config.v1.database_config import db_config
 from config.v1.foundation_config import FoundationConfig
 from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.prompts import AgentPromptName, load_agent_prompt
 from core.v1.services.agents.runtime.contracts import AIRequest, AIResult
+from core.v1.services.agents.runtime.preparation import PrivateDrafts, private_drafts
 from core.v1.services.agents.runtime.schemas import (
     ContextPackageOutput,
     ContextPackageSectionOutput,
@@ -57,6 +59,7 @@ from model.database.v1 import (
     User,
     Workspace,
 )
+from tests.agent_stream_results import LifecycleProvider, _agent_result
 from tests.foundation_fakes import (
     FoundationDatabaseTestCase,
     enable_database_maintenance,
@@ -234,6 +237,74 @@ class ContextPackageTests(
         with self.assertRaisesRegex(ConflictError, "version to revise"):
             await self._generate_package(provider, revision=True)
         self.assertFalse(provider.requests)
+
+    async def test_reviewed_replacement_prepares_plan_only_for_first_baseline(self):
+        pending = await self._generate_package()
+        seen = []
+
+        async def plan(package):
+            seen.append(package)
+            await package.approval.wait()
+
+        async def replace_pending(artifact_id, label):
+            output = self._package_output()
+            for section in output.sections:
+                row = section.statements[0]
+                row.classification = "supported"
+                row.text = f"{label} {section.heading.lower()}."
+            return await ContextPackageService.generate(
+                self.session,
+                self.principal,
+                self.system_id,
+                self.conversation.id,
+                ContextPackageGenerateRequest(),
+                LifecycleProvider([_agent_result(output, "r")]),
+                self.storage,
+                uuid4(),
+                replaces_package_id=artifact_id,
+            )
+
+        async with asyncio.TaskGroup() as tasks:
+            pool = PrivateDrafts(tasks, plan)
+            with (
+                private_drafts.set(pool),
+                patch.object(gemini_config, "GEMINI_EVIDENCE_MAX_CONCURRENCY", 4),
+                patch.object(agent_run_config, "AIAE_AGENT_TOKEN_LIMIT", None),
+            ):
+                revised = await replace_pending(pending.artifact_id, "Revised")
+                await asyncio.sleep(0)
+                (prepared,) = seen
+                try:
+                    self.assertTrue(prepared.hold_writers)
+                    self.assertFalse(prepared.approval.is_set())
+                    self.assertTrue(pool.jobs[prepared.key].committed)
+                    self.assertEqual(prepared.evidence.artifact_id, revised.artifact_id)
+                    self.assertIn("Revised goal.", prepared.evidence.source.content)
+                finally:
+                    pool.finish(prepared.key, revised.artifact_id)
+
+                self.session.add(
+                    Artifact(
+                        id=uuid4(),
+                        system_id=self.system_id,
+                        introduced_in_version_id=self.version_id,
+                        created_by_id=self.principal.user_id,
+                        kind="requirement_baseline",
+                        ingestion_method="generated",
+                        original_filename="requirements.md",
+                        media_type="text/markdown",
+                        file_extension=".md",
+                        scan_status=ArtifactScanStatus.CLEAN,
+                        extraction_status=ArtifactExtractionStatus.COMPLETE,
+                        artifact_revision=1,
+                        classification=ArtifactClassification.INTERNAL,
+                    )
+                )
+                await self.session.commit()
+                await replace_pending(revised.artifact_id, "Confirmed")
+                await asyncio.sleep(0)
+                self.assertEqual(seen, [prepared])
+                self.assertFalse(pool.jobs)
 
     async def test_same_inputs_reuse_draft_in_a_new_run(self):
         provider = PackageProvider(self.session, self._package_output())

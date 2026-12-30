@@ -6,7 +6,7 @@ import Dropdown from "../../../util/Dropdown";
 import { ArrowUpTrayIcon, DocumentIcon, TableCellsIcon, ArrowUpRightIcon, CheckCircleIcon, ClockIcon, XCircleIcon } from "@heroicons/react/24/outline";
 import BoundedTable from "./BoundedTable";
 import LifecycleActions from "./LifecycleActions";
-import RequestChangesButton from "./RequestChangesButton";
+import RequestChangesButton, { RequestChangesIcon } from "./RequestChangesButton";
 import StatusIndicator from "../../../util/StatusIndicator";
 import Drawer from "../../../util/Drawer";
 import InfoButton from "../../../util/InfoButton";
@@ -15,10 +15,10 @@ import { titleizeKey } from "../../../features/systems/systemMappers";
 import { getErrorMessage } from "../../../features/auth/authUtils";
 import { SettingsPanel, SettingsTable } from "../../settings/SettingsPanel";
 
-function Table({ label, resetKey = label, columns, rows, noun = "rows", fillViewport = false, footer, primaryColumn }) {
+function Table({ label, resetKey = label, columns, rows, noun = "rows", fillViewport = false, footer, primaryColumn, rowActions }) {
   return (
     <BoundedTable resetKey={resetKey} noun={noun} fillViewport={fillViewport} footer={footer}>
-      <SettingsTable ariaLabel={label} head={columns}>
+      <SettingsTable ariaLabel={label} head={rowActions ? [...columns, "Changes"] : columns}>
           {rows.map((row, index) => (
             <tr key={index} className="border-b border-line align-top last:border-0 hover:bg-blue-25">
               {row.map((value, column) => {
@@ -32,6 +32,7 @@ function Table({ label, resetKey = label, columns, rows, noun = "rows", fillView
                   {typeof value === "boolean" ? (value ? "Yes" : "No") : value ?? "—"}
                 </Cell>;
               })}
+              {rowActions && <td className="px-3 py-2">{rowActions(index)}</td>}
             </tr>
           ))}
       </SettingsTable>
@@ -120,7 +121,7 @@ export function SourceSelection({ system, files, loading, initialIds, historical
   );
 }
 
-export function DatasetReview({ value, entities = [] }) {
+export function DatasetReview({ value, entities = [], onRequest }) {
   const [tableId, setTableId] = useState(value.tables[0]?.entity_id ?? "");
   const names = new Map(entities.map((entity) => [entity.entity_id, entity.name]));
   const tables = value.tables.map((item, index) => ({
@@ -151,6 +152,17 @@ export function DatasetReview({ value, entities = [] }) {
         <LifecycleActions /></div>}>
       {value.scenario_coverage?.some((item) => item.seed_mode === "isolated") && <p className="border-b border-line px-5 py-3 text-ui text-ink-3">These records support separate test scenarios. Each scenario starts with its assigned records in a clean test environment.</p>}
       <Table label={table.name} resetKey={table.entity_id} columns={table.columns} rows={table.rows} noun="records" fillViewport
+        rowActions={onRequest && ((index) => {
+          const row = index + 1;
+          const target = table.entity_id + "/" + row;
+          const choose = (column) => onRequest({ id: column ? target + "/" + column : target,
+            name: [table.name, "Row " + row, column].filter(Boolean).join(" · ") });
+          return <Dropdown iconOnly label="Request changes" ariaLabel={"Request changes to row " + row}
+            icon={RequestChangesIcon} align="end" width={240}
+            items={[{ id: "whole-row", label: "Entire row", onSelect: () => choose() },
+              ...table.columns.filter((name) => name && !name.includes("/")).map((name) =>
+                ({ id: "column-" + name, label: name, onSelect: () => choose(name) }))]} />;
+        })}
         primaryColumn={table.columns.findIndex((column) => /^(full_name|name|title|label|display_name)$/i.test(column))}
         footer={table.record_count_rationale && <p className="border-t border-line px-5 py-3.5 text-ui text-ink-3">{table.record_count_rationale}</p>} />
     </SettingsPanel>

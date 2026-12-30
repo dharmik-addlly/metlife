@@ -7,6 +7,7 @@ context when they are assembled into messages for the provider.
 import json
 import re
 from collections import Counter
+from datetime import datetime
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 from sqlalchemy import String, cast, func, literal, select, union_all
@@ -128,11 +129,17 @@ async def load_decision_messages(
     version_id: UUID,
     *,
     included_answers: list[tuple[str, str]] | None = None,
+    architecture_questions: dict[str, int] | None = None,
     for_clarification: bool = False,
+    as_of: datetime | None = None,
 ) -> tuple[AIMessage, ...]:
     """Collect accepted replies for this project version at the start of a run."""
     records: list[tuple[str, str, str, str]] = []
     saved = await load_project_review_answers(session, system_id, version_id)
+    if as_of is not None:
+        saved = [
+            row for row in saved if datetime.fromisoformat(row["created_at"]) <= as_of
+        ]
     counts = Counter(row["id"] for row in saved)
     for row in saved:
         context, _, answer = row["body"].partition(RESPONSE_SEPARATOR)
@@ -145,6 +152,13 @@ async def load_decision_messages(
                     uuid5(NAMESPACE_URL, f"aiae:answer:{answer_id}:{question_text}")
                 )
             records.append((row["created_at"], answer_id, question_text, answer))
+            if (
+                architecture_questions is not None
+                and header["artifact"] == "Architecture"
+                and header["item"] == "Question"
+                and header["version_type"] == "version"
+            ):
+                architecture_questions[answer_id] = int(header["revision"])
 
     question = aliased(Message)
     extra = ()
@@ -165,6 +179,8 @@ async def load_decision_messages(
         Message.sender_type == MessageSenderType.USER,
         Message.sender_id.is_not(None),
     )
+    if as_of is not None:
+        scope += (Message.created_at <= as_of,)
     replies = await session.execute(
         union_all(
             select(

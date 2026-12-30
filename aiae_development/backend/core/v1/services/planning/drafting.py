@@ -13,7 +13,7 @@ from dataclasses import replace
 from time import perf_counter
 from uuid import NAMESPACE_URL, uuid5
 
-from pydantic import ValidationError
+from pydantic import Field, ValidationError
 
 from config.v1.build_config import BuildConfig
 from config.v1.metiq_config import gemini_config
@@ -31,6 +31,7 @@ from core.v1.services.agents.runtime.contracts import (
     AIResult,
     AISource,
     request_digest,
+    single_revision_target,
 )
 from core.v1.services.agents.runtime.draft_groups import read_draft, save_draft
 from core.v1.services.agents.runtime.progress import ProgressReporter, report_progress
@@ -49,6 +50,7 @@ from core.v1.services.lifecycle.evidence_service import ApprovedEvidence
 from core.v1.services.planning.feedback import CONTROL_FEEDBACK, TASK_LINK_FEEDBACK
 from core.v1.services.planning.preflight import require_named_fixtures
 from core.v1.services.planning.schemas import (
+    PlanModel,
     PlanningBundle,
     PlanningInput,
     PlanningObligations,
@@ -93,6 +95,28 @@ from core.v1.services.requirements.case_baseline import (
 )
 from core.v1.storage.artifact_storage import ArtifactStorage
 from utils.v1.errors import ProviderUnavailableError
+
+
+class _RejectedTasks(PlanModel):
+    """Preserve the raw speculative draft and its local validation finding."""
+
+    input_key: str
+    plan: TaskPlan
+    diagnostic: str = Field(min_length=1)
+
+
+async def _read_rejected_tasks(
+    storage: ArtifactStorage, key: str, request: AIRequest
+) -> TaskPlan | None:
+    """Return only an intact draft bound to the same planning inputs."""
+    saved = await read_draft(
+        storage,
+        key.removesuffix(".json") + ".rejected.json",
+        replace(request, response_schema=_RejectedTasks),
+    )
+    if saved is not None and saved.output.input_key == key:
+        return saved.output.plan
+    return None
 
 
 def _planning_sources(
@@ -566,6 +590,30 @@ async def _draft_tasks(
         "configured_acceptance_environment",
         acceptance_context=acceptance_context,
     )
+    inputs = [
+        PlanningInput(
+            artifact_id=item.artifact_id,
+            object_id=item.object_id,
+            kind=item.source.category,
+            checksum_sha256=item.checksum_sha256,
+        )
+        for item in (evidence, *evidence.additional)
+    ]
+    selected_task = single_revision_target(evidence.review_messages)
+    if selected_task and evidence.prior and not evidence.revalidate_prior:
+        try:
+            prior_bundle = PlanningBundle.model_validate_json(
+                evidence.prior.source.content
+            )
+        except ValidationError:
+            selected_task = None
+        else:
+            if prior_bundle.inputs != inputs or selected_task not in {
+                t.task_id for t in prior_bundle.plan.tasks
+            }:
+                selected_task = None
+    else:
+        selected_task = None
 
     def task_request(ledger: str) -> AIRequest:
         """Bind the task draft to the outcome ledger and acceptance environment."""
@@ -601,6 +649,7 @@ async def _draft_tasks(
                 ),
             ),
             response_schema=TaskPlan,
+            owner_patch_target=selected_task,
             prompt_version=gemini_config.GEMINI_IMPLEMENTATION_PLAN_PROMPT_VERSION,
             thinking_level=gemini_config.GEMINI_THINKING_LEVEL,
         )
@@ -641,13 +690,16 @@ async def _draft_tasks(
     speculation: asyncio.Task | None = None
     frozen = {}
 
-    async def draft_or_resume(candidate: AIRequest) -> AIResult:
+    async def draft_or_resume(candidate: AIRequest) -> AIResult | None:
         """Avoid dispatching another writer while the outcome review runs."""
         key = provisional_key(candidate)
         if key and storage is not None:
             saved = await read_draft(storage, key, candidate)
             if saved is not None:
                 return saved
+            if await _read_rejected_tasks(storage, key, candidate) is not None:
+                # Recheck a rejected graph only after its ledger is approved.
+                return None
         return await provider.generate(
             _first_implementation_pass(candidate, source_documents)
         )
@@ -695,8 +747,7 @@ async def _draft_tasks(
         )
         outcomes = _outcomes(obligations)
         request = task_request(_ledger_text(outcomes))
-        if speculation is not None:
-            result = await speculation
+        if speculation is not None and (result := await speculation) is not None:
             if result.provider != "saved-draft":
                 usage.append(result)
             first_plan = TaskPlan.model_validate(result.output)
@@ -745,12 +796,8 @@ async def _draft_tasks(
             cases=[revisions.get(case.test_id, case) for case in test_dependencies]
         )
 
-    async def validate_plan(
-        value: TaskPlan, *, checkpoint: TaskPlan | None = None
-    ) -> None:
-        """Check executable prerequisites before accepting candidate test links."""
-        nonlocal test_dependencies, repaired_audit, audited_plan
-        nonlocal task_reviews, reviewed_tasks
+    def validate_structure(value: TaskPlan) -> None:
+        """Check the task graph against its ledger before auditing test placement."""
         # Resolve speculative references against the exact draft that issued
         # them. Every subsequent patch uses the reviewed ledger exclusively.
         _expand_outcomes(value, frozen if value is first_plan else outcomes)
@@ -782,6 +829,30 @@ async def _draft_tasks(
             requirement_text=str(evidence.source.content),
             obligations=obligations.criteria,
         )
+
+    async def validate_plan(
+        value: TaskPlan, *, checkpoint: TaskPlan | None = None
+    ) -> None:
+        """Check executable prerequisites before accepting candidate test links."""
+        nonlocal test_dependencies, repaired_audit, audited_plan
+        nonlocal task_reviews, reviewed_tasks
+        try:
+            validate_structure(value)
+        except ProviderUnavailableError as error:
+            if (
+                checkpoint is not None
+                and storage is not None
+                and draft_key
+                and error.error_code == "provider_invalid_response"
+            ):
+                await save_draft(
+                    storage,
+                    draft_key.removesuffix(".json") + ".rejected.json",
+                    _RejectedTasks(
+                        input_key=draft_key, plan=checkpoint, diagnostic=error.detail
+                    ),
+                )
+            raise
         # The prerequisite audit can be cancelled when the prototype finishes.
         # Keep the original references, before placement mutates the private copy.
         # A resumed draft still goes through validation, placement and review.
@@ -992,33 +1063,34 @@ async def _draft_tasks(
                 reviewed_tasks = current
         await finish_review(task_reviews, shared, subjects, usage, pending=pending)
 
-    if preparation_usage is not None:
-        if draft_key and storage is not None:
-            saved = await read_draft(storage, draft_key, request)
-            if saved is None:
+    if draft_key and storage is not None and first_plan is None:
+        saved = await read_draft(storage, draft_key, request)
+        first_plan = (
+            TaskPlan.model_validate(saved.output)
+            if saved is not None
+            else await _read_rejected_tasks(storage, draft_key, request)
+        )
+        frozen = outcomes
+        if preparation_usage is not None:
+            if first_plan is None:
                 draft = await provider.generate(
                     _first_implementation_pass(request, source_documents)
                 )
                 usage.append(draft)
-                candidate = TaskPlan.model_validate(draft.output)
-            else:
-                candidate = TaskPlan.model_validate(saved.output)
+                first_plan = TaskPlan.model_validate(draft.output)
             await validate_plan(
-                candidate.model_copy(deep=True),
-                checkpoint=candidate if saved is None else None,
+                first_plan.model_copy(deep=True),
+                checkpoint=first_plan if saved is None else None,
             )
-        return None
-    if draft_key and storage is not None and first_plan is None:
-        saved = await read_draft(storage, draft_key, request)
-        if saved is not None:
-            first_plan = TaskPlan.model_validate(saved.output)
-            frozen = outcomes
+        elif first_plan is not None:
             report_progress(
                 progress,
                 stage="planning",
                 step="tasks",
                 message="Rechecking prepared tasks against approved inputs",
             )
+    if preparation_usage is not None:
+        return None
     plan = await reviewed_draft(
         provider,
         request,
@@ -1061,23 +1133,7 @@ async def _draft_tasks(
     )
     bundle = PlanningBundle(
         prompt_version=request.prompt_version,
-        inputs=[
-            PlanningInput(
-                artifact_id=evidence.artifact_id,
-                object_id=evidence.object_id,
-                kind=evidence.source.category,
-                checksum_sha256=evidence.checksum_sha256,
-            ),
-            *(
-                PlanningInput(
-                    artifact_id=i.artifact_id,
-                    object_id=i.object_id,
-                    kind=i.source.category,
-                    checksum_sha256=i.checksum_sha256,
-                )
-                for i in evidence.additional
-            ),
-        ],
+        inputs=inputs,
         plan=plan,
         obligations=obligations.criteria,
         test_dependencies=test_dependencies,

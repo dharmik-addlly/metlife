@@ -8,8 +8,12 @@ from unittest.mock import patch
 from uuid import UUID, uuid4
 
 from config.v1.metiq_config import gemini_config
+from core.v1.services.agents.prompts import AgentPromptName, load_agent_prompt
 from core.v1.services.agents.runtime.contracts import AIRequest, AISource
-from core.v1.services.agents.runtime.structured_response import StructuredResponseError
+from core.v1.services.agents.runtime.structured_response import (
+    StructuredResponseError,
+    parse_response,
+)
 from core.v1.services.data_design.evidence import DataDesignEvidence, EvidenceItem
 from core.v1.services.data_design.flow_draft import (
     AuthorityCheck,
@@ -24,6 +28,8 @@ from core.v1.services.data_design.flow_draft import (
     WriteCorrections,
     draft_sections,
 )
+from core.v1.services.data_design.flow_outline import CompactFlowOutline
+from core.v1.services.data_design.flow_part import CompactFlowPart
 from core.v1.services.data_design.flow_views import RoutePlanError, check_route_plan
 from core.v1.services.data_design.generation import DataDesignGenerationService
 from core.v1.services.data_design.model_inventory import MappingInventory
@@ -107,6 +113,273 @@ class FlowDraftRecoveryTests(unittest.IsolatedAsyncioTestCase):
         return await draft_sections(
             self.provider, self.request, set(self.cases), self.storage, "scope"
         )
+
+    async def test_large_outline_preserves_graph_and_reuses_canonical_checkpoint(self):
+        extra = [f"REQ-003-SC-{i:02}" for i in range(1, 31)]
+        cases = set(self.cases + extra)
+        expected = self.outline.model_dump()
+        expected["non_flow_scenarios"] = [
+            {"scenario_id": key, "reason": "External delivery check."} for key in extra
+        ]
+        expected = FlowOutline.model_validate(expected)
+        wire = {
+            "start": 1,
+            "steps": [
+                {
+                    "id": int(step.step_id[5:]),
+                    "name": step.name,
+                    "kind": step.kind,
+                    "owners": step.requirement_ids,
+                    "edges": [
+                        {"to": int(edge.to_step_id[5:]), "when": edge.condition}
+                        for edge in step.transitions
+                    ],
+                }
+                for step in expected.steps
+            ],
+            "sections": [
+                {
+                    "steps": [int(step[5:]) for step in section.step_ids],
+                    "cases": [
+                        key[4:].replace("-SC-", ".") for key in section.scenario_ids
+                    ],
+                }
+                for section in expected.sections
+            ],
+            "views": [
+                {
+                    "label": view.label,
+                    "kind": view.kind,
+                    "steps": [int(key[5:]) for key in view.required_step_ids],
+                    "branches": [
+                        {"step": int(branch.from_step_id[5:]), "when": branch.condition}
+                        for branch in view.required_branches
+                    ],
+                }
+                for view in expected.required_views
+            ],
+            "excluded": [
+                {
+                    "case": entry.scenario_id[4:].replace("-SC-", "."),
+                    "reason": entry.reason,
+                }
+                for entry in expected.non_flow_scenarios
+            ],
+            "non_data_requirements": [],
+            "unresolved_questions": expected.unresolved_questions,
+        }
+        parsed = parse_response(json.dumps(wire), CompactFlowOutline)
+        self.assertEqual(FlowOutline.model_validate(parsed.model_dump()), expected)
+
+        async def generate(request):
+            if request.response_schema is CompactFlowOutline:
+                self.calls.append(request)
+                return _agent_result(parsed, "o")
+            return await self.generate(request)
+
+        self.provider.generate = generate
+        for _ in range(2):
+            result = await draft_sections(
+                self.provider, self.request, cases, self.storage, "scope"
+            )
+            self.assertEqual(
+                result.output.non_flow_scenarios, expected.non_flow_scenarios
+            )
+        self.assertEqual(
+            [r.response_schema for r in self.calls],
+            [CompactFlowOutline, FlowPart, FlowPart],
+        )
+        self.assertTrue(
+            any(
+                json.loads(data) == expected.model_dump()
+                for data in self.storage.values.values()
+            )
+        )
+
+        permissions = dict(
+            wire,
+            guards=[
+                {
+                    "decision": 1,
+                    "allow": "Explicitly approved",
+                    "also": ["Supervisor approved"],
+                    "write": 2,
+                }
+            ],
+            authority=[{"case": "0001.007", "resolution": "approved_role", "grant": 4}],
+            creations=[{"step": 2, "entity": "ENT-002"}],
+        )
+        full = FlowOutline.model_validate(
+            parse_response(json.dumps(permissions), CompactFlowOutline).model_dump()
+        )
+        self.assertEqual(
+            full.write_guards[0].model_dump(),
+            dict(
+                decision_step_id="STEP-001",
+                allowed_condition="Explicitly approved",
+                other_allowed_conditions=["Supervisor approved"],
+                write_step_id="STEP-002",
+            ),
+        )
+        self.assertEqual(
+            full.authority_checks[0].model_dump(),
+            dict(scenario_id="REQ-0001-SC-007", resolution="approved_role", grant=4),
+        )
+        self.assertEqual(
+            full.creations[0].model_dump(),
+            dict(step_id="STEP-002", entity_id="ENT-002"),
+        )
+        for invalid in (
+            dict(wire, start=True),
+            dict(wire, start=1000),
+            dict(wire, excluded=[{"case": "3.7", "reason": "External"}]),
+        ):
+            with self.assertRaises(StructuredResponseError):
+                parse_response(json.dumps(invalid), CompactFlowOutline)
+
+    async def test_large_outline_uses_existing_correction_for_invalid_wire(self):
+        cases = self.cases + [f"REQ-003-SC-{i:02}" for i in range(1, 31)]
+        self.outline = FlowOutline.model_validate(
+            dict(
+                self.outline.model_dump(),
+                non_flow_scenarios=[
+                    {"scenario_id": key, "reason": "External check."}
+                    for key in cases[34:]
+                ],
+            )
+        )
+
+        invalid = StructuredResponseError(
+            CompactFlowOutline, "schema", "Invalid references."
+        )
+
+        async def generate(request):
+            if request.response_schema is CompactFlowOutline:
+                self.calls.append(request)
+                raise invalid
+            return await self.generate(request)
+
+        self.provider.generate = generate
+        await draft_sections(
+            self.provider, self.request, set(cases), self.storage, "scope"
+        )
+        self.assertEqual(
+            [r.response_schema for r in self.calls],
+            [CompactFlowOutline, FlowOutline, FlowPart, FlowPart],
+        )
+        self.assertTrue(self.calls[1].recovery)
+
+        invalid.retry_stopped = True
+        self.calls.clear()
+        with self.assertRaises(StructuredResponseError):
+            await draft_sections(self.provider, self.request, set(cases), None, None)
+        self.assertEqual([r.response_schema for r in self.calls], [CompactFlowOutline])
+
+    async def test_large_section_resumes_old_checkpoints_and_recovers_only_its_writer(
+        self,
+    ):
+        extra = [f"REQ-003-SC-{i:02}" for i in range(1, 31)]
+        cases = set(self.cases + extra)
+        self.outline = FlowOutline.model_validate(
+            dict(
+                self.outline.model_dump(),
+                non_flow_scenarios=[
+                    {"scenario_id": key, "reason": "External check."} for key in extra
+                ],
+            )
+        )
+        extra_step = self.outline.steps[0].model_copy(deep=True)
+        extra_step.step_id = "STEP-003"
+        self.outline.steps[0].transitions[0].to_step_id = extra_step.step_id
+        self.outline.steps.append(extra_step)
+        self.outline.sections[0].step_ids.append(extra_step.step_id)
+        detail = (
+            self.parts[0].steps[0].model_copy(update={"step_id": extra_step.step_id})
+        )
+        self.parts[0].steps.append(detail)
+
+        async def draft():
+            return await draft_sections(
+                self.provider, self.request, cases, self.storage, "scope"
+            )
+
+        # Seed the exact canonical working copies used before the compact wire format.
+        with patch(
+            "core.v1.services.data_design.flow_draft._compact_flow", return_value=False
+        ):
+            original = await draft()
+        self.calls.clear()
+        self.assertEqual((await draft()).output, original.output)
+        self.assertFalse(self.calls)
+        owner_key = next(
+            k
+            for k, data in self.storage.values.items()
+            if json.loads(data) == self.parts[0].model_dump(mode="json")
+        )
+        saved = self.storage.values.pop(owner_key)
+
+        async def invalid_reference(req):
+            if req.response_schema is CompactFlowPart:
+                self.calls.append(req)
+                raw = dict(
+                    steps=[
+                        dict(
+                            id=1,
+                            actor=None,
+                            description="Read",
+                            inputs=[],
+                            outputs=[],
+                            rules=[],
+                            failures=[],
+                            evidence=[dict(source=2, at="REQ-001")],
+                        )
+                    ],
+                    paths=[],
+                    questions=[],
+                )
+                return _agent_result(CompactFlowPart.model_validate(raw), "compact")
+            return await self.generate(req)
+
+        self.provider.generate = invalid_reference
+        self.assertEqual((await draft()).output, original.output)
+        self.assertEqual((await draft()).output, original.output)
+        self.assertEqual(self.storage.values[owner_key], saved)
+        self.assertEqual(
+            [r.response_schema for r in self.calls], [CompactFlowPart, FlowPart]
+        )
+        first, retry = self.calls
+        self.assertEqual(retry.sources, first.sources)
+        self.assertTrue(retry.recovery)
+        self.assertIn(
+            "Cite an artifact supplied to this section", retry.messages[-1].text
+        )
+
+        del self.storage.values[owner_key]
+        self.calls.clear()
+        self.replies = [StructuredResponseError(FlowPart, "truncated", "Incomplete")]
+        with self.assertRaises(StructuredResponseError) as failed:
+            await draft()
+        self.assertTrue(failed.exception.retry_stopped)
+        self.assertEqual(
+            [r.response_schema for r in self.calls], [CompactFlowPart, FlowPart]
+        )
+        self.assertNotIn(owner_key, self.storage.values)
+
+    async def test_exhausted_outline_timeout_names_the_step_without_publishing(self):
+        async def timeout(request):
+            self.calls.append(request)
+            error = ProviderUnavailableError("provider_timeout")
+            error.first_frame_timeout = error.retry_stopped = True
+            raise error
+
+        self.provider.generate = timeout
+        with self.assertRaisesRegex(
+            ProviderUnavailableError, "Retry Data Flow"
+        ) as caught:
+            await self.draft()
+        self.assertEqual([r.response_schema for r in self.calls], [FlowOutline])
+        self.assertTrue(caught.exception.retry_stopped)
+        self.assertFalse(self.storage.values)
 
     async def test_missing_planned_write_repairs_only_the_declaration(self):
         inventory = MappingInventory.build(
@@ -302,6 +575,36 @@ class FlowDraftRecoveryTests(unittest.IsolatedAsyncioTestCase):
             save.assert_not_awaited()
         self.assertFalse(self.calls)
 
+    async def test_larger_section_starts_first_and_keeps_outline_order_on_resume(self):
+        case = self.cases.pop(0)
+        self.outline.sections[0].scenario_ids.remove(case)
+        self.parts[0].scenario_paths.pop(0)
+        self.parts[0].unresolved_questions = ["First section question?"]
+        self.parts[1].unresolved_questions = ["Second section question?"]
+        baseline = self.request.sources[0]
+        content = baseline.content.replace(f"### {case} · Check consent\n", "")
+        self.request = replace(
+            self.request, sources=(replace(baseline, content=content),)
+        )
+        with patch.object(gemini_config, "GEMINI_EVIDENCE_MAX_CONCURRENCY", 1):
+            result = await self.draft()
+            writers = [req for req in self.calls if req.response_schema is FlowPart]
+            self.assertEqual(len(writers), 2)
+            self.assertIn(self.cases[-1], writers[0].sources[0].content)
+            self.assertNotIn(self.cases[-1], writers[1].sources[0].content)
+            self.assertEqual(
+                [path.scenario_id for path in result.output.scenario_paths], self.cases
+            )
+            self.assertEqual(
+                result.output.unresolved_questions[-2:],
+                ["First section question?", "Second section question?"],
+            )
+            self.calls.clear()
+            resumed = await self.draft()
+            self.assertEqual(resumed.output, result.output)
+            self.assertEqual(resumed.response_hash, result.response_hash)
+            self.assertFalse(self.calls)
+
     def link_cases(self, writer, cases, step_id):
         self.parts[writer] = FlowPart.model_validate(
             {
@@ -350,7 +653,10 @@ class FlowDraftRecoveryTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_only_architecture_uses_high_effort_for_sectioned_flow(self):
         self.shared_action_gap()
-        self.request = replace(self.request, thinking_level="high")
+        full_instruction = load_agent_prompt(AgentPromptName.DATA_FLOW)
+        self.request = replace(
+            self.request, thinking_level="high", system_instruction=full_instruction
+        )
         self.enterContext(
             patch.object(gemini_config, "GEMINI_DESIGN_THINKING_LEVEL", "medium")
         )
@@ -361,6 +667,21 @@ class FlowDraftRecoveryTests(unittest.IsolatedAsyncioTestCase):
             ),
         ]
         await self.draft()
+        planner = self.calls[0]
+        self.assertLess(len(planner.system_instruction), len(full_instruction))
+        self.assertIn(
+            load_agent_prompt(AgentPromptName.SHARED_EVIDENCE_CONTRACT),
+            planner.system_instruction,
+        )
+        self.assertEqual(planner.first_frame_retry.thinking_level, "medium")
+        for section in (r for r in self.calls if r.response_schema is FlowPart):
+            self.assertLess(len(section.system_instruction), len(full_instruction))
+            self.assertIn("record_writes", section.system_instruction)
+            self.assertIn(
+                load_agent_prompt(AgentPromptName.SHARED_EVIDENCE_CONTRACT),
+                section.system_instruction,
+            )
+        self.assertTrue(all(call.first_frame_retry is None for call in self.calls[1:]))
         self.assertCountEqual(
             [(r.response_schema, r.thinking_level) for r in self.calls],
             [

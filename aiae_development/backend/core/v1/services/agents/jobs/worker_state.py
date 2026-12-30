@@ -30,7 +30,11 @@ from core.v1.services.agents.runtime.structured_response import (
     rejection_key,
     validation_summary,
 )
-from core.v1.services.lifecycle.review_draft import FLOW_REVIEW_PENDING
+from core.v1.services.lifecycle.review_draft import (
+    FLOW_REVIEW_PENDING,
+    MODEL_QUESTIONS_PENDING,
+    REQUIREMENTS_REVIEW_PENDING,
+)
 from model.database.v1 import AgentRun, AgentRunEvent, Approval, LifecycleBudget
 from utils.v1.connections import DatabaseManager
 from utils.v1.connections.signals import PostgresSignals, run_key
@@ -239,9 +243,16 @@ class AgentRunWorkerState:
             if waiting:
                 awaiting_review = (run.current_step or "").endswith("approval")
                 message = (
-                    FLOW_REVIEW_PENDING
-                    if run.current_step == "waiting_for_data_flow_approval"
-                    and run.current_message == FLOW_REVIEW_PENDING
+                    run.current_message
+                    if (run.current_step, run.current_message)
+                    in {
+                        ("waiting_for_data_flow_approval", FLOW_REVIEW_PENDING),
+                        ("waiting_for_data_model_approval", MODEL_QUESTIONS_PENDING),
+                        (
+                            "waiting_for_requirements_approval",
+                            REQUIREMENTS_REVIEW_PENDING,
+                        ),
+                    }
                     else "Ready for your approval"
                     if awaiting_review
                     else "Your input is needed"

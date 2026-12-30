@@ -81,6 +81,8 @@ logger = logging.getLogger(__name__)
 # Bound the number of verbose mapping rows a single response must carry.
 _BATCH_SIZE = 64
 _COMBINED_FIELDS = 16
+# Tiny first drafts save little repeated output relative to the wire instructions.
+_MIN_COMPACT_FIELDS = 16
 _MAX_SPLIT_DEPTH = 2
 
 
@@ -426,6 +428,53 @@ class MappingAssessment(StructuredOutput):
 
     feature_feasibility: list[FeatureFeasibility] = Field(min_length=1)
     unresolved_questions: list[str]
+
+
+class CompactBinding(IndexedBinding):
+    """Share qualified endpoints and shorten repeated decision keys on the wire."""
+
+    model_config = ConfigDict(validate_by_name=True)
+    transformation: str = Field(alias="transform", min_length=1, max_length=500)
+    null_handling: str = Field(alias="nulls", min_length=1, max_length=500)
+    requirement_ids: list[str] = Field(alias="owners")
+    source_references: list[str] = Field(alias="citations", min_length=1)
+
+
+class CompactMappingDesign(MappingPlan):
+    """A single complete draft with host-assigned mapping IDs and exact citations."""
+
+    target_entities: list[PlanEntity]
+    mappings: list[CompactBinding]
+    unmapped_fields: list[UnmappedSourceField]
+    feature_feasibility: list[FeatureFeasibility] = Field(min_length=1)
+    unresolved_questions: list[str]
+
+    def design(self, citations: dict[str, str]) -> MappingFeasibilityDesign:
+        """Expand the writer's decisions into the usual full review contract."""
+        for row in self.mappings:
+            if any(
+                ("[ref-" in ref and ref not in citations) or "[cite-" in ref
+                for ref in row.source_references
+            ):
+                raise DataDesignValidationError(
+                    f"{row.source}: use an exact catalog citation key or full citation."
+                )
+        bindings = IndexedMappingBatch(
+            mappings=self.mappings, unmapped_fields=self.unmapped_fields
+        ).expand(citations)
+        return MappingFeasibilityDesign(
+            target_entities=[
+                TargetEntity.model_validate(entity.model_dump())
+                for entity in self.target_entities
+            ],
+            design_rationale=self.design_rationale,
+            mappings=bindings.mappings,
+            unmapped_fields=bindings.unmapped_fields,
+            feature_feasibility=_expand_mapping_sets(
+                self.feature_feasibility, bindings.mappings
+            ),
+            unresolved_questions=self.unresolved_questions,
+        )
 
 
 def _expand_mapping_sets(
@@ -1346,6 +1395,7 @@ async def generate_mapping(
     validate: Callable[[MappingFeasibilityDesign], object],
     evidence_sources: tuple[AISource, ...],
     *,
+    initial_draft: bool = False,
     repair: MappingRepair | None = None,
     storage: ArtifactStorage | None = None,
     checkpoint_scope: str | None = None,
@@ -1371,8 +1421,39 @@ async def generate_mapping(
         and any(s.category == "requirement_baseline" for s in request.sources)
     )
     if size <= _BATCH_SIZE and repair is None and not by_entity:
-        return await provider.generate(
-            replace(request, sources=compact_flow_sources(request.sources))
+        if (
+            not initial_draft
+            or size < _MIN_COMPACT_FIELDS
+            or request.recovery
+            or request.revision_binding
+        ):
+            return await provider.generate(
+                replace(request, sources=compact_flow_sources(request.sources))
+            )
+        sources = compact_flow_sources(request.sources, index_citations=True)
+        packed = next(s for s in sources if s.category == "data_source_catalog")
+        citations = json.loads(packed.content).get("citation_key", {})
+        wire_request = replace(
+            request,
+            sources=sources,
+            response_schema=CompactMappingDesign,
+            prompt_version=f"{request.prompt_version}-compact-bindings-v1",
+            messages=(
+                *request.messages,
+                AIMessage(
+                    role="user",
+                    text=render_prompt(
+                        "data_design/mapping_batch_messages", "complete_bindings"
+                    ),
+                ),
+            ),
+        )
+        result = await provider.generate(wire_request)
+        output = result.output.design(citations)
+        return replace(
+            result,
+            output=output,
+            response_hash=hashlib.sha256(output.model_dump_json().encode()).hexdigest(),
         )
 
     started = perf_counter()

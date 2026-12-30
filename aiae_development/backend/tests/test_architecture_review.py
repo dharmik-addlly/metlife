@@ -59,6 +59,7 @@ from core.v1.services.delivery_stages.schemas import (
     ArchitectureRevision,
 )
 from core.v1.services.delivery_stages.service import (
+    _architecture_questions,
     _draft_architecture,
     architecture_review_subjects,
 )
@@ -129,6 +130,119 @@ def finding(source_ids):
 
 
 class ArchitectureReviewTests(unittest.IsolatedAsyncioTestCase):
+    def test_question_inventory_tracks_rewordings_without_assigning_an_answer(self):
+        prior = replace(
+            source("prior_architecture_design"),
+            content=json.dumps(
+                {
+                    "legacy_diagram": {},
+                    "unresolved_inputs": [
+                        "Which template is allowed?",
+                        "Is the connected endpoint provisioned yet?",
+                    ],
+                }
+            ),
+        )
+        evidence = SimpleNamespace(
+            prior=SimpleNamespace(artifact_id=prior.artifact_id, source=prior),
+            decision_messages=(
+                AIMessage(
+                    "user",
+                    "Owner replies",
+                    decision_records=(
+                        (
+                            "a",
+                            "Which template is allowed?",
+                            "Use the approved default.",
+                        ),
+                        ("b", "How can testing proceed?", "Use offline fixtures."),
+                        (
+                            "c",
+                            "Is the connected endpoint provisioned yet?",
+                            "Other-stage reply.",
+                        ),
+                    ),
+                ),
+            ),
+            architecture_answer_ids={"a", "b"},
+        )
+        keys, (note,) = _architecture_questions(evidence)
+        self.assertEqual(keys, {"ARCH-QUESTION-001", "ARCH-QUESTION-002"})
+        rows = json.loads(note.text.splitlines()[1])
+        self.assertEqual(rows["ARCH-QUESTION-001"]["exact_answer_id"], "a")
+        self.assertIsNone(rows["ARCH-QUESTION-002"]["exact_answer_id"])
+        self.assertIn('["a", "b"]', note.text)
+        self.assertIn(str(prior.artifact_id), note.text)
+        evidence.architecture_answer_ids = set()
+        self.assertEqual(_architecture_questions(evidence), (set(), ()))
+
+    async def test_question_verdict_requires_a_persisted_choice_or_specific_blocker(
+        self,
+    ):
+        draft = azure_architecture()
+        draft.decisions = ["Use fixtures until connected access is verified."]
+        draft.unresolved_inputs = ["Who may authorize access to the restricted list?"]
+        provider = AsyncMock()
+        subject = "ARCH-QUESTION-001"
+        for path, text, passes in (
+            ("/decisions/0", draft.decisions[0], True),
+            ("/unresolved_inputs/0", draft.unresolved_inputs[0], True),
+            ("/views/0/title", draft.views[0].title, False),
+        ):
+            with self.subTest(path=path):
+                verdict = ArtifactQualityReview(
+                    coverage=[
+                        dict(
+                            evidence=subject,
+                            candidate_location=path,
+                            candidate_quote=text,
+                            status="covered",
+                            explanation="Checked.",
+                        )
+                    ],
+                    decision_checks=[],
+                    findings=[],
+                )
+                provider.generate.return_value = _agent_result(verdict, "q")
+                result = review_artifact(
+                    provider,
+                    request(source("requirement_baseline")),
+                    draft,
+                    required_coverage_ids={subject},
+                    require_candidate_quotes=True,
+                    enforce_source_inventory=False,
+                    retry_invalid_response=False,
+                )
+                if passes:
+                    self.assertEqual(
+                        (await result).output.coverage[0].candidate_location, path
+                    )
+                else:
+                    with self.assertRaises(InvalidReviewResponseError):
+                        await result
+
+    def test_owner_selected_view_preserves_sibling_and_shared_references(self):
+        draft = azure_architecture()
+        selected, sibling = draft.views
+        repair = architecture_repair_request(
+            request(source("requirement_baseline")),
+            draft,
+            ["Clarify this view."],
+            view_target=selected.kind,
+        )
+        context = json.loads(repair.messages[-2].text)
+        self.assertEqual(context["views"], [selected.model_dump(mode="json")])
+        self.assertIn(sibling.kind, context["other_view_components"])
+        self.assertEqual(
+            context["coverage"], [row.model_dump(mode="json") for row in draft.coverage]
+        )
+        self.assertEqual(repair.revision_binding, ("architecture_view", selected.kind))
+        patch = ArchitectureRevision(
+            views=[sibling.model_copy(update={"title": "Unexpected"})]
+        )
+        with self.assertRaises(ProviderUnavailableError):
+            apply_architecture_revision(draft, patch, view_target=selected.kind)
+
     def test_local_claim_scope_preserves_dependencies_quotes_and_shared_controls(self):
         draft = azure_architecture()
         coverage = draft.coverage[0]
@@ -842,6 +956,83 @@ class ArchitectureReviewTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(edit.sources[0].content, baseline.content)
         review.findings[0].repair_source_ids = None
         self.assertIsNone(control_edit(base, review, req.sources))
+
+    async def test_unsupported_control_keeps_its_bound_reviewer_evidence(self):
+        draft = azure_architecture()
+        draft.views[0].controls = ["The local client uses HTTPS."]
+        draft.views[1].controls = []
+        baseline, rules, flow = map(
+            source, ("requirement_baseline", "business_rules", "data_flow_design")
+        )
+        req = request(baseline, rules, flow)
+        provider = LifecycleProvider([])
+        generate = provider.generate
+        note = (
+            finding([str(rules.artifact_id)])
+            .findings[0]
+            .model_copy(
+                update={
+                    "item_key": "ARCH-INFRASTRUCTURE-CONTROL-001",
+                    "location": "views[0].controls[0]",
+                    "severity": "minor",
+                    "issue": "The client transport has no approved TLS decision.",
+                    "evidence": "REQ-001 specifies only a local client.",
+                    "correction": "Mark the transport choice as proposed.",
+                }
+            )
+        )
+
+        async def blocking_review(request):
+            result = await generate(request)
+            verdict = result.output.coverage[0]
+            verdict.status = "unsupported"
+            verdict.explanation = (
+                "The HTTPS assertion exceeds the approved REQ-001 scope."
+            )
+            result.output.findings = [note.model_copy(deep=True)]
+            return result
+
+        with patch.object(provider, "generate", side_effect=blocking_review):
+            rejected = await check_permissions(provider, req, draft, None, [])
+        self.assertEqual(rejected.coverage[0].status, "unsupported")
+        self.assertEqual(len(rejected.findings), 1)
+        blocker = rejected.findings[0]
+        self.assertEqual(blocker.severity, "material")
+        self.assertEqual(blocker.repair_source_ids, note.repair_source_ids)
+        self.assertEqual(blocker.location, "/views/0/controls/0")
+        self.assertIn(note.correction, QualityReviewError(rejected).repair_detail)
+        self.assertEqual(
+            control_edit(draft, rejected, req.sources).requirements, {"REQ-001"}
+        )
+        history = [QualityReviewError(rejected).repair_detail]
+        repair = architecture_repair_request(req, draft, history)
+        self.assertNotIn(flow, repair.sources)
+        self.assertEqual(json.loads(repair.messages[-2].text)["edit_index"], 0)
+
+        subjects = {note.item_key: (blocker.location, draft.views[0].controls[0])}
+        for change in (
+            {"item_key": "ARCH-INFRASTRUCTURE-CONTROL-002"},
+            {"location": "/views/0/controls/1"},
+            {"confidence": "medium"},
+            {"repair_source_ids": None},
+            {"repair_source_ids": [str(uuid4())]},
+        ):
+            with self.subTest(change=change):
+                ambiguous = rejected.model_copy(deep=True)
+                ambiguous.findings = [note.model_copy(update=change)]
+                with self.assertRaises(QualityReviewError) as error:
+                    _require_review_pass(
+                        ambiguous,
+                        draft,
+                        draft.model_dump_json(),
+                        {},
+                        set(subjects),
+                        bind_coverage_subjects=True,
+                        coverage_subjects=subjects,
+                    )
+                self.assertIsNone(
+                    control_edit(draft, error.exception.review, req.sources)
+                )
 
     async def test_control_edit_rechecks_global_design_only(
         self,

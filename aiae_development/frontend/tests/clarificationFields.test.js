@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   answerFromDraft, answerOptions, clarificationEvidence, clarificationSourceFiles, readClarificationList,
-  fillRecommendations, selectedOptions, toggleOption, updatedAnswer,
+  editableDraft, fillRecommendations, toggleChoiceDraft, updatedAnswer,
 } from "../src/Components/System/Context/clarificationFields.js";
 
 test("recommendations fill only blank fields and preserve custom answers", () => {
@@ -22,23 +22,23 @@ test("recommendations fill only blank fields and preserve custom answers", () =>
 
 test("one choice replaces another and remains editable", () => {
   const q = { id: "a", ...answerOptions({ question_answer_mode: "single_choice", suggested_answers_text: "One record\nAll records" }) };
-  const draft = toggleOption(q, "One record", "All records");
-  assert.equal(draft, "All records");
+  const draft = toggleChoiceDraft(q, editableDraft(q, "One record"), "All records");
+  assert.deepEqual(draft.choices, ["All records"]);
   assert.deepEqual(answerFromDraft(q, draft), { question_id: "a", selected_answers: ["All records"] });
-  assert.equal(toggleOption(q, draft, "All records"), "");
+  assert.equal(toggleChoiceDraft(q, draft, "All records"), "");
   assert.deepEqual(answerFromDraft(q, "One record\nAll records"), { question_id: "a", custom_answer: "One record\nAll records" });
   assert.deepEqual(answerFromDraft(q, "Not sure"), { question_id: "a", not_sure: true });
 });
 
 test("multiple selections submit together and a custom edit keeps all written detail", () => {
   const q = { id: "b", ...answerOptions({ answer_mode: "multiple_choice", suggested_answers: ["Email", "Phone"] }) };
-  const draft = toggleOption(q, "Phone", "Email");
+  const draft = toggleChoiceDraft(q, editableDraft(q, "Phone"), "Email");
   assert.deepEqual(answerFromDraft(q, draft), { question_id: "b", selected_answers: ["Email", "Phone"] });
   assert.equal(updatedAnswer(q, draft, "Email\nPhone"), null);
-  assert.equal(toggleOption(q, draft, "Phone"), "Email");
-  const custom = draft + " by request";
-  assert.deepEqual(selectedOptions(q, custom), []);
-  assert.deepEqual(updatedAnswer(q, custom, draft), { question_id: "b", custom_answer: custom });
+  assert.deepEqual(toggleChoiceDraft(q, draft, "Phone").choices, ["Email"]);
+  const custom = "Email by request";
+  assert.deepEqual(updatedAnswer(q, custom, "Email\nPhone"), { question_id: "b", custom_answer: custom });
+  assert.deepEqual(answerFromDraft(q, "Email"), { question_id: "b", custom_answer: "Email" });
 });
 
 test("legacy, free text and incomplete options keep a normal text field", () => {
@@ -46,6 +46,19 @@ test("legacy, free text and incomplete options keep a normal text field", () => 
     { answer_mode: "single_choice", suggested_answers: ["A", "A"] }]) {
     assert.deepEqual(answerOptions(message).options, []);
   }
+});
+
+test("keeps role conditions when selecting, editing, saving and reopening an answer", () => {
+  const q = { id: "roles", options: ["Manager", "Operator"], multiple: true };
+  const note = "Assigned records only.\nCheck on save.";
+  const first = toggleChoiceDraft(q, note, "Operator");
+  const both = toggleChoiceDraft(q, first, "Manager");
+  assert.deepEqual(answerFromDraft(q, both), { question_id: "roles", selected_answers: ["Manager", "Operator"], selection_condition: note });
+  const saved = "Manager\nOperator\n\nCondition: " + note;
+  assert.deepEqual(editableDraft(q, saved), both);
+  assert.equal(updatedAnswer(q, both, saved), null);
+  assert.equal(toggleChoiceDraft(q, first, "Operator"), note);
+  assert.deepEqual(answerFromDraft(q, { ...first, condition: " " }), { question_id: "roles", selected_answers: ["Operator"] });
 });
 
 test("reads newline references and preserves compatibility with arrays", () => {

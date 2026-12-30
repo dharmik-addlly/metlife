@@ -7,7 +7,6 @@ compliant asynchronous model integration.
 
 import hashlib
 import json
-from collections.abc import Callable
 from contextvars import ContextVar
 from copy import deepcopy
 from dataclasses import asdict, dataclass, field, replace
@@ -39,10 +38,30 @@ class AIMessage:
     questions_with_replies: tuple[str, ...] = ()
     decision_records: tuple[tuple[str, str, str], ...] = ()
 
+    revision_target: str | None = None
+    revision_mode: Literal["appearance_only"] | None = None
+
     def __post_init__(self) -> None:
         """Reject message roles outside the provider-neutral contract."""
         if self.role not in {"user", "assistant"}:
             raise ValueError("AI message role must be user or assistant.")
+
+
+def single_revision_target(
+    messages: tuple[AIMessage, ...], *, mode: str | None = None
+) -> str | None:
+    """Require every owner comment to select the same bound item and edit mode."""
+    if not messages or any(
+        m.role != "user"
+        or not m.revision_target
+        or m.revision_mode != mode
+        or m.questions_with_replies
+        or m.decision_records
+        for m in messages
+    ):
+        return None
+    targets = {m.revision_target for m in messages}
+    return targets.pop() if len(targets) == 1 else None
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,6 +83,14 @@ class AISource:
 
 
 @dataclass(frozen=True, slots=True)
+class FirstFrameRetry:
+    """Alternate evidence and reasoning for the existing silent-stream retry."""
+
+    sources: tuple[AISource, ...]
+    thinking_level: Literal["low", "medium", "high"]
+
+
+@dataclass(frozen=True, slots=True)
 class AIRequest:
     """Define a complete provider-neutral request for structured AI output."""
 
@@ -77,8 +104,8 @@ class AIRequest:
     recovery: bool = field(default=False, compare=False, repr=False)
     recovery_task: str | None = field(default=None, compare=False, repr=False)
     split_on_first_frame_timeout: bool = field(default=False, compare=False, repr=False)
-    peer_first_frame_ms: Callable[[], int | None] | None = field(
-        default=None, compare=False, repr=False
+    first_frame_retry: FirstFrameRetry | None = field(
+        default=None, kw_only=True, compare=False, repr=False
     )
     timeout_seconds: float | None = field(default=None, compare=False, repr=False)
     max_output_tokens: int | None = None
@@ -86,6 +113,8 @@ class AIRequest:
     coverage_location: str | None = None
     coverage_subject_ids: tuple[str, ...] = ()
     revision_binding: tuple[str, str] | None = None
+    # Validated, host-owned scope for an edit to an exact prior artifact.
+    owner_patch_target: str | None = field(default=None, kw_only=True)
     # Local routing metadata only. The approved source still defines the request.
     context_rules: tuple[tuple[int, str, int], ...] = ()
 
@@ -95,6 +124,7 @@ class AIRequest:
             self,
             self.recovery_task,
             self.split_on_first_frame_timeout,
+            self.first_frame_retry,
             self.timeout_seconds,
             self.recovery,
             tuple(source.cacheable for source in self.sources),
@@ -204,6 +234,11 @@ def request_digest(
     routes = getattr(provider, "route_identity", None)
     identity = {
         "scope": scope,
+        **(
+            {"owner_patch_target": request.owner_patch_target}
+            if request.owner_patch_target
+            else {}
+        ),
         **({"routes": routes} if isinstance(routes, tuple) else {}),
         **(
             {"revision_binding": request.revision_binding}
@@ -238,7 +273,10 @@ def request_digest(
             else {}
         ),
         "instruction": request.system_instruction,
-        "messages": [asdict(message) for message in request.messages],
+        "messages": [
+            {k: v for k, v in asdict(message).items() if v is not None}
+            for message in request.messages
+        ],
         "sources": [source_identity(source) for source in request.sources],
     }
     return hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()

@@ -8,7 +8,7 @@ import asyncio
 import hashlib
 import logging
 from collections.abc import Awaitable, Callable
-from contextlib import AbstractAsyncContextManager
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from contextvars import Context, ContextVar
 from dataclasses import dataclass, field, replace
 from uuid import UUID, uuid4
@@ -280,6 +280,15 @@ class ContextPreview:
         default_factory=dict, compare=False, repr=False
     )
 
+    @classmethod
+    def reserve(
+        cls, key: Key, correlation_id: UUID, classification: ArtifactClassification
+    ) -> ContextPreview | None:
+        """Reserve a candidate identity only for eligible worker-managed work."""
+        if private_drafts.get() is None or not _eligible(key[1]):
+            return None
+        return cls(key, uuid4(), correlation_id, classification, ())
+
     def offer(
         self,
         markdown: str,
@@ -344,19 +353,13 @@ async def preview_context(
     correlation_id: UUID,
     classification: ArtifactClassification,
 ) -> ContextPreview | None:
-    """Only worker-managed, unrestricted initial generations can use spare capacity."""
-    if private_drafts.get() is None or not _eligible(version_id):
-        return None
-    # The exact package is the sole business source. Release the transaction
-    # before either stage waits on the provider.
-    await session.commit()
-    return ContextPreview(
-        (system_id, version_id, conversation_id),
-        uuid4(),
-        correlation_id,
-        classification,
-        (),
+    """Release the initial Context transaction before either stage uses the provider."""
+    preview = ContextPreview.reserve(
+        (system_id, version_id, conversation_id), correlation_id, classification
     )
+    if preview:
+        await session.commit()
+    return preview
 
 
 class ModelSlots:
@@ -396,6 +399,10 @@ class ModelSlots:
         self.active -= 1
         self._changed.set()
 
+    def locked(self) -> bool:
+        """Report whether an additional background request would have to wait."""
+        return self.active >= self.limit or self._waiting > 0
+
     async def __aenter__(self) -> None:
         """Acquire a shared model slot."""
         await self.acquire()
@@ -413,6 +420,18 @@ class SpareCapacity:
         self.shared = shared
         self.private = asyncio.Semaphore(max(1, capacity - 2))
         self._reserved: set[asyncio.Task] = set()
+
+    def available(self) -> bool:
+        """Check the private allowance and ready foreground work without queuing."""
+        return not self.private.locked() and not self.shared.locked()
+
+    @asynccontextmanager
+    async def immediately(self):
+        """Acquire both permits in this event-loop turn or skip the private call."""
+        if not self.available():
+            raise ProviderUnavailableError("agent_task_limit")
+        async with self:
+            yield
 
     async def __aenter__(self) -> None:
         """Acquire a private permit before competing for a shared one."""

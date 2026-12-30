@@ -35,6 +35,7 @@ from core.v1.services.lifecycle.evidence_queries import (
     deliverable_stage,
     latest_artifact_object,
 )
+from core.v1.services.lifecycle.review_draft import REQUIREMENTS_REVIEW_PENDING
 from core.v1.services.system.version_lock_service import SystemVersionLockService
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.auth import CurrentPrincipal
@@ -318,6 +319,7 @@ class ArtifactDecisionService:
                     if item.scope_text in {
                         PENDING_ARCHITECTURE_DECISIONS,
                         PENDING_TEST_DECISIONS,
+                        REQUIREMENTS_REVIEW_PENDING,
                     }:
                         raise ConflictError(item.scope_text)
             if by_policy:
@@ -347,8 +349,9 @@ class ArtifactDecisionService:
                     approval.subject_hash,
                 )
             now = datetime.now(UTC)
+            comment = request.feedback_text()
             recorded = record_review_decision(
-                approvals, approval, assignment, request.decision, request.comment, now
+                approvals, approval, assignment, request.decision, comment, now
             )
             data_design_source_ids = None
             item_type = (
@@ -372,7 +375,11 @@ class ArtifactDecisionService:
                         "changes_requested",
                     )
                 await add_feedback(
-                    session, conversation_id, principal.user_id, request.comment or ""
+                    session,
+                    conversation_id,
+                    principal.user_id,
+                    comment or "",
+                    revision_scope=request.selection_for(artifact.id, artifact_kind),
                 )
             else:
                 if recorded:

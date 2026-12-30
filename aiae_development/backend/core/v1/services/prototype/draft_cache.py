@@ -30,6 +30,7 @@ from core.v1.services.agents.runtime.contracts import (
     AISource,
     _schema_contract,
     request_digest,
+    single_revision_target,
     source_identity,
 )
 from core.v1.services.agents.runtime.evidence_scope import draft_sources
@@ -37,6 +38,7 @@ from core.v1.services.agents.runtime.progress import ProgressReporter, report_pr
 from core.v1.services.agents.runtime.quality_review import (
     InvalidReviewResponseError,
     QualityReviewError,
+    candidate_pointer,
     review_artifact,
 )
 from core.v1.services.agents.runtime.quality_review_models import ArtifactQualityReview
@@ -48,9 +50,11 @@ from core.v1.services.data_design.evidence import (
     compact_review_mapping,
     flow_prompt_sources,
 )
+from core.v1.services.data_design.flow_scope import pack_request_routes
 from core.v1.services.data_design.schemas import EntityRelationshipDesign
 from core.v1.services.delivery_stages.architecture_draft import draft_architecture
 from core.v1.services.delivery_stages.architecture_review import (
+    ArchitectureClaimHistory,
     apply_architecture_revision,
     apply_evidence_revision,
     architecture_repair_request,
@@ -104,6 +108,7 @@ from core.v1.services.planning.schemas import (
     TestPrerequisites,
 )
 from core.v1.services.prototype.application_revision import (
+    TRUNCATED_EDIT_FEEDBACK,
     InvalidApplicationRevisionError,
     PrototypeApplicationRevision,
     PrototypeContinuation,
@@ -139,6 +144,10 @@ from core.v1.services.prototype.patch_review import (
     plan_patch_review,
     recurring_repair,
     repair_markup,
+)
+from core.v1.services.prototype.revision_scope import (
+    appearance_screen,
+    validate_appearance,
 )
 from core.v1.services.prototype.schemas import PrototypeApplication, PrototypePlan
 from core.v1.services.prototype.screen_drafting import draft_independent_screens
@@ -192,8 +201,8 @@ def _has_application_review(history: list[str]) -> bool:
     return False
 
 
-def _current_review_feedback(history: list[str]) -> list[str]:
-    """Retain current review findings and subsequent structural failures."""
+def _current_review_edits(history: list[str]) -> tuple[list[str], list[str]]:
+    """Retain current corrections and exact locations for sizing a plan patch."""
     for index in range(len(history) - 1, -1, -1):
         try:
             review = ArtifactQualityReview.model_validate_json(history[index])
@@ -201,17 +210,29 @@ def _current_review_feedback(history: list[str]) -> list[str]:
             continue
         # Inferred gaps cite /html while the reviewer often names the screen
         # and control. Group only when both identify the same requirement and control.
+        subsequent = history[index + 1 :]
         if any(f.location.startswith("/html") for f in review.findings):
-            return ["\n".join(application_fixes(review)), *history[index + 1 :]]
+            return ["\n".join(application_fixes(review)), *subsequent], []
+        findings = [f for f in review.findings if f.severity in {"blocker", "material"}]
         fixes = "\n".join(
             dict.fromkeys(
                 f"{finding.location}: {finding.issue}\n{finding.correction}"
-                for finding in review.findings
-                if finding.severity in {"blocker", "material"}
+                for finding in findings
             )
         )
-        return [fixes, *history[index + 1 :]] if fixes else history[index:]
-    return history
+        locations = (
+            [f.location for f in findings]
+            if all(f.confidence == "high" for f in findings)
+            and all(note == TRUNCATED_EDIT_FEEDBACK for note in subsequent)
+            else []
+        )
+        return ([fixes, *subsequent] if fixes else history[index:]), locations
+    return history, []
+
+
+def _current_review_feedback(history: list[str]) -> list[str]:
+    """Retain current review findings and subsequent structural failures."""
+    return _current_review_edits(history)[0]
 
 
 def _actionable_stage_review(
@@ -450,9 +471,14 @@ async def _apply_draft_response(
         return apply_plan_revision(candidate, response)
     if isinstance(response, PrototypeApplicationRevision):
         assert isinstance(candidate, PrototypeApplication)
-        return await apply_revision_with_anchor_repair(
+        updated = await apply_revision_with_anchor_repair(
             provider, request, candidate, response, usage
         )
+        if request.owner_patch_target:
+            validate_appearance(
+                candidate.html, updated.html, request.owner_patch_target
+            )
+        return updated
     if isinstance(response, PrototypeSyntaxRevision):
         assert isinstance(candidate, PrototypeApplication)
         span = syntax_repair_span(candidate.html, feedback)
@@ -472,10 +498,19 @@ async def _apply_draft_response(
         return apply_evidence_revision(candidate, response, feedback)
     if isinstance(response, ArchitectureRevision):
         assert isinstance(candidate, ArchitectureDesign)
-        return apply_architecture_revision(candidate, response)
+        binding = request.revision_binding
+        return apply_architecture_revision(
+            candidate,
+            response,
+            view_target=binding[1]
+            if binding and binding[0] == "architecture_view"
+            else None,
+        )
     if isinstance(response, (TaskPlanRevision, SetupRevision)):
         assert isinstance(candidate, TaskPlan)
-        return apply_task_revision(candidate, response, feedback)
+        return apply_task_revision(
+            candidate, response, feedback, target=request.owner_patch_target
+        )
     return response
 
 
@@ -535,6 +570,38 @@ def _application_repair(
     layout: str | None = None,
 ) -> AIRequest:
     """Use syntax, browser or review evidence to select the smallest HTML repair."""
+    if request.owner_patch_target and (
+        excerpt := appearance_screen(candidate.html, request.owner_patch_target)
+    ):
+        guidance = render_prompt(
+            "interactive_prototype/drafting_messages",
+            "appearance_edit",
+            screen=request.owner_patch_target,
+        )
+        visual_request = replace(
+            request,
+            sources=tuple(
+                s
+                for s in request.sources
+                if s.category
+                not in {
+                    "data_flow_design",
+                    "data_mapping_feasibility",
+                    "data_source_catalog",
+                    "entity_relationship_design",
+                    "test_case_baseline",
+                    "architecture_design",
+                    "synthetic_dataset",
+                    "implementation_plan",
+                }
+            ),
+        )
+        return revision_request(
+            _repair_request(visual_request, candidate, [*feedback, guidance]),
+            candidate,
+            excerpt=excerpt,
+            feedback=tuple(feedback),
+        )
     if span := syntax_repair_span(candidate.html, feedback):
         return syntax_revision_request(request, candidate.html, span, feedback)
     notes = _current_review_feedback(feedback)
@@ -708,10 +775,14 @@ def _draft_repair(
         repair_input, _ = _prototype_patch_scope(
             request, feedback, repair_plan=candidate
         )
+        corrections, locations = _current_review_edits(notes)
         return plan_revision_request(
             repair_input,
             candidate,
-            _current_review_feedback(notes),
+            corrections,
+            locations=[
+                candidate_pointer(location, "PrototypePlan") for location in locations
+            ],
         )
     if isinstance(candidate, PrototypeApplication):
         return _application_repair(
@@ -796,6 +867,13 @@ def _rejection_digest(candidate: BaseModel, detail: str) -> str:
     """Bind rejection feedback to the exact candidate for retry cycle detection."""
     return hashlib.sha256(
         (candidate.model_dump_json() + "\0" + detail).encode()
+    ).hexdigest()
+
+
+def _review_anchor(scope: str, error: QualityReviewError) -> str:
+    """Bind the rejected locations and evidence to one complete review scope."""
+    return hashlib.sha256(
+        json.dumps([scope, error.unresolved.defect_anchors()]).encode()
     ).hexdigest()
 
 
@@ -1062,10 +1140,7 @@ def _draft_failure(
             PrototypeApplicationRevision,
             PrototypeContinuation,
         ):
-            exc = InvalidApplicationRevisionError(
-                "The edit was cut off. Return smaller edits against the "
-                "unchanged base. Preserve unrelated sections."
-            )
+            exc = InvalidApplicationRevisionError(TRUNCATED_EDIT_FEEDBACK)
     if exc.error_code != "provider_invalid_response":
         if not (reviewing and exc.recoverable):
             raise error
@@ -1219,6 +1294,20 @@ def _read_repair(
         and saved.get("regenerate_next") is True
     )
     return _SavedRepair(saved, candidate, history, rejected, hashes, regenerate)
+
+
+def _saved_screen_findings(
+    saved: _SavedRepair, scope: str
+) -> ArtifactQualityReview | None:
+    """Reuse missed-fix feedback only for the exact rejected plan and evidence."""
+    detail = saved.data["feedback"]
+    if saved.data.get("last_rejection") != _rejection_digest(saved.candidate, detail):
+        return None
+    with suppress(ValidationError):
+        review = ArtifactQualityReview.model_validate_json(detail)
+        if _review_anchor(scope, QualityReviewError(review)) in saved.rejection_history:
+            return review
+    return None
 
 
 def _resumed_plan_review(
@@ -1492,8 +1581,13 @@ async def _generate_candidate(
     """Select the architecture writer or the provider and apply the response once."""
     call = replace(current, recovery=recovery)
     if current.response_schema is ArchitectureDesign:
-        result = await draft_architecture(provider, storage, required, call)
+        # Only baseline requirements belong in the design's coverage table.
+        # Owner questions are checked separately in the whole-design review.
+        requirements = {key for key in required or () if key.startswith("REQ-")}
+        result = await draft_architecture(provider, storage, requirements, call)
     else:
+        if current.response_schema is ArchitectureRevision:
+            call = pack_request_routes(call)
         result = await provider.generate(call)
     usage.append(result)
     output = await _apply_draft_response(
@@ -1580,10 +1674,12 @@ async def reviewed_draft(
     original_documents: tuple[AISource, ...] = (),
     screen_designs: tuple[AISource, ...] = (),
     light_first_review: bool = False,
+    prepared_inventory: Callable[[AIRequest], Awaitable[AIResult | None]] | None = None,
     fixture_model: EntityRelationshipDesign | None = None,
     on_checked: Callable[[BaseModel], None] | None = None,
     review_plan: Callable | None = None,
     precheck: Callable[[PrototypeApplication, str], Awaitable[None]] | None = None,
+    architecture_history: ArchitectureClaimHistory | None = None,
 ) -> BaseModel:
     """Reuse a checked draft. Only intermediate evidence can skip its own review."""
 
@@ -1764,7 +1860,13 @@ async def reviewed_draft(
                 "Apply current review comments and recorded decisions. "
                 "Preserve unaffected items and their identifiers."
             ]
-            current = repair(base, feedback_history)
+            target = single_revision_target(review_messages)
+            if isinstance(base, ArchitectureDesign) and target:
+                current = architecture_repair_request(
+                    request, base, feedback_history, view_target=target
+                )
+            else:
+                current = repair(base, feedback_history)
         else:
             # A refreshed upstream input can leave this deliverable valid.
             recheck_candidate = True
@@ -1780,6 +1882,7 @@ async def reviewed_draft(
         )
     application_rejection: ApplicationRejection | None = None
     saved_review = None
+    saved_screen_findings = {}
     resume_catalog = False
     last_rejection = None
     rejection_history: list[str] = []
@@ -1797,6 +1900,20 @@ async def reviewed_draft(
             try:
                 saved = restored.data
                 candidate = restored.candidate
+                if (
+                    scoped
+                    and isinstance(candidate, PrototypePlan)
+                    and focus is not None
+                    and saved.get("last_rejection")
+                    and not saved.get("pending_review")
+                ):
+                    previous_scope = review_scope(
+                        candidate,
+                        coverage_subjects(candidate) if coverage_subjects else {},
+                        review_sources() if review_sources else (),
+                    )
+                    if verdict := _saved_screen_findings(restored, previous_scope):
+                        saved_screen_findings[previous_scope] = verdict
                 rejected = restored.rejected
                 feedback_history = restored.history
                 if saved.get("browser_finding") in feedback_history:
@@ -1946,6 +2063,7 @@ async def reviewed_draft(
             elif (
                 isinstance(repair_candidate, SyntheticDataset)
                 and current.response_schema is SyntheticDatasetRevision
+                and not current.owner_patch_target
                 and (
                     batches := fixture_groups(
                         repair_candidate, feedback_history, request
@@ -1971,6 +2089,7 @@ async def reviewed_draft(
                 previous_review is not None
                 and repair_candidate is previous_review.base
                 and current.response_schema is PrototypeApplicationRevision
+                and not current.owner_patch_target
                 and (groups := screen_groups(previous_review.review))
             ):
                 report_progress(
@@ -2028,6 +2147,15 @@ async def reviewed_draft(
                         usage,
                         screen_designs,
                     )
+                if (
+                    prepared_inventory is not None
+                    and current.response_schema is PrototypePlan
+                    and attempt == 1
+                    and repair_candidate is None
+                    and not feedback_history
+                    and (prepared := await prepared_inventory(current))
+                ):
+                    output = PrototypePlan.model_validate(prepared.output)
                 if output is None:
                     output, result = await _generate_candidate(
                         provider,
@@ -2149,7 +2277,7 @@ async def reviewed_draft(
                     and isinstance(output, PrototypePlan)
                     and attempt < attempt_limit
                     and (
-                        prior := rejected_reviews.get(
+                        prior := (saved_screen_findings | rejected_reviews).get(
                             review_scope(previous_candidate, subjects, supplemental)
                         )
                     )
@@ -2166,7 +2294,7 @@ async def reviewed_draft(
                         progress,
                         stage=stage,
                         step="generating",
-                        message="Completing missed screen controls before review",
+                        message="Completing missed screen-plan changes before review",
                     )
                     continue
                 if (
@@ -2348,6 +2476,7 @@ async def reviewed_draft(
                         focus,
                         passed_claims,
                         cross_review=check_design,
+                        history=architecture_history,
                     )
                 elif (
                     scoped
@@ -2476,11 +2605,7 @@ async def reviewed_draft(
                         # The review scope includes the complete candidate,
                         # evidence, supplemental sources and review contract.
                         # Keep exact verdict hashes for restoration separately.
-                        anchor = hashlib.sha256(
-                            json.dumps(
-                                [review_id, exc.unresolved.defect_anchors()]
-                            ).encode()
-                        ).hexdigest()
+                        anchor = _review_anchor(review_id, exc)
                         if anchor in rejection_history:
                             exc.retry_stopped = True
                         rejection_history = [*rejection_history[-7:], anchor]

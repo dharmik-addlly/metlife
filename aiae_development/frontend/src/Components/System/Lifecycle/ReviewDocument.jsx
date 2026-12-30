@@ -9,6 +9,7 @@ import TestCaseEditor from "./TestCaseEditor";
 import TestCaseSummary from "./TestCaseSummary";
 import BoundedTable from "./BoundedTable";
 import LifecycleActions from "./LifecycleActions";
+import ReviewFindings from "./ReviewFindings";
 import RequestChangesButton from "./RequestChangesButton";
 import { requirementDetails, requirementPriorities } from "./requirementPriorities";
 import Drawer from "../../../util/Drawer";
@@ -48,13 +49,24 @@ function BusinessUAT({ value, summary }) {
   </section>;
 }
 
-export function ReviewDocument({ value, caseSummary }) {
+function revealScenario(node) {
+  if (!node) return;
+  // The dock sets the drawer width on mount, which can rewrap earlier stories.
+  const frame = requestAnimationFrame(() => node.scrollIntoView({ block: "start", inline: "nearest", behavior: "instant" }));
+  return () => cancelAnimationFrame(frame);
+}
+
+export function ReviewDocument({ value, caseSummary, scenarioId }) {
   return (
     <div className="space-y-2 break-words type-paragraph">
       {value.split("\n").filter((line) => line.trim()).map((line, index) => {
         if (line.startsWith("# ")) return <h3 key={index} className="type-section-title">{line.slice(2)}</h3>;
         if (line.startsWith("## ")) return <h3 key={index} className="border-b border-line pt-4 pb-2 type-section-title">{line.slice(3)}</h3>;
-        if (line.startsWith("### ")) return <h4 key={index} className="pt-2 font-semibold text-ink">{line.slice(4)}</h4>;
+        if (line.startsWith("### ")) {
+          const highlighted = scenarioId && line.startsWith(`### ${scenarioId} · `);
+          return <h4 key={index} ref={highlighted ? revealScenario : undefined} aria-current={highlighted || undefined}
+            className={`pt-2 font-semibold ${highlighted ? "bg-warning-50 text-warning-700" : "text-ink"}`}>{line.slice(4)}</h4>;
+        }
         if (line.startsWith("- **Business UAT:** ")) return <BusinessUAT key={index} value={line.slice("- **Business UAT:** ".length)} summary={caseSummary} />;
         if (line.startsWith("- ")) return <p key={index} className="border-l-2 border-line pl-3">{bold(line.slice(2))}</p>;
         return <p key={index}>{bold(line)}</p>;
@@ -459,10 +471,10 @@ function reviewSections(value) {
   });
 }
 
-function ReviewRowDetails({ row, cases, caseReviewStatus }) {
+function ReviewRowDetails({ row, cases, caseReviewStatus, scenarioId }) {
   if (!cases) return <>
     <h3 className="type-section-title mb-4">{row.name}</h3>
-    <ReviewDocument value={requirementDetails(row.body)} />
+    <ReviewDocument value={requirementDetails(row.body)} scenarioId={scenarioId} />
   </>;
   const description = parseField(row.body, "Description") || row.uat?.scenario || row.name;
   const body = row.body.replace(/^- \*\*Description:\*\* .*$/m, "");
@@ -473,7 +485,7 @@ function ReviewRowDetails({ row, cases, caseReviewStatus }) {
   </>;
 }
 
-export function ReviewTable({ value, cases = false, caseReviewStatus, draftValue, draftChanges = [], showChanges, onEdit, onDelete, caseActionsDisabled = false, onRequestChanges, linkedId, linkedRequirementId, reviewAttachments = [] }) {
+export function ReviewTable({ value, artifact, cases = false, caseReviewStatus, draftValue, draftChanges = [], showChanges, onEdit, onDelete, caseActionsDisabled = false, onRequestChanges, linkedId, linkedRequirementId, reviewAttachments = [] }) {
   const tabHeader = useContext(TabHeaderContext);
   const [searchParams] = useSearchParams();
   const linkedSupport = searchParams.get("section");
@@ -527,7 +539,14 @@ export function ReviewTable({ value, cases = false, caseReviewStatus, draftValue
     scenarios: [...row.body.matchAll(/^### (REQ-\d+-SC-\d+) · [^\n]*? · ([^\n]+)\n([\s\S]*?)(?=^### |(?![\s\S]))/gm)]
       .map(readScenario).filter(({ given, when, then }) => given && when && then),
   });
-  if (!rows.length) return <section className="card p-6"><div className="mb-4 flex flex-wrap items-center justify-between gap-3 empty:hidden">{!repeatsTab && <h3 className="font-semibold">{overviewTitle}</h3>}<LifecycleActions /></div><ReviewDocument value={value} /></section>;
+  const findings = !cases && <ReviewFindings artifact={artifact} label="Unresolved business requirements issues"
+    renderKey={(key, scenarioId) => {
+      const story = rows.find(({ id }) => id === key || key.startsWith(id + "-SC-"));
+      const reference = scenarioId && scenarioId !== key ? `${key} · ${scenarioId}` : key;
+      return story ? <button type="button" className="link text-left" aria-label={`View affected story ${reference}`}
+        onClick={() => setSelection({ id: story.id, scenarioId })}>{reference} · {story.name}</button> : reference;
+    }} />;
+  if (!rows.length) return <section className="card p-6">{findings}<div className="mb-4 flex flex-wrap items-center justify-between gap-3 empty:hidden">{!repeatsTab && <h3 className="font-semibold">{overviewTitle}</h3>}<LifecycleActions /></div><ReviewDocument value={value} /></section>;
   const visible = cases ? rows.filter((row) =>
     Object.entries(filters).every(([key, filter]) => !filter || row[key] === filter)) : rows;
   const tableRows = visible.map((row) => {
@@ -575,6 +594,7 @@ export function ReviewTable({ value, cases = false, caseReviewStatus, draftValue
         {visible.length ? <BoundedTable noun={visible.length === 1 ? "test case" : "test cases"}><SettingsTable head={["Test case", "Type", "Audience", "Requirements", "Actions"]}>{tableRows}</SettingsTable></BoundedTable>
           : <p role="status" className="p-5 text-ink-2">No test cases match these filters.</p>}
       </SettingsPanel> : <section aria-label="Business requirements" className="card overflow-hidden [&_thead_th:last-child]:text-right">
+        {findings}
         <div className="flex flex-wrap justify-end gap-2 border-b border-line px-4 py-3 empty:hidden">
           <LifecycleActions />
         </div>
@@ -631,7 +651,7 @@ export function ReviewTable({ value, cases = false, caseReviewStatus, draftValue
             : selection.editing && editable(selected) ? <RequirementEditor row={editorRow(editingRow)}
             onSave={finishEdit}
             onCancel={() => select(selected)} />
-            : <ReviewRowDetails row={selected} cases={cases} caseReviewStatus={caseReviewStatus} />}
+            : <ReviewRowDetails row={selected} cases={cases} caseReviewStatus={caseReviewStatus} scenarioId={selection.scenarioId} />}
           </>}
         </Drawer>
       )}

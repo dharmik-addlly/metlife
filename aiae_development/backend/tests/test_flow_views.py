@@ -42,10 +42,12 @@ from core.v1.services.data_design.flow_draft import (
     _section_steps,
     draft_sections,
 )
+from core.v1.services.data_design.flow_outline import CompactFlowOutline
 from core.v1.services.data_design.flow_review import (
     FlowRepairBudget,
     ScenarioReviewError,
     _case_signatures,
+    _GraphChecks,
     _permission_sections,
     _repair_owners,
     _route_groups,
@@ -632,10 +634,10 @@ class FlowViewTests(unittest.IsolatedAsyncioTestCase):
                 [
                     m.mapping_id
                     for m in mapping.mappings
-                    if req.response_schema is FlowOutline or m is not unrelated
+                    if req.response_schema is CompactFlowOutline or m is not unrelated
                 ],
             )
-            if req.response_schema is FlowOutline:
+            if req.response_schema is CompactFlowOutline:
                 self.assertIn("MAP-999", req.sources[2].content)
                 self.assertEqual(req.sources.count(rules), 1)
                 # Repeated assignments within one section share a writer.
@@ -677,7 +679,7 @@ class FlowViewTests(unittest.IsolatedAsyncioTestCase):
             )
             self.assertEqual(result.output.steps, graph.steps)
             check_route_plan(result.output, set(self.cases))
-        self.assertEqual(calls, {FlowOutline: 1, FlowPart: 2})
+        self.assertEqual(calls, {CompactFlowOutline: 1, FlowPart: 2})
         self.assertEqual(request.sources, compact_flow_sources(raw))
         outline.sections[1].step_ids.append(outline.steps[0].step_id)
         with self.assertRaises(DataDesignValidationError):
@@ -2426,6 +2428,161 @@ class FlowViewTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(_repair_owners(graph, review, {"REQ-001"}))
         step.requirement_ids = []
         self.assertFalse(_repair_owners(graph, review, owners))
+
+    async def test_precise_global_repair_locks_disconnected_steps_and_cases(self):
+        graph = self.graph.model_copy(deep=True)
+        start, end = graph.steps
+        sibling = start.model_copy(deep=True, update={"step_id": "STEP-003"})
+        sibling.transitions[0].to_step_id = "STEP-004"
+        graph.steps.extend([sibling, end.model_copy(update={"step_id": "STEP-004"})])
+        independent = graph.scenario_paths[-1]
+        independent.trigger_step_id = "STEP-003"
+        independent.result_step_ids = ["STEP-004"]
+        index = flow_fields(graph, for_prompt=False)
+        ref = next(
+            k for k, p in index.references.items() if p == "/steps/0/description"
+        )
+        group = "STEP-001@" + ref.rpartition("@")[2]
+        coverage = dict(
+            evidence="State review verdict for the recorded action.",
+            candidate_location="ref",
+            candidate_reference=ref,
+            candidate_quote=start.description,
+            status="conflict",
+            explanation="Correct this rule.",
+        )
+        detail = dict(
+            issue="Correct the control.",
+            evidence="Reviewed state",
+            correction="Update the rule.",
+            severity="material",
+            confidence="high",
+        )
+        review = ArtifactQualityReview(
+            coverage=[coverage],
+            decision_checks=[],
+            findings=[
+                dict(**detail, item_key="STEP-001", location="STEP-001 / STEP-002"),
+                dict(**detail, item_key="STEP-001", location=group),
+            ],
+        )
+        row = review.coverage[0]
+        review.findings.append(
+            review.findings[0].model_copy(
+                update=dict(
+                    item_key=None,
+                    location="ref",
+                    evidence=row.evidence,
+                    issue=row.explanation,
+                    correction=row.coverage_correction,
+                )
+            )
+        )
+        raw = review.model_copy(deep=True)
+        checks = _GraphChecks(
+            None,
+            self.request,
+            self.request.sources[0],
+            False,
+            graph,
+            None,
+            {},
+            {"state": "Check state."},
+        )
+
+        async def checked(failed):
+            with patch(
+                "core.v1.services.data_design.flow_review.review_artifact",
+                side_effect=QualityReviewError(failed),
+            ):
+                return await checks.check("state")
+
+        result = await checked(review)
+        self.assertEqual(result.review.findings[-1].location, index.references[ref])
+        self.assertEqual(result.review.findings[1].location, "STEP-001")
+        budget = FlowRepairBudget()
+        candidate, sources = budget.plan(graph, self.request.sources, result)
+        # Full evidence is still necessary because both routes share one requirement.
+        self.assertIs(candidate, graph)
+        self.assertIn(independent.scenario_id, sources[0].content)
+        self.assertEqual(budget.read_only, {"STEP-003", "STEP-004"})
+        change = FlowViewRevision(
+            steps=[],
+            remove_step_ids=[],
+            step_edits=[dict(step_id="STEP-001", rules=["Updated shared check."])],
+        )
+        provider = SimpleNamespace(
+            generate=AsyncMock(return_value=_agent_result(change, "patch"))
+        )
+        repaired = await _revise_design(
+            provider, self.request, graph, True, read_only=budget.read_only
+        )
+        before = _case_signatures(graph, set(self.cases))
+        after = _case_signatures(repaired.output, set(self.cases))
+        self.assertEqual(
+            {k for k in self.cases if before[k] == after[k]}, {independent.scenario_id}
+        )
+        change.scenario_paths = [
+            independent.model_copy(update={"trigger_step_id": "STEP-001"})
+        ]
+        with self.assertRaises(DataDesignValidationError) as failure:
+            await _revise_design(
+                provider, self.request, graph, True, read_only=budget.read_only
+            )
+        self.assertIn("read-only scenario", failure.exception.detail)
+
+        bad_quote = raw.model_copy(deep=True)
+        bad_quote.coverage[0].candidate_quote = "A different statement"
+        wrong_owner = raw.model_copy(deep=True)
+        wrong_owner.coverage[0].evidence = wrong_owner.findings[-1].evidence = (
+            "REQ-999: State review"
+        )
+        ambiguous = raw.model_copy(deep=True)
+        ambiguous.coverage.append(ambiguous.coverage[0].model_copy())
+        unbound = raw.model_copy(deep=True)
+        unbound.coverage[0].candidate_reference = "STEP-999/rules/0@0000000000"
+        for invalid in (bad_quote, wrong_owner, ambiguous, unbound):
+            failure = await checked(invalid)
+            self.assertEqual(failure.review.findings[-1].location, "ref")
+            budget.plan(graph, self.request.sources, failure)
+            self.assertFalse(budget.read_only)
+        # A signed step group that this reviewer did not receive is not a target.
+        limited = replace(
+            index,
+            references={
+                k: v
+                for k, v in index.references.items()
+                if not k.startswith("STEP-001/")
+            },
+        )
+        with patch.object(_GraphChecks, "index", property(lambda _: limited)):
+            unissued = await checked(raw.model_copy(deep=True))
+        self.assertEqual(unissued.review.findings[1].location, group)
+        self.assertFalse(_repair_owners(graph, unissued.review, {"REQ-001"}))
+        for location in (
+            "STEP-001 / STEP-999",
+            "STEP-002 / STEP-003",
+            "STEP-001 / unknown",
+            "STEP-001@0000000000",
+        ):
+            invalid = review.model_copy(deep=True)
+            invalid.findings[0].location = location
+            budget.plan(graph, self.request.sources, QualityReviewError(invalid))
+            self.assertFalse(budget.read_only)
+        invalid = review.model_copy(deep=True)
+        first = invalid.findings[0]
+        first.item_key = "REQ-001"
+        first.location = "STEP-001, unknown"
+        self.assertFalse(_repair_owners(graph, invalid, {"REQ-001"}))
+        first.location = "STEP-001, STEP-002"
+        self.assertEqual(
+            _repair_owners(graph, invalid, {"REQ-001", "REQ-002"}), {"REQ-001"}
+        )
+        first.item_key = "REQ-002"
+        self.assertFalse(_repair_owners(graph, invalid, {"REQ-001", "REQ-002"}))
+        # An exact reference loses its authority when the step text changes.
+        budget.plan(repaired.output, self.request.sources, result)
+        self.assertFalse(budget.read_only)
 
     def test_repair_resolves_only_current_unambiguous_coverage_references(self):
         graph = self.graph

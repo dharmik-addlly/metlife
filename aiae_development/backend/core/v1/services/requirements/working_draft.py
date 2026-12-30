@@ -5,7 +5,7 @@ against the exact Context version.
 """
 
 import re
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from uuid import UUID, uuid4
 
 from sqlalchemy import select
@@ -22,6 +22,7 @@ from core.v1.services.lifecycle.deliverable import RenderedDeliverable, WorkItem
 from core.v1.services.lifecycle.evidence_queries import (
     approved_input,
     latest_artifact_object,
+    requirement_titles,
 )
 from core.v1.services.lifecycle.evidence_service import (
     ApprovedEvidence,
@@ -33,6 +34,7 @@ from core.v1.services.lifecycle.generated_artifact_service import (
 )
 from core.v1.services.lifecycle.generation_failures import fail_staging
 from core.v1.services.lifecycle.persistence import ArtifactPersistence
+from core.v1.services.lifecycle.review_draft import require_editable_requirements
 from core.v1.services.requirements.approved_revision import (
     REQUIREMENT_DRAFT_STAGES,
     _requested_item,
@@ -41,6 +43,10 @@ from core.v1.services.requirements.approved_revision import (
 )
 from core.v1.services.requirements.editing import RequirementEdit, _render_edit
 from core.v1.services.requirements.generation_specs import REQUIREMENTS_SPEC
+from core.v1.services.requirements.title_edits import (
+    overlay_requirement_titles,
+    rename_requirement,
+)
 from core.v1.services.system.version_lock_service import SystemVersionLockService
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.agent_run import AgentRunSubmissionResponse
@@ -48,6 +54,7 @@ from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.conversation import ConversationCreateRequest
 from model.api.v1.requirements import (
     RequirementsArtifactResponse,
+    RequirementTitlesResponse,
     StartRequirementsAction,
 )
 from model.database.v1 import (
@@ -96,6 +103,7 @@ async def _base(
         raise ConflictError("A newer version is available. Open it to continue.")
     if write:
         require_section_editor(scope, principal, "requirement_baseline")
+        await require_editable_requirements(session, artifact_id)
         if scope.system.current_stage not in REQUIREMENT_DRAFT_STAGES:
             raise ConflictError("This project stage cannot reopen Requirements.")
     return scope, artifact
@@ -140,6 +148,7 @@ def _summary(change: RequirementDraftItem) -> dict:
         "title": change.item["title"],
         "summary": change.summary,
         "feedback_id": change.feedback_id,
+        "title_only": change.item.get("title_only", False),
     }
 
 
@@ -148,6 +157,7 @@ def _staged_item(change: RequirementDraftItem) -> WorkItemDraft:
     fields = {
         key: tuple(value) if isinstance(value, list) else value
         for key, value in change.item.items()
+        if key not in {"original_title", "title_only"}
     }
     return WorkItemDraft(**fields)
 
@@ -170,11 +180,11 @@ async def read_working_draft(
         if row is None or row[0].id != artifact.id:
             raise ConflictError("A newer version is available. Open it to continue.")
         await session.commit()
+        markdown = (
+            await ArtifactEvidenceService.read_verified(storage, row[1])
+        ).decode("utf-8")
         content = _merge_sections(
-            (await ArtifactEvidenceService.read_verified(storage, row[1])).decode(
-                "utf-8"
-            ),
-            changes,
+            await overlay_requirement_titles(session, artifact, markdown), changes
         )
     return {"changes": [_summary(change) for change in changes], "content": content}
 
@@ -255,18 +265,23 @@ async def stage_requirement(
     baseline = (await _baseline_items(session, artifact, evidence)).get(requirement_id)
     if baseline is None:
         raise NotFoundError("Requirement not found in this version.")
+    found = re.search(_story_pattern(requirement_id), evidence.prior.source.content)
+    if found is None:
+        raise NotFoundError("Requirement not found in this version.")
+    original = found.group()
     if current is not None:
         if current.context_object_id != evidence.object_id:
             raise ConflictError(
                 "The approved Context changed. Reopen Requirements before editing."
             )
+        if current.item.get("original_title", baseline.title) != baseline.title:
+            raise ConflictError(
+                "This requirement was renamed. Reopen it before editing."
+            )
         story = current.section
         target = _staged_item(current)
     else:
-        found = re.search(_story_pattern(requirement_id), evidence.prior.source.content)
-        if found is None:
-            raise NotFoundError("Requirement not found in this version.")
-        story, target = found.group(), baseline
+        story, target = original, baseline
     await session.commit()
     if edit is not None:
         rendered = _render_edit(story, (target,), target, edit)
@@ -282,6 +297,11 @@ async def stage_requirement(
     await _require_idle(
         session, system_id, evidence.system_version_id, requirements_only=True
     )
+    titles = await requirement_titles(
+        session, evidence.system_version_id, {artifact.artifact_revision}
+    )
+    if titles.get(artifact.artifact_revision, {}).get(requirement_id) != baseline.title:
+        raise ConflictError("This requirement was renamed. Reopen it before editing.")
     current = await session.get(RequirementDraftItem, key, populate_existing=True)
     if (current.change_id if current else None) != expected_change:
         if (
@@ -307,7 +327,17 @@ async def stage_requirement(
     row.edited_by_id = principal.user_id
     row.summary = note
     row.section = section.rstrip() + "\n\n"
-    row.item = asdict(proposed)
+    row.item = {
+        **asdict(proposed),
+        "original_title": baseline.title,
+        "title_only": (
+            edit is not None
+            and proposed.title != baseline.title
+            and proposed == replace(baseline, title=proposed.title)
+            and section.partition("\n")[2].rstrip()
+            == original.partition("\n")[2].rstrip()
+        ),
+    }
     session.add(row)
     if edit is not None:
         session.add(
@@ -357,7 +387,7 @@ async def queue_working_draft_review(
     correlation_id: UUID,
     *,
     expected_changes: set[UUID] | None = None,
-) -> AgentRunSubmissionResponse:
+) -> AgentRunSubmissionResponse | RequirementTitlesResponse:
     """Queue one reviewable version for all staged edits on the specified base."""
     from core.v1.services.agents.jobs.service import AgentRunService
 
@@ -402,7 +432,6 @@ async def queue_working_draft_review(
                     "reused": True,
                 }
             )
-    await _require_idle(session, system_id, version_id)
     if not changes:
         raise ConflictError("Apply a change to the working draft first.")
     if scope.system.current_stage != LifecycleStage.REQUIREMENTS:
@@ -414,6 +443,32 @@ async def queue_working_draft_review(
         raise ConflictError(
             "The approved Context changed. Review the working draft before submitting."
         )
+    if all(change.item.get("title_only") for change in changes):
+        async with session.begin_nested() as batch:
+            for change in changes:
+                if not await rename_requirement(
+                    session,
+                    principal,
+                    artifact,
+                    change.requirement_id,
+                    change.item["original_title"],
+                    change.item["title"],
+                    correlation_id,
+                    from_draft=True,
+                ):
+                    await batch.rollback()
+                    break
+            else:
+                for change in changes:
+                    await session.delete(change)
+            saved = batch.is_active
+        if saved:
+            await session.commit()
+            return RequirementTitlesResponse(
+                artifact_id=artifact_id,
+                renamed=[change.requirement_id for change in changes],
+            )
+    await _require_idle(session, system_id, version_id)
     scope.system.current_stage = LifecycleStage.REQUIREMENTS
     await session.flush()
     if thread is None:

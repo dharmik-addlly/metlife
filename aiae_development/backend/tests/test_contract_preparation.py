@@ -5,18 +5,25 @@ import json
 import re
 import tempfile
 import unittest
+from contextlib import asynccontextmanager, nullcontext
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
+from uuid import uuid4
 
 from config.v1.agent_run_config import agent_run_config
 from config.v1.metiq_config import gemini_config
-from core.v1.services.agents.runtime.contracts import AIMessage
+from core.v1.services.agents.claim import current_claim
+from core.v1.services.agents.runtime.contract_work import ContractWorkers
+from core.v1.services.agents.runtime.contracts import AIMessage, AIRequest
 from core.v1.services.agents.runtime.model_work import (
     PendingPreparations,
     pending_preparations,
 )
+from core.v1.services.agents.runtime.preparation import ModelSlots, SpareCapacity
+from core.v1.services.build.contract_preparation import prepare_build_contract
 from core.v1.services.build.runtime_selection import initial_request
 from core.v1.services.build.schemas import VerificationSuite
 from core.v1.services.build.verification_generation import (
@@ -162,6 +169,36 @@ class ContractPreparationTests(unittest.IsolatedAsyncioTestCase):
             image_id=image,
         )
 
+    async def test_planning_and_build_share_an_inflight_contract(self):
+        for build_first in (False, True):
+            with self.subTest(build_first=build_first):
+                image = f"sha256:build-first-{build_first}"
+                entered, release = asyncio.Event(), asyncio.Event()
+
+                async def generate(request, entered=entered, release=release):
+                    if issubclass(request.response_schema, VerificationContract):
+                        entered.set()
+                        await release.wait()
+                    return await self.generate(request)
+
+                self.provider.generate.reset_mock()
+                self.review.reset_mock()
+                self.provider.generate.side_effect = generate
+                with patch(f"{BUILD}._installed", return_value=image):
+                    planning = prepare_build_contract(self.provider, self.planning)
+                    build = self.build(image=image)
+                    first, second = (
+                        (build, planning) if build_first else (planning, build)
+                    )
+                    async with asyncio.TaskGroup() as tasks:
+                        tasks.create_task(first)
+                        await asyncio.wait_for(entered.wait(), timeout=2)
+                        tasks.create_task(second)
+                        await asyncio.sleep(0)
+                        release.set()
+                self.assertEqual(self.provider.generate.await_count, 3)
+                self.assertEqual(self.review.await_count, 1)
+
     async def test_build_reuses_only_contract_and_still_reviews_both_batches(self):
         result = await self.plan()
         self.assertEqual(result.input_token_count, 24)
@@ -182,6 +219,26 @@ class ContractPreparationTests(unittest.IsolatedAsyncioTestCase):
         await self.plan()
         self.review.side_effect = None
         await self.build()
+        self.assertEqual(self.provider.generate.await_count, 3)
+        self.assertEqual(self.review.await_count, 2)
+
+    async def test_build_resumes_review_after_background_owner_is_cancelled(self):
+        async def review(*args, **kwargs):
+            if self.review.await_count == 1:
+                self.ready.set()
+                await asyncio.Future()
+
+        self.review.side_effect = review
+        async with asyncio.TaskGroup() as tasks:
+            planning = tasks.create_task(
+                prepare_build_contract(self.provider, self.planning)
+            )
+            await asyncio.wait_for(self.ready.wait(), timeout=2)
+            build = tasks.create_task(self.build())
+            await asyncio.sleep(0)
+            planning.cancel()
+            suite = await asyncio.wait_for(build, timeout=2)
+        self.assertEqual({row.test_id for row in suite.cases}, set(self.cases))
         self.assertEqual(self.provider.generate.await_count, 3)
         self.assertEqual(self.review.await_count, 2)
 
@@ -231,3 +288,107 @@ class ContractPreparationTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(gemini_config, "GEMINI_EVIDENCE_MAX_CONCURRENCY", 1):
             await self.plan()
         self.provider.generate.assert_not_awaited()
+
+    async def test_worker_releases_plan_and_meters_only_admitted_verification(self):
+        release, closed = asyncio.Event(), asyncio.Event()
+        captured = []
+        system, correlation = uuid4(), uuid4()
+        session = object()
+        database = SimpleNamespace(session=lambda: nullcontext(session))
+        configure = Mock()
+
+        async def model(request):
+            self.assertIsNone(current_claim.get())
+            self.ready.set()
+            await release.wait()
+            return await self.generate(request)
+
+        private = SimpleNamespace(generate=AsyncMock(side_effect=model))
+
+        @asynccontextmanager
+        async def factory():
+            try:
+                yield private
+            finally:
+                closed.set()
+
+        async def verify(provider, evidence):
+            request = AIRequest(
+                "Fixed", (), (), VerificationContract, "test", "v1", "low"
+            )
+            await provider.generate(request)
+            # The first call crossed the gate. A later reviewer belongs to Build.
+            await provider.generate(replace(request, system_instruction="Review"))
+
+        async def persist(journal, db_session, system_id, version_id, correlation_id):
+            self.assertIs(db_session, session)
+            self.assertEqual(
+                (system_id, version_id, correlation_id),
+                (system, self.planning.system_version_id, correlation),
+            )
+            captured.extend(journal.rows)
+
+        with (
+            patch("core.v1.services.build.prepare_build_contract", verify),
+            patch(
+                "core.v1.services.telemetry.observations.WorkflowObservations.persist",
+                persist,
+            ),
+            current_claim.set((uuid4(), "test", 1)),
+        ):
+            async with asyncio.TaskGroup() as group:
+                sponsor = ContractWorkers(
+                    group, SpareCapacity(ModelSlots(3), 3), database, factory
+                )
+                pending = PendingPreparations(
+                    partial(
+                        sponsor.start, system, correlation, configure_provider=configure
+                    )
+                )
+                with pending_preparations.set(pending):
+                    result = await self.plan()
+                    self.assertEqual(result.output, "plan")
+                    task = pending.tasks["prepare_build_contract"]
+                    pending.release_planning()
+                    await pending.drain(completed=True)
+                    self.assertFalse(task.done())
+                    self.assertFalse(closed.is_set())
+                release.set()
+        self.assertTrue(closed.is_set())
+        configure.assert_called_once_with(private)
+        private.generate.assert_awaited_once()
+        self.provider.generate.assert_not_awaited()
+        [row] = captured
+        self.assertEqual(
+            (row["execution_stage"], row["consuming_stage"], row["status"]),
+            ("planning", "build", "completed"),
+        )
+        self.assertTrue(row["background"])
+
+    async def test_preparation_cancelled_on_foreground_failure_or_expired_grace(self):
+        async def verify(provider, evidence):
+            self.ready.set()
+            await asyncio.Future()
+
+        with patch("core.v1.services.build.prepare_build_contract", verify):
+            for completed in (False, True):
+                with self.subTest(completed=completed):
+                    self.ready.clear()
+                    async with asyncio.TaskGroup() as group:
+                        sponsor = ContractWorkers(
+                            group,
+                            SpareCapacity(ModelSlots(3), 3),
+                            None,
+                            lambda: nullcontext(self.provider),
+                        )
+                        pending = PendingPreparations(
+                            partial(sponsor.start, uuid4(), uuid4())
+                        )
+                        pending.grace_seconds = 0
+                        with pending_preparations.set(pending):
+                            await self.plan()
+                            task = pending.tasks["prepare_build_contract"]
+                            if completed:
+                                pending.release_planning()
+                            await pending.drain(completed=completed)
+                    self.assertTrue(task.cancelled())

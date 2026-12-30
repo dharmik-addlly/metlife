@@ -187,6 +187,11 @@ class AgentWorkflowService(
                     ),
                     correlation_id,
                     commit=False,
+                    revision_scope=payload.selection_for(
+                        payload.change_artifact_id, payload.section_kind
+                    )
+                    if payload.change_artifact_id
+                    else None,
                 )
                 accepted_message_id = accepted.id
             elif (
@@ -303,7 +308,10 @@ class AgentWorkflowService(
                 )
             elif isinstance(payload, DecideDataDesignAction):
                 updates = await graph.prepare_data_design_decision_stream(
-                    invocation.state, payload, runtime
+                    invocation.state,
+                    payload,
+                    runtime,
+                    **({"reclaim_revision": True} if reclaim_handoff else {}),
                 )
             elif isinstance(payload, StartDataDesignAction):
                 updates = await graph.prepare_data_sources_stream(
@@ -379,6 +387,7 @@ class AgentWorkflowService(
             cancelled.
             """
             pending = pending_preparations.get() if agent_run_id is not None else None
+            plan_ready = False
             try:
                 async with AsyncExitStack() as cleanup:
                     close_updates = getattr(updates, "aclose", None)
@@ -397,8 +406,12 @@ class AgentWorkflowService(
                             )
                         if event.name in {"workflow_progress", "workflow_observation"}:
                             observations.progress(event.data)
+                        if event.name == "waiting_for_planning_approval":
+                            plan_ready = True
                         yield event
                 if pending:
+                    if plan_ready:
+                        pending.release_planning()
                     await observations.drain(pending, completed=True)
                     for data in pending.events:
                         if late := progress_event(

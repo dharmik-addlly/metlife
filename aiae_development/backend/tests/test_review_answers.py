@@ -134,6 +134,32 @@ class ReviewAnswerTests(unittest.IsolatedAsyncioTestCase):
 
 
 class DecisionContextTests(unittest.IsolatedAsyncioTestCase):
+    async def test_checkpoint_uses_only_answers_available_at_its_start(self):
+        cutoff = datetime.now(UTC)
+        session = AsyncMock()
+        session.execute.return_value = []
+        saved = [
+            {
+                "id": str(uuid4()),
+                "created_at": (cutoff + timedelta(seconds=offset)).isoformat(),
+                "body": "Question 1 · ER diagram version 1\nRetention?\n\nResponse:\n"
+                + answer,
+            }
+            for offset, answer in ((-1, "Keep it."), (1, "Restrict deletion."))
+        ]
+        with patch.object(
+            decision_context, "load_project_review_answers", return_value=saved
+        ):
+            [message] = await decision_context.load_decision_messages(
+                session, uuid4(), uuid4(), as_of=cutoff
+            )
+        self.assertEqual(
+            message.decision_records, ((saved[0]["id"], "Retention?", "Keep it."),)
+        )
+        self.assertIn(
+            cutoff, session.execute.await_args.args[0].compile().params.values()
+        )
+
     async def test_clarification_preserves_reply_identity_language_and_flags(self):
         now = datetime.now(UTC)
         session = AsyncMock()

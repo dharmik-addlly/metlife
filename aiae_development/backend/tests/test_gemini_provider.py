@@ -426,6 +426,27 @@ class GeminiProviderTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(visible, ["Started"])
         await provider.aclose()
 
+    async def test_one_dispatch_private_writer_never_replays_an_expired_cache(self):
+        models = FakeModels(
+            error=ClientError(404, {"error": {"message": "Cache expired"}})
+        )
+        provider = GeminiAIProvider(
+            self.config, client_factory=FakeClientFactory(FakeClient(models))
+        )
+        journal = WorkflowObservations()
+        observed = ObservedProvider(provider, journal, one_dispatch=True)
+        try:
+            with (
+                patch.object(provider._prompt_cache, "get", return_value=("cached", 1)),
+                self.assertRaises(ProviderUnavailableError),
+            ):
+                await observed.generate(self.request())
+            self.assertEqual(len(models.calls), 1)
+            self.assertEqual(len(journal.rows), 1)
+            self.assertTrue(journal.rows[0]["retry_stopped"])
+        finally:
+            await provider.aclose()
+
     async def test_adapter_distinguishes_network_timeout_from_bad_wire_response(self):
         for exc, origin in (
             (httpx.ConnectTimeout("private"), "connect"),

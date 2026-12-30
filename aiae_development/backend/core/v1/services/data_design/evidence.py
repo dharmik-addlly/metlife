@@ -28,6 +28,7 @@ from core.v1.services.context.source_context_builder import (
     SourceFingerprintState,
 )
 from core.v1.services.conversation.scope_service import ConversationScopeService
+from core.v1.services.data_design.model_integrity import GeneratedCreationField
 from core.v1.services.data_design.schemas import (
     DataFlowDesign,
     EntityRelationshipDesign,
@@ -54,6 +55,7 @@ from core.v1.services.lifecycle.review_draft import (
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.data_design import DataDesignStep
+from model.api.v1.revision_scope import message_selection
 from model.database.v1 import (
     Approval,
     ApprovalInput,
@@ -631,6 +633,23 @@ class DataDesignEvidence:
     prior_reviewed: bool = False
     output_artifact_id: UUID | None = None
     flow_repair_messages: tuple[AIMessage, ...] = ()
+    generated_write: GeneratedCreationField | None = None
+
+    @property
+    def generated_write_messages(self) -> tuple[AIMessage, ...]:
+        """Give writers and independent reviewers the same verified ER proposal."""
+        if self.generated_write is None:
+            return ()
+        return (
+            AIMessage(
+                "user",
+                render_prompt(
+                    "data_design/evidence_messages",
+                    "verified_flow_write",
+                    binding=self.generated_write.model_dump_json(),
+                ),
+            ),
+        )
 
     @property
     def generation_messages(self) -> tuple[AIMessage, ...]:
@@ -639,6 +658,7 @@ class DataDesignEvidence:
             *self.decision_messages,
             *self.review_messages,
             *self.flow_repair_messages,
+            *self.generated_write_messages,
         )
 
 
@@ -732,6 +752,7 @@ class DataDesignEvidenceService:
         output_kind: str,
         progress: ProgressReporter | None = None,
         source_artifact_ids: list[UUID] | None = None,
+        check_reviewed_parent: bool = False,
     ) -> DataDesignEvidence:
         """Load stage inputs and original documents for a generation attempt."""
         scope = await ConversationScopeService.load_visible(
@@ -892,6 +913,9 @@ class DataDesignEvidenceService:
                         id=f"{item.id}",
                         body=f"{item.body}",
                     ),
+                    **message_selection(
+                        item.revision_scope, prior.artifact_id if prior else None
+                    ),
                 )
                 for item in comments
             ),
@@ -903,7 +927,7 @@ class DataDesignEvidenceService:
             prior_reviewed=bool(
                 prior
                 and step in {DataDesignStep.MAPPING, DataDesignStep.FLOW}
-                and comments
+                and (comments or check_reviewed_parent)
                 and await _same_design_inputs(
                     session,
                     conversation,
@@ -949,6 +973,7 @@ class DataDesignEvidenceService:
         rows_by_kind: dict[str, tuple[Artifact, ArtifactObject]] | None = None,
         source_state: SourceFingerprintState | None = None,
         source_artifact_ids: list[UUID] | None = None,
+        accepted_feedback: tuple[UUID, str, dict | None] | None = None,
     ) -> str:
         """Recalculate the fingerprint while persistence holds the version lock."""
         if rows_by_kind is None:
@@ -974,6 +999,22 @@ class DataDesignEvidenceService:
         comments = await DataDesignEvidenceService._comments(
             session, conversation_id, step
         )
+        if accepted_feedback is not None:
+            if (
+                not comments
+                or (
+                    comments[-1].sender_id,
+                    comments[-1].body,
+                    comments[-1].revision_scope,
+                )
+                != accepted_feedback
+            ):
+                raise ConflictError(
+                    "The feedback for this Data Design revision has changed."
+                )
+            # Compare the decision's original fingerprint. Only its own last
+            # message may be added; every preceding ID and body is hashed.
+            comments = comments[:-1]
         if source_state is None:
             if source_artifact_ids is None and step is not DataDesignStep.SOURCES:
                 catalog = rows_by_kind.get(

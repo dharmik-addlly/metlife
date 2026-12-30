@@ -14,7 +14,9 @@ from core.v1.services.data_design.evidence import (
     DataDesignEvidence,
     DataDesignEvidenceService,
 )
+from core.v1.services.data_design.flow_key_contract import publication_details
 from core.v1.services.data_design.model_draft import QuestionDraft
+from core.v1.services.data_design.model_integrity import VerifiedERWrite
 from core.v1.services.data_design.specs import SPECS, DataDesignSpec
 from core.v1.services.lifecycle.evidence_queries import require_current_draft
 from core.v1.services.lifecycle.execution_service import (
@@ -27,7 +29,11 @@ from core.v1.services.lifecycle.generated_artifact_service import (
     GeneratedArtifactService,
     StagedGeneratedArtifact,
 )
-from core.v1.services.lifecycle.review_draft import FLOW_REVIEW_PENDING, ReviewDraft
+from core.v1.services.lifecycle.review_draft import (
+    FLOW_REVIEW_PENDING,
+    MODEL_QUESTIONS_PENDING,
+    ReviewDraft,
+)
 from core.v1.services.system.version_lock_service import SystemVersionLockService
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.auth import CurrentPrincipal
@@ -44,8 +50,6 @@ from model.database.v1 import (
 from utils.v1.constant import EVENT_DATA_DESIGN_ARTIFACT_CREATED
 from utils.v1.enum import ApprovalStatus, MessageKind, MessageSenderType
 from utils.v1.errors import ConflictError
-
-MODEL_QUESTIONS_PENDING = "Answer ER questions before independent review."
 
 _ORDER = {
     DataDesignStep.SOURCES: 0,
@@ -149,6 +153,8 @@ class DataDesignPersistence:
         spec: DataDesignSpec,
         correlation_id: UUID,
         result: AIResult,
+        *,
+        key_contract: VerifiedERWrite | None = None,
     ) -> DataDesignArtifactResponse:
         """Write the artifact, exact input records, approvals, message and audit."""
         committing = False
@@ -269,6 +275,14 @@ class DataDesignPersistence:
                     system_id=system_id,
                     user_id=principal.user_id,
                     event_type=EVENT_DATA_DESIGN_ARTIFACT_CREATED,
+                    details=publication_details(
+                        evidence,
+                        result.output,
+                        staged.stored_object.checksum_sha256,
+                        key_contract,
+                    )
+                    if spec.step is DataDesignStep.FLOW
+                    else None,
                     subject_type="artifact",
                     subject_id=artifact.id,
                     correlation_id=correlation_id,

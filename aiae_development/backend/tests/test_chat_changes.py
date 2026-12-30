@@ -25,7 +25,11 @@ from core.v1.services.context.artifact_comparison import (
     comparison_request,
     describe_changes,
 )
-from core.v1.services.context.chat_changes import may_request_change
+from core.v1.services.context.chat_changes import (
+    bind_proposal_selection,
+    may_request_change,
+    requirement_rename,
+)
 from core.v1.services.context.package_revision import (
     PackageRevision,
     StatementEdit,
@@ -35,6 +39,7 @@ from core.v1.services.lifecycle.evidence_service import ArtifactEvidenceService
 from core.v1.services.system import SystemService
 from core.v1.services.workspace import AccessService
 from model.api.v1.context import ChatAction
+from model.api.v1.conversation import StageChangeProposal
 from model.api.v1.system import SystemUpdateRequest
 from model.api.v1.workspace import WorkspaceMemberCreateRequest
 from model.database.v1 import (
@@ -58,6 +63,47 @@ from utils.v1.enum import MessageKind, ReviewGate, RoleKey
 
 
 class ChangeIntentTests(TestCase):
+    def test_only_standalone_renames_use_the_title_path(self):
+        titles = {"REQ-002": "Administrator password and username setup CLI"}
+        self.assertEqual(
+            requirement_rename(
+                "Administrator password and username setup CLI.  "
+                "rename this to admin password and username setup cli",
+                titles,
+            ),
+            ("REQ-002", titles["REQ-002"], "admin password and username setup cli"),
+        )
+        self.assertEqual(
+            requirement_rename('Rename REQ-002 to "Admin setup"', titles),
+            ("REQ-002", titles["REQ-002"], "Admin setup"),
+        )
+        for message in (
+            "Rename REQ-002 to Admin setup and require 12 characters",
+            'Rename REQ-002 to "Admin setup" and update the password rule',
+            "Rename REQ-002 to Admin setup. Change the username policy.",
+            "Rename the diagram to Admin setup",
+        ):
+            self.assertIsNone(requirement_rename(message, titles))
+        self.assertIsNone(
+            requirement_rename(
+                "Rename Administrator password and username setup CLI to Admin setup",
+                {**titles, "REQ-003": titles["REQ-002"]},
+            )
+        )
+
+    def test_redirected_proposal_keeps_its_full_review_scope(self):
+        selected = {
+            "artifact_id": str(uuid4()),
+            "target_id": "SCR-001",
+            "revision_mode": "appearance_only",
+        }
+        redirected = StageChangeProposal(
+            artifact_id=uuid4(),
+            kind="architecture_design",
+            change="Review the requested change.",
+        )
+        self.assertFalse(bind_proposal_selection(redirected, selected).selection())
+
     def test_batch_rejects_incomplete_duplicate_or_suggestion_turns(self):
         from core.v1.services.conversation.review_reply import explicit_replies
 
@@ -212,6 +258,7 @@ class ChatChangesTests(RequirementsLifecycleCase):
         intent=None,
         review_artifact=None,
         review_kind="requirement_baseline",
+        change_selection=None,
     ):
         self.provider = LifecycleProvider(
             [
@@ -230,6 +277,7 @@ class ChatChangesTests(RequirementsLifecycleCase):
             json={
                 "action": "chat",
                 "message": text,
+                **(change_selection or {}),
                 "stage_key": stage,
                 **({"section_kind": section_kind} if section_kind else {}),
                 **({"review_intent": intent} if intent else {}),
@@ -919,13 +967,29 @@ class ChatChangesTests(RequirementsLifecycleCase):
         await self.approve_context()
         self.grant_roles(RoleKey.BUSINESS_OWNER)
         await self.session.commit()
+        base = self._event_data(
+            self.requirements_started_response, "requirements_completed"
+        )
+        artifact_id = base["requirement_baseline_artifact_id"]
         proposal = await self.chat(
             "Suggest a different minimum for registration.",
             output=self.requirement_change("advisory"),
+            section_kind="requirement_baseline",
+            change_selection={
+                "change_artifact_id": str(artifact_id),
+                "target_id": "REQ-001",
+            },
         )
         self.assertIsNone(proposal.change_run_id)
+        self.assertEqual(proposal.requirement_change["target_id"], "REQ-001")
         reply = await self.chat("do it", thread=proposal.conversation_id)
         self.assertIsNotNone(reply.change_run_id)
+        feedback = await self.session.scalar(
+            select(ArtifactChangeRequest).where(
+                ArtifactChangeRequest.artifact_id == UUID(str(artifact_id))
+            )
+        )
+        self.assertEqual(feedback.revision_scope["target_id"], "REQ-001")
         self.assertEqual(self.provider.requests, [])
         repeated = await self.chat("do it", thread=proposal.conversation_id)
         self.assertIsNone(repeated.change_run_id)

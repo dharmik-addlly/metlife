@@ -282,3 +282,11 @@ Provide a short exact quote from the updated plan for each assigned verdict.
 If broader evidence is needed, return a material finding with null
 repair_source_ids so the full review can run.
 <!-- /prompt -->
+
+<!-- Purpose: Limit an explicit single-screen appearance request to a verified visual change. -->
+<!-- prompt: appearance_edit -->
+Apply the requested appearance change to {screen} by editing inline style attributes
+on existing elements of its supplied container. Use colors, font styling, borders,
+box shadows or spacing. Preserve text, shared stylesheets, HTML structure,
+non-style attributes, navigation, scripts and all other screens.
+<!-- /prompt -->

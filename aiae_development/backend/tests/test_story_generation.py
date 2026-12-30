@@ -80,6 +80,7 @@ from tests.agent_stream_results import (
     requirements_result,
     test_cases_result,
 )
+from tests.build_fixture import build_evidence
 from utils.v1.errors import ProviderUnavailableError
 
 
@@ -1335,6 +1336,9 @@ class StoryGenerationTests(unittest.IsolatedAsyncioTestCase):
             if req.response_schema is ArtifactQualityReview:
                 reviewed.append(json.loads(req.sources[-1].content))
                 if len(reviewed) == 2:
+                    self.assertTrue(
+                        drained.is_set(), "Obsolete work must stop before rechecking."
+                    )
                     await revised_started.wait()
                 if len(reviewed) == 1:
                     await stalled.wait()
@@ -1396,7 +1400,7 @@ class StoryGenerationTests(unittest.IsolatedAsyncioTestCase):
             baseline.output.requirements.append(item)
         return request, baseline
 
-    async def test_writer_assignment_lists_each_applicable_answer_rule_once(self):
+    async def test_writer_assignment_points_to_its_complete_formal_rules_in_place(self):
         from core.v1.services.requirements.story_scope import package_decisions
 
         request, baseline = self._stories_with_decision()
@@ -1421,7 +1425,7 @@ class StoryGenerationTests(unittest.IsolatedAsyncioTestCase):
         )
         provider = LifecycleProvider([baseline])
         generate = provider.generate
-        assignments = {}
+        assignments, sources = {}, {}
 
         async def track(sent):
             result = await generate(sent)
@@ -1431,15 +1435,19 @@ class StoryGenerationTests(unittest.IsolatedAsyncioTestCase):
                 second.answer_ids = [queue]
             if sent.response_schema is RequirementOutput:
                 assignments[result.output.requirement_id] = sent.messages[-1].text
+                sources[result.output.requirement_id] = sent.sources[0].content
             return result
 
         provider.generate = track
         await generate_stories(provider, request)
-        for grant_rule in rules[:2]:
-            self.assertEqual(assignments["REQ-001"].count(grant_rule), 1)
-            self.assertNotIn(grant_rule, assignments["REQ-002"])
-        self.assertNotIn(rules[2], assignments["REQ-001"])
-        self.assertEqual(assignments["REQ-002"].count(rules[2]), 1)
+        self.assertIn('"[source 1]"', assignments["REQ-001"])
+        self.assertNotIn('"[source 1]"', assignments["REQ-002"])
+        self.assertIn(f'"[Conversation answer | {queue}]"', assignments["REQ-002"])
+        for rule, story_id in zip(
+            rules, ("REQ-001", "REQ-001", "REQ-002"), strict=True
+        ):
+            self.assertEqual(sources[story_id].count(rule), 1)
+            self.assertNotIn(rule, assignments[story_id])
 
     async def test_waiting_drafts_share_the_budget_with_reviews_after_plan_approval(
         self,
@@ -2068,6 +2076,64 @@ class StoryGenerationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(retries), 1)
         self.assertIn('"requirement_id":"REQ-001"', retries[0].messages[-2].text)
 
+    async def test_closed_context_patch_preserves_the_fix_without_new_decisions(self):
+        context = AISource(
+            uuid4(),
+            "Context Package",
+            "context_package",
+            "text/markdown",
+            "- **Supported:** Tasks are ordered high to low by priority.",
+        )
+        provider = StoryProvider()
+        original = provider.generate
+        reviews = []
+
+        async def generate(request):
+            result = await original(request)
+            if request.response_schema is ArtifactQualityReview:
+                reviews.append(json.loads(request.sources[-1].content))
+                if len(reviews) == 1:
+                    result.output.findings.append(
+                        ReviewFinding(
+                            location="/stories/1/outcome",
+                            issue="Priority order is missing.",
+                            evidence="Tasks are ordered high to low by priority.",
+                            correction="Include the priority order.",
+                            severity="material",
+                            confidence="high",
+                        )
+                    )
+            elif request.response_schema is StoryPlanPatch:
+                result.output.stories.append(
+                    PlannedStory.model_validate(
+                        {
+                            **reviews[0]["stories"][1],
+                            "outcome": "Tasks are ordered high to low by priority.",
+                            "unresolved_decisions": ["How should ties be broken?"],
+                        }
+                    )
+                )
+                result.output.open_questions = ["How should ties be broken?"]
+            return result
+
+        provider.generate = generate
+        result = await generate_stories(
+            provider, replace(self.request(), sources=(context,))
+        )
+        self.assertEqual(len(reviews), 2)
+        self.assertEqual(reviews[1]["stories"][0], reviews[0]["stories"][0])
+        self.assertEqual(
+            reviews[1]["stories"][1]["outcome"],
+            "Tasks are ordered high to low by priority.",
+        )
+        self.assertFalse(reviews[1]["stories"][1].get("unresolved_decisions"))
+        self.assertEqual(reviews[1]["open_questions"], [])
+        self.assertEqual(result.output.open_questions, [])
+        self.assertEqual(
+            [call.response_schema for call in provider.requests[:4]],
+            [StoryPlan, ArtifactQualityReview, StoryPlanPatch, ArtifactQualityReview],
+        )
+
     async def test_missing_reference_capability_is_repaired_before_story_expansion(
         self,
     ):
@@ -2360,6 +2426,164 @@ class StoryGenerationTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("REQ-002-SC-04", repair.messages[-1].text)
         self.assertNotIn("REQ-002-SC-01", repair.messages[-1].text)
         self.assertEqual(len(cases), 16)
+
+    async def test_review_prepares_one_case_writer_and_reuses_only_matching_inputs(
+        self,
+    ):
+        requirements = {"REQ-001", "REQ-002"}
+        scenarios = {
+            identifier.replace("REQ-001", owner)
+            for owner in requirements
+            for case in test_cases_result().output.cases
+            for identifier in case.scenario_ids
+        }
+        spec = generation.TEST_CASES_SPEC
+        all_inputs = build_evidence()
+        evidence = replace(
+            all_inputs,
+            additional=tuple(
+                item
+                for item in all_inputs.additional
+                if item.source.category in spec.supplemental_input_kinds
+            ),
+        )
+        storage = MemoryArtifactStorage()
+        provider = StoryProvider()
+        with patch.object(
+            generation, "_approved_case_scope", return_value=(requirements, scenarios)
+        ):
+            await generation.RequirementsGenerationService.prepare_first_case_group(
+                None, provider, storage, evidence, None
+            )
+        self.assertEqual(len(provider.requests), 1)
+        self.assertEqual(len(storage.values), 1)
+        self.assertTrue(next(iter(storage.values)).endswith(".preview.json"))
+
+        for approved, writers in (
+            (replace(evidence, fingerprint="new approval conversation"), 1),
+            (
+                replace(
+                    evidence,
+                    decision_messages=(AIMessage("user", "Use updated policy."),),
+                ),
+                2,
+            ),
+            (
+                replace(
+                    evidence,
+                    additional=(
+                        *evidence.additional[:-1],
+                        replace(evidence.additional[-1], object_id=uuid4()),
+                    ),
+                ),
+                2,
+            ),
+        ):
+            with self.subTest(writers=writers, scope=approved.fingerprint):
+                provider.requests.clear()
+                request = generation._baseline_request(
+                    spec, approved, generation.load_agent_prompt(spec.prompt), ()
+                )
+                result = await generate_cases(
+                    provider,
+                    request,
+                    requirements,
+                    scenarios,
+                    storage=storage,
+                    first_group_scope=generation._first_case_scope(approved, None),
+                )
+                self.assertEqual(len(provider.requests), writers)
+                self.assertEqual(
+                    {s for case in result.output.cases for s in case.scenario_ids},
+                    scenarios,
+                )
+                self.assertEqual(result.input_token_count, 12 * writers)
+
+    async def test_case_preparation_does_not_repair_failed_first_group(self):
+        provider = AsyncMock()
+        provider.generate.side_effect = ProviderUnavailableError(
+            "provider_invalid_response"
+        )
+        storage = MemoryArtifactStorage()
+        with self.assertRaises(ProviderUnavailableError):
+            await generate_cases(
+                provider,
+                replace(self.request(), response_schema=TestCaseBaselineOutput),
+                {"REQ-001", "REQ-002"},
+                {"REQ-001-SC-01", "REQ-002-SC-01"},
+                storage=storage,
+                first_group_scope="exact evidence",
+                prepare_first_only=True,
+            )
+        provider.generate.assert_awaited_once()
+        self.assertFalse(storage.values)
+
+    async def test_approval_joins_first_case_group_while_other_groups_run(self):
+        started, release, second = asyncio.Event(), asyncio.Event(), asyncio.Event()
+
+        class PartialProvider(StoryProvider):
+            async def generate(self, request):
+                response = await super().generate(request)
+                if "ONLY for REQ-002" in request.messages[-1].text:
+                    second.set()
+                    return response
+                if not request.recovery:
+                    started.set()
+                    await release.wait()
+                cases = response.output.cases
+                return replace(
+                    response,
+                    output=response.output.model_copy(
+                        update={"cases": cases[3:] if request.recovery else cases[:3]}
+                    ),
+                )
+
+        design = AISource(
+            uuid4(), "Design", "architecture_design", "text/plain", "Approved"
+        )
+        request = replace(
+            self.request(), sources=(design,), response_schema=TestCaseBaselineOutput
+        )
+        owners = {"REQ-001", "REQ-002"}
+        scenarios = {
+            identifier.replace("REQ-001", owner)
+            for owner in owners
+            for case in test_cases_result().output.cases
+            for identifier in case.scenario_ids
+        }
+        provider = PartialProvider()
+        options = dict(storage=MemoryArtifactStorage(), first_group_scope="evidence")
+        args = (provider, request, owners, scenarios)
+        with patch.object(gemini_config, "GEMINI_EVIDENCE_MAX_CONCURRENCY", 3):
+            async with asyncio.TaskGroup() as group:
+                preparing = group.create_task(
+                    generate_cases(*args, prepare_first_only=True, **options)
+                )
+                await asyncio.wait_for(started.wait(), 2)
+
+                async def join(stage, key):
+                    self.assertEqual(
+                        (stage, key), ("test_cases", str(design.artifact_id))
+                    )
+                    await preparing
+                    return True
+
+                with patch(
+                    "core.v1.services.agents.runtime.review_work.join_review_draft",
+                    join,
+                ):
+                    accepted = group.create_task(generate_cases(*args, **options))
+                    try:
+                        await asyncio.wait_for(second.wait(), 2)
+                        self.assertFalse(accepted.done())
+                    finally:
+                        release.set()
+                    result = await accepted
+        self.assertEqual(len(provider.requests), 3)
+        self.assertTrue(provider.requests[-1].recovery)
+        self.assertEqual(
+            {s for case in result.output.cases for s in case.scenario_ids}, scenarios
+        )
 
     async def test_global_case_issue_rejects_replacement_and_applies_only_delta(self):
         prior = test_cases_result()

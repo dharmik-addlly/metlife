@@ -11,7 +11,7 @@ from dataclasses import replace
 
 from pydantic import ValidationError
 
-from core.v1.services.agents.runtime.contracts import AISource
+from core.v1.services.agents.runtime.contracts import AIRequest, AISource
 from core.v1.services.data_design.evidence import (
     FLOW_SCENARIO_SECTIONS,
     flow_mapping_evidence,
@@ -37,6 +37,30 @@ def _check_run(run: dict, steps: set[str]) -> None:
         raise ValueError("Unknown scenario step")
 
 
+def _excluded_scenario_ids(exclusions: list | dict) -> set[str]:
+    """Read the scenario IDs from either records or a packed evidence table."""
+    if isinstance(exclusions, dict):
+        columns, rows = exclusions["columns"], exclusions["rows"]
+        if (
+            set(exclusions) != {"columns", "rows"}
+            or not isinstance(columns, list)
+            or "scenario_id" not in columns
+            or len(set(columns)) != len(columns)
+            or not isinstance(rows, list)
+            or any(
+                not isinstance(row, list) or len(row) != len(columns) for row in rows
+            )
+        ):
+            raise ValueError("Invalid non-flow scenario table")
+        index = columns.index("scenario_id")
+        ids = [row[index] for row in rows]
+    else:
+        ids = [row["scenario_id"] for row in exclusions]
+    if any(not isinstance(key, str) or not key.strip() for key in ids):
+        raise ValueError("Invalid non-flow scenario ID")
+    return set(ids)
+
+
 def approved_paths(source: AISource, *, require_outcomes: bool = False) -> set[str]:
     """Only use a graph with a unique, explicit scenario-to-path inventory."""
     graph = json.loads(source.content)["evidence"]
@@ -49,8 +73,8 @@ def approved_paths(source: AISource, *, require_outcomes: bool = False) -> set[s
     if (
         not paths
         or len(paths) != len(table["rows"])
-        or any(
-            row["scenario_id"] in paths for row in graph.get("non_flow_scenarios", ())
+        or paths.intersection(
+            _excluded_scenario_ids(graph.get("non_flow_scenarios", []))
         )
     ):
         raise ValueError("Ambiguous scenario paths")
@@ -81,6 +105,132 @@ def approved_paths(source: AISource, *, require_outcomes: bool = False) -> set[s
                 for run in runs:
                     _check_run(run, steps)
     return paths
+
+
+def _route_rows(table: dict | list) -> list[dict]:
+    """Read either representation produced by pack_rows without losing fields."""
+    if isinstance(table, list) and all(isinstance(row, dict) for row in table):
+        return table
+    columns = table["columns"]
+    if (
+        set(table) != {"columns", "rows"}
+        or not isinstance(columns, list)
+        or len(columns) != len(set(columns))
+        or not isinstance(table["rows"], list)
+        or not table["rows"]
+        or any(not isinstance(row, list) for row in table["rows"])
+    ):
+        raise ValueError("Unrecognized scenario table")
+    return [dict(zip(columns, row, strict=True)) for row in table["rows"]]
+
+
+def _route_index(graph: dict) -> dict:
+    """Encode complete primary and alternate runs, including ordered landmarks."""
+    step_rows = _route_rows(graph["steps"])
+    steps = {row["step_id"] for row in step_rows}
+    if len(steps) != len(step_rows):
+        raise ValueError("Ambiguous step ID")
+    assigned = _excluded_scenario_ids(graph.get("non_flow_scenarios", []))
+    routes = {}
+    scenarios = []
+
+    def number(step_id: str) -> int:
+        if step_id not in steps or not re.fullmatch(r"STEP-[0-9]{3}", step_id):
+            raise ValueError("Unrecognized step ID")
+        return int(step_id[5:])
+
+    def index(run: dict) -> int:
+        if (
+            run.keys() - {"trigger_step_id", "required_step_ids", "result_step_ids"}
+            or not isinstance(run["result_step_ids"], list)
+            or not run["result_step_ids"]
+            or not isinstance(run.get("required_step_ids", []), list)
+        ):
+            raise ValueError("Unrecognized route fields")
+        required = (
+            tuple(map(number, run["required_step_ids"]))
+            if "required_step_ids" in run
+            else None
+        )
+        key = (
+            number(run["trigger_step_id"]),
+            required,
+            tuple(map(number, run["result_step_ids"])),
+        )
+        return routes.setdefault(key, len(routes))
+
+    for case in _route_rows(graph["scenario_paths"]):
+        primary = case.copy()
+        scenario_id = primary.pop("scenario_id")
+        if (
+            not isinstance(scenario_id, str)
+            or not scenario_id.strip()
+            or scenario_id in assigned
+        ):
+            raise ValueError("Invalid or ambiguous scenario ID")
+        assigned.add(scenario_id)
+        primary.pop("additional_runs", None)
+        row = [scenario_id, index(primary)]
+        if "additional_runs" in case:
+            row.append([index(run) for run in _route_rows(case["additional_runs"])])
+        scenarios.append(row)
+    return {
+        "format": (
+            "Scenario rows contain scenario_id, primary route index and optional "
+            "ordered alternate indices. Routes are zero-indexed [trigger, required, "
+            "results]. Each step number expands to STEP- plus three digits. "
+            "Null means required_step_ids was omitted."
+        ),
+        "routes": list(routes),
+        "scenarios": scenarios,
+    }
+
+
+def pack_scenario_routes(flow: AISource) -> AISource:
+    """Compress only known model-bound Flow tables when the source gets smaller."""
+    if (
+        flow.category != "data_flow_design"
+        or flow.media_type != "application/json"
+        or not isinstance(flow.content, str)
+    ):
+        return flow
+    try:
+        body = json.loads(flow.content)
+        graph = body["evidence"]
+        original = graph["scenario_paths"]
+        compact = _route_index(graph)
+        # Whitespace elsewhere must not mask a larger route representation.
+        if len(json.dumps(compact, separators=(",", ":"))) >= len(
+            json.dumps(original, separators=(",", ":"))
+        ):
+            return flow
+        graph["scenario_paths"] = compact
+        content = json.dumps(body, ensure_ascii=False, separators=(",", ":"))
+        if len(content.encode()) >= len(flow.content.encode()):
+            return flow
+    except KeyError, TypeError, ValueError, AttributeError, RecursionError:
+        return flow
+    return replace(flow, content=content, evidence_index=None)
+
+
+def pack_request_routes(request: AIRequest) -> AIRequest:
+    """Version the provider request only when it has one compressible approved Flow."""
+    flows = [
+        source for source in request.sources if source.category == "data_flow_design"
+    ]
+    if len(flows) != 1:
+        return request
+    flow = flows[0]
+    packed = pack_scenario_routes(flow)
+    if packed is flow:
+        return request
+    return replace(
+        request,
+        sources=tuple(
+            packed if source is flow else source for source in request.sources
+        ),
+        prompt_version=request.prompt_version + "-routes-v1",
+    )
 
 
 def scoped_path_baseline(

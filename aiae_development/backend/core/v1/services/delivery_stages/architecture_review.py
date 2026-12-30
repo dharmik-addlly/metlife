@@ -9,6 +9,7 @@ import json
 import re
 from collections import Counter
 from collections.abc import Awaitable, Callable
+from contextlib import suppress
 from dataclasses import dataclass, replace
 from functools import partial
 
@@ -29,6 +30,7 @@ from core.v1.services.agents.runtime.contracts import (
     AISource,
     _schema_contract,
     request_digest,
+    single_revision_target,
 )
 from core.v1.services.agents.runtime.decision_evidence import answered_question_keys
 from core.v1.services.agents.runtime.quality_review import (
@@ -58,10 +60,11 @@ from core.v1.services.delivery_stages.schemas import (
     ArchitectureView,
     ArchitectureViewPatch,
 )
+from core.v1.services.lifecycle.evidence_service import ApprovedEvidence
 from core.v1.services.requirements.baseline_contract import pack_review_scenarios
 from core.v1.storage.artifact_storage import ArtifactStorage
 from core.v1.storage.json_cache import read_json, save_json
-from utils.v1.errors import ProviderUnavailableError
+from utils.v1.errors import DomainError, ProviderUnavailableError
 
 _CORE = {"requirement_baseline", "context_package"}
 _REQUIREMENT = re.compile(r"\bREQ-\d+\b")
@@ -182,11 +185,16 @@ def _patch_view(
 
 
 def apply_architecture_revision(
-    draft: ArchitectureDesign, revision: ArchitectureRevision
+    draft: ArchitectureDesign,
+    revision: ArchitectureRevision,
+    *,
+    view_target: str | None = None,
 ) -> ArchitectureDesign:
     """Merge named changes before the caller validates the whole design."""
     views = {v.kind: v for v in draft.views}
     changes = [v.kind for v in (*revision.views, *revision.patches)]
+    if view_target and any(kind != view_target for kind in changes):
+        raise _invalid_patch("Only edit the selected architecture view.")
     if len(set(changes)) != len(changes):
         raise _invalid_patch("Patch or replace a view at most once per revision.")
     for patch in revision.patches:
@@ -560,7 +568,11 @@ def _reference_context(draft: ArchitectureDesign, feedback: str) -> str | None:
 
 
 def architecture_repair_request(
-    request: AIRequest, draft: ArchitectureDesign, history: list[str]
+    request: AIRequest,
+    draft: ArchitectureDesign,
+    history: list[str],
+    *,
+    view_target: str | None = None,
 ) -> AIRequest:
     """Keep open findings and structural errors without repeating passed checks."""
     claims = local_architecture_claims(draft, history[-1]) if history else {}
@@ -569,6 +581,22 @@ def architecture_repair_request(
     notes = history
     candidate = draft.model_dump_json()
     thinking = "high"
+    selected = next((v for v in draft.views if v.kind == view_target), None)
+    if selected is not None:
+        context = draft.model_dump(mode="json", exclude={"views"})
+        context["views"] = [selected.model_dump(mode="json")]
+        context["other_view_components"] = {
+            view.kind: {node.node_id: node.label for node in view.nodes}
+            for view in draft.views
+            if view.kind != view_target
+        }
+        candidate = json.dumps(context, ensure_ascii=False, separators=(",", ":"))
+        notes = [
+            *notes,
+            f"Edit the selected {view_target} view. Preserve the other view and "
+            "update affected cross-view references.",
+        ]
+        request = replace(request, revision_binding=("architecture_view", view_target))
     if (
         len(history) == 1
         and (context := _reference_context(draft, history[0]))
@@ -696,6 +724,125 @@ def _claim_hashes(
     for i, (key, digest) in enumerate(nodes.items(), 1):
         claims[f"{prefix}-NODE-{i:03d}"] = _fingerprint(digest, sorted(incident[key]))
     return claims
+
+
+def _single_component_edit(
+    base: ArchitectureDesign, current: ArchitectureDesign, target: str
+) -> bool:
+    """Require one existing node or edge edit and preserve all shared decisions."""
+    if base.model_copy(update={"views": current.views}) != current:
+        return False
+    if len(base.views) != len(current.views):
+        return False
+    changes = [(a, b) for a, b in zip(base.views, current.views, strict=True) if a != b]
+    if len(changes) != 1:
+        return False
+    old, new = changes[0]
+    if (
+        old.kind != target
+        or old.model_copy(update={"nodes": new.nodes, "edges": new.edges}) != new
+    ):
+        return False
+    if [n.node_id for n in old.nodes] != [n.node_id for n in new.nodes] or [
+        (e.source, e.target) for e in old.edges
+    ] != [(e.source, e.target) for e in new.edges]:
+        return False
+    return (
+        sum(
+            a != b
+            for a, b in zip(old.nodes + old.edges, new.nodes + new.edges, strict=True)
+        )
+        == 1
+    )
+
+
+@dataclass
+class ArchitectureClaimHistory:
+    """Bind completed claim checks to the actual published architecture and inputs."""
+
+    evidence: ApprovedEvidence
+    checked: tuple[str, str, dict[str, str]] | None = None
+    question_messages: tuple[AIMessage, ...] = ()
+
+    def scope(self, request: AIRequest, provider: AIProvider, policy: dict) -> str:
+        """Owner feedback stays in every new review; match all stable inputs here."""
+        stable = replace(
+            request,
+            messages=self.evidence.decision_messages,
+            sources=tuple(
+                s for s in request.sources if s.category != "prior_architecture_design"
+            ),
+        )
+        return request_digest(
+            stable,
+            provider,
+            policy=policy,
+            project_version=str(self.evidence.system_version_id),
+            inputs=[
+                (str(e.artifact_id), str(e.object_id), e.checksum_sha256)
+                for e in (self.evidence, *self.evidence.additional)
+            ],
+        )
+
+    async def previous(
+        self, storage: ArtifactStorage, scope: str, draft: ArchitectureDesign
+    ) -> dict[str, str]:
+        """Read only the predecessor selected and verified by the evidence service."""
+        prior = self.evidence.prior
+        target = single_revision_target(self.evidence.review_messages)
+        if prior is None or target not in {"ai", "infrastructure"}:
+            return {}
+        raw = prior.source.content
+        if (
+            hashlib.sha256(raw.encode() if isinstance(raw, str) else raw).hexdigest()
+            != prior.checksum_sha256
+        ):
+            return {}
+        with suppress(ValidationError, DomainError, OSError):
+            base = ArchitectureDesign.model_validate_json(raw)
+            if _single_component_edit(base, draft, target):
+                key = (
+                    f"review-cache/published-architecture/{scope}/"
+                    f"{prior.checksum_sha256}.json"
+                )
+                saved = await read_json(storage, key, 5_000_000) or {}
+                claims = saved.get("claims")
+                if isinstance(claims, dict) and saved.get("checksum") == _fingerprint(
+                    key, claims
+                ):
+                    return claims
+        return {}
+
+    async def save(
+        self,
+        storage: ArtifactStorage,
+        reviewed: ArchitectureDesign,
+        published: ArchitectureDesign,
+    ) -> None:
+        """Publish proof only after a successful whole-design and local review."""
+        if not self.checked:
+            return
+        scope, digest, claims = self.checked
+        if digest != hashlib.sha256(reviewed.model_dump_json().encode()).hexdigest():
+            return
+        published_id = hashlib.sha256(published.model_dump_json().encode()).hexdigest()
+        key = f"review-cache/published-architecture/{scope}/{published_id}.json"
+        # Host normalization can change a component after review. Only claims
+        # checked in the exact published form qualify, even if an owner later
+        # reverts a normalized component to its original pre-publication value.
+        if published_id != digest:
+            claims = {
+                subject: value
+                for view in published.views
+                for subject, value in _claim_hashes(
+                    published, view, global_check=True
+                ).items()
+                if claims.get(subject) == value
+            }
+        with suppress(DomainError, OSError):
+            await save_json(
+                storage, key, {"claims": claims, "checksum": _fingerprint(key, claims)}
+            )
 
 
 def _passed_locations(review: ArtifactQualityReview, assigned: set[str]) -> set[str]:
@@ -983,8 +1130,19 @@ async def review_architecture_claims(
     passed: dict[str, set[str]],
     *,
     cross_review: Callable[[], Awaitable[AIResult]] | None = None,
+    history: ArchitectureClaimHistory | None = None,
 ) -> None:
     """Check large views independently. Only successful checks are reusable."""
+    if (
+        history is not None
+        and cross_review is not None
+        and history.question_messages
+        and request.messages
+        == (*history.evidence.generation_messages, *history.question_messages)
+    ):
+        # Only the whole-design reviewer can see decisions and open questions.
+        # Local reviewers still receive the complete owner answers and comments.
+        request = replace(request, messages=history.evidence.generation_messages)
     policy = workspace_architecture_policy()
     instruction = (
         load_agent_prompt(AgentPromptName.SHARED_EVIDENCE_CONTRACT)
@@ -993,9 +1151,7 @@ async def review_architecture_claims(
             "interactive_prototype/draft_cache_messages", "architecture_claims"
         )
     )
-    scope = request_digest(
-        request,
-        provider,
+    contract = dict(
         contract="architecture-claims-v4",
         global_check=cross_review is not None,
         local_thinking=gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
@@ -1006,11 +1162,24 @@ async def review_architecture_claims(
         reviewer=gemini_config.GEMINI_REVIEW_MODEL,
         thinking=gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
     )
+    scope = request_digest(request, provider, **contract)
+    proof_scope = None
+    parent_claims = {}
+    checked_claims = {}
+    if (
+        history is not None
+        and storage is not None
+        and cross_review is not None
+        and request.messages == history.evidence.generation_messages
+    ):
+        proof_scope = history.scope(request, provider, contract)
+        parent_claims = await history.previous(storage, proof_scope, draft)
 
     async def check(view: ArchitectureView) -> ArtifactQualityReview | None:
         """Review one architecture view against its matching cache entry."""
         key = f"review-cache/architecture-{scope}-{view.kind}.json"
         claims = _claim_hashes(draft, view, global_check=cross_review is not None)
+        checked_claims.update(claims)
         if storage is not None and key not in passed:
             prior = await read_json(storage, key, 5_000_000) or {}
             hashes = prior.get("passed")
@@ -1022,7 +1191,9 @@ async def review_architecture_claims(
                 passed[key] = set(hashes)
         known = passed.get(key, set())
         pending = {
-            k: subjects[k] for k, digest in claims.items() if digest not in known
+            k: subjects[k]
+            for k, digest in claims.items()
+            if digest not in known and parent_claims.get(k) != digest
         }
         if not pending:
             return None
@@ -1112,3 +1283,9 @@ async def review_architecture_claims(
     else:
         outcomes = await run_independent(checks)
     QualityReviewError.raise_for_failures(outcomes)
+    if proof_scope is not None:
+        history.checked = (
+            proof_scope,
+            hashlib.sha256(draft.model_dump_json().encode()).hexdigest(),
+            checked_claims,
+        )

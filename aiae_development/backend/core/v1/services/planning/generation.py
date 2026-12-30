@@ -15,6 +15,7 @@ from config.v1.agent_run_config import agent_run_config
 from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.runtime.contracts import AIProvider, AIResult, AISource
 from core.v1.services.agents.runtime.model_work import (
+    PendingPreparations,
     defer_preparation,
     pending_preparations,
     preparation_scope,
@@ -170,14 +171,24 @@ async def draft_with_verification(
                     message="Prepared the reviewed acceptance contract for Build",
                 )
 
-    task = asyncio.create_task(prepare(), name="prepare_build_contract")
+    pending = pending_preparations.get()
+    admission = None
+    if pending is not None and pending.start_contract is not None:
+        admission = PendingPreparations()
+        task = pending.start_contract(evidence, admission)
+    else:
+        task = asyncio.create_task(prepare(), name="prepare_build_contract")
     try:
         result = await plan
     except BaseException:
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
         raise
-    if not defer_preparation(task):
+    if defer_preparation(task):
+        if admission is not None:
+            # Only already-admitted calls may finish after the plan is drafted.
+            admission.tasks[task.get_name()] = task
+    else:
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
     if not usage:

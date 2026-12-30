@@ -55,11 +55,13 @@ from core.v1.services.context.large_source_evidence import (
     PreparedDocuments,
 )
 from core.v1.services.context.prompt_budget import require_message_budget
+from core.v1.services.context.role_choices import with_role_choices
 from core.v1.services.context.source_context_builder import (
     SourceContext,
     SourceContextBuilder,
     SourceUse,
 )
+from core.v1.services.context.source_inventory import PreparedSource
 from core.v1.services.conversation.scope_service import ConversationScopeService
 from core.v1.services.lifecycle.decision_context import load_decision_messages
 from core.v1.services.lifecycle.execution_service import (
@@ -231,6 +233,7 @@ class ClarificationService:
         *,
         progress: ProgressReporter | None = None,
         after_batch_id: UUID | None = None,
+        exact_choice_reply_ids: frozenset[str] = frozenset(),
         on_complete_text: Callable[[PreparedDocuments], None] | None = None,
         focused_questions: list[ClarificationQuestionOutput] | None = None,
     ) -> ClarificationBatchResponse:
@@ -356,6 +359,7 @@ class ClarificationService:
                         after_batch_id,
                         messages,
                         decisions,
+                        exact_choice_reply_ids,
                     )
                 else:
                     result = saved
@@ -464,10 +468,25 @@ class ClarificationService:
                 )
                 candidates.extend(
                     ClarificationService._uncovered_decisions(
-                        output, replies, decisions, set(source_names)
+                        output,
+                        replies,
+                        decisions,
+                        set(source_names),
+                        exact_choice_reply_ids,
                     )
                 )
             questions = ClarificationService._new_questions(candidates)
+            source_texts = (
+                {
+                    str(source.artifact_id): source.content
+                    for source in prepared_sources.sources
+                    if isinstance(source.content, str)
+                    # A digest can quote roles without containing the whole table.
+                    and not isinstance(source, PreparedSource)
+                }
+                if focused_questions is None and not prepared_sources.sources_skipped
+                else {}
+            )
             persisted = [
                 ClarificationService._question_message(
                     conversation_id,
@@ -476,6 +495,7 @@ class ClarificationService:
                     next_sequence + index,
                     question,
                     source_names,
+                    source_texts,
                 )
                 for index, question in enumerate(questions)
             ]
@@ -578,13 +598,15 @@ class ClarificationService:
         through independent Context review against the original evidence.
         """
         if request.answers and all(
-            answer.selected_answers for answer in request.answers
+            answer.exact_selection for answer in request.answers
         ):
             return False
         if not single_optional_question or len(request.answers) != 1:
             return True
         answer = request.answers[0]
-        return bool(answer.artifact_ids) or answer.not_sure
+        return (
+            bool(answer.artifact_ids or answer.selection_condition) or answer.not_sure
+        )
 
     @staticmethod
     async def save_answers(
@@ -963,6 +985,7 @@ class ClarificationService:
         batch_id: UUID | None,
         messages: list[Message],
         decisions: tuple[AIMessage, ...],
+        exact_choice_reply_ids: frozenset[str] = frozenset(),
     ) -> AIResult:
         """Keep the original full request available for a single wider check."""
         if batch_id is None:
@@ -970,20 +993,40 @@ class ClarificationService:
         scoped = await focused_request(
             storage, context, batch_id, messages, decisions, request
         )
-        if scoped is None:
-            return await provider.generate(request)
-        first = await provider.generate(scoped)
         submitted = [
             m
             for m in messages
             if m.question_batch_id == batch_id
             and m.message_kind == MessageKind.CLARIFICATION_ANSWER
         ]
+        visible = {key for msg in decisions for key, _, _ in msg.decision_records}
+        exact_questions = {
+            str(reply.reply_to_message_id)
+            for reply in submitted
+            if str(reply.id) in exact_choice_reply_ids and str(reply.id) in visible
+        }
+        if exact_questions:
+            guide = "\n\n" + render_prompt(
+                "context/clarification_service_messages",
+                "mixed_selection_check",
+                question_ids=", ".join(sorted(exact_questions)),
+            )
+            request = replace(
+                request, system_instruction=request.system_instruction + guide
+            )
+            if scoped:
+                scoped = replace(
+                    scoped, system_instruction=scoped.system_instruction + guide
+                )
+        if scoped is None:
+            return await provider.generate(request)
+        first = await provider.generate(scoped)
         if resolved(
             ClarificationService._clarification_output(first),
             {str(m.reply_to_message_id) for m in submitted},
             {str(s.artifact_id) for s in scoped.sources}
             | {str(m.id) for m in submitted},
+            exact_questions=exact_questions,
         ):
             return first
         full = await provider.generate(replace(request, recovery=True))
@@ -1061,15 +1104,29 @@ class ClarificationService:
         sequence_no: int,
         question: ClarificationQuestionOutput,
         source_names: dict[str, str],
+        source_texts: dict[str, str] | None = None,
     ) -> Message:
         """Convert one generated question into a message ready for persistence."""
+        citations = [
+            _document_citation(line.strip(), source_names)
+            for reference in question.source_references
+            for line in reference.splitlines()
+            if line.strip()
+        ]
+        references = [citation for citation in citations if citation]
+        if question.role_column:
+            source_ids = {
+                match[1].lower() if (match := _CITATION_ID.fullmatch(ref or "")) else ""
+                for ref in citations
+            }
+            texts = source_texts or {}
+            question = with_role_choices(
+                question,
+                (texts[source_id] for source_id in source_ids)
+                if source_ids <= texts.keys()
+                else (),
+            )
         mode, options = _answer_options(question)
-        references = []
-        for reference in question.source_references:
-            for line in reference.splitlines():
-                citation = _document_citation(line.strip(), source_names)
-                if citation:
-                    references.append(citation)
         return Message(
             id=uuid4(),
             conversation_id=conversation_id,
@@ -1182,6 +1239,7 @@ class ClarificationService:
         replies: list[_SubmittedReply],
         decisions: tuple[AIMessage, ...],
         source_ids: set[str],
+        exact_choice_reply_ids: frozenset[str] = frozenset(),
     ) -> list[ClarificationQuestionOutput]:
         """Keep a required gap open if the model omitted its evidence or follow-up."""
         visible_answers = {
@@ -1189,13 +1247,15 @@ class ClarificationService:
             for decision in decisions
             for answer_id, _, _ in decision.decision_records
         }
-        independent_ids = source_ids | {
+        direct_answer_ids = {
             str(reply.answer_id)
             for reply in replies
             if reply.not_sure is False
             and not reply.has_attachment
             and str(reply.answer_id) in visible_answers
         }
+        independent_ids = source_ids | direct_answer_ids
+        settled_selections = exact_choice_reply_ids & direct_answer_ids
         reviews = {item.question_id: item for item in output.decision_reviews}
         counts = Counter(item.question_id for item in output.decision_reviews)
         missing = []
@@ -1204,6 +1264,8 @@ class ClarificationService:
                 continue
             question_id = str(reply.question.id)
             review = reviews.get(question_id)
+            if review is None and str(reply.answer_id) in settled_selections:
+                continue
             if review and counts[question_id] == 1:
                 if review.status == "resolved":
                     # A direct verdict refers to the reviewed reply itself. An
@@ -1338,7 +1400,10 @@ class ClarificationService:
         if answer.not_sure:
             return "Not sure"
         if answer.selected_answers:
-            return "\n".join(answer.selected_answers)
+            choices = "\n".join(answer.selected_answers)
+            if answer.selection_condition:
+                return f"{choices}\n\nCondition: {answer.selection_condition}"
+            return choices
         if answer.custom_answer is not None:
             return answer.custom_answer
         return ATTACHED_ANSWER

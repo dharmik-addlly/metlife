@@ -53,6 +53,12 @@ async def _generate(
             if step is DataDesignStep.FLOW
             else state.get("data_mapping_blocker")
         ),
+        generated_write_reference=state.get("generated_write_reference")
+        if step is DataDesignStep.FLOW and state.get("phase") == "data_flow_repair"
+        else None,
+        failed_model_diagnosis=state.get("flow_write_repair_sha256")
+        if step is DataDesignStep.FLOW
+        else None,
         blocked_model_reference=state.get("blocked_model_reference")
         if step is DataDesignStep.MODEL and state.get("mapping_repair_steps")
         else None,
@@ -106,7 +112,8 @@ async def data_flow_agent(
     state: ContextAgentState, runtime: Runtime[AgentRuntimeContext]
 ) -> dict[str, object]:
     """Generate the end to end data flow."""
-    return await _generate(state, runtime, DataDesignStep.FLOW)
+    result = await _generate(state, runtime, DataDesignStep.FLOW)
+    return {**result, "generated_write_reference": None, "flow_write_blocker": None}
 
 
 async def data_model_agent(
@@ -121,10 +128,11 @@ async def data_model_agent(
             "mapping_repair_steps": [],
             "blocked_model_reference": None,
             "flow_write_blocker": None,
+            "generated_write_reference": None,
             "flow_write_repair_sha256": "",
         }
     except FlowRevisionRequired as error:
-        diagnosis = hashlib.sha256(error.message.encode()).hexdigest()
+        diagnosis = error.diagnosis
         if state.get("flow_write_repair_sha256") == diagnosis:
             raise
         report_progress(
@@ -136,6 +144,7 @@ async def data_model_agent(
         return {
             "phase": "data_flow_repair",
             "flow_write_blocker": error.message,
+            "generated_write_reference": error.generated_write_reference,
             "flow_write_repair_sha256": diagnosis,
         }
     except MappingRevisionRequired as error:

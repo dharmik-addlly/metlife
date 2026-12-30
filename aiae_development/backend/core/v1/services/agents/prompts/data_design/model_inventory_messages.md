@@ -4,7 +4,7 @@
 <!-- prompt: lineage -->
 Check these declared writes against the approved target, source and business rules.
 Rows give [step, entity, count of target fields without confirmed bindings,
-count outside the approved target, mapped application stores, conditional mappings].
+unverified extra fields, mapped application stores, conditional mappings].
 {entries}
 For each value check its origin, when it exists, and authority to create it.
 A generated value can be supported by its target and an explicit authorized

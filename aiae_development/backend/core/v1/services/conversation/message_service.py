@@ -46,6 +46,7 @@ class MessageService:
         correlation_id: UUID,
         *,
         commit: bool = True,
+        revision_scope: dict | None = None,
     ) -> MessageResponse:
         """Create and persist message."""
         try:
@@ -117,6 +118,7 @@ class MessageService:
                 sender_type=MessageSenderType.USER,
                 sequence_no=latest_sequence + 1,
                 body=request.body,
+                revision_scope=revision_scope,
                 message_kind=MessageKind.COMMENT,
                 question_batch_id=None,
                 question_topic=None,

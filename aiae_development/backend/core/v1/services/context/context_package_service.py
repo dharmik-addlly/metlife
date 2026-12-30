@@ -58,7 +58,12 @@ from core.v1.services.context.context_evidence import (
     ContextEvidence,
     GroundingRecord,
 )
-from core.v1.services.context.context_records import save_context_record
+from core.v1.services.context.context_records import (
+    ContextRecord,
+    OwnerReview,
+    revision_record,
+    save_context_record,
+)
 from core.v1.services.context.early_draft import early_drafts
 from core.v1.services.context.input_fingerprint import (
     InputFingerprint,
@@ -142,6 +147,7 @@ from model.api.v1.conversation import MessageResponse
 from model.database.v1 import (
     Approval,
     ApprovalInput,
+    Artifact,
     AuditEvent,
     Conversation,
     Execution,
@@ -179,6 +185,7 @@ class _ContextUsage(ProviderMeter):
         self.cached: int | None = None
         self.explicit = False
         self.review: ArtifactQualityReview | None = None
+        self.owner_review: OwnerReview | None = None
 
     async def generate(self, request: AIRequest) -> AIResult:
         """Count usage at the provider boundary before a repair replaces a draft."""
@@ -348,6 +355,21 @@ def _bounded_passage_review(request: AIRequest, package: ContextPackageOutput) -
     )
 
 
+def _context_note(record: GroundingRecord, feedback_id: UUID | None) -> AIMessage:
+    """Mark only the confirmed owner request as the current change."""
+    return AIMessage(
+        role="user",
+        text=render_prompt(
+            "context/context_package_service_messages",
+            "requested_change"
+            if record.id == feedback_id
+            else "project_note_conversation_note",
+            id=str(record.id),
+            body=record.body,
+        ),
+    )
+
+
 def _revision_request(
     request: AIRequest, prior_markdown: str | None
 ) -> tuple[AIRequest, ContextPackageOutput | None]:
@@ -422,6 +444,40 @@ def _validate_traceability(request: AIRequest, package: ContextPackageOutput) ->
         raise ContextStatementError(issues, package)
 
 
+async def _audit_edits(
+    provider: AIProvider,
+    patch: PatchReview,
+    storage: ArtifactStorage | None,
+    *,
+    owner_revision: bool = False,
+) -> AIResult | None:
+    """Accept scoped proof only if each check cites an actual edit."""
+    try:
+        audit = await review_artifact(
+            provider,
+            replace(patch.request, recovery=True),
+            patch.candidate,
+            review_instruction=render_prompt(
+                "context/context_package_service_messages",
+                "review_visual_revision"
+                if owner_revision
+                else "review_changed_sections",
+                checks=json.dumps(patch.checks, ensure_ascii=False),
+            ),
+            required_coverage_ids=set(patch.checks),
+            citation_paths=patch.edited_paths,
+            require_candidate_quotes=True,
+            enforce_source_inventory=False,
+            include_generation_contract=False,
+            thinking_level=gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
+            resume_coverage=True,
+            storage=storage,
+        )
+    except InvalidReviewResponseError:
+        return None
+    return audit if patch.verified(audit.output) else None
+
+
 async def _audit_coverage(
     provider: AIProvider,
     request: AIRequest,
@@ -437,30 +493,9 @@ async def _audit_coverage(
 ) -> AIResult:
     """A validated local repair may close its own findings. Otherwise recheck all."""
     if patch is not None:
-        try:
-            audit = await review_artifact(
-                provider,
-                replace(patch.request, recovery=True),
-                patch.candidate,
-                review_instruction=render_prompt(
-                    "context/context_package_service_messages",
-                    "review_changed_sections",
-                    checks=json.dumps(patch.checks, ensure_ascii=False),
-                ),
-                required_coverage_ids=set(patch.checks),
-                citation_paths=patch.edited_paths,
-                require_candidate_quotes=True,
-                enforce_source_inventory=False,
-                include_generation_contract=False,
-                thinking_level=gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
-                resume_coverage=True,
-                storage=storage,
-            )
-            if patch.verified(audit.output):
-                return audit
-        except InvalidReviewResponseError:
-            # A missing or ambiguous proof cannot close the previous findings.
-            pass
+        audit = await _audit_edits(provider, patch, storage)
+        if audit is not None:
+            return audit
     if findings:
         request = replace(
             request,
@@ -697,6 +732,99 @@ async def _audit_package(
     return merge_group_reviews(results, package, started, include_first_coverage=True)
 
 
+def _prior_audit_inputs(
+    request: AIRequest,
+    note: GroundingRecord,
+    records: tuple[GroundingRecord, ...],
+    binding: OwnerReview | None,
+) -> tuple[AIRequest, ContextChange | None] | None:
+    """Recover the exact note roles and change checks submitted to the prior audit."""
+    messages = list(request.messages)
+    current = _context_note(note, note.id)
+    if messages.count(current) != 1:
+        return None
+    messages.remove(current)
+    change = None
+    if binding is not None:
+        previous = next((r for r in records if r.id == binding.feedback_id), None)
+        if previous is None:
+            return None
+        ordinary = _context_note(previous, None)
+        if messages.count(ordinary) != 1:
+            return None
+        messages[messages.index(ordinary)] = _context_note(previous, previous.id)
+        change = ContextChange(binding.changed_paths, binding.removed)
+    return replace(request, messages=tuple(messages)), change
+
+
+async def _audit_visual_revision(
+    provider: AIProvider,
+    request: AIRequest,
+    evidence: PermissionEvidence,
+    feedback_id: UUID,
+    before: ContextPackageOutput,
+    after: ContextPackageOutput,
+    change: ContextChange,
+    record: ContextRecord,
+    storage: ArtifactStorage,
+) -> AIResult | None:
+    """Reuse unchanged checks only after replaying the exact completed full verdict."""
+    note = next((item for item in evidence.records if item.id == feedback_id), None)
+    if not note or not record.review or not record.review.coverage:
+        return None
+    edits = change.visual_edits(before, after, note.body, str(note.id))
+    if not edits:
+        return None
+    old_evidence = replace(
+        evidence, records=tuple(r for r in evidence.records if r.id != feedback_id)
+    )
+    inputs = _prior_audit_inputs(
+        request, note, old_evidence.records, record.owner_review
+    )
+    if inputs is None:
+        return None
+    original, previous_change = inputs
+    try:
+        previous = await _audit_package(
+            provider,
+            original,
+            before,
+            [],
+            None,
+            storage,
+            has_cases=bool(acceptance_cases(original.sources, before.source_inventory)),
+            cached_only=True,
+            permission_evidence=old_evidence,
+            change=previous_change,
+        )
+        if previous_change is not None:
+            previous_change.require_proof(previous.output)
+    except (
+        InvalidReviewResponseError,
+        QualityReviewError,
+        PermissionClarificationRequired,
+    ):
+        return None
+    if previous.output != record.review:
+        return None
+    check_source_inventory(
+        after, "", inventory_rows(request.sources, after.source_inventory)
+    )
+    for check in edits.values():
+        check["previous_evidence"] = "\n".join(
+            row.evidence
+            for row in previous.output.coverage
+            if row.candidate_location == check["path"]
+        )
+    edits["CONTEXT-CHANGE"] = {"path": "/sections/", "request": note.body}
+    return await _audit_edits(
+        provider,
+        PatchReview(request, after, edits, []),
+        storage,
+        owner_revision=True,
+    )
+
+
 async def _resume_patch_review(
     provider: AIProvider,
     request: AIRequest,
@@ -927,6 +1055,9 @@ class ContextPackageService:
             prompt_version=gemini_config.GEMINI_CONTEXT_PACKAGE_PROMPT_VERSION,
             correlation_id=correlation_id,
         )
+        revising_context = bool(
+            revision or feedback_id or replaces_package_id or refresh_base_id
+        )
         preview = None
         try:
             report_progress(
@@ -946,7 +1077,7 @@ class ContextPackageService:
                 session=session,
                 documents=documents,
             )
-            if not (revision or feedback_id or replaces_package_id or refresh_base_id):
+            if not revising_context:
                 preview = await preview_context(
                     session,
                     system_id,
@@ -964,6 +1095,7 @@ class ContextPackageService:
                 grounding=grounding.records,
                 feedback_id=feedback_id,
                 prior_markdown=prior_markdown,
+                prior_artifact_id=prior_object.artifact_id if prior_object else None,
                 allow_unchanged=refresh_base_id is not None,
                 storage=storage,
                 checkpoint_scope=(
@@ -1158,6 +1290,24 @@ class ContextPackageService:
                     "Context Package inputs changed during generation. "
                     "Please try again."
                 )
+            if revising_context and provider.review is not None:
+                # This version lock also protects first-baseline publication.
+                preview = ContextPreview.reserve(
+                    (system_id, conversation.system_version_id, conversation_id),
+                    correlation_id,
+                    package_sources.classification,
+                )
+                if preview and await session.scalar(
+                    select(Artifact.id)
+                    .where(
+                        Artifact.system_id == system_id,
+                        Artifact.introduced_in_version_id
+                        == conversation.system_version_id,
+                        Artifact.kind == "requirement_baseline",
+                    )
+                    .limit(1)
+                ):
+                    preview = None
             artifact = await GeneratedArtifactService.add_models(
                 session,
                 staged,
@@ -1306,7 +1456,7 @@ class ContextPackageService:
             await ExecutionService.commit_result(
                 session, handle, message.id, artifact.id
             )
-            if preview:
+            if preview and not revising_context:
                 preview.finish(markdown)
             report_progress(
                 progress,
@@ -1352,7 +1502,11 @@ class ContextPackageService:
             grounding.records,
             ContextPackageService._context_output(result).source_inventory,
             provider.review,
+            owner_review=provider.owner_review,
         )
+        if preview and revising_context:
+            preview.offer(markdown, hold_writers=True)
+            preview.finish(markdown)
         return response
 
     @staticmethod
@@ -1431,19 +1585,7 @@ class ContextPackageService:
             for answer in answers
         ]
         messages.extend(
-            AIMessage(
-                role="user",
-                text=(
-                    render_prompt(
-                        "context/context_package_service_messages",
-                        "requested_change"
-                        if record.id == feedback_id
-                        else "project_note_conversation_note",
-                        id=f"{record.id}",
-                        body=f"{record.body}",
-                    )
-                ),
-            )
+            _context_note(record, feedback_id)
             for record in ContextPackageService._context_notes(grounding, answers)
         )
         require_message_budget(messages, gemini_config.GEMINI_MAX_GROUNDING_BYTES)
@@ -1544,6 +1686,7 @@ class ContextPackageService:
         grounding: tuple[GroundingRecord, ...] = (),
         feedback_id: UUID | None = None,
         prior_markdown: str | None = None,
+        prior_artifact_id: UUID | None = None,
         allow_unchanged: bool = False,
         storage: ArtifactStorage | None = None,
         checkpoint_scope: tuple[UUID | bool | None, ...] | str | None = None,
@@ -1559,6 +1702,13 @@ class ContextPackageService:
         cases = acceptance_cases(request.sources)
         tables = _initial_result_tables(request, prior_markdown, feedback_id)
         request, base = _revision_request(request, prior_markdown)
+        record = None
+        if base and storage is not None and prior_artifact_id and prior_markdown:
+            record = await revision_record(
+                storage, prior_artifact_id, prior_markdown, prepared_sources
+            )
+            if record:
+                base.source_inventory = record.inventory
         draft_request = request
         if cases:
             draft_request = replace(
@@ -1648,6 +1798,13 @@ class ContextPackageService:
             if (saved := await read_json(storage, checkpoint, 5_000_000)) is not None:
                 try:
                     output = ContextPackageOutput.model_validate(saved["draft"])
+                    if base and base.source_inventory:
+                        # Older checkpoints contain only the edits' new references.
+                        output.source_inventory = list(
+                            dict.fromkeys(
+                                (*base.source_inventory, *output.source_inventory)
+                            )
+                        )
                     findings = saved["findings"]
                     if isinstance(findings, list) and all(
                         isinstance(note, str) for note in findings
@@ -1928,22 +2085,52 @@ class ContextPackageService:
                     cases,
                     reviewed=False,
                 )
-                audit = await _audit_package(
-                    provider,
-                    request,
-                    package,
-                    repair_findings,
-                    patch_review,
-                    storage,
-                    has_cases=bool(cases),
-                    change=change,
-                    permission_evidence=permission_evidence,
-                    grant_retry=grant_retry,
+                audit = None
+                owner_review = None
+                clean_owner_change = (
+                    base is not None
+                    and change is not None
+                    and feedback_id is not None
+                    and not allow_unchanged
+                    and not repair_findings
+                    and patch_review is None
                 )
+                if clean_owner_change and record and storage is not None:
+                    audit = await _audit_visual_revision(
+                        provider,
+                        request,
+                        permission_evidence,
+                        feedback_id,
+                        base,
+                        package,
+                        change,
+                        record,
+                        storage,
+                    )
+                if audit is None:
+                    audit = await _audit_package(
+                        provider,
+                        request,
+                        package,
+                        repair_findings,
+                        patch_review,
+                        storage,
+                        has_cases=bool(cases),
+                        change=change,
+                        permission_evidence=permission_evidence,
+                        grant_retry=grant_retry,
+                    )
+                    if clean_owner_change:
+                        owner_review = OwnerReview(
+                            feedback_id=feedback_id,
+                            changed_paths=change.changed_paths,
+                            removed=change.removed,
+                        )
                 if change is not None:
                     change.require_proof(audit.output)
                 if isinstance(getattr(audit, "output", None), ArtifactQualityReview):
                     provider.review = audit.output
+                    provider.owner_review = owner_review
                 _offer_preview(
                     preview,
                     answers,

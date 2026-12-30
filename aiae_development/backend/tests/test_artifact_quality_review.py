@@ -2257,6 +2257,78 @@ class QualityReviewTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(checks[19].candidate_location, "/requirements/0/exclusions/0")
         self.assertEqual(checks[19].candidate_quote, rows[19]["candidate_quote"])
 
+    async def test_prefixed_requirement_pointer_repairs_only_the_quoted_field(self):
+        candidate = requirements_result(uuid4()).output
+        for i in (2, 3):
+            item = candidate.requirements[0].model_copy(deep=True)
+            item.requirement_id = f"REQ-{i:03}"
+            candidate.requirements.append(item)
+        quote = "Shared task lists and calendar integrations are excluded."
+        candidate.requirements[2].exclusions = [quote]
+        path = "/requirements/2/exclusions/0"
+        prefixed = "/ref" + path
+        row = self._coverage("REQ-003", prefixed, quote)
+        provider = AsyncMock()
+        request = self._review_request(candidate)
+        options = dict(
+            require_candidate_quotes=True,
+            required_coverage_ids={"REQ-003"},
+            resume_coverage=True,
+        )
+        provider.generate.return_value = self._review_result([row])
+        result = await review_artifact(provider, request, candidate, **options)
+        provider.generate.assert_awaited_once()
+        self.assertEqual(result.output.coverage[0].candidate_location, path)
+        self.assertEqual(result.output.coverage[0].candidate_quote, quote)
+
+        # A correction can repeat the same extra prefix in the reference slot.
+        provider.reset_mock()
+        initial = self._review_result([dict(row, candidate_quote="...")])
+        provider.generate.side_effect = [
+            initial,
+            replace(
+                initial,
+                output={
+                    "corrections": [
+                        dict(
+                            row,
+                            coverage_index=0,
+                            candidate_location="ref",
+                            candidate_reference=prefixed,
+                        )
+                    ],
+                    "missing_coverage": [],
+                },
+            ),
+        ]
+        result = await review_artifact(provider, request, candidate, **options)
+        self.assertEqual(provider.generate.await_count, 2)
+        self.assertEqual(result.output.coverage[0].candidate_location, path)
+
+        provider.generate.side_effect = None
+        for invalid in (
+            dict(row, evidence="REQ-002"),
+            dict(row, candidate_location="/ref/requirements/1/exclusions/0"),
+            dict(row, candidate_reference="stale"),
+            dict(row, candidate_quote="..."),
+        ):
+            with self.subTest(invalid=invalid):
+                provider.generate.return_value = self._review_result([invalid])
+                with self.assertRaises(InvalidReviewResponseError):
+                    await review_artifact(
+                        provider,
+                        request,
+                        candidate,
+                        require_candidate_quotes=True,
+                        retry_invalid_response=False,
+                    )
+        candidate.requirements[1].exclusions = [quote]
+        provider.generate.return_value = self._review_result([row])
+        with self.assertRaises(InvalidReviewResponseError):
+            await review_artifact(
+                provider, request, candidate, **options, retry_invalid_response=False
+            )
+
     async def test_same_schema_reuse_keeps_candidates_separate(self):
         candidate = requirements_result(uuid4()).output
         request = self._review_request(candidate)

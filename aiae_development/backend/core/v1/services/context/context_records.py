@@ -30,7 +30,12 @@ from core.v1.services.context.source_extractors import (
     UNTRUSTED_SOURCE_NOTICE,
     label_untrusted_text,
 )
-from core.v1.services.context.source_inventory import PreparedSource, source_passages
+from core.v1.services.context.source_inventory import (
+    InvalidInventoryEvidence,
+    PreparedSource,
+    source_passages,
+    validate_inventory,
+)
 from core.v1.storage.artifact_storage import ArtifactStorage
 from core.v1.storage.json_cache import read_json, save_json
 from utils.v1.errors import DomainError
@@ -106,6 +111,14 @@ class Decision(BaseModel):
     rule_ids: list[int]
 
 
+class OwnerReview(BaseModel):
+    """Inputs needed to replay a clean full audit of an owner-requested version."""
+
+    feedback_id: UUID
+    changed_paths: list[str]
+    removed: list[tuple[str, str, str]]
+
+
 class ContextRecord(ClarificationRecord):
     """A read-only companion to one exact, reviewed Markdown version."""
 
@@ -115,6 +128,7 @@ class ContextRecord(ClarificationRecord):
     decisions: list[Decision]
     inventory: list[SourceInventoryItem]
     review: ArtifactQualityReview | None = None
+    owner_review: OwnerReview | None = None
 
 
 def _statements(
@@ -450,6 +464,8 @@ async def save_context_record(
     grounding: Sequence[GroundingRecord],
     inventory: Sequence[SourceInventoryItem],
     review: ArtifactQualityReview | None,
+    *,
+    owner_review: OwnerReview | None = None,
 ) -> None:
     """Bind already reviewed statements to verified evidence. No model or DB access."""
     with suppress(DomainError, RuntimeError, OSError, ValueError):
@@ -495,6 +511,7 @@ async def save_context_record(
                 )
             ),
             review=review,
+            owner_review=owner_review,
         )
         await _put(storage, _record_key(artifact_id), record)
 
@@ -518,3 +535,23 @@ async def read_context_record(
         ]:
             return record
     return None
+
+
+async def revision_record(
+    storage: ArtifactStorage, artifact_id: UUID, markdown: str, sources: SourceContext
+) -> ContextRecord | None:
+    """Read prior evidence only for the same artifact, objects and prepared sources."""
+    record = await read_context_record(storage, artifact_id, markdown)
+    if record and record.fingerprint == context_fingerprint(sources):
+        with suppress(InvalidInventoryEvidence):
+            validate_inventory(sources.sources, record.inventory)
+            return record
+    return None
+
+
+async def revision_inventory(
+    storage: ArtifactStorage, artifact_id: UUID, markdown: str, sources: SourceContext
+) -> list[SourceInventoryItem]:
+    """Recover verified source quotes omitted from the human-readable package."""
+    record = await revision_record(storage, artifact_id, markdown, sources)
+    return record.inventory if record else []

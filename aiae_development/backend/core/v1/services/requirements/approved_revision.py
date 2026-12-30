@@ -50,6 +50,7 @@ from core.v1.services.lifecycle.generated_artifact_service import (
 )
 from core.v1.services.lifecycle.generation_failures import fail_provider, fail_staging
 from core.v1.services.lifecycle.persistence import ArtifactPersistence
+from core.v1.services.lifecycle.review_draft import require_editable_requirements
 from core.v1.services.requirements.answer_batch import revise_answers, submitted_answers
 from core.v1.services.requirements.baseline_contract import (
     context_has_no_open_items,
@@ -372,6 +373,7 @@ async def queue_requirement_change(
     )
     if artifact.id != artifact_id:
         raise ConflictError("Open the latest requirements before drafting a change.")
+    await require_editable_requirements(session, artifact_id)
     if scope.system.current_stage != LifecycleStage.REQUIREMENTS:
         await approved_input(session, system_id, version_id, REQUIREMENTS_SPEC.kind)
     if requirement_id is not None and not await session.scalar(
@@ -566,6 +568,7 @@ async def generate_requirement_change(
         raise ConflictError("The requirements changed. Open the latest version.")
     artifact = await session.get(Artifact, evidence.prior.artifact_id)
     assert artifact is not None
+    await require_editable_requirements(session, artifact.id)
     comment = follow_up.comment
     if artifact.id != follow_up.artifact_id:
         feedback = await session.scalar(

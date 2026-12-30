@@ -1,13 +1,15 @@
 import useConnectedRun from "../../../features/context/useConnectedRun";
 import { streamInterval } from "../../../features/context/streamHealth.js";
-import { stageReview, reviewStatus } from "./stageReviewState";
+import { stageReview, reviewRecovery, reviewStatus, reviewSubmission } from "./stageReviewState";
 import useStageDocument from "./useStageDocument";
 import { formatElapsed } from "../../../util/useElapsed";
 import { isTechnicalBuildPause, technicalBuildReason } from "../Build/buildPresentation";
 import { useSelector } from "react-redux";
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
-import { ArrowRightIcon, ChatBubbleLeftRightIcon, CodeBracketIcon, ClockIcon, ExclamationTriangleIcon } from "@heroicons/react/24/outline";
+import { ArrowRightIcon, ChatBubbleLeftRightIcon, CodeBracketIcon, ChevronDownIcon, ClockIcon, ExclamationTriangleIcon } from "@heroicons/react/24/outline";
+import Dropdown from "../../../util/Dropdown";
+import { revisionTargets } from "../../../util/reviewWorkspace";
 import RequestChangesButton from "./RequestChangesButton";
 import axiosClient from "../../../app/api/axiosClient";
 import ContentLoader, { ContentLoadingBoundary, ContentLoadingSkeleton } from "../../../util/ContentLoader";
@@ -20,6 +22,7 @@ import StatusIndicator from "../../../util/StatusIndicator";
 import VersionHistory from "./VersionHistory";
 import EmptyState from "../../../util/EmptyState";
 import Drawer from "../../../util/Drawer";
+import { useToast } from "../../ToastNotifications";
 import BuildViewTabs from "../Build/BuildViewTabs";
 import { selectAuthUser } from "../../../features/auth/authSlice";
 import { getErrorMessage, unwrapApi } from "../../../features/auth/authUtils";
@@ -44,7 +47,7 @@ import { MappingReview } from "./MappingReview";
 import { applyReviewAnswers } from "./reviewNoteAnswers";
 import ReviewNotesSummary from "./ReviewNotesSummary";
 import { reviewNoteTitles, reviewNoteGroups, supportsReviewNotes } from "./reviewNotes";
-import { backendStages, dataDesignRunStep, isActiveRun, isApproved, isBuildExecution, isStageFailure, latestStageRun, retryStageCommand, lifecycleViews } from "./stages";
+import { backendStages, dataDesignRunStep, isActiveRun, isApproved, isBuildExecution, isStageFailure, latestStageRun, lifecycleViews } from "./stages";
 
 const DataFlowReview = lazy(() => import("./DataFlowReview"));
 const SavedEntityDiagram = lazy(() => import("../Data/ERDiagram").then((module) => ({ default: module.SavedEntityDiagram })));
@@ -174,6 +177,7 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
   const [reviseCase] = useReviseTestCaseMutation();
   const [editPlanTask] = useEditPlanTaskMutation();
   const [submitWorkingDraft, submittingDraft] = useSubmitRequirementWorkingDraftMutation();
+  const { notify } = useToast();
   const isMapping = view.kind === "data_mapping_feasibility";
   const fitDiagram = ["data_flow_design", "entity_relationship_design", "architecture_design"].includes(view.kind);
   const sourceRun = state.runs.find((run) => run.action === "start_data_design");
@@ -185,11 +189,14 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
   const isRequirements = view.kind === "requirement_baseline";
   const isTestCases = view.kind === "test_case_baseline";
   const isPlan = view.kind === "implementation_plan";
+  const review = stageReview({ artifact, state, view, system, user, historical });
+  const workingCopyAvailable = isRequirements && Boolean(artifactId) && !historical && !review.onHold;
   const workingDraft = useGetRequirementWorkingDraftQuery({ systemId: system.id, artifactId }, {
-    skip: !isRequirements || !artifactId || historical,
+    skip: !workingCopyAvailable,
   });
   const workingChanges = workingDraft.currentData?.changes ?? [];
-  const showWorkingDraft = isRequirements && !historical && Boolean(artifactId) && params.get("draft") === artifactId;
+  const titleOnly = workingChanges.length > 0 && workingChanges.every((change) => change.title_only);
+  const showWorkingDraft = workingCopyAvailable && params.get("draft") === artifactId;
   const toggleWorkingDraft = (open) => setParams((current) => {
     if (open) {
       current.set("draft", artifactId);
@@ -202,8 +209,7 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
   const mappingRepair = view.step === "model" && dataDesignRunStep(latest) === "mapping";
   const busy = Boolean(active) || sending;
   const workingHere = sending || (!historical && activeInView);
-  const failedHere = !historical && !busy && currentIndex === stageIndex && isStageFailure(latest);
-  const review = stageReview({ artifact, state, view, system, user, historical });
+  const failedHere = !historical && !busy && currentIndex === stageIndex && isStageFailure(latest, review.answerArtifactId);
   const { approved, reviewWaived, pending, decisions, hasPriorApproval, changes, reviewIsCurrent,
     canDecide, canApprove, prerequisite, waitingOn, decisionAuthor } = review;
   const retryCaseRevision = isTestCases && failedHere && changes && latest?.conversation_id === artifact?.conversation_id &&
@@ -240,10 +246,10 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
   const canRequestChanges = editable && !historical && (
     (acceptsFeedback && (approved || !busy)) || (!busy && !isHandover && canDecide && !changes)
   );
-  const canEditRequirements = editable;
+  const canEditRequirements = editable && !review.onHold;
   const canEditCases = isTestCases && !historical && currentIndex >= stageIndex &&
     editable;
-  const canEditPlan = isPlan && !historical && currentIndex >= stageIndex && canEditRequirements;
+  const canEditPlan = isPlan && !historical && currentIndex >= stageIndex && editable;
   const canConnectRepository = user?.is_workspace_admin || system.currentUserRoles?.includes("technical_owner");
   const preparingBuild = !historical && system.status === "active" && canConnectRepository &&
     currentIndex === stageIndex && stageIndex >= backendStages.indexOf("solution_design") &&
@@ -282,8 +288,14 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
   const showLoader = loadingOutput || loadingHistory || loadingDraft;
   const loaderTitle = loadingHistory ? "Loading version history…" : loadingDraft ? "Loading working draft…" : `Loading ${view.title.toLowerCase()}…`;
   const approvalRun = state.runs.find((run) => run.id === approvalRunId);
-  const reviewContent = isRequirements && showWorkingDraft && workingDraft.currentData?.content
-    ? workingDraft.currentData.content : saved?.data;
+  const reviewContent = useMemo(() => {
+    if (!isRequirements) return saved?.data;
+    if (showWorkingDraft && workingDraft.currentData?.content) return workingDraft.currentData.content;
+    const titles = artifact?.requirement_titles;
+    if (!titles || typeof saved?.data !== "string") return saved?.data;
+    return saved?.data.replace(/^## (REQ-\d+) · [^\n]+/gm,
+      (heading, key) => titles[key] ? `## ${key} · ${titles[key]}` : heading);
+  }, [isRequirements, showWorkingDraft, workingDraft.currentData?.content, saved?.data, artifact?.requirement_titles]);
 
   const connectedId = useConnectedRun(system.id);
   const reviewAnswers = useGetReviewAnswersQuery({ systemId: system.id, artifactId }, {
@@ -297,6 +309,7 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
     ? applyReviewAnswers(reviewNoteGroups(reviewContent, view.kind, reviewSources), reviewAnswers.currentData ?? [], {
       kind: view.kind, title: view.title, revision: reviewRevision, draft: showWorkingDraft,
     }) : undefined, [reviewContent, view.kind, view.title, reviewSources, reviewAnswers.currentData, reviewRevision, showWorkingDraft]);
+  const submission = reviewSubmission(review, artifact?.review_incomplete, reviewGroups, reviewAnswers.isSuccess);
 
   useEffect(() => {
     if (!supportsReviewNotes(view.kind) || !onReviewNotes) return;
@@ -347,7 +360,9 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
     ...(view.step && { step: view.step }),
   });
 
-  const retryCommand = retryStageCommand(latest, view);
+  const { retryCommand, resumeRequirements } = reviewRecovery({
+    artifact, review, view, latest, currentStage: state.current_stage,
+  });
   const start = () => command(failedHere && retryCommand ? retryCommand : { action: view.start });
 
   const startMapping = async (sourceArtifactIds) => {
@@ -403,7 +418,7 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
 
   const openFeedback = (item, readOnly = false, draft = "", feedbackId) => {
     const link = new URLSearchParams({ version: artifact.revision });
-    if (item?.id) link.set(isPrototype ? "screen" : isTestCases ? "case" : "requirement", item.id);
+    if (item?.id) link.set(isPrototype ? "screen" : isTestCases ? "case" : isRequirements ? "requirement" : "item", item.id);
     if (item?.task_id) link.set("task", item.task_id);
     if (item?.support) link.set("section", item.support);
     else if (!item && (isRequirements || isTestCases)) link.set("section", isTestCases ? "Test cases" : "Requirements");
@@ -419,6 +434,7 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
     revisionHref: link.size ? `${pathname}?${link}` : pathname,
     item: item?.id ? { id: item.id, title: item.name } : undefined,
     section: item?.support,
+    revisionMode: item?.revisionMode,
     onView: item?.onView,
     task: item?.task_id ? item : undefined,
     draft,
@@ -434,13 +450,16 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
     requirementsHref: canRequestFollowUp && view.kind === "implementation_plan" ? `${base}/requirements/review` : undefined,
     });
   };
-  const requestPrototypeChanges = (screen) => {
+  const requestPrototypeChanges = (screen, revisionMode) => {
     setShowPreview(false);
-    openFeedback(screen ? { id: screen.screen_id, name: screen.title } : undefined);
+    openFeedback(screen ? { id: screen.screen_id, name: screen.title, revisionMode } : undefined);
   };
 
+  const changeTargets = useMemo(() => revisionTargets(view.kind, saved?.data), [view.kind, saved?.data]);
+
   const saveRequirement = async (row, patch) => {
-    await editRequirement({ systemId: system.id, artifactId, requirementId: row.id, patch }).unwrap();
+    await editRequirement({ systemId: system.id, artifactId, requirementId: row.id,
+      patch: { ...patch, original_title: row.name } }).unwrap();
     toggleWorkingDraft(true);
   };
 
@@ -451,7 +470,13 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
   const submitDraft = async () => {
     setError("");
     try {
-      await submitWorkingDraft({ systemId: system.id, artifactId }).unwrap();
+      const result = await submitWorkingDraft({ systemId: system.id, artifactId,
+        changeIds: workingChanges.map((change) => change.change_id) }).unwrap();
+      if (result.renamed?.length) {
+        toggleWorkingDraft(false);
+        notify({ level: "success", category: "System", title: "Requirement titles saved",
+          detail: "No downstream updates needed." });
+      }
     } catch (cause) {
       setError(getErrorMessage(cause, "Could not submit the working draft."));
     }
@@ -460,6 +485,8 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
   const reviewNotesSummary = !showLoader && <ReviewNotesSummary groups={reviewGroups}
     onOpen={onOpenReviewNotes ? (group) => onOpenReviewNotes({ stage: view.stage, artifactId, group }) : undefined} />;
 
+  const showingCurrent = Boolean(saved && retained?.artifactId === artifactId);
+  const requestCurrent = showingCurrent && canRequestChanges ? openFeedback : undefined;
   const feedback = {
     enabled: acceptsFeedback && !showWorkingDraft,
     changeRequests, requestsError, refreshRequests, revision: artifact?.revision,
@@ -485,19 +512,17 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
           onRequest={saved && canRequestChanges ? requestPrototypeChanges : undefined} />
       );
     } else if (isRequirements || isTestCases) {
-      const canEdit = isRequirements && !historical && canEditRequirements && !busy &&
-        (approved || (currentIndex === stageIndex && (pending.length > 0 || changes)));
       const draftContent = workingDraft.currentData?.content;
-      output = <ReviewTable key={artifactId} value={isRequirements ? reviewContent ?? data : data} cases={isTestCases}
+      output = (!isRequirements || saved) && <ReviewTable key={artifactId} value={reviewContent ?? data} cases={isTestCases} artifact={artifact}
         caseReviewStatus={isTestCases ? reviewStatus(review, { historical }) : undefined}
         draftValue={draftContent} draftChanges={workingChanges} showChanges={showWorkingDraft}
         linkedId={params.get(isTestCases ? "case" : "requirement")}
         linkedRequirementId={linkedRequirement?.artifactId === artifactId ? linkedRequirement.item.id : undefined}
         reviewAttachments={reviewAttachments.filter((item) => item.artifactId === artifactId && item.revision === artifact.revision)}
-        onEdit={canEditCases ? saveCase : canEdit ? saveRequirement : undefined}
-        onDelete={canEditCases ? saveCase : undefined}
+        {...reviewTableEdits({ showingCurrent, canEditCases, isRequirements, canEditRequirements, historical,
+          busy, approved, currentIndex, stageIndex, pending, changes, saveCase, saveRequirement })}
         caseActionsDisabled={isTestCases && busy}
-        onRequestChanges={!showWorkingDraft && canRequestChanges ? openFeedback : undefined} />;
+        onRequestChanges={showWorkingDraft ? undefined : requestCurrent} />;
     } else if (typeof data === "string" && view.stage === "context") {
       output = <ContextReviewDocument key={retained.artifactId} value={data} files={files} onOpenFile={onOpenFile}
         systemId={system.id} conversationId={retained.artifactId === artifactId ? artifact?.conversation_id : undefined}
@@ -515,16 +540,16 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
       output = <ArchitectureReview key={retained.artifactId} value={data}
         feedback={feedback} current={retained.artifactId === artifactId} />;
     } else if (view.kind === "synthetic_dataset") {
-      output = <DatasetReview value={data} entities={retained.entities} />;
+      output = <DatasetReview value={data} entities={retained.entities} onRequest={data.origin === "generated" ? requestCurrent : undefined} />;
     } else if (isPlan) {
       output = <TaskReview tasks={data.plan.tasks} summary={data.plan.summary}
         testDependencies={data.test_dependencies}
         testCasesHref={!historical && state.artifacts.test_case_baseline ? `${base}/cases/cases` : undefined}
         linkedTaskId={linkedTaskId}
         initialTaskId={new URLSearchParams(search).get("task")}
-        onEdit={canEditPlan ? (taskId, patch) => editPlanTask({ systemId: system.id, artifactId, taskId, patch }).unwrap() : undefined}
+        onEdit={showingCurrent && canEditPlan ? (taskId, patch) => editPlanTask({ systemId: system.id, artifactId, taskId, patch }).unwrap() : undefined}
         editDisabled={busy}
-        onRequestChanges={canRequestChanges ? openFeedback : undefined} />;
+        onRequestChanges={requestCurrent} />;
     } else if (view.kind === "build_candidate") {
       output = !showBuildTasks ? <TaskReview tasks={data.task_results?.length ? data.task_results : data.project?.tasks ?? []} build /> : null;
     } else if (view.kind === "final_test_report") {
@@ -676,16 +701,17 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
       </div>
 
       {showWorkingDraft && workingChanges.length > 0 && <footer className="shrink-0 z-10 flex flex-wrap items-center justify-between gap-3 rounded-b-card border-t border-line bg-surface px-4 py-3">
-        <p className="hint">Submit these changes together as Version {artifact.revision + 1}.</p>
+        <p className="hint">{titleOnly && !changes ? "Save the updated titles in this version. No downstream updates needed."
+          : `Submit these changes together as Version ${artifact.revision + 1}.`}</p>
         {canEditRequirements && <button type="button" className="btn btn--primary" disabled={busy || submittingDraft.isLoading}
-          onClick={submitDraft}>{busy || submittingDraft.isLoading ? "Submitting…" : "Submit for review"}</button>}
+          onClick={submitDraft}>{busy || submittingDraft.isLoading ? "Submitting…" : titleOnly && !changes ? "Save titles" : "Submit for review"}</button>}
       </footer>}
       {artifact && !isDataSources && !showWorkingDraft && (artifact.approvals.length > 0 || view.next || isHandover) && (
         <footer className="shrink-0 z-10 rounded-b-card border-t border-line bg-surface px-4 py-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
               <StatusIndicator {...reviewStatus(review, {
-                historical, isBuild, isApplicationTesting, checkStatus: saved?.data?.status,
+                historical, isBuild, isApplicationTesting, checkStatus: saved?.data?.status, submission,
               })} />
               {waitingOn && (
                 <p className="hint">One approval required · {waitingOn}</p>
@@ -694,23 +720,20 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
               {!isHandover && decisions.length === 1 && !reviewWaived && <p className="hint">{decisionAuthor(decisions[0])}</p>}
             </div>
             {!historical && <div className="ml-auto flex min-w-0 max-w-full flex-wrap justify-end gap-2 max-sm:[&>.btn]:px-2">
-              {canRequestChanges && (isPrototype ? (!showPreview &&
-                <PrototypeFeedbackActions screen={reviewScreen} onRequest={requestPrototypeChanges} />
-              ) : (
-                <RequestChangesButton onClick={() => openFeedback()} />
-              ))}
-              {canRequestChanges && review.onHold && !prerequisite && <button type="button" className="btn btn--primary"
+              {canRequestChanges && <ReviewChangeAction prototype={isPrototype} expanded={showPreview}
+                screen={reviewScreen} onPrototype={requestPrototypeChanges} targets={changeTargets} onRequest={openFeedback} />}
+              {canRequestChanges && submission && !prerequisite && <button type="button" className="btn btn--primary" disabled={busy}
                 onClick={() => command({
                   ...decisionPayload("request_changes"),
                   revise_after_request: true,
-                  comment: "Resolve the outstanding Data Flow review findings and recheck the affected paths.",
-                })}>{artifact.review_incomplete ? "Recheck draft" : "Fix and recheck"}</button>}
+                  comment: submission.comment,
+                })}>{submission.label}</button>}
               {prerequisite && <Link className="btn btn--primary" to={`${base}/${prerequisite.path}`}>{prerequisite.label}</Link>}
               {canApprove && !changes && <button type="button" disabled={busy} className="btn btn--approve" onClick={() => command(decisionPayload("approve"))}>{view.kind === "context_package" ? "Approve Context package" : hasPriorApproval ? "Continue with existing approval" : "Approve"}</button>}
               {editable && changes && view.action && !isHandover && (
                 <button type="button" className="btn btn--secondary" onClick={() => openFeedback(undefined, true)}>View change request</button>
               )}
-              {editable && changes && !isRequirements && view.action && view.action !== "final_tests" && artifact.conversation_id && (
+              {editable && changes && (!isRequirements || resumeRequirements) && view.action && view.action !== "final_tests" && artifact.conversation_id && (
                 <button type="button" className="btn btn--primary" disabled={busy} onClick={() => command(revisionCommand)}>{retryCaseRevision ? "Retry revision" : "Generate revision"}</button>
               )}
               {view.action === "final_tests" && (changes || (!approved && artifact.approvals.length === 0)) && (
@@ -747,6 +770,27 @@ function ChangeRequestHistory({ feedback }) {
   </>;
 }
 
+function reviewTableEdits({ showingCurrent, canEditCases, isRequirements, canEditRequirements,
+  historical, busy, approved, currentIndex, stageIndex, pending, changes, saveCase, saveRequirement }) {
+  if (!showingCurrent) return {};
+  if (canEditCases) return { onEdit: saveCase, onDelete: saveCase };
+  const canEdit = isRequirements && !historical && canEditRequirements && !busy &&
+    (approved || (currentIndex === stageIndex && (pending.length > 0 || changes)));
+  return canEdit ? { onEdit: saveRequirement } : {};
+}
+
+function ReviewChangeAction({ prototype, expanded, screen, onPrototype, targets, onRequest }) {
+  if (prototype) return expanded ? null : <PrototypeFeedbackActions screen={screen} onRequest={onPrototype} />;
+  if (!targets.length) return <RequestChangesButton onClick={() => onRequest()} />;
+  return <div className="flex items-center gap-1">
+    <RequestChangesButton onClick={() => onRequest()} />
+    <Dropdown iconOnly label="Choose item to change" ariaLabel="Choose item to change" icon={() => <ChevronDownIcon className="h-4 w-4" aria-hidden="true" />}
+      placement="top" align="end" width={320} className="btn--secondary" searchable={targets.length > 8} searchPlaceholder="Find an item"
+      items={targets.map((target) => ({ id: target.id, label: target.name || target.id,
+        detail: target.name ? target.id : undefined, onSelect: () => onRequest(target) }))} />
+  </div>;
+}
+
 function ArchitectureReview({ value, feedback, current }) {
   const [open, setOpen] = useState(false);
   const available = current && feedback.enabled;
@@ -773,7 +817,7 @@ function ChangeRequests({ enabled, changeRequests, requestsError, refreshRequest
       </p>}
       <ul className="mt-2 divide-y divide-line">
         {changeRequests.map((item) => {
-          const itemId = item.comment.match(/^(REQ-\d+|TC-\d+|SCR-\d+) · /)?.[1];
+          const itemId = item.revision_scope?.target_id ?? item.comment.match(/^(REQ-\d+|TC-\d+|SCR-\d+) · /)?.[1];
           const screen = screens?.find((entry) => entry.screen_id === itemId);
           return <li key={item.id} className="py-3">
             <p className="whitespace-pre-wrap break-words text-sm leading-6 text-ink">{item.comment}</p>
@@ -781,7 +825,7 @@ function ChangeRequests({ enabled, changeRequests, requestsError, refreshRequest
               dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata",
             })}</p>
             {!historical && <button type="button" className="link mt-1 text-sm"
-              onClick={() => openFeedback(itemId ? { id: itemId, name: screen?.title } : undefined, false, "", item.id)}>
+              onClick={() => openFeedback(itemId ? { id: itemId, name: screen?.title, revisionMode: item.revision_scope?.revision_mode } : undefined, false, "", item.id)}>
               Open change request
             </button>}
           </li>;

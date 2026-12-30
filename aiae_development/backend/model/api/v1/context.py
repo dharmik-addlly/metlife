@@ -68,6 +68,7 @@ from model.api.v1.requirements import (
     StartRequirementsAction,
     StartTestCasesAction,
 )
+from model.api.v1.revision_scope import RevisionSelection
 from utils.v1.constant import (
     MAX_CONVERSATION_SECTION_KIND_LENGTH,
     MAX_CONVERSATION_VIEW_KEY_LENGTH,
@@ -99,6 +100,12 @@ class ClarificationAnswerItem(StrictRequest):
         default_factory=list,
         max_length=MAX_QUESTION_SUGGESTED_ANSWERS,
     )
+    selection_condition: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=2000,
+        exclude_if=lambda value: value is None,
+    )
     custom_answer: str | None = Field(
         default=None,
         min_length=1,
@@ -120,7 +127,14 @@ class ClarificationAnswerItem(StrictRequest):
         )
         if mechanism_count != 1:
             raise ValueError("Exactly one answer mechanism must be supplied.")
+        if self.selection_condition and not self.selected_answers:
+            raise ValueError("A selection condition requires a listed answer.")
         return self
+
+    @property
+    def exact_selection(self) -> bool:
+        """An unqualified set of listed choices can be validated locally."""
+        return bool(self.selected_answers) and self.selection_condition is None
 
 
 class ClarificationAnswersRequest(StrictRequest):
@@ -256,7 +270,7 @@ class RetryCurrentStepAction(StrictRequest):
     conversation_id: UUID
 
 
-class ChatAction(SourceSelectionRequest):
+class ChatAction(SourceSelectionRequest, RevisionSelection):
     """Select the chat workflow action."""
 
     action: Literal["chat"]
@@ -273,6 +287,22 @@ class ChatAction(SourceSelectionRequest):
     message: str = Field(min_length=1)
     review_intent: Literal["answer", "suggest"] | None = None
     review_artifact_id: UUID | None = None
+    change_artifact_id: UUID | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
+
+    @model_validator(mode="after")
+    def bind_change_selection(self):
+        if bool(self.target_id) != bool(self.change_artifact_id):
+            raise ValueError("A selected change requires its saved artifact and item.")
+        if self.target_id and (
+            not self.section_kind
+            or self.review_intent
+            or self.review_artifact_id
+            or self.artifact_ids
+        ):
+            raise ValueError("Select one item on a saved deliverable for this change.")
+        return self
 
 
 AgentStreamRequest = Annotated[

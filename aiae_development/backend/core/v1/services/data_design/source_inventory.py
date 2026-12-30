@@ -32,6 +32,7 @@ from core.v1.services.context.large_source_evidence import LargeSourceEvidence
 from core.v1.services.context.source_context_builder import SourceContext
 from core.v1.services.data_design.schemas import DataSourceInventoryDraft
 from core.v1.services.data_design.source_reconciliation import (
+    catalog_source_key,
     qualify_catalog_evidence,
     reconcile_database_references,
 )
@@ -101,7 +102,7 @@ class DataDesignSourceInventory:
                 + gemini_config.GEMINI_MODEL
                 + gemini_config.GEMINI_THINKING_LEVEL
                 + str(gemini_config.GEMINI_EVIDENCE_CHUNK_BYTES)
-                + ":inventory-v3:"
+                + ":inventory-v4:"
                 + json.dumps([source_identity(s) for s in context.sources])
             ).encode()
         ).hexdigest()
@@ -319,13 +320,7 @@ class DataDesignSourceInventory:
     def field_names(drafts: list[DataSourceInventoryDraft]) -> set[tuple[str, ...]]:
         """Identify fields across renumbered inventories without conflating systems."""
         return {
-            (
-                source.system_name.strip().casefold(),
-                (source.object_name or source.name).strip().casefold(),
-                source.direction,
-                source.origin,
-                field.name.casefold(),
-            )
+            (*catalog_source_key(source), field.name.casefold())
             for draft in drafts
             for source in draft.sources
             for field in source.fields

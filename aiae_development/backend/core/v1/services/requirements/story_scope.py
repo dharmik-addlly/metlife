@@ -21,6 +21,30 @@ _REGISTER = "## Source register\n"
 WORKSHEET_CASE = re.compile(
     r"^([A-Z][A-Z0-9_]*-\d+|[A-Z]+\d+): [^:·\n]+: .+ · [^:·\n]+: "
 )
+_FORMAL_ANSWER = re.compile(
+    r"^- Formal answer: (?:(\[source \d+\]) )?"
+    r"(\[Conversation answer \| ([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\])$",
+    re.M,
+)
+
+
+def answer_citations(source: AISource) -> dict[str, str]:
+    """Look up the literal citation marking each decision in this exact source copy."""
+    if source.category != "context_package" or not isinstance(source.content, str):
+        return {}
+    body, _, register = source.content.partition(_REGISTER)
+    markers: dict[str, set[str]] = {}
+    for alias, citation, uid in _FORMAL_ANSWER.findall(register):
+        markers.setdefault(uid, set()).add(alias or citation)
+        if alias and citation in body:
+            markers[uid].add(citation)
+    citations = {}
+    for uid, labels in markers.items():
+        if len(labels) == 1:
+            (marker,) = labels
+            if marker in body:
+                citations[uid] = marker
+    return citations
 
 
 def package_decisions(source: AISource) -> tuple[AIMessage, ...]:
@@ -32,13 +56,10 @@ def package_decisions(source: AISource) -> tuple[AIMessage, ...]:
         return ()
     # The parser resolves aliases from the register. Keep the statement text
     # in the source once. The planner and reviewer still require each answer ID.
-    answer_ids = set(
-        re.findall(
-            r"(?m)^- Formal answer: (?:\[source \d+\] )?\[Conversation answer \| "
-            r"([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\]$",
-            source.content.partition(_REGISTER)[2],
-        )
-    )
+    answer_ids = {
+        uid
+        for _, _, uid in _FORMAL_ANSWER.findall(source.content.partition(_REGISTER)[2])
+    }
     links: dict[str, list[str]] = {}
     for section in package.sections:
         for row in section.statements:
@@ -267,13 +288,42 @@ def numbered_plan_sources(
     return (replace(source, content="".join(lines)),)
 
 
-def writer_sources(sources: tuple[AISource, ...]) -> tuple[AISource, ...]:
-    """Share the default status on a canonical Context copy for one story."""
+def writer_rule_labels(
+    sources: tuple[AISource, ...], headings: dict[int, tuple[str, int]]
+) -> dict[tuple[str, str], int]:
+    """Keep planning labels bound to exact policy bullets across writer slices."""
+    if not headings:
+        return {}
+    lines = sources[0].content.splitlines()
+    labels = {}
+    ambiguous = set()
+    for uid, (heading, position) in headings.items():
+        line = lines[position - 1]
+        statement = line.removeprefix("- **Supported:** ")
+        if CASE_ROW_ID.match(statement) or _NEED.match(statement):
+            continue
+        key = (heading, line)
+        if key in labels:
+            ambiguous.add(key)
+        labels[key] = uid
+    return {key: uid for key, uid in labels.items() if key not in ambiguous}
+
+
+def writer_sources(
+    sources: tuple[AISource, ...],
+    *,
+    labels: dict[tuple[str, str], int] | None = None,
+    compact_status: bool = True,
+) -> tuple[AISource, ...]:
+    """Keep policy labels stable across individual, paired and sliced writer prompts."""
     if len(sources) != 1 or sources[0].category != "context_package":
         return sources
     source = sources[0]
     text = source.content
-    if not isinstance(text, str) or text.count("- **Supported:** ") < 10:
+    if not isinstance(text, str):
+        return sources
+    compact = compact_status and text.count("- **Supported:** ") >= 10
+    if not compact and not labels:
         return sources
     try:
         if saved_package(text) is None:
@@ -282,11 +332,27 @@ def writer_sources(sources: tuple[AISource, ...]) -> tuple[AISource, ...]:
         return sources
     body, register, citations = text.partition(_REGISTER)
     header = "All unlabelled bullets before the source register are **Supported**."
-    compact = re.sub(r"(?m)^- \*\*Supported:\*\* ", "- ", body)
-    compact = compact.replace(
-        "# Context Package\n", f"# Context Package\n\n{header}\n", 1
-    )
-    return (replace(source, content=compact + register + citations),)
+    lines = body.splitlines(keepends=True)
+    heading = ""
+    for index, line in enumerate(lines):
+        if line.startswith("## "):
+            heading = line[3:].rstrip("\r\n")
+        elif line.startswith("- **Supported:** "):
+            uid = labels.get((heading, line.rstrip("\r\n"))) if labels else None
+            if uid is not None:
+                prefix = "- " if compact else "- **Supported:** "
+                lines[index] = f"{prefix}{uid}. " + line.removeprefix(
+                    "- **Supported:** "
+                )
+            elif compact:
+                lines[index] = "- " + line.removeprefix("- **Supported:** ")
+    body = "".join(lines)
+    if compact:
+        body = body.replace(
+            "# Context Package\n", f"# Context Package\n\n{header}\n", 1
+        )
+    result = body + register + citations
+    return (replace(source, content=result),) if result != text else sources
 
 
 def covers_inventory(ids: set[str], outcomes: list[str]) -> bool:

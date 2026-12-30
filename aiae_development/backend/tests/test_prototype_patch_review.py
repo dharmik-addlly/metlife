@@ -22,8 +22,11 @@ from core.v1.services.prototype.draft_cache import (
     _draft_repair,
     _has_application_review,
     _implementation_request,
+    _read_repair,
     _rejection_digest,
     _resume_application_review,
+    _review_anchor,
+    _saved_screen_findings,
     reviewed_draft,
 )
 from core.v1.services.prototype.parallel_repair import repair_screens, screen_groups
@@ -574,6 +577,112 @@ class PrototypePatchReviewTests(unittest.IsolatedAsyncioTestCase):
                 self.assertFalse(omitted_screen_fixes(plan, edited, review))
         edited.screens.reverse()
         self.assertFalse(omitted_screen_fixes(plan, edited, self.failure))
+
+    async def test_resumed_guidance_edit_completes_untouched_plan_findings(self):
+        plan = PrototypePlan.model_validate_json(self.request.sources[1].content)
+        request = replace(self.request, response_schema=PrototypePlan)
+        finding = self.failure.findings[0]
+        self.failure.findings = [
+            finding.model_copy(update={"location": path, "correction": correction})
+            for path, correction in (
+                ("/design_guidance", "Remove repeated visual guidance."),
+                ("/screens/0", "Show pending notifications."),
+                ("/screens/0/states", "Handle expired sessions."),
+                ("/browser_checks", "Check the notification count."),
+            )
+        ]
+        partial = plan.model_copy(update={"design_guidance": "Use a clear heading."})
+        complete = partial.model_copy(deep=True)
+        complete.screens[0].states = ["normal", "denied"]
+        complete.screens[0].purpose = "Show pending notifications."
+        complete.browser_checks[0].title = "Check the notification count"
+        provider = AsyncMock()
+        provider.generate.side_effect = [
+            _agent_result(plan, "initial"),
+            _agent_result(
+                plan_patch(plan, design_guidance=partial.design_guidance), "guidance"
+            ),
+            _agent_result(
+                plan_patch(
+                    partial,
+                    screens=[complete.screens[0]],
+                    browser_checks=complete.browser_checks,
+                ),
+                "behavior",
+            ),
+        ]
+        storage = MemoryArtifactStorage()
+
+        async def run(attempts):
+            return await reviewed_draft(
+                provider,
+                request,
+                lambda _: None,
+                "review",
+                [],
+                None,
+                storage,
+                prototype_scope="same version",
+                required_coverage_ids=self.ids,
+                max_attempts=attempts,
+            )
+
+        with patch(
+            "core.v1.services.prototype.draft_cache.review_artifact",
+            side_effect=[
+                QualityReviewError(self.failure),
+                _agent_result(self.passed, "review"),
+            ],
+        ) as review:
+            with self.assertRaises(QualityReviewError):
+                await run(1)
+            result = await run(3)
+
+        self.assertEqual(result, complete)
+        self.assertEqual([c.args[2] for c in review.await_args_list], [plan, complete])
+        followup = provider.generate.await_args.args[0].messages[-1].text
+        self.assertNotIn(self.failure.findings[0].correction, followup)
+        for missed in self.failure.findings[1:]:
+            self.assertIn(missed.correction, followup)
+
+    def test_alternative_behavior_changes_and_unbound_findings_get_reviewed(self):
+        plan = PrototypePlan.model_validate_json(self.request.sources[1].content)
+        edit = plan.model_copy(
+            update={"design_guidance": "Use contrasting headings."}, deep=True
+        )
+        finding = self.failure.findings[0]
+        finding.location = "/screens/0/states"
+        edit.screens[0].interactions[0].behavior = "Redirect expired sessions."
+        self.assertFalse(omitted_screen_fixes(plan, edit, self.failure))
+        edit.screens = plan.screens
+        finding.location = "/browser_checks/7"
+        self.assertFalse(omitted_screen_fixes(plan, edit, self.failure))
+        finding.location = "/browser_checks"
+        finding.item_key = "REQ-999"
+        self.assertFalse(omitted_screen_fixes(plan, edit, self.failure))
+
+    def test_restoring_screen_findings_requires_the_original_plan_feedback_and_scope(
+        self,
+    ):
+        plan = PrototypePlan.model_validate_json(self.request.sources[1].content)
+        request = replace(self.request, response_schema=PrototypePlan)
+        detail = self.failure.model_dump_json()
+        record = {
+            "contract": "contract",
+            "feedback": detail,
+            "candidate": plan.model_dump(mode="json"),
+            "last_rejection": _rejection_digest(plan, detail),
+            "rejection_history": [
+                _review_anchor("scope", QualityReviewError(self.failure))
+            ],
+        }
+        saved = _read_repair(
+            record, request, "contract", scoped=True, invalid_cache=None
+        )
+        self.assertEqual(_saved_screen_findings(saved, "scope"), self.failure)
+        self.assertIsNone(_saved_screen_findings(saved, "changed-sources"))
+        saved.candidate.title += " updated"
+        self.assertIsNone(_saved_screen_findings(saved, "scope"))
 
     async def test_local_plan_fix_reuses_only_unchanged_coverage(self):
         plan = PrototypePlan.model_validate_json(self.request.sources[1].content)

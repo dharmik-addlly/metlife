@@ -30,6 +30,36 @@ _IDENTIFIER = re.compile(r"\b[A-Z][A-Z0-9_]*(?:-[A-Z0-9]+)*-?\d+\b")
 _REFERENCE_ID = re.compile(r"\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b", re.I)
 _MAX_LOCAL_EDITS = 6
 
+# This vocabulary only admits the cheaper path. Unrecognized, multilingual,
+# behavioural and mixed requests keep the full review. Inspect both sides of
+# replacements so a style addition cannot silently remove a business rule.
+_STYLE_GRAMMAR = """
+    a an the all of on in at with for from to and as use using change set make
+    apply update replace switch should be is are by instead please our
+    we want would like current existing new"""
+_STYLE_LANGUAGE = """
+    style styling design ui visual theme layout palette primary secondary
+    color colors colour colours accent foreground background backgrounds text
+    label labels heading headings title titles button buttons page pages card
+    cards panel panels sidebar nav navbar navigation header headers footer
+    border borders radius rounded square spacing padding margin font fonts
+    family weight size typography typeface sans serif regular medium semibold
+    bold system inter roboto noto jp px pt rem em grid column columns row rows
+    one two three left right top bottom alignment aligned gap compact horizontal
+    vertical inspiration interface navy blue green red amber purple teal gray
+    grey slate black white light dark neutral"""
+_STYLE_DETAILS = frozenset(_STYLE_LANGUAGE.split())
+_STYLE_WORDS = _STYLE_DETAILS.union(_STYLE_GRAMMAR.split())
+
+
+def _style_text(text: str) -> bool:
+    """Recognize a narrowly stated presentation preference, preserving unknown terms."""
+    text = re.sub(r"#[a-fA-F0-9]{3,8}\b", " color ", text)
+    if not re.fullmatch(r"[a-zA-Z0-9\s.,:()/-]+", text):
+        return False
+    words = set(re.findall(r"[a-z]+", text.lower()))
+    return not words.isdisjoint(_STYLE_DETAILS) and words <= _STYLE_WORDS
+
 
 def _section(package: ContextPackageOutput, location: str) -> int | None:
     """Accept equivalent pointers or one exact, unambiguous section heading."""
@@ -181,6 +211,49 @@ class ContextChange:
                 decision_checks=[],
             )
         )
+
+    def visual_edits(
+        self,
+        before: ContextPackageOutput,
+        after: ContextPackageOutput,
+        note: str,
+        note_id: str,
+    ) -> dict[str, dict[str, str]]:
+        """Recognize bounded presentation edits, including appended design sections."""
+        if not _style_text(note) or before.source_inventory != after.source_inventory:
+            return {}
+        appended = after.sections[len(before.sections) :]
+        if appended:
+            headings = [s.heading for s in after.sections]
+            if any(
+                not s.statements
+                or not _style_text(s.heading)
+                or headings.count(s.heading) != 1
+                for s in appended
+            ):
+                return {}
+            before = before.model_copy(
+                update={
+                    "sections": [
+                        *before.sections,
+                        *(s.model_copy(update={"statements": []}) for s in appended),
+                    ]
+                }
+            )
+        edits = _local_edits(before, after, set(range(len(after.sections))))
+        if not edits or set(self.changed_paths) != {path for path, _, _ in edits}:
+            return {}
+        if not all(
+            note_id in row.source_references
+            and _style_text(row.text)
+            and (old is None or _style_text(old.text))
+            for _, old, row in edits
+        ):
+            return {}
+        return {
+            f"EDIT{n}": {"path": path, "previous": old.text if old else ""}
+            for n, (path, old, _) in enumerate(edits, 1)
+        }
 
 
 @dataclass(frozen=True)
