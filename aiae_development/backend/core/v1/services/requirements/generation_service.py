@@ -55,6 +55,7 @@ from core.v1.services.agents.runtime.schemas import (
 )
 from core.v1.services.context.context_records import read_context_record
 from core.v1.services.context.package_revision import saved_package
+from core.v1.services.context.source_context_builder import SourceContext
 from core.v1.services.lifecycle.approved_source_documents import (
     approved_source_documents,
 )
@@ -1089,6 +1090,107 @@ async def _primary_story_review(
     return await fallback()
 
 
+def _baseline_request(
+    spec: GenerationSpec,
+    evidence: ApprovedEvidence,
+    generation_contract: str,
+    documents: tuple[AISource, ...],
+    *,
+    context_rules: tuple[tuple[int, str, int], ...] = (),
+    prior_cases: bool = False,
+    prior_case_revision: bool = False,
+    high_water: int = 0,
+) -> AIRequest:
+    """Use the same prompt and evidence for review-time and foreground writers."""
+    return AIRequest(
+        system_instruction=generation_contract
+        + (
+            "\n\n"
+            + render_prompt(
+                "requirements/generation_service_messages",
+                "case_revision_delta",
+            )
+            if prior_cases
+            else ""
+        ),
+        messages=(
+            AIMessage(
+                role="user",
+                text=(
+                    render_prompt(
+                        "requirements/generation_service_messages",
+                        "generate_the_governed",
+                        replace=f"{spec.kind.replace('_', ' ')}",
+                    )
+                ),
+            ),
+            *(
+                (*package_decisions(evidence.source), *evidence.review_messages)
+                if spec.kind == "requirement_baseline"
+                else evidence.generation_messages
+            ),
+            *(
+                (
+                    AIMessage(
+                        role="user",
+                        text=render_prompt(
+                            "requirements/generation_service_messages",
+                            "case_revision_floor",
+                            largest_id=f"TC-{high_water:03d}",
+                        ),
+                    ),
+                )
+                if prior_case_revision
+                else ()
+            ),
+        ),
+        sources=(evidence.source,)
+        if spec.kind == "requirement_baseline"
+        else (
+            evidence.source,
+            *(item.source for item in evidence.additional),
+            *documents,
+            *((evidence.prior.source,) if evidence.prior else ()),
+        ),
+        response_schema=TestCaseRevisionOutput if prior_cases else spec.schema,
+        context_rules=context_rules,
+        model=gemini_config.GEMINI_MODEL,
+        prompt_version=spec.prompt_version,
+        thinking_level=(
+            gemini_config.GEMINI_DESIGN_THINKING_LEVEL
+            if spec.kind == "requirement_baseline"
+            else gemini_config.GEMINI_THINKING_LEVEL
+        ),
+    )
+
+
+def _first_case_scope(
+    evidence: ApprovedEvidence, original: SourceContext | None
+) -> str | None:
+    """Share first drafts across stage conversations for the exact input snapshot."""
+    if (
+        not isinstance(evidence, ApprovedEvidence)
+        or evidence.prior is not None
+        or evidence.review_messages
+        or not any(
+            item.source.category == "architecture_design"
+            for item in evidence.additional
+        )
+    ):
+        return None
+    return json.dumps(
+        [
+            str(evidence.system_version_id),
+            [
+                (str(item.artifact_id), str(item.object_id), item.checksum_sha256)
+                for item in (evidence, *evidence.additional)
+            ],
+            str(evidence.classification),
+            original.state_hash if original else None,
+        ]
+    )
+
+
 async def _approved_case_scope(
     session: AsyncSession, evidence: ApprovedEvidence
 ) -> tuple[set[str], set[str]]:
@@ -1138,6 +1240,36 @@ class RequirementsGenerationService:
             REQUIREMENTS_SPEC,
             progress,
             review_origin=review_origin,
+        )
+
+    @staticmethod
+    async def prepare_first_case_group(
+        session: AsyncSession,
+        provider: AIProvider,
+        storage: ArtifactStorage,
+        evidence: ApprovedEvidence,
+        original: SourceContext | None,
+    ) -> None:
+        """Draft one private case group from the reviewed architecture."""
+        scope = _first_case_scope(evidence, original)
+        if scope is None:
+            return
+        requirements, scenarios = await _approved_case_scope(session, evidence)
+        spec = TEST_CASES_SPEC
+        request = _baseline_request(
+            spec,
+            evidence,
+            load_agent_prompt(spec.prompt),
+            original.sources if original else (),
+        )
+        await generate_cases(
+            provider,
+            request,
+            requirements,
+            scenarios,
+            storage=storage,
+            first_group_scope=scope,
+            prepare_first_only=True,
         )
 
     @staticmethod
@@ -1441,65 +1573,15 @@ class RequirementsGenerationService:
             storage, evidence, requirement_ids is None
         )
         generation_contract = load_agent_prompt(spec.prompt)
-        request = AIRequest(
-            system_instruction=generation_contract
-            + (
-                "\n\n"
-                + render_prompt(
-                    "requirements/generation_service_messages",
-                    "case_revision_delta",
-                )
-                if prior_cases
-                else ""
-            ),
-            messages=(
-                AIMessage(
-                    role="user",
-                    text=(
-                        render_prompt(
-                            "requirements/generation_service_messages",
-                            "generate_the_governed",
-                            replace=f"{spec.kind.replace('_', ' ')}",
-                        )
-                    ),
-                ),
-                *(
-                    (*package_decisions(evidence.source), *evidence.review_messages)
-                    if requirement_ids is None
-                    else evidence.generation_messages
-                ),
-                *(
-                    (
-                        AIMessage(
-                            role="user",
-                            text=render_prompt(
-                                "requirements/generation_service_messages",
-                                "case_revision_floor",
-                                largest_id=f"TC-{high_water:03d}",
-                            ),
-                        ),
-                    )
-                    if prior_case_revision
-                    else ()
-                ),
-            ),
-            sources=(evidence.source,)
-            if requirement_ids is None
-            else (
-                evidence.source,
-                *(item.source for item in evidence.additional),
-                *(original.sources if original is not None else ()),
-                *((evidence.prior.source,) if evidence.prior else ()),
-            ),
-            response_schema=TestCaseRevisionOutput if prior_cases else spec.schema,
+        request = _baseline_request(
+            spec,
+            evidence,
+            generation_contract,
+            original.sources if original is not None else (),
             context_rules=context_rules,
-            model=gemini_config.GEMINI_MODEL,
-            prompt_version=spec.prompt_version,
-            thinking_level=(
-                gemini_config.GEMINI_DESIGN_THINKING_LEVEL
-                if requirement_ids is None
-                else gemini_config.GEMINI_THINKING_LEVEL
-            ),
+            prior_cases=bool(prior_cases),
+            prior_case_revision=prior_case_revision,
+            high_water=high_water,
         )
         review_request = replace(
             request,
@@ -1747,6 +1829,9 @@ class RequirementsGenerationService:
                         progress,
                         storage=storage,
                         checkpoint_scope=chunk_scope,
+                        first_group_scope=_first_case_scope(evidence, original)
+                        if attempt == 0
+                        else None,
                     )
                 report_progress(
                     progress,

@@ -8,7 +8,7 @@ import asyncio
 import hashlib
 import logging
 from collections.abc import Awaitable, Callable
-from contextlib import AbstractAsyncContextManager
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from contextvars import Context, ContextVar
 from dataclasses import dataclass, field, replace
 from uuid import UUID, uuid4
@@ -396,6 +396,10 @@ class ModelSlots:
         self.active -= 1
         self._changed.set()
 
+    def locked(self) -> bool:
+        """Report whether an additional background request would have to wait."""
+        return self.active >= self.limit or self._waiting > 0
+
     async def __aenter__(self) -> None:
         """Acquire a shared model slot."""
         await self.acquire()
@@ -413,6 +417,18 @@ class SpareCapacity:
         self.shared = shared
         self.private = asyncio.Semaphore(max(1, capacity - 2))
         self._reserved: set[asyncio.Task] = set()
+
+    def available(self) -> bool:
+        """Check the private allowance and ready foreground work without queuing."""
+        return not self.private.locked() and not self.shared.locked()
+
+    @asynccontextmanager
+    async def immediately(self):
+        """Acquire both permits in this event-loop turn or skip the private call."""
+        if not self.available():
+            raise ProviderUnavailableError("agent_task_limit")
+        async with self:
+            yield
 
     async def __aenter__(self) -> None:
         """Acquire a private permit before competing for a shared one."""

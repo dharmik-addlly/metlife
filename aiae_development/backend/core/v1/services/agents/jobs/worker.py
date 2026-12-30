@@ -49,6 +49,13 @@ from core.v1.services.agents.runtime.preparation import (
     compose_private,
     private_drafts,
 )
+from core.v1.services.agents.runtime.review_work import (
+    ReviewCommand,
+    ReviewWorkers,
+    review_command,
+    review_workers,
+    revoke_on_revision,
+)
 from core.v1.services.agents.runtime.state import BuildRetryOrigin
 from core.v1.services.agents.workflow import AgentWorkflowService
 from core.v1.services.auth.auth_service import AuthService
@@ -139,6 +146,9 @@ class AgentRunWorker(AgentRunWorkerState):
             )
             with (
                 workflow_slots.set(shared),
+                review_workers.set(
+                    ReviewWorkers(lanes, spare, self._database, self._provider_factory)
+                ),
                 contract_workers.set(
                     ContractWorkers(
                         lanes, spare, self._database, self._provider_factory
@@ -493,7 +503,23 @@ class AgentRunWorker(AgentRunWorkerState):
                 if sponsor
                 else None
             )
-            with pending_preparations.set(pending):
+            with (
+                pending_preparations.set(pending),
+                review_command.set(
+                    ReviewCommand(
+                        run.system_id,
+                        run.system_version_id,
+                        run.correlation_id,
+                        configure_provider,
+                    )
+                ),
+            ):
+                await revoke_on_revision(
+                    session,
+                    request.action,
+                    getattr(request, "decision", None),
+                    getattr(request, "artifact_id", None),
+                )
                 async with self._progress_scope():
                     async for event in prepared.events:
                         await self._record_event(run_id, event.name, event.data)

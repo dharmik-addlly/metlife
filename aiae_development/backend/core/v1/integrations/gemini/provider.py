@@ -320,8 +320,11 @@ class GeminiAIProvider:
                 ),
             )
             metrics = request_metrics.get()
-            # Project-budgeted retries must return to the admission controller.
-            budgeted = bool(metrics and metrics.get("project_budget"))
+            # Meter retries separately for capped projects and one-call preparation.
+            metered_retry = bool(
+                metrics
+                and (metrics.get("project_budget") or metrics.get("single_dispatch"))
+            )
             cache_started = perf_counter()
             cache_name, prefix_count = await self._prompt_cache.get(
                 client, request, self._source_content
@@ -419,7 +422,7 @@ class GeminiAIProvider:
                 if metrics is not None:
                     metrics["cache_fallback_code"] = exc.code
                 await self._prompt_cache.invalidate(cache_name)
-                if budgeted:
+                if metered_retry:
                     raise ProviderUnavailableError("provider_unavailable") from exc
                 cache_name = None
                 response = await send(None)

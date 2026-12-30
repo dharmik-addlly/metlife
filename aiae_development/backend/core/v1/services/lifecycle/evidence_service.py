@@ -5,6 +5,7 @@ It verifies artifact bytes and rejects missing or mismatched evidence before gen
 """
 
 import hashlib
+from collections.abc import Sequence
 from dataclasses import dataclass
 from functools import partial
 from uuid import UUID
@@ -17,17 +18,24 @@ from core.v1.services.agents.runtime.concurrency import run_independent
 from core.v1.services.agents.runtime.contracts import AIMessage, AISource
 from core.v1.services.conversation.scope_service import ConversationScopeService
 from core.v1.services.lifecycle.decision_context import load_decision_messages
+from core.v1.services.lifecycle.deliverable import (
+    PENDING_ARCHITECTURE_DECISIONS,
+    PENDING_TEST_DECISIONS,
+)
 from core.v1.services.lifecycle.evidence_index import index_inputs, index_source
 from core.v1.services.lifecycle.evidence_queries import (
     approved_inputs,
+    deliverable_inputs,
     deliverable_stage,
     latest_artifact_object,
+    latest_artifact_objects,
     review_comments,
 )
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.auth import CurrentPrincipal
 from model.database.v1 import (
     Approval,
+    Artifact,
     ArtifactObject,
     Conversation,
     Execution,
@@ -231,6 +239,113 @@ class ArtifactEvidenceService:
             else ()
         )
         await session.commit()
+        return await ArtifactEvidenceService._read_snapshot(
+            storage,
+            version_id,
+            (artifact, artifact_object),
+            additional_rows,
+            output_kind=output_kind,
+            fingerprint=fingerprint,
+            comments=comments,
+            prior_row=prior_row,
+            decision_messages=decision_messages,
+            revalidate_prior=revalidate_prior,
+        )
+
+    @staticmethod
+    async def review_candidate_inputs(
+        session: AsyncSession,
+        principal: CurrentPrincipal,
+        system_id: UUID,
+        conversation_id: UUID,
+        storage: ArtifactStorage,
+        *,
+        candidate_kind: str,
+        candidate_id: UUID,
+    ) -> ApprovedEvidence | None:
+        """Read a pending input for a private first draft in the following stage."""
+        output_kind = {
+            "architecture_design": "test_case_baseline",
+            "test_case_baseline": "html_prototype",
+        }[candidate_kind]
+        scope = await ConversationScopeService.load_visible(
+            session, principal, system_id, conversation_id=conversation_id
+        )
+        version_id = scope.conversation.system_version_id
+        if (
+            version_id != scope.system.working_version_id
+            or scope.system.current_stage != deliverable_stage(candidate_kind)
+        ):
+            return None
+        latest = await latest_artifact_objects(
+            session,
+            system_id,
+            version_id,
+            (candidate_kind, output_kind),
+            artifact_first=True,
+        )
+        candidate = latest.get(candidate_kind)
+        if not candidate or candidate[0].id != candidate_id or output_kind in latest:
+            return None
+        gate = (
+            await session.execute(
+                select(
+                    Approval.status, Approval.subject_hash, Approval.scope_text
+                ).where(
+                    Approval.system_id == system_id,
+                    Approval.system_version_id == version_id,
+                    Approval.subject_id == candidate_id,
+                    Approval.invalidated_at.is_(None),
+                    Approval.superseded_by_id.is_(None),
+                )
+            )
+        ).all()
+        if not any(row.status == "pending" for row in gate) or any(
+            row.status not in {"pending", "approved"}
+            or row.subject_hash != candidate[1].checksum_sha256
+            or row.scope_text
+            in {PENDING_TEST_DECISIONS, PENDING_ARCHITECTURE_DECISIONS}
+            for row in gate
+        ):
+            return None
+        # Only the last supplement is awaiting its owner. All earlier gates
+        # use the same approval checks as foreground generation.
+        supplements = deliverable_inputs(output_kind)
+        primary, *additional = await approved_inputs(
+            session, system_id, version_id, ("requirement_baseline", *supplements[:-1])
+        )
+        additional.append(candidate)
+        fingerprint = ArtifactEvidenceService._fingerprint(
+            version_id, primary[1], (), tuple(obj for _, obj in additional)
+        )
+        decisions = await load_decision_messages(session, system_id, version_id)
+        await session.commit()
+        return await ArtifactEvidenceService._read_snapshot(
+            storage,
+            version_id,
+            primary,
+            additional,
+            output_kind=output_kind,
+            fingerprint=fingerprint,
+            decision_messages=decisions,
+        )
+
+    @staticmethod
+    async def _read_snapshot(
+        storage: ArtifactStorage,
+        version_id: UUID,
+        primary: tuple[Artifact, ArtifactObject],
+        additional_rows: Sequence[tuple[Artifact, ArtifactObject]],
+        *,
+        output_kind: str,
+        fingerprint: str,
+        decision_messages: tuple[AIMessage, ...],
+        comments: tuple[Message, ...] = (),
+        prior_row: tuple[Artifact, ArtifactObject] | None = None,
+        revalidate_prior: bool = False,
+    ) -> ApprovedEvidence:
+        """Verify and index the selected artifact objects in canonical prompt order."""
+        artifact, artifact_object = primary
         objects = [artifact_object, *(obj for _, obj in additional_rows)]
         if prior_row is not None:
             objects.append(prior_row[1])
@@ -304,7 +419,7 @@ class ArtifactEvidenceService:
                     artifact_id=artifact.id,
                     display_name=artifact.original_filename
                     or f"artifact-{artifact.id}",
-                    category=artifact_kind,
+                    category=artifact.kind,
                     media_type=artifact.media_type or "text/markdown",
                     content=data,
                 ),

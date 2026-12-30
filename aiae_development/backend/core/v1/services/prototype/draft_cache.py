@@ -1616,6 +1616,7 @@ async def reviewed_draft(
     original_documents: tuple[AISource, ...] = (),
     screen_designs: tuple[AISource, ...] = (),
     light_first_review: bool = False,
+    prepared_inventory: Callable[[AIRequest], Awaitable[AIResult | None]] | None = None,
     fixture_model: EntityRelationshipDesign | None = None,
     on_checked: Callable[[BaseModel], None] | None = None,
     review_plan: Callable | None = None,
@@ -2079,6 +2080,15 @@ async def reviewed_draft(
                         usage,
                         screen_designs,
                     )
+                if (
+                    prepared_inventory is not None
+                    and current.response_schema is PrototypePlan
+                    and attempt == 1
+                    and repair_candidate is None
+                    and not feedback_history
+                    and (prepared := await prepared_inventory(current))
+                ):
+                    output = PrototypePlan.model_validate(prepared.output)
                 if output is None:
                     output, result = await _generate_candidate(
                         provider,

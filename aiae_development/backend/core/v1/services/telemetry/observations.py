@@ -90,6 +90,8 @@ def canonical_stage(value: str) -> str:
         "clarification": "context",
         "prepare_context": "context",
         "prepare_requirements": "requirements",
+        "prepare_test_cases": "test_cases",
+        "prepare_prototype": "interactive_prototype",
         "understanding": "context",
         "context_package": "context",
         "data_sources": "data_design",
@@ -600,10 +602,17 @@ def record_preparation_reuse(stage: str) -> None:
 class ObservedProvider:
     """Wrap every logical model request, including reviewers, retries and failures."""
 
-    def __init__(self, provider: AIProvider, journal: WorkflowObservations) -> None:
+    def __init__(
+        self,
+        provider: AIProvider,
+        journal: WorkflowObservations,
+        *,
+        one_dispatch: bool = False,
+    ) -> None:
         """Reuse the already authorized provider; do not own its lifetime."""
         self.provider, self.journal = provider, journal
         self._capacity = gemini_config.GEMINI_EVIDENCE_MAX_CONCURRENCY
+        self._remaining_dispatches = 1 if one_dispatch else None
         self._healthy = 0
         self._slots = ModelSlots(self._capacity)
         self._work = ModelWork()
@@ -631,6 +640,10 @@ class ObservedProvider:
         self, request: AIRequest, on_text: Callable[[str], None] | None = None
     ) -> AIResult:
         """Bound nested fan-out across a workflow, including streaming and retries."""
+        if self._remaining_dispatches is not None:
+            if self._remaining_dispatches == 0:
+                raise ProviderUnavailableError("agent_task_limit")
+            self._remaining_dispatches -= 1
         queued = perf_counter()
         await self._slots.acquire()
         limit = self._slots.limit
@@ -661,9 +674,14 @@ class ObservedProvider:
                 if request.response_schema in (SubjectReview, ArchitectureSubjectReview)
                 else request.response_schema.__name__
             )
+            shared = workflow_slots.get()
+            if self._remaining_dispatches is not None and isinstance(
+                shared, SpareCapacity
+            ):
+                shared = shared.immediately()
             async with (
                 self.journal.reserve(request, step) as (reserved, bounded),
-                workflow_slots.get() or nullcontext(),
+                shared or nullcontext(),
             ):
                 health = attempt.health
                 completed, interrupted = health.completions, health.interruptions
@@ -875,6 +893,8 @@ class ObservedProvider:
             )
         self.journal.rows.append(row)
         metrics: dict[str, int | str | bool] = {}
+        if self._remaining_dispatches is not None:
+            metrics["single_dispatch"] = True
         if budget:
             metrics["project_budget"] = True
         token = request_metrics.set(metrics)
@@ -1014,7 +1034,7 @@ class ObservedProvider:
                         metrics.get("timeout_origin")
                         or metrics.get("generation_http_attempts")
                     )
-                if metrics.get("visible_output"):
+                if metrics.get("visible_output") or metrics.get("single_dispatch"):
                     exc.retry_stopped = True
                 if exc.retry_stopped:
                     row["retry_stopped"] = True

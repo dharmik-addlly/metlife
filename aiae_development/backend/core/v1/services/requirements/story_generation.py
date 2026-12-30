@@ -826,7 +826,7 @@ async def generate_chunk(
                 return _combine(results, output, started)
             return result
         except ProviderUnavailableError as error:
-            if error.retry_stopped or error.retry_after_seconds:
+            if error.retry_stopped or error.retry_after_seconds or attempts == 1:
                 raise
             if (
                 attempt == 0
@@ -3652,6 +3652,8 @@ async def generate_cases(
     *,
     storage: ArtifactStorage | None = None,
     checkpoint_scope: str | None = None,
+    first_group_scope: str | None = None,
+    prepare_first_only: bool = False,
 ) -> AIResult:
     """Cover every approved story instead of asking for a representative case sample."""
     started = perf_counter()
@@ -3682,7 +3684,9 @@ async def generate_cases(
 
     completed = 0
 
-    async def expand(owners: tuple[str, ...], expected: set[str]) -> AIResult:
+    async def expand(
+        owners: tuple[str, ...], expected: set[str], first: bool
+    ) -> AIResult:
         """Draft a bounded batch and keep every case under its own story."""
         nonlocal completed
         remaining = expected.copy()
@@ -3735,26 +3739,70 @@ async def generate_cases(
                     separators=(",", ":"),
                 ),
             )
-            return await generate_chunk(
-                provider,
-                replace(
-                    request,
-                    messages=(*request.messages, AIMessage("user", instruction)),
-                    sources=(
-                        sources
-                        if len(active_owners) == len(owners)
-                        else _case_sources(
-                            inputs, set(active_owners), read_design=read_design
-                        )
-                    ),
-                    recovery=request.recovery or remaining != expected,
+            assigned = replace(
+                request,
+                messages=(*request.messages, AIMessage("user", instruction)),
+                sources=(
+                    sources
+                    if len(active_owners) == len(owners)
+                    else _case_sources(
+                        inputs, set(active_owners), read_design=read_design
+                    )
                 ),
-                routine=len(active_owners) == 1 and len(expected) == 1,
+                recovery=request.recovery or remaining != expected,
+            )
+            routine = len(active_owners) == 1 and len(expected) == 1
+            key = None
+            if first and first_group_scope and storage and remaining == expected:
+                # Include unprojected inputs and the exact scoped writer contract:
+                # compact batches may omit approved decisions or unrelated rows.
+                base = request_digest(request, provider, scope=first_group_scope)
+                digest = request_digest(
+                    _routine_draft(assigned) if routine else assigned,
+                    provider,
+                    base=base,
+                    scenarios=sorted(scenario_ids),
+                )
+                key = f"baseline-chunks/{digest}.preview.json"
+                saved = await read_draft(storage, key, assigned, validate)
+                if saved is None and not prepare_first_only:
+                    from core.v1.services.agents.runtime.review_work import (
+                        join_review_draft,
+                    )
+
+                    architecture = next(
+                        (
+                            s
+                            for s in request.sources
+                            if s.category == "architecture_design"
+                        ),
+                        None,
+                    )
+                    if architecture is not None and await join_review_draft(
+                        "test_cases", str(architecture.artifact_id)
+                    ):
+                        saved = await read_draft(storage, key, assigned, validate)
+                if saved is not None:
+                    if not prepare_first_only:
+                        from core.v1.services.telemetry.observations import (
+                            record_preparation_reuse,
+                        )
+
+                        record_preparation_reuse("test_cases")
+                    return saved
+            draft = await generate_chunk(
+                provider,
+                assigned,
+                routine=routine,
                 fallback_sources=request.sources,
                 validate=validate,
                 storage=storage,
                 checkpoint_scope=checkpoint_scope,
+                attempts=1 if prepare_first_only else _CHUNK_ATTEMPTS,
             )
+            if prepare_first_only and key is not None:
+                await save_draft(storage, key, draft.output)
+            return draft
 
         sources = _case_sources(
             inputs,
@@ -3764,6 +3812,9 @@ async def generate_cases(
         )
         group_started = perf_counter()
         result = await draft_missing()
+        if prepare_first_only:
+            # The normal writer fills any missing scenarios after approval.
+            return result
         for case in result.output.cases:
             remaining.difference_update(case.scenario_ids)
         if remaining:
@@ -3802,7 +3853,11 @@ async def generate_cases(
         inputs,
         0 if request.recovery else gemini_config.GEMINI_EVIDENCE_MAX_CONCURRENCY,
     )
-    results = await run_independent(partial(expand, *job) for job in assignments)
+    if prepare_first_only:
+        return await expand(*assignments[0], first=True)
+    results = await run_independent(
+        partial(expand, *job, first=index == 0) for index, job in enumerate(assignments)
+    )
     cases = sorted(
         (case for result in results for case in result.output.cases),
         key=lambda case: case.requirement_ids[0],

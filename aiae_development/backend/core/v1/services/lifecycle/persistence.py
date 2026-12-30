@@ -5,6 +5,7 @@ approval inputs in one transaction. It checks the expected lifecycle version and
 cleans up staged storage if the database operation fails.
 """
 
+import logging
 from collections.abc import Awaitable, Callable
 from uuid import UUID, uuid4
 
@@ -41,6 +42,7 @@ from core.v1.services.lifecycle.persistence_models import (
     approvals,
     work_items,
 )
+from core.v1.services.lifecycle.review_preparation import prepare_next_review
 from core.v1.services.system.version_lock_service import SystemVersionLockService
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.auth import CurrentPrincipal
@@ -53,6 +55,8 @@ from utils.v1.enum import (
     RoleKey,
 )
 from utils.v1.errors import ArtifactInputsChanged, ConflictError
+
+logger = logging.getLogger(__name__)
 
 
 class ArtifactPersistence:
@@ -217,7 +221,6 @@ class ArtifactPersistence:
             await ExecutionService.commit_result(
                 session, handle, message.id, artifact.id
             )
-            return response
         except BaseException as exc:
             await cleanup_failed_persistence(
                 session,
@@ -232,3 +235,17 @@ class ArtifactPersistence:
             )
             check_save_failure(exc, committing=committing)
             raise
+
+        if not manually_edited and not rendered.approval_blocker:
+            try:
+                prepare_next_review(
+                    principal,
+                    system_id,
+                    conversation_id,
+                    artifact_kind,
+                    response.artifact_id,
+                    storage,
+                )
+            except Exception:
+                logger.exception("Could not schedule private review preparation")
+        return response

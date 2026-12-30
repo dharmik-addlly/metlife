@@ -206,7 +206,7 @@ class PrototypeLifecycleCase(RequirementsLifecycleCase):
             ]
         )
 
-    async def add_input(self, kind):
+    async def add_input(self, kind, *, pending=False):
         from sqlalchemy import select
 
         content = "# REQ-001\nOnly contact leads with confirmed consent."
@@ -275,11 +275,11 @@ class PrototypeLifecycleCase(RequirementsLifecycleCase):
                     evidence_artifact_id=artifact.id,
                     required_role_key=role,
                     requested_by_id=self.principal.user_id,
-                    status="approved",
-                    approver_id=self.principal.user_id,
-                    authority_assignment_id=assignment.id,
+                    status="pending" if pending else "approved",
+                    approver_id=None if pending else self.principal.user_id,
+                    authority_assignment_id=None if pending else assignment.id,
                     requested_at=datetime.now(UTC),
-                    decided_at=datetime.now(UTC),
+                    decided_at=None if pending else datetime.now(UTC),
                     subject_hash=staged.stored_object.checksum_sha256,
                     input_fingerprint="test-fixture",
                 )
