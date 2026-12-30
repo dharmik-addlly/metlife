@@ -37,6 +37,7 @@ from core.v1.services.agents.runtime.progress import ProgressReporter, report_pr
 from core.v1.services.agents.runtime.quality_review import (
     InvalidReviewResponseError,
     QualityReviewError,
+    candidate_pointer,
     review_artifact,
 )
 from core.v1.services.agents.runtime.quality_review_models import ArtifactQualityReview
@@ -104,6 +105,7 @@ from core.v1.services.planning.schemas import (
     TestPrerequisites,
 )
 from core.v1.services.prototype.application_revision import (
+    TRUNCATED_EDIT_FEEDBACK,
     InvalidApplicationRevisionError,
     PrototypeApplicationRevision,
     PrototypeContinuation,
@@ -192,8 +194,8 @@ def _has_application_review(history: list[str]) -> bool:
     return False
 
 
-def _current_review_feedback(history: list[str]) -> list[str]:
-    """Retain current review findings and subsequent structural failures."""
+def _current_review_edits(history: list[str]) -> tuple[list[str], list[str]]:
+    """Retain current corrections and exact locations for sizing a plan patch."""
     for index in range(len(history) - 1, -1, -1):
         try:
             review = ArtifactQualityReview.model_validate_json(history[index])
@@ -201,17 +203,29 @@ def _current_review_feedback(history: list[str]) -> list[str]:
             continue
         # Inferred gaps cite /html while the reviewer often names the screen
         # and control. Group only when both identify the same requirement and control.
+        subsequent = history[index + 1 :]
         if any(f.location.startswith("/html") for f in review.findings):
-            return ["\n".join(application_fixes(review)), *history[index + 1 :]]
+            return ["\n".join(application_fixes(review)), *subsequent], []
+        findings = [f for f in review.findings if f.severity in {"blocker", "material"}]
         fixes = "\n".join(
             dict.fromkeys(
                 f"{finding.location}: {finding.issue}\n{finding.correction}"
-                for finding in review.findings
-                if finding.severity in {"blocker", "material"}
+                for finding in findings
             )
         )
-        return [fixes, *history[index + 1 :]] if fixes else history[index:]
-    return history
+        locations = (
+            [f.location for f in findings]
+            if all(f.confidence == "high" for f in findings)
+            and all(note == TRUNCATED_EDIT_FEEDBACK for note in subsequent)
+            else []
+        )
+        return ([fixes, *subsequent] if fixes else history[index:]), locations
+    return history, []
+
+
+def _current_review_feedback(history: list[str]) -> list[str]:
+    """Retain current review findings and subsequent structural failures."""
+    return _current_review_edits(history)[0]
 
 
 def _actionable_stage_review(
@@ -708,10 +722,14 @@ def _draft_repair(
         repair_input, _ = _prototype_patch_scope(
             request, feedback, repair_plan=candidate
         )
+        corrections, locations = _current_review_edits(notes)
         return plan_revision_request(
             repair_input,
             candidate,
-            _current_review_feedback(notes),
+            corrections,
+            locations=[
+                candidate_pointer(location, "PrototypePlan") for location in locations
+            ],
         )
     if isinstance(candidate, PrototypeApplication):
         return _application_repair(
@@ -796,6 +814,13 @@ def _rejection_digest(candidate: BaseModel, detail: str) -> str:
     """Bind rejection feedback to the exact candidate for retry cycle detection."""
     return hashlib.sha256(
         (candidate.model_dump_json() + "\0" + detail).encode()
+    ).hexdigest()
+
+
+def _review_anchor(scope: str, error: QualityReviewError) -> str:
+    """Bind the rejected locations and evidence to one complete review scope."""
+    return hashlib.sha256(
+        json.dumps([scope, error.unresolved.defect_anchors()]).encode()
     ).hexdigest()
 
 
@@ -1062,10 +1087,7 @@ def _draft_failure(
             PrototypeApplicationRevision,
             PrototypeContinuation,
         ):
-            exc = InvalidApplicationRevisionError(
-                "The edit was cut off. Return smaller edits against the "
-                "unchanged base. Preserve unrelated sections."
-            )
+            exc = InvalidApplicationRevisionError(TRUNCATED_EDIT_FEEDBACK)
     if exc.error_code != "provider_invalid_response":
         if not (reviewing and exc.recoverable):
             raise error
@@ -1219,6 +1241,20 @@ def _read_repair(
         and saved.get("regenerate_next") is True
     )
     return _SavedRepair(saved, candidate, history, rejected, hashes, regenerate)
+
+
+def _saved_screen_findings(
+    saved: _SavedRepair, scope: str
+) -> ArtifactQualityReview | None:
+    """Reuse missed-fix feedback only for the exact rejected plan and evidence."""
+    detail = saved.data["feedback"]
+    if saved.data.get("last_rejection") != _rejection_digest(saved.candidate, detail):
+        return None
+    with suppress(ValidationError):
+        review = ArtifactQualityReview.model_validate_json(detail)
+        if _review_anchor(scope, QualityReviewError(review)) in saved.rejection_history:
+            return review
+    return None
 
 
 def _resumed_plan_review(
@@ -1780,6 +1816,7 @@ async def reviewed_draft(
         )
     application_rejection: ApplicationRejection | None = None
     saved_review = None
+    saved_screen_findings = {}
     resume_catalog = False
     last_rejection = None
     rejection_history: list[str] = []
@@ -1797,6 +1834,20 @@ async def reviewed_draft(
             try:
                 saved = restored.data
                 candidate = restored.candidate
+                if (
+                    scoped
+                    and isinstance(candidate, PrototypePlan)
+                    and focus is not None
+                    and saved.get("last_rejection")
+                    and not saved.get("pending_review")
+                ):
+                    previous_scope = review_scope(
+                        candidate,
+                        coverage_subjects(candidate) if coverage_subjects else {},
+                        review_sources() if review_sources else (),
+                    )
+                    if verdict := _saved_screen_findings(restored, previous_scope):
+                        saved_screen_findings[previous_scope] = verdict
                 rejected = restored.rejected
                 feedback_history = restored.history
                 if saved.get("browser_finding") in feedback_history:
@@ -2149,7 +2200,7 @@ async def reviewed_draft(
                     and isinstance(output, PrototypePlan)
                     and attempt < attempt_limit
                     and (
-                        prior := rejected_reviews.get(
+                        prior := (saved_screen_findings | rejected_reviews).get(
                             review_scope(previous_candidate, subjects, supplemental)
                         )
                     )
@@ -2166,7 +2217,7 @@ async def reviewed_draft(
                         progress,
                         stage=stage,
                         step="generating",
-                        message="Completing missed screen controls before review",
+                        message="Completing missed screen-plan changes before review",
                     )
                     continue
                 if (
@@ -2476,11 +2527,7 @@ async def reviewed_draft(
                         # The review scope includes the complete candidate,
                         # evidence, supplemental sources and review contract.
                         # Keep exact verdict hashes for restoration separately.
-                        anchor = hashlib.sha256(
-                            json.dumps(
-                                [review_id, exc.unresolved.defect_anchors()]
-                            ).encode()
-                        ).hexdigest()
+                        anchor = _review_anchor(review_id, exc)
                         if anchor in rejection_history:
                             exc.retry_stopped = True
                         rejection_history = [*rejection_history[-7:], anchor]

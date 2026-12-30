@@ -793,11 +793,16 @@ def omitted_screen_fixes(
         screen = base.screens[index]
         if finding.item_key not in {screen.screen_id, *screen.requirement_ids}:
             continue
-        if guidance_only and location in {f"/screens/{index}", f"/screens/{index}/states"}:
+        if guidance_only and location in {
+            f"/screens/{index}",
+            f"/screens/{index}/states",
+        }:
             missing.append(finding)
             continue
         control = re.search(r"/(fields|interactions)\)?$", location)
-        if control and getattr(screen, control[1]) == getattr(plan.screens[index], control[1]):
+        if control and getattr(screen, control[1]) == getattr(
+            plan.screens[index], control[1]
+        ):
             missing.append(finding)
     return missing
 

@@ -22,8 +22,11 @@ from core.v1.services.prototype.draft_cache import (
     _draft_repair,
     _has_application_review,
     _implementation_request,
+    _read_repair,
     _rejection_digest,
     _resume_application_review,
+    _review_anchor,
+    _saved_screen_findings,
     reviewed_draft,
 )
 from core.v1.services.prototype.parallel_repair import repair_screens, screen_groups
@@ -596,22 +599,40 @@ class PrototypePatchReviewTests(unittest.IsolatedAsyncioTestCase):
         provider = AsyncMock()
         provider.generate.side_effect = [
             _agent_result(plan, "initial"),
-            _agent_result(plan_patch(plan, design_guidance=partial.design_guidance), "guidance"),
-            _agent_result(plan_patch(partial, screens=[complete.screens[0]],
-                                     browser_checks=complete.browser_checks), "behavior"),
+            _agent_result(
+                plan_patch(plan, design_guidance=partial.design_guidance), "guidance"
+            ),
+            _agent_result(
+                plan_patch(
+                    partial,
+                    screens=[complete.screens[0]],
+                    browser_checks=complete.browser_checks,
+                ),
+                "behavior",
+            ),
         ]
         storage = MemoryArtifactStorage()
 
         async def run(attempts):
             return await reviewed_draft(
-                provider, request, lambda _: None, "review", [], None, storage,
-                prototype_scope="same version", required_coverage_ids=self.ids,
+                provider,
+                request,
+                lambda _: None,
+                "review",
+                [],
+                None,
+                storage,
+                prototype_scope="same version",
+                required_coverage_ids=self.ids,
                 max_attempts=attempts,
             )
 
         with patch(
             "core.v1.services.prototype.draft_cache.review_artifact",
-            side_effect=[QualityReviewError(self.failure), _agent_result(self.passed, "review")],
+            side_effect=[
+                QualityReviewError(self.failure),
+                _agent_result(self.passed, "review"),
+            ],
         ) as review:
             with self.assertRaises(QualityReviewError):
                 await run(1)
@@ -626,7 +647,9 @@ class PrototypePatchReviewTests(unittest.IsolatedAsyncioTestCase):
 
     def test_alternative_behavior_changes_and_unbound_findings_get_reviewed(self):
         plan = PrototypePlan.model_validate_json(self.request.sources[1].content)
-        edit = plan.model_copy(update={"design_guidance": "Use contrasting headings."}, deep=True)
+        edit = plan.model_copy(
+            update={"design_guidance": "Use contrasting headings."}, deep=True
+        )
         finding = self.failure.findings[0]
         finding.location = "/screens/0/states"
         edit.screens[0].interactions[0].behavior = "Redirect expired sessions."
@@ -637,6 +660,29 @@ class PrototypePatchReviewTests(unittest.IsolatedAsyncioTestCase):
         finding.location = "/browser_checks"
         finding.item_key = "REQ-999"
         self.assertFalse(omitted_screen_fixes(plan, edit, self.failure))
+
+    def test_restoring_screen_findings_requires_the_original_plan_feedback_and_scope(
+        self,
+    ):
+        plan = PrototypePlan.model_validate_json(self.request.sources[1].content)
+        request = replace(self.request, response_schema=PrototypePlan)
+        detail = self.failure.model_dump_json()
+        record = {
+            "contract": "contract",
+            "feedback": detail,
+            "candidate": plan.model_dump(mode="json"),
+            "last_rejection": _rejection_digest(plan, detail),
+            "rejection_history": [
+                _review_anchor("scope", QualityReviewError(self.failure))
+            ],
+        }
+        saved = _read_repair(
+            record, request, "contract", scoped=True, invalid_cache=None
+        )
+        self.assertEqual(_saved_screen_findings(saved, "scope"), self.failure)
+        self.assertIsNone(_saved_screen_findings(saved, "changed-sources"))
+        saved.candidate.title += " updated"
+        self.assertIsNone(_saved_screen_findings(saved, "scope"))
 
     async def test_local_plan_fix_reuses_only_unchanged_coverage(self):
         plan = PrototypePlan.model_validate_json(self.request.sources[1].content)

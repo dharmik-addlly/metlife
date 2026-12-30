@@ -38,6 +38,11 @@ from core.v1.services.prototype.schemas import (
 )
 from utils.v1.errors import ProviderUnavailableError
 
+TRUNCATED_EDIT_FEEDBACK = (
+    "The edit was cut off. Return smaller edits against the "
+    "unchanged base. Preserve unrelated sections."
+)
+
 
 class InvalidApplicationRevisionError(ProviderUnavailableError):
     """The returned patch cannot be replayed on its exact source document."""
@@ -121,22 +126,54 @@ class PrototypePlanRevision(PrototypeModel):
 
 
 def plan_revision_request(
-    request: AIRequest, plan: PrototypePlan, feedback: list[str]
+    request: AIRequest,
+    plan: PrototypePlan,
+    feedback: list[str],
+    *,
+    locations: list[str] | None = None,
 ) -> AIRequest:
     """Route structural fixes from the current plan without resending design files."""
     data = plan.model_dump_json()
-    digest = hashlib.sha256(data.encode()).hexdigest()
-    routing_only = bool(feedback) and all(
+    encoded = data.encode()
+    digest = hashlib.sha256(encoded).hexdigest()
+    retrying_cutoff = feedback[-1:] == [TRUNCATED_EDIT_FEEDBACK]
+    findings = feedback[:-1] if retrying_cutoff else feedback
+    routing_only = bool(findings) and all(
         line.startswith("Invalid screen routes for ")
         or line.startswith("Fix browser check limits.")
         or (line.startswith("Journey ") and "has no planned transition" in line)
-        for line in feedback[-1].splitlines()
+        for line in findings[-1].splitlines()
     )
     if routing_only:
-        feedback = feedback[-1:]
+        feedback = findings[-1:] + (
+            [TRUNCATED_EDIT_FEEDBACK] if retrying_cutoff else []
+        )
+    # Budget for edits to the candidate, independent of its supporting documents.
+    # Use the shared admission estimate of three UTF-8 bytes per token with
+    # headroom for reasoning. Route-only corrections normally need a short reply.
+    limit = 8192
+    local_fields = (
+        locations
+        and len(set(locations)) <= 4
+        and all(
+            re.fullmatch(
+                r"/(?:title|summary|design_guidance|screens/\d+/(?:title|purpose|route|"
+                r"states|fields|interactions)(?:/\d+(?:/\w+)?)?)",
+                location,
+            )
+            for location in locations
+        )
+    )
+    if not (routing_only or local_fields):
+        limit = min(32768, max(limit, (len(encoded) + 2) // 3 + 1024))
+    if retrying_cutoff:
+        limit *= 2
+    if request.max_output_tokens is not None:
+        limit = min(limit, request.max_output_tokens)
     return replace(
         request,
         response_schema=PrototypePlanRevision,
+        max_output_tokens=limit,
         revision_binding=("plan_sha256", digest),
         sources=()
         if routing_only
