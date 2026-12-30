@@ -11,6 +11,7 @@ from uuid import UUID
 from pydantic import Field, model_validator
 
 from model.api.v1.conversation import MessageResponse, StrictRequest, StrictResponse
+from model.api.v1.revision_scope import RevisionSelection
 from utils.v1.constant import MAX_CONVERSATION_VIEW_KEY_LENGTH, MAX_MESSAGE_BODY_LENGTH
 from utils.v1.enum import (
     ApprovalStatus,
@@ -27,7 +28,7 @@ class ArtifactQAReopenRequest(StrictRequest):
     comment: str = Field(min_length=10, max_length=4000)
 
 
-class ChangeRequestCreate(StrictRequest):
+class ChangeRequestCreate(RevisionSelection):
     """Submit feedback against the saved revision the stakeholder reviewed."""
 
     id: UUID
@@ -41,6 +42,7 @@ class ChangeRequestResponse(StrictResponse):
     id: UUID
     comment: str
     created_at: datetime
+    revision_scope: dict | None = None
     draft_run_id: UUID | None = None
     draft_run_status: str | None = None
 
@@ -53,7 +55,7 @@ class RequirementsArtifactResponse(StrictResponse):
     approval_ids: list[UUID]
 
 
-class RequirementsDecisionRequest(StrictRequest):
+class RequirementsDecisionRequest(RevisionSelection):
     """Validate the API input for requirements decision."""
 
     artifact_id: UUID

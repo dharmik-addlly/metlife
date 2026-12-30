@@ -11,7 +11,7 @@ from uuid import UUID
 
 from config.v1.agent_run_config import agent_run_config
 from config.v1.metiq_config import gemini_config
-from core.v1.services.agents.runtime.contracts import AIRequest, AISource
+from core.v1.services.agents.runtime.contracts import AIMessage, AIRequest, AISource
 from core.v1.services.agents.runtime.quality_review import (
     ArtifactQualityReview,
     QualityReviewError,
@@ -132,7 +132,7 @@ class FlowReviewSchedulingTests(unittest.IsolatedAsyncioTestCase):
             dict(coverage=rows, findings=findings, decision_checks=[]), "r"
         )
 
-    async def review(self, width):
+    async def review(self, width, messages=(), **options):
         # The third batch is shorter in characters but larger in UTF-8 bytes.
         baseline = "## REQ-001 · Contact\n" + "".join(
             f"### {key} · {'界' if i >= 32 else 'AB'}\n"
@@ -144,7 +144,7 @@ class FlowReviewSchedulingTests(unittest.IsolatedAsyncioTestCase):
         )
         request = AIRequest(
             "Flow",
-            (),
+            messages,
             (source, *self.extra_sources),
             DataFlowDesign,
             "fake",
@@ -162,7 +162,88 @@ class FlowReviewSchedulingTests(unittest.IsolatedAsyncioTestCase):
                 include_generation_contract=False,
                 require_candidate_quotes=True,
                 enforce_source_inventory=False,
+                **options,
             )
+
+    async def test_owner_edit_rechecks_selected_path_and_shared_behavior(self):
+        await self.review(6, decision_messages=())
+        prior = self.graph.model_copy(deep=True)
+        target = self.cases[0]
+        messages = (AIMessage("user", "Clarify this outcome.", revision_target=target),)
+        opts = dict(
+            decision_messages=(), reviewed_parent=prior, selected_scenario=target
+        )
+        self.calls.clear()
+        await self.review(6, messages, **opts)
+        self.assertEqual(
+            self.calls,
+            [["REQ-001", "REQ-002"], ["shared control"], ["shared control"], [target]],
+        )
+        self.calls.clear()
+        self.graph.steps[0].rules.append("Log permission before releasing email.")
+        await self.review(
+            6, (replace(messages[0], text="Fix the shared rule."),), **opts
+        )
+        self.assertCountEqual(
+            [key for batch in self.calls[3:] for key in batch], self.cases
+        )
+
+    async def test_owner_route_proof_requires_exact_parent_decisions_and_inputs(self):
+        await self.review(6, decision_messages=())
+        target = self.cases[0]
+        parent = self.graph.model_copy(deep=True)
+        other = parent.model_copy(update={"start_step_id": "STEP-002"})
+        decision = AIMessage("user", "Answered: use the current permission.")
+        for index, (base, decisions) in enumerate(
+            [(other, ()), (parent, (decision,)), (parent, ())]
+        ):
+            self.calls.clear()
+            if index == 2:
+                self.extra_sources = (
+                    AISource(
+                        UUID(int=8),
+                        "mapping",
+                        "data_mapping_feasibility",
+                        "application/json",
+                        "{}",
+                    ),
+                )
+            messages = (
+                *decisions,
+                AIMessage("user", f"Apply edit {index}.", revision_target=target),
+            )
+            await self.review(
+                6,
+                messages,
+                decision_messages=decisions,
+                reviewed_parent=base,
+                selected_scenario=target,
+            )
+            self.assertCountEqual(
+                [key for batch in self.calls[3:] for key in batch], self.cases
+            )
+
+    async def test_owner_branch_edit_rechecks_other_scenarios_using_that_branch(self):
+        self.shared_paths()
+        await self.review(6, decision_messages=())
+        prior = self.graph.model_copy(deep=True)
+        self.graph.steps[-1].rules.append("Require a recorded grant.")
+        target = self.cases[0]
+        self.calls.clear()
+        await self.review(
+            6,
+            (AIMessage("user", "Require the grant.", revision_target=target),),
+            decision_messages=(),
+            reviewed_parent=prior,
+            selected_scenario=target,
+        )
+        self.assertEqual(
+            self.calls[:3],
+            [["REQ-001", "REQ-002"], ["shared control"], ["shared control"]],
+        )
+        self.assertCountEqual(
+            [k for batch in self.calls[3:] for k in batch], self.cases[:8]
+        )
 
     async def test_queued_batches_keep_global_priority_ties_and_verdict_order(self):
         first, second, third = self.cases[:16], self.cases[16:32], self.cases[32:]

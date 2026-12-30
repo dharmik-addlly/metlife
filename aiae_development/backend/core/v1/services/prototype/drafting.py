@@ -28,6 +28,7 @@ from core.v1.services.agents.runtime.contracts import (
     AIResult,
     AISource,
     request_digest,
+    single_revision_target,
     source_identity,
 )
 from core.v1.services.agents.runtime.draft_groups import read_draft, save_draft
@@ -61,8 +62,10 @@ from core.v1.services.prototype.draft_cache import (
 )
 from core.v1.services.prototype.revision_scope import (
     affected_screens,
+    appearance_screen,
     keep_screen_plan,
     retain_protected_markup,
+    validate_appearance,
     validate_markup_scope,
     validate_plan_scope,
 )
@@ -300,6 +303,7 @@ async def draft_prototype(
     prior_application = None
     previous_plan = None
     recheck_plan_first = False
+    appearance_target = None
     affected = None
     edit_prior = bool(evidence.review_messages)
     if evidence.prior:
@@ -338,19 +342,40 @@ async def draft_prototype(
             # deliverable as the patch base, never as proof of current coverage.
             prior_application = prior_bundle.application
             previous_plan = prior_bundle.plan
+            selected = single_revision_target(
+                evidence.review_messages, mode="appearance_only"
+            )
+            if (
+                selected
+                and prior_inputs == current_inputs
+                and not evidence.revalidate_prior
+                and prior_application is not None
+                and selected in {s.screen_id for s in previous_plan.screens}
+                and not previous_plan.open_decisions
+                and not any(s.open_decisions for s in previous_plan.screens)
+                and appearance_screen(prior_application.html, selected)
+            ):
+                appearance_target = selected
             recheck_plan_first = (
                 prior_inputs == current_inputs
                 and not evidence.revalidate_prior
                 and not previous_plan.open_decisions
                 and not any(s.open_decisions for s in previous_plan.screens)
-                and keep_screen_plan(evidence.review_messages)
+                and (
+                    appearance_target is not None
+                    or keep_screen_plan(evidence.review_messages)
+                )
             )
             if (
                 prior_inputs == current_inputs
                 or qa_only_change
                 or evidence.revalidate_prior
             ):
-                affected = affected_screens(evidence.review_messages, previous_plan)
+                affected = (
+                    {appearance_target}
+                    if appearance_target
+                    else affected_screens(evidence.review_messages, previous_plan)
+                )
             else:
                 edit_prior = True
         except ValidationError:
@@ -366,6 +391,16 @@ async def draft_prototype(
                 [(str(a), str(o), k, h) for a, o, k, h in identities],
                 str(evidence.prior.object_id) if evidence.prior else None,
                 [(m.role, m.text) for m in evidence.generation_messages],
+                *(
+                    [
+                        [
+                            (m.revision_target, m.revision_mode)
+                            for m in evidence.review_messages
+                        ]
+                    ]
+                    if any(m.revision_target for m in evidence.review_messages)
+                    else []
+                ),
                 [
                     (
                         str(s.artifact_id),
@@ -556,6 +591,10 @@ async def draft_prototype(
             """Validate generated markup against the approved prototype plan."""
             nonlocal browser_evidence, browser_image, warned_assignment
             browser_evidence = ()
+            if appearance_target and prior_application is not None:
+                validate_appearance(
+                    prior_application.html, value.html, appearance_target
+                )
             if prior_application is not None and affected is not None:
                 screens = [screen.screen_id for screen in plan.screens]
                 protected = set(screens) - affected
@@ -577,7 +616,7 @@ async def draft_prototype(
             )
             if entry_transitions and not browser_image:
                 browser_image = await prepare_prototype_browser()
-            if transitions or entry_transitions or checks:
+            if transitions or entry_transitions or checks or appearance_target:
                 key = hashlib.sha256(value.html.encode()).digest()
                 if key not in verified_navigation:
                     report_progress(
@@ -677,6 +716,7 @@ async def draft_prototype(
                         AgentPromptName.PROTOTYPE_APPLICATION
                     ),
                     response_schema=PrototypeApplication,
+                    owner_patch_target=appearance_target,
                     # Planning and independent review still use configured reasoning.
                     # Reserve the HTML response budget for code rather than thinking.
                     thinking_level="low",

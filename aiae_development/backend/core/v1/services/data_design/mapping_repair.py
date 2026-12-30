@@ -145,6 +145,32 @@ def mapping_scope(
     )
 
 
+def mapping_review_rows(
+    output: MappingFeasibilityDesign, owners: set[str]
+) -> dict[str, set[int]]:
+    """Include every binding cited by a reviewed requirement or feasibility verdict."""
+    needed = {
+        key
+        for f in output.feature_feasibility
+        if f.requirement_id in owners
+        for key in f.mapping_ids
+    }
+    return {
+        "mappings": {
+            i
+            for i, row in enumerate(output.mappings)
+            if owners.intersection(row.requirement_ids)
+            or row.mapping_id in needed
+            or not row.requirement_ids
+        },
+        "feature_feasibility": {
+            i
+            for i, row in enumerate(output.feature_feasibility)
+            if row.requirement_id in owners
+        },
+    }
+
+
 def mapping_group_sources(
     sources: tuple[AISource, ...],
     owners: set[str],
@@ -567,30 +593,7 @@ class MappingRepair:
         )
         if owners >= prior.keys():
             return None
-        needed = {
-            key
-            for f in current.feature_feasibility
-            if f.requirement_id in owners
-            for key in f.mapping_ids
-        }
-        return (
-            owners,
-            sources,
-            {
-                "mappings": {
-                    i
-                    for i, row in enumerate(current.mappings)
-                    if owners.intersection(row.requirement_ids)
-                    or row.mapping_id in needed
-                    or not row.requirement_ids
-                },
-                "feature_feasibility": {
-                    i
-                    for i, row in enumerate(current.feature_feasibility)
-                    if row.requirement_id in owners
-                },
-            },
-        )
+        return owners, sources, mapping_review_rows(current, owners)
 
     @classmethod
     def from_findings(

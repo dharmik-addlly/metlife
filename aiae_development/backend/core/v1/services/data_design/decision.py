@@ -146,15 +146,17 @@ class DataDesignDecisionService:
                 spec.input_kinds,
             )
             now = datetime.now(UTC)
+            comment = request.feedback_text()
             recorded = record_review_decision(
-                approvals, approval, assignment, request.decision, request.comment, now
+                approvals, approval, assignment, request.decision, comment, now
             )
             if request.decision is ContextDecision.REQUEST_CHANGES:
                 await add_feedback(
                     session,
                     conversation_id,
                     principal.user_id,
-                    f"[data_design:{request.step.value}] {request.comment or ''}",
+                    f"[data_design:{request.step.value}] {comment or ''}",
+                    revision_scope=request.selection_for(artifact.id, spec.kind),
                 )
             elif recorded:
                 await invalidate_replaced_inputs(session, artifact, now)

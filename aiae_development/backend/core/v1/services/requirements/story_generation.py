@@ -1123,8 +1123,8 @@ async def review_story_consistency(
         )
     except QualityReviewError as error:
         error.challenge_scope = scope
-        # Keep a successful primary verdict available only to the current
-        # invocation. A partially failed primary review cannot use this path.
+        # A correction may reuse the successful coverage verdict after verifying
+        # its candidate and approved inputs, even when another execution resumes it.
         if isinstance(main, AIResult):
             error.verified_primary = main.output
         raise
@@ -4074,7 +4074,7 @@ def _linked_cases(cases: list[TestCaseOutput], targets: set[str]) -> set[str]:
     links: dict[str, set[str]] = {}
     for case in cases:
         references = re.findall(
-            r"\bTC-\d+\b", case.model_dump_json(exclude={"case_id"})
+            r"\b(?:REQ|TC)-\d+\b", case.model_dump_json(exclude={"case_id"})
         )
         for key in (*case.requirement_ids, *references):
             links.setdefault(case.case_id, set()).add(key)
@@ -4176,7 +4176,54 @@ def case_review_scope(
     if not targets:
         return scenarios, ""
     reached = _linked_cases([*before.cases, *after.cases], targets | changed)
-    if not reached <= current.keys() | owners:
+    return _affected_case_review(after, scenarios, changed, reached)
+
+
+def owner_case_review_scope(
+    before: TestCaseBaselineOutput,
+    after: TestCaseBaselineOutput,
+    target: str,
+    scenarios: set[str],
+) -> tuple[set[str], str]:
+    """Only reuse verified siblings for an isolated case edit with stable coverage."""
+    current = {case.case_id: case for case in after.cases}
+    if (
+        before.retirements != after.retirements
+        or list(current) != [case.case_id for case in before.cases]
+        or len(current) != len(after.cases)
+    ):
+        return scenarios, ""
+    changed = [case for case in before.cases if case != current[case.case_id]]
+    if len(changed) != 1 or changed[0].case_id != target:
+        return scenarios, ""
+    old = changed[0]
+    revised = current[target]
+    if any(
+        getattr(old, key) != getattr(revised, key)
+        for key in (
+            "requirement_ids",
+            "scenario_ids",
+            "expected_result",
+            "audience",
+            "mandatory",
+            "category",
+            "business_workflow",
+        )
+    ):
+        return scenarios, ""
+    reached = _linked_cases([*before.cases, *after.cases], {target})
+    return _affected_case_review(after, scenarios, {target}, reached)
+
+
+def _affected_case_review(
+    after: TestCaseBaselineOutput,
+    scenarios: set[str],
+    changed: set[str],
+    reached: set[str],
+) -> tuple[set[str], str]:
+    owners = {key.partition("-SC-")[0] for key in scenarios}
+    current = {case.case_id for case in after.cases}
+    if not reached <= current | owners:
         return scenarios, ""
     affected = {key for key in scenarios if key.partition("-SC-")[0] in reached}
     if not affected or affected == scenarios:

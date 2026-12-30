@@ -924,22 +924,23 @@ async def _complete_creations(
     return part
 
 
-def _flow_contract(request: AIRequest, section: str) -> str:
+def _flow_contract(request: AIRequest, *, outline: bool) -> str:
     """Use only the applicable phase of the standard flow instructions."""
     if request.system_instruction != load_agent_prompt(AgentPromptName.DATA_FLOW):
         return request.system_instruction
     return (
         load_agent_prompt(AgentPromptName.SHARED_EVIDENCE_CONTRACT)
         + "\n\n"
-        + render_prompt("data_design/generation_messages", section)
+        + render_prompt(
+            "data_design/generation_messages",
+            "outline_contract" if outline else "section_contract",
+        )
     )
 
 
 def _outline_request(planner: AIRequest) -> AIRequest:
     """Keep shared graph planning separate from section writing and review."""
-    planner = replace(
-        planner, system_instruction=_flow_contract(planner, "outline_contract")
-    )
+    planner = replace(planner, system_instruction=_flow_contract(planner, outline=True))
     if planner.recovery or planner.timeout_seconds is not None:
         return planner
     sources = compact_outline_sources(planner.sources)
@@ -1172,7 +1173,7 @@ async def draft_sections(
         original_request = part_request
         part_request = replace(
             part_request,
-            system_instruction=_flow_contract(part_request, "section_contract"),
+            system_instruction=_flow_contract(part_request, outline=False),
         )
         part_key = None
         cached = None

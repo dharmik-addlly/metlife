@@ -119,6 +119,20 @@ as a separate entry. Give any other citation, precise locator or required record
 answer in full. Check each binding against its own evidence before choosing keys.
 <!-- /prompt -->
 
+<!-- Purpose: Encode the complete first mapping in one response. -->
+<!-- prompt: complete_bindings -->
+Return the complete design in the supplied schema. Each binding uses source
+SRC-001.field_name and target ENT-001.field_name with the actual IDs and exact
+field names, including table prefixes. Give separate bindings for distinct
+destinations. owners lists the exact consuming requirement IDs. For citations
+choose matching [ref-N] entries from the catalog's citation_key or copy the
+full original references and locators. Use short keys only in citations.
+The host assigns MAP-001, MAP-002 and so on in binding order. For feasibility,
+use ["ALL"] only to select every binding naming that requirement. For a subset
+give its exact MAP IDs, and use [] when no mapping is needed. Keep every
+transformation, null rule, exclusion, feasibility decision and open question.
+<!-- /prompt -->
+
 <!-- Purpose: Map the assigned catalog fields against the target plan. -->
 <!-- prompt: fields -->
 Map only the fields in the supplied data source catalog slice. Use the exact

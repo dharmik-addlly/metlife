@@ -7,7 +7,9 @@ import { isTechnicalBuildPause, technicalBuildReason } from "../Build/buildPrese
 import { useSelector } from "react-redux";
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
-import { ArrowRightIcon, ChatBubbleLeftRightIcon, CodeBracketIcon, ClockIcon, ExclamationTriangleIcon } from "@heroicons/react/24/outline";
+import { ArrowRightIcon, ChatBubbleLeftRightIcon, CodeBracketIcon, ChevronDownIcon, ClockIcon, ExclamationTriangleIcon } from "@heroicons/react/24/outline";
+import Dropdown from "../../../util/Dropdown";
+import { revisionTargets } from "../../../util/reviewWorkspace";
 import RequestChangesButton from "./RequestChangesButton";
 import axiosClient from "../../../app/api/axiosClient";
 import ContentLoader, { ContentLoadingBoundary, ContentLoadingSkeleton } from "../../../util/ContentLoader";
@@ -406,7 +408,7 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
 
   const openFeedback = (item, readOnly = false, draft = "", feedbackId) => {
     const link = new URLSearchParams({ version: artifact.revision });
-    if (item?.id) link.set(isPrototype ? "screen" : isTestCases ? "case" : "requirement", item.id);
+    if (item?.id) link.set(isPrototype ? "screen" : isTestCases ? "case" : isRequirements ? "requirement" : "item", item.id);
     if (item?.task_id) link.set("task", item.task_id);
     if (item?.support) link.set("section", item.support);
     else if (!item && (isRequirements || isTestCases)) link.set("section", isTestCases ? "Test cases" : "Requirements");
@@ -422,6 +424,7 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
     revisionHref: link.size ? `${pathname}?${link}` : pathname,
     item: item?.id ? { id: item.id, title: item.name } : undefined,
     section: item?.support,
+    revisionMode: item?.revisionMode,
     onView: item?.onView,
     task: item?.task_id ? item : undefined,
     draft,
@@ -437,10 +440,12 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
     requirementsHref: canRequestFollowUp && view.kind === "implementation_plan" ? `${base}/requirements/review` : undefined,
     });
   };
-  const requestPrototypeChanges = (screen) => {
+  const requestPrototypeChanges = (screen, revisionMode) => {
     setShowPreview(false);
-    openFeedback(screen ? { id: screen.screen_id, name: screen.title } : undefined);
+    openFeedback(screen ? { id: screen.screen_id, name: screen.title, revisionMode } : undefined);
   };
+
+  const changeTargets = useMemo(() => revisionTargets(view.kind, saved?.data), [view.kind, saved?.data]);
 
   const saveRequirement = async (row, patch) => {
     await editRequirement({ systemId: system.id, artifactId, requirementId: row.id, patch }).unwrap();
@@ -463,6 +468,8 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
   const reviewNotesSummary = !showLoader && <ReviewNotesSummary groups={reviewGroups}
     onOpen={onOpenReviewNotes ? (group) => onOpenReviewNotes({ stage: view.stage, artifactId, group }) : undefined} />;
 
+  const showingCurrent = Boolean(saved && retained?.artifactId === artifactId);
+  const requestCurrent = showingCurrent && canRequestChanges ? openFeedback : undefined;
   const feedback = {
     enabled: acceptsFeedback && !showWorkingDraft,
     changeRequests, requestsError, refreshRequests, revision: artifact?.revision,
@@ -488,8 +495,6 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
           onRequest={saved && canRequestChanges ? requestPrototypeChanges : undefined} />
       );
     } else if (isRequirements || isTestCases) {
-      const canEdit = isRequirements && !historical && canEditRequirements && !busy &&
-        (approved || (currentIndex === stageIndex && (pending.length > 0 || changes)));
       const draftContent = workingDraft.currentData?.content;
       output = (!isRequirements || saved) && <ReviewTable key={artifactId} value={reviewContent ?? data} cases={isTestCases} artifact={artifact}
         caseReviewStatus={isTestCases ? reviewStatus(review, { historical }) : undefined}
@@ -497,10 +502,10 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
         linkedId={params.get(isTestCases ? "case" : "requirement")}
         linkedRequirementId={linkedRequirement?.artifactId === artifactId ? linkedRequirement.item.id : undefined}
         reviewAttachments={reviewAttachments.filter((item) => item.artifactId === artifactId && item.revision === artifact.revision)}
-        onEdit={canEditCases ? saveCase : canEdit ? saveRequirement : undefined}
-        onDelete={canEditCases ? saveCase : undefined}
+        {...reviewTableEdits({ showingCurrent, canEditCases, isRequirements, canEditRequirements, historical,
+          busy, approved, currentIndex, stageIndex, pending, changes, saveCase, saveRequirement })}
         caseActionsDisabled={isTestCases && busy}
-        onRequestChanges={!showWorkingDraft && canRequestChanges ? openFeedback : undefined} />;
+        onRequestChanges={showWorkingDraft ? undefined : requestCurrent} />;
     } else if (typeof data === "string" && view.stage === "context") {
       output = <ContextReviewDocument key={retained.artifactId} value={data} files={files} onOpenFile={onOpenFile}
         systemId={system.id} conversationId={retained.artifactId === artifactId ? artifact?.conversation_id : undefined}
@@ -518,16 +523,16 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
       output = <ArchitectureReview key={retained.artifactId} value={data}
         feedback={feedback} current={retained.artifactId === artifactId} />;
     } else if (view.kind === "synthetic_dataset") {
-      output = <DatasetReview value={data} entities={retained.entities} />;
+      output = <DatasetReview value={data} entities={retained.entities} onRequest={data.origin === "generated" ? requestCurrent : undefined} />;
     } else if (isPlan) {
       output = <TaskReview tasks={data.plan.tasks} summary={data.plan.summary}
         testDependencies={data.test_dependencies}
         testCasesHref={!historical && state.artifacts.test_case_baseline ? `${base}/cases/cases` : undefined}
         linkedTaskId={linkedTaskId}
         initialTaskId={new URLSearchParams(search).get("task")}
-        onEdit={canEditPlan ? (taskId, patch) => editPlanTask({ systemId: system.id, artifactId, taskId, patch }).unwrap() : undefined}
+        onEdit={showingCurrent && canEditPlan ? (taskId, patch) => editPlanTask({ systemId: system.id, artifactId, taskId, patch }).unwrap() : undefined}
         editDisabled={busy}
-        onRequestChanges={canRequestChanges ? openFeedback : undefined} />;
+        onRequestChanges={requestCurrent} />;
     } else if (view.kind === "build_candidate") {
       output = !showBuildTasks ? <TaskReview tasks={data.task_results?.length ? data.task_results : data.project?.tasks ?? []} build /> : null;
     } else if (view.kind === "final_test_report") {
@@ -697,11 +702,8 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
               {!isHandover && decisions.length === 1 && !reviewWaived && <p className="hint">{decisionAuthor(decisions[0])}</p>}
             </div>
             {!historical && <div className="ml-auto flex min-w-0 max-w-full flex-wrap justify-end gap-2 max-sm:[&>.btn]:px-2">
-              {canRequestChanges && (isPrototype ? (!showPreview &&
-                <PrototypeFeedbackActions screen={reviewScreen} onRequest={requestPrototypeChanges} />
-              ) : (
-                <RequestChangesButton onClick={() => openFeedback()} />
-              ))}
+              {canRequestChanges && <ReviewChangeAction prototype={isPrototype} expanded={showPreview}
+                screen={reviewScreen} onPrototype={requestPrototypeChanges} targets={changeTargets} onRequest={openFeedback} />}
               {canRequestChanges && review.recheckComment && <button type="button" className="btn btn--primary"
                 onClick={() => command({
                   ...decisionPayload("request_changes"),
@@ -750,6 +752,27 @@ function ChangeRequestHistory({ feedback }) {
   </>;
 }
 
+function reviewTableEdits({ showingCurrent, canEditCases, isRequirements, canEditRequirements,
+  historical, busy, approved, currentIndex, stageIndex, pending, changes, saveCase, saveRequirement }) {
+  if (!showingCurrent) return {};
+  if (canEditCases) return { onEdit: saveCase, onDelete: saveCase };
+  const canEdit = isRequirements && !historical && canEditRequirements && !busy &&
+    (approved || (currentIndex === stageIndex && (pending.length > 0 || changes)));
+  return canEdit ? { onEdit: saveRequirement } : {};
+}
+
+function ReviewChangeAction({ prototype, expanded, screen, onPrototype, targets, onRequest }) {
+  if (prototype) return expanded ? null : <PrototypeFeedbackActions screen={screen} onRequest={onPrototype} />;
+  if (!targets.length) return <RequestChangesButton onClick={() => onRequest()} />;
+  return <div className="flex items-center gap-1">
+    <RequestChangesButton onClick={() => onRequest()} />
+    <Dropdown iconOnly label="Choose item to change" ariaLabel="Choose item to change" icon={() => <ChevronDownIcon className="h-4 w-4" aria-hidden="true" />}
+      placement="top" align="end" width={320} className="btn--secondary" searchable={targets.length > 8} searchPlaceholder="Find an item"
+      items={targets.map((target) => ({ id: target.id, label: target.name || target.id,
+        detail: target.name ? target.id : undefined, onSelect: () => onRequest(target) }))} />
+  </div>;
+}
+
 function ArchitectureReview({ value, feedback, current }) {
   const [open, setOpen] = useState(false);
   const available = current && feedback.enabled;
@@ -776,7 +799,7 @@ function ChangeRequests({ enabled, changeRequests, requestsError, refreshRequest
       </p>}
       <ul className="mt-2 divide-y divide-line">
         {changeRequests.map((item) => {
-          const itemId = item.comment.match(/^(REQ-\d+|TC-\d+|SCR-\d+) · /)?.[1];
+          const itemId = item.revision_scope?.target_id ?? item.comment.match(/^(REQ-\d+|TC-\d+|SCR-\d+) · /)?.[1];
           const screen = screens?.find((entry) => entry.screen_id === itemId);
           return <li key={item.id} className="py-3">
             <p className="whitespace-pre-wrap break-words text-sm leading-6 text-ink">{item.comment}</p>
@@ -784,7 +807,7 @@ function ChangeRequests({ enabled, changeRequests, requestsError, refreshRequest
               dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata",
             })}</p>
             {!historical && <button type="button" className="link mt-1 text-sm"
-              onClick={() => openFeedback(itemId ? { id: itemId, name: screen?.title } : undefined, false, "", item.id)}>
+              onClick={() => openFeedback(itemId ? { id: itemId, name: screen?.title, revisionMode: item.revision_scope?.revision_mode } : undefined, false, "", item.id)}>
               Open change request
             </button>}
           </li>;

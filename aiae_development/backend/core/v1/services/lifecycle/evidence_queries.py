@@ -219,7 +219,7 @@ async def require_current_draft(
 
 
 async def review_comments(
-    session: AsyncSession, conversation_id: UUID
+    session: AsyncSession, conversation_id: UUID, *, limit: int | None = None
 ) -> tuple[Message, ...]:
     """Review comments and return its evidence."""
     return tuple(
@@ -231,6 +231,7 @@ async def review_comments(
                 Message.message_kind == MessageKind.COMMENT,
             )
             .order_by(Message.sequence_no)
+            .limit(limit)
         )
     )
 

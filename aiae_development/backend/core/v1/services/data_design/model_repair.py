@@ -303,6 +303,7 @@ def model_revision_context(
     sources: tuple[AISource, ...],
     messages: tuple[AIMessage, ...],
     required: set[str],
+    target: str | None = None,
 ) -> tuple[str, tuple[AISource, ...]] | None:
     """Project explicit entity edits onto the full saved model at merge time."""
     known = {e.entity_id for e in draft.entities}
@@ -312,11 +313,14 @@ def model_revision_context(
         feedback.extend(
             f"{q} {a}" for _, q, a in message.decision_records if q.strip() in questions
         )
-    requested = set(re.findall(r"\bENT-\d{3}\b", " ".join(feedback)))
+    requested = (
+        {target} if target else set(re.findall(r"\bENT-\d{3}\b", " ".join(feedback)))
+    )
     if (
         not requested
         or not requested < known
-        or any(not re.search(r"\bENT-\d{3}\b", text) for text in feedback)
+        or not target
+        and any(not re.search(r"\bENT-\d{3}\b", text) for text in feedback)
     ):
         return None
     inputs = {s.category: s for s in sources}

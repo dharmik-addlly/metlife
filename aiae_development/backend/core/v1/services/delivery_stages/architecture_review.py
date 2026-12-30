@@ -182,11 +182,16 @@ def _patch_view(
 
 
 def apply_architecture_revision(
-    draft: ArchitectureDesign, revision: ArchitectureRevision
+    draft: ArchitectureDesign,
+    revision: ArchitectureRevision,
+    *,
+    view_target: str | None = None,
 ) -> ArchitectureDesign:
     """Merge named changes before the caller validates the whole design."""
     views = {v.kind: v for v in draft.views}
     changes = [v.kind for v in (*revision.views, *revision.patches)]
+    if view_target and any(kind != view_target for kind in changes):
+        raise _invalid_patch("Only edit the selected architecture view.")
     if len(set(changes)) != len(changes):
         raise _invalid_patch("Patch or replace a view at most once per revision.")
     for patch in revision.patches:
@@ -560,7 +565,11 @@ def _reference_context(draft: ArchitectureDesign, feedback: str) -> str | None:
 
 
 def architecture_repair_request(
-    request: AIRequest, draft: ArchitectureDesign, history: list[str]
+    request: AIRequest,
+    draft: ArchitectureDesign,
+    history: list[str],
+    *,
+    view_target: str | None = None,
 ) -> AIRequest:
     """Keep open findings and structural errors without repeating passed checks."""
     claims = local_architecture_claims(draft, history[-1]) if history else {}
@@ -569,6 +578,22 @@ def architecture_repair_request(
     notes = history
     candidate = draft.model_dump_json()
     thinking = "high"
+    selected = next((v for v in draft.views if v.kind == view_target), None)
+    if selected is not None:
+        context = draft.model_dump(mode="json", exclude={"views"})
+        context["views"] = [selected.model_dump(mode="json")]
+        context["other_view_components"] = {
+            view.kind: {node.node_id: node.label for node in view.nodes}
+            for view in draft.views
+            if view.kind != view_target
+        }
+        candidate = json.dumps(context, ensure_ascii=False, separators=(",", ":"))
+        notes = [
+            *notes,
+            f"Edit the selected {view_target} view. Preserve the other view and "
+            "update affected cross-view references.",
+        ]
+        request = replace(request, revision_binding=("architecture_view", view_target))
     if (
         len(history) == 1
         and (context := _reference_context(draft, history[0]))

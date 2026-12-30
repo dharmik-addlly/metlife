@@ -20,6 +20,8 @@ from core.v1.services.data_design.evidence import design_prompt_sources
 from core.v1.services.data_design.generation import (
     DataDesignGenerationService,
     _apply_design_revision,
+    _revise_design,
+    _start_revision,
 )
 from core.v1.services.data_design.model_draft import QuestionDraft
 from core.v1.services.data_design.model_integrity import creation_gaps, deletion_gaps
@@ -673,6 +675,44 @@ class ModelRepairTests(unittest.IsolatedAsyncioTestCase):
         merged = _apply_design_revision(self.model, self.patch)
         self.assertEqual(merged.entities[1], other)
         self.assertEqual(len(merged.entities[0].fields), 2)
+
+    async def test_selected_entity_feedback_rejects_sibling_write(self):
+        sibling = self.model.entities[0].model_copy(update={"entity_id": "ENT-002"})
+        self.model.entities.append(sibling)
+        sources = tuple(
+            AISource(uuid4(), kind, kind, "application/json", json.dumps(data))
+            for kind, data in (
+                (
+                    "data_source_catalog",
+                    data_sources_result().output.model_dump(mode="json"),
+                ),
+                ("data_mapping_feasibility", self.mapping.model_dump(mode="json")),
+                ("data_flow_design", self.flow.model_dump(mode="json")),
+            )
+        )
+        comment = AIMessage("user", "Explain this field.", revision_target="ENT-001")
+        evidence = SimpleNamespace(
+            review_messages=(comment,),
+            generation_messages=(comment,),
+            inputs=tuple(SimpleNamespace(source=s) for s in sources),
+        )
+        request = AIRequest(
+            "ER", (), sources, EntityRelationshipDesign, "fake", "v1", "medium"
+        )
+        scoped, _, _ = _start_revision(
+            request, evidence, self.model, {"REQ-001"}, False
+        )
+        self.assertEqual(scoped.revision_binding, ("entity", "ENT-001"))
+        self.assertNotIn("ENT-002", scoped.messages[-2].text)
+        self.patch.field_edits[0].entity_id = "ENT-002"
+
+        async def generate(request):
+            return _agent_result(self.patch, "e")
+
+        with self.assertRaises(DataDesignValidationError):
+            await _revise_design(
+                SimpleNamespace(generate=generate), scoped, self.model, False
+            )
 
     def test_local_edit_rejects_changes_to_unrelated_contracts(self):
         require_local_edit(self.patch, self.model, {"ENT-001"})

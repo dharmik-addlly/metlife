@@ -10,6 +10,8 @@ from uuid import uuid4
 from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.runtime.contracts import AIMessage, AISource
 from core.v1.services.agents.runtime.quality_review_models import IndexedReview
+from core.v1.services.lifecycle.evidence_service import ApprovedEvidence, PriorEvidence
+from core.v1.services.lifecycle.review_draft import RECHECK_REQUIREMENTS
 from core.v1.services.requirements import generation_service as generation
 from core.v1.services.requirements.story_generation import (
     ScenarioRecheck,
@@ -20,9 +22,127 @@ from core.v1.services.requirements.story_generation import (
 from tests.agent_stream_fakes import MemoryArtifactStorage
 from tests.agent_stream_results import _agent_result, requirements_result
 from tests.test_story_detail_patch import FIRST, SECOND, review
+from utils.v1.enum import ArtifactClassification
 
 
 class StoryRepairReuseTests(IsolatedAsyncioTestCase):
+    async def test_legacy_held_baseline_gets_one_full_indexed_review(self):
+        context = AISource(
+            uuid4(), "context.md", "context_package", "text/markdown", "Review consent."
+        )
+        evidence = ApprovedEvidence(
+            uuid4(),
+            context.artifact_id,
+            uuid4(),
+            "context",
+            ArtifactClassification.INTERNAL,
+            "context",
+            context,
+            (AIMessage("user", RECHECK_REQUIREMENTS),),
+            None,
+        )
+        previous = requirements_result(context.artifact_id)
+        first = previous.output.requirements[0]
+        second = first.model_copy(deep=True)
+        second.requirement_id = "REQ-002"
+        second.title = "Release after consent"
+        for row in second.acceptance_scenarios:
+            row.scenario_id = row.scenario_id.replace("REQ-001", "REQ-002")
+            row.then = ("Compare with the approved permission. " * 120).strip()
+        previous.output.requirements.append(second)
+        text = generation.RequirementsRenderer.requirements(
+            previous.output, evidence
+        ).markdown
+        artifact = uuid4()
+        prior = PriorEvidence(
+            artifact,
+            uuid4(),
+            "old",
+            evidence.classification,
+            AISource(
+                artifact, "req.md", "prior_requirement_baseline", "text/markdown", text
+            ),
+        )
+        session = AsyncMock()
+        session.execute.return_value = []
+        session.scalar.return_value = json.dumps(
+            dict(
+                review_status="needs_revision",
+                review_incomplete=False,
+                review_findings=[
+                    dict(item_key="REQ-002", correction="Verify permission.")
+                ],
+            )
+        )
+        provider = AsyncMock()
+        provider.generate.return_value = _agent_result(
+            IndexedReview(
+                matches=[
+                    dict(evidence="REQ-001", ref="P0"),
+                    dict(evidence="REQ-002", ref="P1"),
+                ],
+                gaps=[],
+                decision_checks=[],
+            ),
+            "check",
+        )
+        with patch.object(
+            generation, "revise_stories", return_value=previous
+        ) as revise:
+            _, final, _, _ = await generation.RequirementsGenerationService._compose(
+                uuid4(),
+                uuid4(),
+                provider,
+                MemoryArtifactStorage(),
+                uuid4(),
+                replace(evidence, prior=prior),
+                generation.REQUIREMENTS_SPEC,
+                session=session,
+            )
+        revise.assert_awaited_once()
+        self.assertIn("Verify permission.", str(revise.await_args.args[3]))
+        provider.generate.assert_awaited_once()
+        sent = provider.generate.await_args.args[0]
+        self.assertIs(sent.response_schema, IndexedReview)
+        self.assertEqual(
+            [
+                s["requirement_id"]
+                for s in json.loads(sent.sources[-1].content)["requirements"]
+            ],
+            ["REQ-001", "REQ-002"],
+        )
+        self.assertEqual(final.output, previous.output)
+        # A historical draft with manual formatting still reaches the full
+        # writer intact, then undergoes the same independent evidence review.
+        raw = text.replace("## Evidence Source", "## References")
+        manual = replace(prior, source=replace(prior.source, content=raw))
+        provider.generate.reset_mock()
+        provider.generate.side_effect = [previous, provider.generate.return_value]
+        edit = AIMessage("user", "Update the consent rule across both stories.")
+        with patch.object(generation, "_published_rejection") as saved:
+            _, result, _, _ = await generation.RequirementsGenerationService._compose(
+                uuid4(),
+                uuid4(),
+                provider,
+                MemoryArtifactStorage(),
+                uuid4(),
+                replace(
+                    evidence,
+                    prior=manual,
+                    review_messages=(*evidence.review_messages, edit),
+                ),
+                generation.REQUIREMENTS_SPEC,
+                session=session,
+            )
+        saved.assert_not_awaited()
+        writer, checker = (call.args[0] for call in provider.generate.await_args_list)
+        self.assertEqual(writer.sources[-1].content, raw)
+        self.assertEqual(writer.sources[-1].category, "revision_reference")
+        self.assertIn(edit, writer.messages)
+        self.assertIn(edit, checker.messages)
+        self.assertIs(checker.response_schema, IndexedReview)
+        self.assertEqual(result.output, previous.output)
+
     def test_bound_row_repair_does_not_invalidate_other_field_edits(self):
         baseline = requirements_result(uuid4()).output
         other = baseline.requirements[0].model_copy(deep=True)

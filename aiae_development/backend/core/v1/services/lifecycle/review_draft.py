@@ -5,7 +5,7 @@ they reopen a saved Requirements or Data Flow draft.
 """
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from uuid import UUID
 
 from sqlalchemy import select
@@ -35,6 +35,7 @@ class ReviewDraft(AIResult):
 
     findings: list[dict]
     incomplete: bool
+    rejection_checkpoint: dict | None = field(default=None, repr=False, compare=False)
 
     @classmethod
     def from_result(cls, result: AIResult, findings: list[dict]) -> ReviewDraft:

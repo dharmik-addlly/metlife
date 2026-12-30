@@ -14,7 +14,7 @@ from dataclasses import replace
 from time import perf_counter
 from uuid import NAMESPACE_URL, UUID, uuid5
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
@@ -32,6 +32,7 @@ from core.v1.services.agents.runtime.contracts import (
     AIRequest,
     AIResult,
     AISource,
+    single_revision_target,
 )
 from core.v1.services.agents.runtime.progress import ProgressReporter, report_progress
 from core.v1.services.context.source_context_builder import SourceContext
@@ -60,6 +61,8 @@ from core.v1.services.delivery_stages.fixture_repair import (
     normalize_fixture_blanks,
     reconcile_isolated_fixture_counts,
     restore_explicit_fixture_inputs,
+    selected_fixture,
+    validate_owner_fixture,
 )
 from core.v1.services.delivery_stages.fixture_review import REVIEW_BATCH_SIZE
 from core.v1.services.delivery_stages.fixture_sources import (
@@ -470,6 +473,43 @@ async def draft_dataset(
     except ValueError as error:
         invalid(str(error))
     deferred_cases = deferred_tests(baseline_text)
+    owner_base = None
+    target = single_revision_target(evidence.review_messages)
+    if target and evidence.prior and not evidence.revalidate_prior:
+        try:
+            prior = SyntheticDataset.model_validate_json(evidence.prior.source.content)
+        except ValidationError:
+            pass
+        else:
+            if (
+                prior.origin == "generated"
+                and all(isinstance(c, CaseFixture) for c in prior.scenario_coverage)
+                and {c.test_id for c in prior.scenario_coverage} == set(expected_cases)
+                and selected_fixture(prior, target) is not None
+            ):
+                owner_base = prior
+                if deferred_cases:
+                    # The host adds deferred rows after review. Never send them
+                    # to a writer that is validating only runnable scenarios.
+                    owner_base = prior.model_copy(
+                        update={
+                            "scenario_coverage": [
+                                c
+                                for c in prior.scenario_coverage
+                                if c.test_id not in deferred_cases
+                            ]
+                        }
+                    )
+                    request = replace(
+                        request,
+                        sources=tuple(
+                            replace(s, content=owner_base.model_dump_json())
+                            if s is evidence.prior.source
+                            else s
+                            for s in request.sources
+                        ),
+                    )
+                request = replace(request, owner_patch_target=target)
     if deferred_cases:
         expected_cases = {
             test_id: section
@@ -580,6 +620,8 @@ async def draft_dataset(
         validate_fixture_coverage(
             output, expected_cases, approved_totals=database_totals
         )
+        if owner_base is not None and target:
+            validate_owner_fixture(owner_base, output, target)
         fixture_review_sources = (fixture_schema,)
         warnings = fixture_link_warnings(output, data_model)
         if warnings:

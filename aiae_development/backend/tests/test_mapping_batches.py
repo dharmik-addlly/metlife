@@ -1,6 +1,7 @@
 """Validate large catalog mapping, scoped repairs and the final review gate."""
 
 import asyncio
+import hashlib
 import json
 import unittest
 from collections import Counter
@@ -21,6 +22,7 @@ from core.v1.services.agents.runtime.quality_review_models import ArtifactQualit
 from core.v1.services.data_design.evidence import DataDesignEvidence, EvidenceItem
 from core.v1.services.data_design.generation import DataDesignGenerationService
 from core.v1.services.data_design.mapping_batches import (
+    CompactMappingDesign,
     EntityMappingPlan,
     FieldRoute,
     MappingAssessment,
@@ -58,6 +60,127 @@ from utils.v1.errors import ProviderUnavailableError
 
 
 class MappingBatchTests(unittest.IsolatedAsyncioTestCase):
+    async def test_one_call_mapping_expands_without_losing_decisions(self):
+        sample = mapping_result().output
+        catalog = data_sources_result().output
+        source = catalog.sources[0]
+        original = AISource(uuid4(), "rules.md", "context_package", "text/markdown", "")
+        ref = f"rules.md | {original.artifact_id}"
+        recorded = "Recorded answer: Keep blanks for deferred consent."
+        names = [f"inbound.value_{i}" for i in range(17)]
+        source.fields = [
+            source.fields[0].model_copy(
+                update={"name": name, "source_references": [ref]}
+            )
+            for name in names
+        ]
+        target = sample.target_entities[0]
+        target.fields = [
+            target.fields[0].model_copy(update={"name": name}) for name in names
+        ]
+        # Route the first input to two destinations and explicitly exclude the last.
+        bindings = [
+            sample.mappings[0].model_copy(
+                update={
+                    "mapping_id": f"MAP-{i:03}",
+                    "source_field": name,
+                    "target_field": destination,
+                    "requirement_ids": ["REQ-001", "REQ-002"] if i < 3 else ["REQ-001"],
+                    "source_references": [ref, recorded] if i == 1 else [ref],
+                }
+            )
+            for i, (name, destination) in enumerate(
+                zip([*names[:-1], names[0]], names, strict=True), 1
+            )
+        ]
+        sample.mappings = bindings
+        sample.unmapped_fields = [
+            UnmappedSourceField(
+                source_id="SRC-001", source_field=names[-1], reason="Out of scope."
+            )
+        ]
+        feature = sample.feature_feasibility[0]
+        sample.feature_feasibility = [
+            feature.model_copy(
+                update={"mapping_ids": [m.mapping_id for m in bindings]}
+            ),
+            feature.model_copy(
+                update={"requirement_id": "REQ-002", "mapping_ids": ["MAP-002"]}
+            ),
+        ]
+        supplied = AISource(
+            uuid4(),
+            "catalog.json",
+            "data_source_catalog",
+            "application/json",
+            catalog.model_dump_json(),
+        )
+        request = AIRequest(
+            load_agent_prompt(AgentPromptName.DATA_MAPPING),
+            (),
+            (original, supplied),
+            MappingFeasibilityDesign,
+            "fake",
+            "original",
+            "low",
+        )
+        wire = None
+
+        async def generate(req):
+            nonlocal wire
+            if req.response_schema is MappingFeasibilityDesign:
+                return _agent_result(sample, "r")
+            self.assertIs(req.response_schema, CompactMappingDesign)
+            self.assertIn("complete design", req.messages[-1].text)
+            citations = json.loads(req.sources[-1].content)["citation_key"]
+            key = next(key for key, value in citations.items() if value == ref)
+            data = sample.model_dump()
+            data["mappings"] = [
+                dict(
+                    source=f"{m.source_id}.{m.source_field}",
+                    target=f"{m.target_entity_id}.{m.target_field}",
+                    transform=m.transformation,
+                    nulls=m.null_handling,
+                    status=m.status,
+                    owners=m.requirement_ids,
+                    citations=[key if r == ref else r for r in m.source_references],
+                )
+                for m in bindings
+            ]
+            data["feature_feasibility"][0]["mapping_ids"] = ["ALL"]
+            wire = req.response_schema.model_validate(data)
+            return _agent_result(wire, "w")
+
+        provider = SimpleNamespace(generate=AsyncMock(side_effect=generate))
+        required = {"REQ-001", "REQ-002"}
+        args = (required, None, lambda _: None, request.sources)
+        result = await generate_mapping(provider, request, *args, initial_draft=True)
+        provider.generate.assert_awaited_once()
+        self.assertEqual(
+            provider.generate.await_args.args[0].response_schema, CompactMappingDesign
+        )
+        self.assertEqual(result.output, sample)
+        self.assertEqual((result.input_token_count, result.output_token_count), (12, 8))
+        canonical = result.output.model_dump_json().encode()
+        self.assertEqual(result.response_hash, hashlib.sha256(canonical).hexdigest())
+        self.assertLess(
+            len(wire.model_dump_json(by_alias=True).encode()), len(canonical) * 0.8
+        )
+        DataDesignRenderer.mapping(result.output, {"SRC-001": set(names)}, required)
+        DataDesignRenderer.reference_ids(result.output, request.sources)
+        wire.mappings[0].source_references = ["[ref-999]"]
+        with self.assertRaises(DataDesignValidationError):
+            wire.design({})
+        for req, first in ((replace(request, recovery=True), True), (request, False)):
+            recovered = await generate_mapping(
+                provider, req, *args, initial_draft=first
+            )
+            self.assertEqual(recovered.output, sample)
+            self.assertIs(
+                provider.generate.await_args.args[0].response_schema,
+                MappingFeasibilityDesign,
+            )
+
     async def test_mixed_assessments_split_only_with_independent_evidence(self):
         catalog = data_sources_result().output
         sample = mapping_result().output

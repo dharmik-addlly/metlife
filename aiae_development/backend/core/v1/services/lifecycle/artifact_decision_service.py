@@ -349,8 +349,9 @@ class ArtifactDecisionService:
                     approval.subject_hash,
                 )
             now = datetime.now(UTC)
+            comment = request.feedback_text()
             recorded = record_review_decision(
-                approvals, approval, assignment, request.decision, request.comment, now
+                approvals, approval, assignment, request.decision, comment, now
             )
             data_design_source_ids = None
             item_type = (
@@ -374,7 +375,11 @@ class ArtifactDecisionService:
                         "changes_requested",
                     )
                 await add_feedback(
-                    session, conversation_id, principal.user_id, request.comment or ""
+                    session,
+                    conversation_id,
+                    principal.user_id,
+                    comment or "",
+                    revision_scope=request.selection_for(artifact.id, artifact_kind),
                 )
             else:
                 if recorded:

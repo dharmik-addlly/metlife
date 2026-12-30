@@ -79,6 +79,7 @@ class RenderedDataDesign:
 
     structured_json: str
     markdown: str
+    mapping_review_binding: str | None = None
 
 
 class DataDesignValidationError(ProviderUnavailableError):

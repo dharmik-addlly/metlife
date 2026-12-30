@@ -187,6 +187,11 @@ class AgentWorkflowService(
                     ),
                     correlation_id,
                     commit=False,
+                    revision_scope=payload.selection_for(
+                        payload.change_artifact_id, payload.section_kind
+                    )
+                    if payload.change_artifact_id
+                    else None,
                 )
                 accepted_message_id = accepted.id
             elif (

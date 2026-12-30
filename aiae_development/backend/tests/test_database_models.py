@@ -263,6 +263,7 @@ class DatabaseModelTests(unittest.TestCase):
                 "answer_not_sure",
                 "requirement_change",
                 "stage_change",
+                "revision_scope",
                 "change_run_id",
                 "created_at",
             },

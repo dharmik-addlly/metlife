@@ -271,7 +271,37 @@ def task_revision_request(
         )
     if not requested:
         messages = request.messages
-        snapshot = _task_snapshot(candidate, sources)
+        if target := request.owner_patch_target:
+            task = next(
+                (task for task in candidate.tasks if task.task_id == target), None
+            )
+            if task is None:
+                invalid("The selected task is missing from the saved plan.")
+            # Other tasks remain read-only dependency candidates. The full
+            # graph still passes dependency, coverage and test placement checks.
+            snapshot = json.dumps(
+                {
+                    "selected_task": task.model_dump(),
+                    "dependencies": [
+                        {
+                            "task_id": t.task_id,
+                            "title": t.title,
+                            "depends_on": t.depends_on,
+                            "requirement_ids": t.requirement_ids,
+                        }
+                        for t in candidate.tasks
+                        if t.task_id != target
+                    ],
+                },
+                ensure_ascii=False,
+                separators=(",", ":"),
+            )
+            notes = [
+                *notes,
+                f"Edit only {target}. Preserve other tasks and plan-level fields.",
+            ]
+        else:
+            snapshot = _task_snapshot(candidate, sources)
     return replace(
         request,
         sources=sources,
@@ -381,10 +411,30 @@ def apply_task_revision(
     candidate: TaskPlan,
     revision: TaskPlanRevision | SetupRevision,
     feedback: list[str] | None = None,
+    *,
+    target: str | None = None,
 ) -> TaskPlan:
     """Preserve existing task order and validate the merged plan as a whole."""
     if isinstance(revision, SetupRevision):
         revision = _setup_revision(candidate, revision, _control_ids(feedback or []))
+    if target and (
+        target not in {t.task_id for t in candidate.tasks}
+        or revision.remove_task_ids
+        or any(t.task_id != target for t in revision.tasks)
+        or any(edit.task_id != target for edit in revision.criterion_additions)
+        or any(
+            value is not None and value != getattr(candidate, field)
+            for field, value in (
+                ("title", revision.title),
+                ("summary", revision.summary),
+                ("open_decisions", revision.open_decisions),
+                ("coverage", revision.coverage),
+            )
+        )
+    ):
+        invalid(
+            f"Only replace or extend {target}; preserve the plan and all other tasks."
+        )
     tasks = {task.task_id: task for task in candidate.tasks}
     duplicates = {
         key

@@ -175,10 +175,10 @@ export const contextApi = baseApi.injectEndpoints({
     }),
 
     requestArtifactChanges: builder.mutation({
-      query: ({ systemId, artifactId, id, comment, startRevision }) => ({
+      query: ({ systemId, artifactId, id, comment, selection, startRevision }) => ({
         url: `/systems/${systemId}/artifacts/${artifactId}/change-requests`,
         method: "POST",
-        data: { id, comment, ...(startRevision && { start_revision: true }) },
+        data: { id, comment, ...selection, ...(startRevision && { start_revision: true }) },
       }),
       invalidatesTags: (result, _error, { artifactId, systemId }) =>
         result ? [{ type: "Artifact", id: artifactId }, { type: "Artifact", id: `review-answers-project:${systemId}` }, { type: "Conversation", id: `LIST:${systemId}` }, { type: "Lifecycle", id: systemId }] : [],

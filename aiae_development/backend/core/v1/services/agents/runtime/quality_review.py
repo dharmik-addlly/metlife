@@ -78,6 +78,7 @@ from core.v1.storage.json_cache import read_json, save_json
 from utils.v1.errors import DomainError, ProviderUnavailableError
 
 logger = logging.getLogger(__name__)
+ARTIFACT_REVIEW_VERSION = "artifact-quality-review-v18"
 
 
 class InvalidReviewResponseError(ProviderUnavailableError):
@@ -3196,7 +3197,7 @@ async def review_artifact(
         prompt_version=request.prompt_version
         if review_instruction is not None
         else (
-            "artifact-quality-review-v18"
+            ARTIFACT_REVIEW_VERSION
             + ("-focused" if focus else "")
             + ("-independent" if not include_generation_contract else "")
         ),

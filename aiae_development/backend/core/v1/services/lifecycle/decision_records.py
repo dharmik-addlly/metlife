@@ -345,6 +345,7 @@ async def add_feedback(
     body: str,
     *,
     message_id: UUID | None = None,
+    revision_scope: dict | None = None,
 ) -> None:
     """Record feedback in the authoritative store."""
     sequence_no = (
@@ -366,6 +367,7 @@ async def add_feedback(
             sender_type=MessageSenderType.USER,
             sequence_no=sequence_no,
             body=body,
+            revision_scope=revision_scope,
             message_kind=MessageKind.COMMENT,
         )
     )

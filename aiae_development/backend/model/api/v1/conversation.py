@@ -5,6 +5,7 @@ results into versioned API responses.
 """
 
 from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -91,7 +92,21 @@ class MessageCreateRequest(StrictRequest):
     artifact_ids: list[UUID] = Field(default_factory=list)
 
 
-class RequirementChangeProposal(StrictResponse):
+class SelectedChangeProposal(StrictResponse):
+    """Keep an owner's exact selection on a proposal through confirmation."""
+
+    target_id: str | None = Field(default=None, exclude_if=lambda v: v is None)
+    revision_mode: Literal["appearance_only"] | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
+
+    def selection(self) -> dict:
+        return self.model_dump(
+            include={"target_id", "revision_mode"}, exclude_none=True
+        )
+
+
+class RequirementChangeProposal(SelectedChangeProposal):
     """A chat suggestion bound to a specific saved requirements version."""
 
     artifact_id: UUID
@@ -102,7 +117,7 @@ class RequirementChangeProposal(StrictResponse):
     affected_kinds: list[str] = Field(default_factory=list)
 
 
-class StageChangeProposal(StrictResponse):
+class StageChangeProposal(SelectedChangeProposal):
     """A proposed change bound to an exact saved stage version."""
 
     artifact_id: UUID

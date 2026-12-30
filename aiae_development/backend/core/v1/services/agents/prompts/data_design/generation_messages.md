@@ -174,6 +174,7 @@ assignment and permission checks. Preserve idempotency and approved atomic
 boundaries. Report any unresolved decision at the affected operation.
 <!-- /prompt -->
 
+<!-- Purpose: Draft the assigned graph section against its approved scenarios. -->
 <!-- prompt: flow_part -->
 Write only the details for the assigned steps and the paths for the assigned
 scenarios. Keep the graph IDs, conditions and destinations fixed. Use other
@@ -822,7 +823,7 @@ from open business rules.
 
 <!-- Purpose: Carries the exact omitted field names into a retry. -->
 <!-- prompt: retry_missing_source_fields -->
- Restore these exact field names under their evidenced source and object, retaining their evidence status: {field_names}.
+{location}: restore these verified fields on this source: {field_names}.
 <!-- /prompt -->
 
 ## Validation issue
@@ -877,7 +878,7 @@ unrelated cases. Avoid cosmetic changes and unsupported branches.
 
 <!-- Purpose: Explains that discovered fields cannot be marked verified without field-level evidence. -->
 <!-- prompt: inventory_unverified_fields -->
-Discovery-only fields cannot be verified without field-level technical evidence. Keep supported names and use the evidence-backed lower status instead.
+{location}: these fields lack verified evidence on this source: {field_names}. Keep supported names with their evidenced availability.
 <!-- /prompt -->
 
 <!-- Purpose: Audit independent scenario selections using their approved acceptance criteria. -->
@@ -1095,7 +1096,7 @@ or null for a shared rule, incomplete evidence or any uncertainty.
 
 <!-- Purpose: Identifies the source status that lacks technical evidence in the reviewed inventory. -->
 <!-- prompt: inventory_unsupported_status -->
-{label}={state} is unsupported by the reviewed inventory. Correct this status dimension to the highest evidenced value and leave independently supported statuses unchanged.
+{location}: {label}={state} is unsupported on this source. Use its evidenced status for this dimension.
 <!-- /prompt -->
 
 ## Verified upstream mapping correction

@@ -1,5 +1,6 @@
 """Exercise a final reviewer rejection after every local mapping check succeeds."""
 
+import hashlib
 import json
 import unittest
 from collections import Counter
@@ -9,7 +10,7 @@ from unittest.mock import patch
 from uuid import uuid4
 
 from config.v1.metiq_config import gemini_config
-from core.v1.services.agents.runtime.contracts import AIRequest, AISource
+from core.v1.services.agents.runtime.contracts import AIMessage, AIRequest, AISource
 from core.v1.services.agents.runtime.quality_review import QualityReviewError
 from core.v1.services.agents.runtime.quality_review_models import ArtifactQualityReview
 from core.v1.services.data_design.evidence import (
@@ -20,12 +21,15 @@ from core.v1.services.data_design.evidence import (
 )
 from core.v1.services.data_design.generation import (
     DataDesignGenerationService,
+    _design_request,
     _edit_context,
     _local_mapping_fix,
     _mapping_repair,
     _mapping_review,
+    _revise_design,
     _simple_catalog,
     _simple_mapping,
+    _start_revision,
 )
 from core.v1.services.data_design.mapping_repair import (
     MappingRepair,
@@ -35,9 +39,13 @@ from core.v1.services.data_design.mapping_repair import (
 )
 from core.v1.services.data_design.mapping_review import (
     can_review_groups,
+    local_mapping_edit,
+    record_mapping_review,
     review_mapping,
+    selected_mapping_scope,
 )
 from core.v1.services.data_design.rendering import DataDesignValidationError
+from core.v1.services.data_design.revisions import MappingRevision
 from core.v1.services.data_design.schemas import (
     MappingFeasibilityDesign,
     UnmappedSourceField,
@@ -80,6 +88,290 @@ def rejection(location):
 
 
 class ReviewRepairTests(unittest.IsolatedAsyncioTestCase):
+    async def test_published_binding_review_scopes_only_an_exact_decision_snapshot(
+        self,
+    ):
+        catalog = data_sources_result().output
+        draft = mapping_result().output
+        src, entity = catalog.sources[0], draft.target_entities[0]
+        row, assessment = draft.mappings[0], draft.feature_feasibility[0]
+        sibling = "independent_value"
+        src.fields.append(
+            src.fields[0].model_copy(
+                update={"name": sibling, "source_references": ["REQ-002"]}
+            )
+        )
+        entity.fields.append(entity.fields[0].model_copy(update={"name": sibling}))
+        draft.mappings.append(
+            row.model_copy(
+                update={
+                    "mapping_id": "MAP-002",
+                    "source_field": sibling,
+                    "target_field": sibling,
+                    "requirement_ids": ["REQ-002"],
+                    "source_references": ["REQ-002"],
+                }
+            )
+        )
+        draft.feature_feasibility.append(
+            assessment.model_copy(
+                update={"requirement_id": "REQ-002", "mapping_ids": ["MAP-002"]}
+            )
+        )
+        baseline = AISource(
+            uuid4(),
+            "requirements.md",
+            "requirement_baseline",
+            "text/markdown",
+            "## REQ-001 Consent\nApply the customer choice.\n"
+            "## REQ-002 Independent entry\n" + "Separate business rule. " * 80,
+        )
+        supplied = AISource(
+            uuid4(),
+            "catalog.json",
+            "data_source_catalog",
+            "application/json",
+            catalog.model_dump_json(),
+        )
+
+        def item(source):
+            return EvidenceItem(
+                source.artifact_id,
+                uuid4(),
+                hashlib.sha256(source.content.encode()).hexdigest(),
+                source,
+            )
+
+        question = draft.unresolved_questions[0]
+        decision = AIMessage(
+            "user",
+            "Approved consent policy",
+            decision_records=(("Q1", question, "Explicit permission"),),
+        )
+        initial = DataDesignEvidence(
+            uuid4(),
+            ArtifactClassification.INTERNAL,
+            "first",
+            (item(baseline), item(supplied)),
+            None,
+            (),
+            None,
+            decision_messages=(decision,),
+            catalog_answers=((question, "Explicit permission"),),
+        )
+        required = {"REQ-001", "REQ-002"}
+        storage = MemoryArtifactStorage()
+        writes, reviews = [], []
+        edit = MappingRevision(
+            mappings=[
+                row.model_copy(
+                    update={
+                        "null_handling": "Hold contact until permission is recorded."
+                    }
+                )
+            ]
+        )
+
+        async def generate(req):
+            writes.append(req)
+            return _agent_result(
+                edit if req.response_schema is MappingRevision else draft, "g"
+            )
+
+        async def review(provider, req, candidate, **opts):
+            reviews.append((req, opts))
+            return _agent_result(candidate, "r")
+
+        provider = SimpleNamespace(generate=generate)
+
+        async def run(evidence):
+            return await DataDesignGenerationService._draft(
+                provider,
+                _design_request(MAPPING_SPEC, evidence, (), None),
+                evidence,
+                MAPPING_SPEC,
+                required,
+                (),
+                None,
+                None,
+                storage=storage,
+            )
+
+        with patch(
+            "core.v1.services.data_design.generation.review_artifact",
+            side_effect=review,
+        ):
+            _, first = await run(initial)
+            self.assertEqual(reviews[-1][1]["required_coverage_ids"], required)
+            prior = item(
+                AISource(
+                    uuid4(),
+                    "mapping.json",
+                    "data_mapping_feasibility",
+                    "application/json",
+                    first.structured_json,
+                )
+            )
+            selected = AIMessage(
+                "user", "Clarify missing values.", revision_target=row.mapping_id
+            )
+            revision = replace(
+                initial, prior=prior, prior_reviewed=True, review_messages=(selected,)
+            )
+            await run(revision)
+            self.assertNotIn("review_rows", reviews[-1][1])
+            await record_mapping_review(
+                storage,
+                prior.artifact_id,
+                first.mapping_review_binding,
+                prior.checksum_sha256,
+            )
+            count = len(writes), len(reviews)
+            result, published = await run(revision)
+            self.assertEqual((len(writes), len(reviews)), (count[0] + 1, count[1] + 1))
+            self.assertEqual(
+                published.mapping_review_binding, first.mapping_review_binding
+            )
+            self.assertEqual(result.output.mappings[1], draft.mappings[1])
+            req, opts = reviews[-1]
+            self.assertEqual(opts["required_coverage_ids"], {"REQ-001"})
+            self.assertEqual(opts["review_rows"]["mappings"], {0})
+            for scoped in (writes[-1], req):
+                self.assertIn(decision, scoped.messages)
+                self.assertNotIn("Independent entry", scoped.sources[0].content)
+                self.assertLess(len(scoped.sources[0].content), len(baseline.content))
+            changed_decisions = replace(
+                revision,
+                decision_messages=(replace(decision, text="New approved decision"),),
+            )
+            variants = (
+                changed_decisions,
+                replace(
+                    revision,
+                    inputs=(
+                        replace(initial.inputs[0], object_id=uuid4()),
+                        initial.inputs[1],
+                    ),
+                ),
+                replace(
+                    revision,
+                    inputs=(
+                        replace(
+                            initial.inputs[0],
+                            source=replace(
+                                baseline, content=baseline.content + "another condition"
+                            ),
+                        ),
+                        initial.inputs[1],
+                    ),
+                ),
+                replace(
+                    revision,
+                    prior=replace(
+                        prior,
+                        source=replace(
+                            prior.source, content=prior.source.content + " "
+                        ),
+                    ),
+                ),
+                replace(revision, prior_reviewed=False),
+                replace(
+                    revision,
+                    review_messages=(
+                        selected,
+                        replace(selected, revision_target="MAP-002"),
+                    ),
+                ),
+            )
+            for variant in variants:
+                await run(variant)
+                self.assertNotIn("review_rows", reviews[-1][1])
+                self.assertIn("Independent entry", writes[-1].sources[0].content)
+            with patch.object(
+                gemini_config, "GEMINI_REVIEW_MODEL", "different-review-model"
+            ):
+                await run(revision)
+                self.assertNotIn("review_rows", reviews[-1][1])
+            edit.design_rationale = "Global policy was updated."
+            await run(revision)
+            self.assertNotIn("review_rows", reviews[-1][1])
+            edit.design_rationale = None
+            edit.unresolved_questions = []
+            broad = replace(
+                changed_decisions,
+                review_messages=(
+                    AIMessage("user", "Remove the answered consent question."),
+                ),
+            )
+            await run(broad)
+            self.assertNotIn("review_rows", reviews[-1][1])
+            await run(replace(broad, decision_messages=initial.decision_messages))
+            self.assertEqual(reviews[-1][1]["required_coverage_ids"], {"REQ-001"})
+
+        shared = draft.model_copy(deep=True)
+        shared.mappings[1].source_field = row.source_field
+        self.assertIsNone(
+            selected_mapping_scope(
+                shared,
+                row.mapping_id,
+                _design_request(MAPPING_SPEC, initial, (), None),
+                catalog,
+                required,
+            )
+        )
+        rebound = draft.model_copy(deep=True)
+        rebound.mappings[0].target_field = sibling
+        self.assertFalse(local_mapping_edit(draft, rebound, row.mapping_id))
+
+    async def test_selected_binding_patch_excludes_unrelated_rows_and_preserves_them(
+        self,
+    ):
+        draft = mapping_result().output
+        row = draft.mappings[0]
+        sibling = row.model_copy(
+            update={
+                "mapping_id": "MAP-002",
+                "source_field": "sibling_field",
+                "target_field": "sibling_field",
+            }
+        )
+        draft.mappings.append(sibling)
+        request = AIRequest(
+            "Map", (), (), MappingFeasibilityDesign, "fake", "v1", "medium"
+        )
+        message = AIMessage(
+            "user", "Clarify missing values.", revision_target="MAP-001"
+        )
+        evidence = SimpleNamespace(
+            review_messages=(message,), generation_messages=(message,)
+        )
+        patch_request, _, _ = _start_revision(
+            request, evidence, draft, {"REQ-001"}, False
+        )
+        self.assertEqual(patch_request.revision_binding, ("mapping", "MAP-001"))
+        self.assertNotIn("sibling_field", patch_request.messages[-2].text)
+        change = row.model_copy(
+            update={"null_handling": "Hold contact if permission is missing."}
+        )
+
+        async def generate(request):
+            return _agent_result(MappingRevision(mappings=[change]), "m")
+
+        output = await _revise_design(
+            SimpleNamespace(generate=generate), patch_request, draft, False
+        )
+        self.assertEqual(output.output.mappings, [change, sibling])
+        with self.assertRaises(DataDesignValidationError):
+            MappingRevision(remove_mapping_ids=["MAP-002"]).require_selected_row(
+                draft, "MAP-001"
+            )
+        MappingRevision(remove_mapping_ids=["MAP-001"]).require_selected_row(
+            draft, "MAP-001"
+        )
+        evidence.review_messages += (AIMessage("user", "Review all bindings."),)
+        broad, _, _ = _start_revision(request, evidence, draft, {"REQ-001"}, False)
+        self.assertIn("sibling_field", broad.messages[-2].text)
+
     def test_group_keeps_direct_scenarios_and_prerequisite_outcomes(self):
         story = (
             "## REQ-001 · First\n- **Type:** functional\n- Keep REQ-002.\n"

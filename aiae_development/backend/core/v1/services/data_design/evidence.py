@@ -54,6 +54,7 @@ from core.v1.services.lifecycle.review_draft import (
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.data_design import DataDesignStep
+from model.api.v1.revision_scope import message_selection
 from model.database.v1 import (
     Approval,
     ApprovalInput,
@@ -891,6 +892,9 @@ class DataDesignEvidenceService:
                         "review_comment",
                         id=f"{item.id}",
                         body=f"{item.body}",
+                    ),
+                    **message_selection(
+                        item.revision_scope, prior.artifact_id if prior else None
                     ),
                 )
                 for item in comments

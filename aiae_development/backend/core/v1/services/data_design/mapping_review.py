@@ -3,28 +3,40 @@
 Use verified evidence per group and retain a separate check for shared dependencies.
 """
 
+import hashlib
 import json
+import logging
 from dataclasses import replace
 from functools import partial
 from itertools import batched
+from uuid import UUID
 
+from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.prompts import render_prompt
+from core.v1.services.agents.prompts.loader import artifact_review_prompt
 from core.v1.services.agents.runtime.concurrency import run_independent
 from core.v1.services.agents.runtime.contracts import (
     AIMessage,
     AIProvider,
     AIRequest,
     AIResult,
+    request_digest,
 )
 from core.v1.services.agents.runtime.evidence_scope import draft_sources
 from core.v1.services.agents.runtime.quality_review import (
+    ARTIFACT_REVIEW_VERSION,
     QualityReviewError,
     review_artifact,
 )
 from core.v1.services.agents.runtime.quality_review_models import ArtifactQualityReview
-from core.v1.services.data_design.evidence import compact_flow_sources
+from core.v1.services.data_design.evidence import (
+    DataDesignEvidence,
+    EvidenceItem,
+    compact_flow_sources,
+)
 from core.v1.services.data_design.mapping_repair import (
     mapping_group_sources,
+    mapping_review_rows,
     mapping_scope,
     slice_fields,
 )
@@ -33,6 +45,159 @@ from core.v1.services.data_design.schemas import (
     MappingFeasibilityDesign,
 )
 from core.v1.storage.artifact_storage import ArtifactStorage
+from core.v1.storage.json_cache import read_json, save_json
+
+logger = logging.getLogger(__name__)
+
+
+def mapping_review_binding(
+    request: AIRequest,
+    evidence: DataDesignEvidence,
+    provider: AIProvider,
+    required: set[str],
+) -> str:
+    """Identify the immutable evidence and independent review contract."""
+    sources = tuple(
+        s
+        for s in request.sources
+        if not evidence.prior or s.artifact_id != evidence.prior.artifact_id
+    )
+    objects = [
+        *evidence.inputs,
+        *(evidence.raw_context.object_identities if evidence.raw_context else ()),
+    ]
+    return request_digest(
+        replace(
+            request,
+            sources=sources,
+            messages=evidence.decision_messages,
+            revision_binding=None,
+            owner_patch_target=None,
+            response_schema=ArtifactQualityReview,
+        ),
+        provider,
+        policy=("field-mapping-review-v1", ARTIFACT_REVIEW_VERSION),
+        system_version=str(evidence.system_version_id),
+        objects=[
+            (str(i.artifact_id), str(i.object_id), i.checksum_sha256) for i in objects
+        ],
+        answers=evidence.catalog_answers,
+        requirements=sorted(required),
+        review_model=gemini_config.GEMINI_REVIEW_MODEL,
+        review_level=gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
+        candidate_schema=MappingFeasibilityDesign.model_json_schema(),
+        review_prompts=[
+            artifact_review_prompt("MappingFeasibilityDesign"),
+            render_prompt(
+                "data_design/generation_messages", "data_mapping_review_focus"
+            ),
+            render_prompt(
+                "data_design/generation_messages", "mapping_patch_review", owners=""
+            ),
+            render_prompt("data_design/generation_messages", "mapping_consistency"),
+            render_prompt(
+                "data_design/generation_messages", "mapping_inventory", inventory=""
+            ),
+            render_prompt(
+                "shared/quality_review_messages", "resolve_candidate_sources"
+            ),
+            render_prompt("shared/quality_review_messages", "candidate_locations"),
+        ],
+    )
+
+
+async def verified_mapping(
+    storage: ArtifactStorage, prior: EvidenceItem, binding: str
+) -> bool:
+    """Only trust a completed review of the exact object loaded for editing."""
+    content = prior.source.content
+    if (
+        not isinstance(content, str)
+        or hashlib.sha256(content.encode()).hexdigest() != prior.checksum_sha256
+    ):
+        return False
+    try:
+        receipt = await read_json(
+            storage, f"data-design/mapping-review/{prior.artifact_id}.json", 1024
+        )
+    except Exception:
+        logger.warning("Could not load the prior field mapping review", exc_info=True)
+        return False
+    return receipt == {"context": binding, "checksum": prior.checksum_sha256}
+
+
+async def record_mapping_review(
+    storage: ArtifactStorage, artifact_id: UUID, binding: str, checksum: str
+) -> None:
+    try:
+        await save_json(
+            storage,
+            f"data-design/mapping-review/{artifact_id}.json",
+            {"context": binding, "checksum": checksum},
+        )
+    except Exception:
+        logger.warning(
+            "Could not retain the completed field mapping review", exc_info=True
+        )
+
+
+def selected_mapping_scope(
+    prior: MappingFeasibilityDesign,
+    target: str,
+    request: AIRequest,
+    catalog: DataSourceCatalog,
+    required: set[str],
+) -> tuple[AIRequest, set[str], dict[str, set[int]]] | None:
+    """Retain all consumers of an isolated binding and their prerequisite stories."""
+    row = next((m for m in prior.mappings if m.mapping_id == target), None)
+    if (
+        not row
+        or prior.unmapped_fields
+        or any(not m.requirement_ids for m in prior.mappings)
+    ):
+        return None
+    if any(
+        m.mapping_id != target
+        and (
+            (m.source_id, m.source_field) == (row.source_id, row.source_field)
+            or (m.target_entity_id, m.target_field)
+            == (row.target_entity_id, row.target_field)
+        )
+        for m in prior.mappings
+    ):
+        return None
+    owners = set(row.requirement_ids) | {
+        f.requirement_id for f in prior.feature_feasibility if target in f.mapping_ids
+    }
+    if not owners <= required:
+        return None
+    owners, sources = mapping_scope(request.sources, owners, required)
+    if not owners < required:
+        return None
+    rows = mapping_review_rows(prior, owners)
+    projected = scoped_request(replace(request, sources=sources), catalog, prior, rows)
+    return projected, owners, rows
+
+
+def local_mapping_edit(
+    prior: MappingFeasibilityDesign, current: MappingFeasibilityDesign, target: str
+) -> bool:
+    """Allow only the selected transformation or null rule to use prior verdicts."""
+    changed = next((m for m in current.mappings if m.mapping_id == target), None)
+    if not changed or current == prior:
+        return False
+    expected = [
+        m.model_copy(
+            update={
+                "transformation": changed.transformation,
+                "null_handling": changed.null_handling,
+            }
+        )
+        if m.mapping_id == target
+        else m
+        for m in prior.mappings
+    ]
+    return prior.model_copy(update={"mappings": expected}) == current
 
 
 def review_groups(

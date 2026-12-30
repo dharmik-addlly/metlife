@@ -26,6 +26,7 @@ from core.v1.services.agents.prompts import (
 from core.v1.services.agents.prompts.loader import artifact_review_prompt
 from core.v1.services.agents.runtime.concurrency import run_independent
 from core.v1.services.agents.runtime.contracts import (
+    AIMessage,
     AIProvider,
     AIRequest,
     AIResult,
@@ -557,6 +558,16 @@ def _outline_steps(
             if step.step_id in selected or edge.to_step_id in selected:
                 nearby.update((step.step_id, edge.to_step_id))
     return {step.step_id for step in graph.steps} - nearby
+
+
+def owner_route_locks(graph: DataFlowDesign, target: str) -> set[str]:
+    """Keep the selected path and its incoming and outgoing neighbours editable."""
+    selected = [p for p in graph.scenario_paths if p.scenario_id == target]
+    if not selected:
+        return set()
+    return _outline_steps(
+        graph.model_copy(update={"scenario_paths": selected}), graph, ""
+    )
 
 
 def flow_patch_prompt(
@@ -1124,6 +1135,11 @@ def _case_signatures(
     }
 
 
+def _passing_flow_key(scope: str, graph: DataFlowDesign) -> str:
+    digest = hashlib.sha256(graph.model_dump_json().encode()).hexdigest()
+    return f"review-cache/passed-flow/{scope}/{digest}.json"
+
+
 def _checkpoint_reviews(
     graph: DataFlowDesign,
     previous: list[ArtifactQualityReview],
@@ -1171,6 +1187,7 @@ def _passed_cases(
     signatures: dict[str, str],
     fields: ReviewFieldIndex,
     step_ids: list[str],
+    force_review: frozenset[str] = frozenset(),
 ) -> tuple[set[str], ArtifactQualityReview | None]:
     """Reuse all the evidence for a case or none of it, including multi-row verdicts."""
     try:
@@ -1197,6 +1214,7 @@ def _passed_cases(
         # The independent global pass will refresh cross-case decision checks.
         prior.decision_checks = []
     current = {k for k, digest in signatures.items() if previous.get(k) == digest}
+    current.difference_update(force_review)
     for finding in prior.findings:
         if finding.item_key not in signatures:
             # A batch may report a defect against its parent requirement.
@@ -1508,6 +1526,9 @@ async def review_flow(
     retrying: bool = False,
     early_checks: FlowChecks | None = None,
     write_focus: str = "",
+    decision_messages: tuple[AIMessage, ...] | None = None,
+    reviewed_parent: DataFlowDesign | None = None,
+    selected_scenario: str | None = None,
     **options: bool,
 ) -> AIResult:
     """Require a full evidence pass before accepting any draft."""
@@ -1599,6 +1620,8 @@ async def review_flow(
     draft_id = None
     interrupted = False
     paths = None
+    proof_scope = None
+    force_review = frozenset()
     if storage is not None and options.get("require_candidate_quotes"):
         # Older scopes could hide story exclusions whenever the last case
         # was outside a batch. Only unaffected baselines can reuse them.
@@ -1618,9 +1641,7 @@ async def review_flow(
                 if source.category
                 not in {"data_source_catalog", "data_mapping_feasibility"}
             )
-        scope = request_digest(
-            replace(request, sources=scenario_sources),
-            provider,
+        case_contract = dict(
             contract=contract,
             scenario_thinking=gemini_config.GEMINI_THINKING_LEVEL,
             model=gemini_config.GEMINI_REVIEW_MODEL,
@@ -1640,10 +1661,37 @@ async def review_flow(
                 },
             ),
         )
+        scope = request_digest(
+            replace(request, sources=scenario_sources), provider, **case_contract
+        )
         checkpoint = f"review-cache/flow-{scope}.json"
         saved = await read_json(storage, checkpoint, 5_000_000)
         if saved and saved.pop("checksum", None) != _checksum(saved):
             saved = None
+        if decision_messages is not None and split_checks:
+            # A completed parent's route checks may be reused across owner
+            # comments. Bind evidence (including catalog and mapping), decisions,
+            # reviewer contract, configuration and the actual saved graph.
+            proof_scope = request_digest(
+                replace(request, messages=decision_messages),
+                provider,
+                proof_contract="owner-flow-proof-v1",
+                consistency_prompt=consistency_focus,
+                dimensions=dimensions_by_name,
+                **case_contract,
+            )
+            if not saved and reviewed_parent is not None and selected_scenario in cases:
+                key = _passing_flow_key(proof_scope, reviewed_parent)
+                proof = None
+                with suppress(DomainError, OSError):
+                    proof = await read_json(storage, key, 5_000_000)
+                if (
+                    proof
+                    and proof.pop("checksum", None) == _checksum(proof)
+                    and proof.get("passing_key") == key
+                ):
+                    saved = proof
+                    force_review = frozenset({selected_scenario})
         draft_id = request_digest(
             request,
             provider,
@@ -1696,6 +1744,7 @@ async def review_flow(
                     and not any(w.scenario_ids for w in graph.workflows or ()),
                 ),
                 step_ids,
+                force_review,
             )
             # Recheck a failed global verdict alongside route fixes so that
             # both sets of defects can be addressed in the same next edit.
@@ -2089,6 +2138,22 @@ async def review_flow(
     if blocked:
         error = QualityReviewError if global_failed else ScenarioReviewError
         raise error(merged)
+    if proof_scope and storage is not None:
+        key = _passing_flow_key(proof_scope, graph)
+        proof = {
+            "passing_key": key,
+            "signatures": signatures,
+            "behavior_signatures": True,
+            "scenario_references": True,
+            "step_ids": step_ids,
+            "review": snapshot.get("review")
+            or _checkpoint_reviews(graph, previous, groups, scenarios, cases),
+        }
+        if proof["review"]:
+            proof["checksum"] = _checksum(proof)
+            # An unavailable optional reuse cache must not block publication.
+            with suppress(DomainError, OSError):
+                await save_json(storage, key, proof)
     assert final is not None
     return replace(
         final,

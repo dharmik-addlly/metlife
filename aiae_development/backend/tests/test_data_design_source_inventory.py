@@ -44,8 +44,10 @@ from core.v1.services.data_design.schemas import (
 )
 from core.v1.services.data_design.source_inventory import DataDesignSourceInventory
 from core.v1.services.data_design.source_reconciliation import (
+    CatalogInventoryError,
     SourceNameRepair,
     reconcile_database_references,
+    validate_catalog_inventory,
 )
 from core.v1.services.data_design.specs import SOURCES_SPEC
 from tests.agent_stream_fakes import MemoryArtifactStorage
@@ -779,6 +781,99 @@ class DataDesignSourceInventoryTests(unittest.IsolatedAsyncioTestCase):
             [DataSourceCatalog, SourceCatalogRevision, SourceCatalogRevision],
         )
 
+    async def test_catalog_repairs_verified_evidence_only_on_affected_sources(self):
+        primary = draft("first.csv", "CUSTOMER_ID").sources[0]
+        primary.fields[0].availability = primary.existence = "verified"
+        primary.access = primary.sample_data = "available"
+        secondary = draft("second.csv", "CUSTOMER_ID").sources[0]
+        stable = draft("third.csv", "TOTAL").sources[0]
+        reviewed = [primary, secondary, stable]
+        inventory = DataSourceInventoryDraft(sources=reviewed, unresolved_questions=[])
+        source = DataDesignSourceInventory._as_source(
+            inventory, "source-inventory.json"
+        )
+        corrected = [
+            row.model_copy(update={"source_id": f"SRC-{index:03d}"}, deep=True)
+            for index, row in enumerate(reviewed, start=10)
+        ]
+        broken = DataSourceCatalog(
+            sources=corrected, unresolved_questions=[]
+        ).model_copy(deep=True)
+        broken.sources[0].fields = []
+        other = broken.sources[1]
+        other.fields[0].availability = other.existence = "verified"
+        other.access = other.sample_data = "available"
+
+        results = [
+            _agent_result(broken, "draft"),
+            _agent_result(CatalogRevision(sources=corrected[:2]), "patch"),
+        ]
+        provider = SimpleNamespace(generate=AsyncMock(side_effect=results))
+        request = AIRequest(
+            system_instruction="Catalog source evidence",
+            messages=(),
+            sources=(source,),
+            response_schema=DataSourceCatalog,
+            model="test",
+            prompt_version="test",
+            thinking_level="low",
+        )
+        evidence = DataDesignEvidence(
+            uuid4(), ArtifactClassification.INTERNAL, "test", (), None, (), None
+        )
+        with patch(
+            "core.v1.services.data_design.generation.review_artifact",
+            new_callable=AsyncMock,
+            return_value=results[1],
+        ) as review:
+            generated, _ = await DataDesignGenerationService._draft(
+                provider, request, evidence, SOURCES_SPEC, set(), (), source, None
+            )
+        self.assertEqual(generated.output.sources, corrected)
+        review.assert_awaited_once()
+        self.assertEqual(review.await_args.args[2], generated.output)
+        self.assertEqual(
+            [
+                call.args[0].response_schema
+                for call in provider.generate.await_args_list
+            ],
+            [DataSourceCatalog, CatalogRevision],
+        )
+        feedback = provider.generate.await_args.args[0].messages[-1].text
+        self.assertIn("SRC-010: restore these verified fields", feedback)
+        self.assertIn("SRC-011: these fields lack verified evidence", feedback)
+        for status in (
+            "existence=verified",
+            "access=available",
+            "sample_data=available",
+        ):
+            self.assertIn(f"SRC-011: {status}", feedback)
+
+    def test_inventory_missing_entire_source_requires_broader_repair(self):
+        source = draft("payments.csv", "ID").sources[0]
+        source.fields[0].availability = "verified"
+        other = source.model_copy(update={"system_name": "another system"})
+        catalog = DataSourceCatalog(sources=[other], unresolved_questions=[])
+        with self.assertRaises(CatalogInventoryError) as failure:
+            validate_catalog_inventory(catalog, [source])
+        self.assertIsNone(failure.exception.targets)
+        self.assertIn("payments.csv", failure.exception.detail)
+        self.assertIn('["ID"]', failure.exception.detail)
+
+    def test_missing_sheet_field_cannot_be_covered_by_another_workbook(self):
+        first = draft("First.xlsx", "ID").sources[0]
+        first.system_name = "CRM"
+        first.object_name = "Sheet1"
+        first.fields[0].availability = "verified"
+        other = first.model_copy(update={"source_id": "SRC-002", "name": "Other.xlsx"})
+        catalog = DataSourceCatalog(
+            sources=[first.model_copy(update={"fields": []}), other],
+            unresolved_questions=[],
+        )
+        with self.assertRaises(CatalogInventoryError) as failure:
+            validate_catalog_inventory(catalog, [first, other])
+        self.assertEqual(failure.exception.targets, {"SRC-001"})
+
     async def test_catalog_resolves_template_alias_and_checks_uploaded_fields(self):
         reference = draft("03_Japan_Email_Template_Reference.docx", "subject").sources[
             0
@@ -825,7 +920,7 @@ class DataDesignSourceInventoryTests(unittest.IsolatedAsyncioTestCase):
                         {
                             "worksheet": "sheet1",
                             "data_rows": 12,
-                            "columns": [{"name": "OPT_IN"}],
+                            "columns": [{"name": "OPT_IN"}, {"name": "PROFILE_ONLY"}],
                         }
                     ]
                 }
@@ -859,8 +954,13 @@ class DataDesignSourceInventoryTests(unittest.IsolatedAsyncioTestCase):
                 inventory, "source-inventory.json"
             )
             current = reference.model_copy(update={"gaps": ["Access is unknown"]})
+            workbook = quote.model_copy(deep=True)
+            workbook.fields.extend(
+                quote.fields[0].model_copy(update={"name": name})
+                for name in ("PROFILE_ONLY", "UNOBSERVED")
+            )
             candidate = DataSourceCatalog(
-                sources=[current, quote], unresolved_questions=[]
+                sources=[current, workbook], unresolved_questions=[]
             )
             result = _agent_result(candidate, "draft")
             provider = SimpleNamespace(generate=AsyncMock(return_value=result))
@@ -901,6 +1001,8 @@ class DataDesignSourceInventoryTests(unittest.IsolatedAsyncioTestCase):
             )
             self.assertEqual(workbook.existence, actual)
             self.assertEqual(workbook.fields[0].availability, actual)
+            self.assertEqual(workbook.fields[1].availability, actual)
+            self.assertEqual(workbook.fields[2].availability, "described")
             self.assertEqual(
                 workbook.sample_data, "available" if profiles else "unknown"
             )
@@ -1188,6 +1290,9 @@ class DataDesignSourceInventoryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(names([left, right])), 2)
         right.sources[0].direction = "inbound"
         right.sources[0].origin = "application_created"
+        self.assertEqual(len(names([left, right])), 2)
+        right.sources[0].origin = "existing"
+        right.sources[0].source_type = "api"
         self.assertEqual(len(names([left, right])), 2)
 
     def test_pending_questionnaire_examples_are_not_available_fields(self) -> None:

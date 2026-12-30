@@ -30,6 +30,7 @@ from core.v1.services.agents.runtime.contracts import (
     AISource,
     _schema_contract,
     request_digest,
+    single_revision_target,
     source_identity,
 )
 from core.v1.services.agents.runtime.evidence_scope import draft_sources
@@ -141,6 +142,10 @@ from core.v1.services.prototype.patch_review import (
     plan_patch_review,
     recurring_repair,
     repair_markup,
+)
+from core.v1.services.prototype.revision_scope import (
+    appearance_screen,
+    validate_appearance,
 )
 from core.v1.services.prototype.schemas import PrototypeApplication, PrototypePlan
 from core.v1.services.prototype.screen_drafting import draft_independent_screens
@@ -464,9 +469,14 @@ async def _apply_draft_response(
         return apply_plan_revision(candidate, response)
     if isinstance(response, PrototypeApplicationRevision):
         assert isinstance(candidate, PrototypeApplication)
-        return await apply_revision_with_anchor_repair(
+        updated = await apply_revision_with_anchor_repair(
             provider, request, candidate, response, usage
         )
+        if request.owner_patch_target:
+            validate_appearance(
+                candidate.html, updated.html, request.owner_patch_target
+            )
+        return updated
     if isinstance(response, PrototypeSyntaxRevision):
         assert isinstance(candidate, PrototypeApplication)
         span = syntax_repair_span(candidate.html, feedback)
@@ -486,10 +496,19 @@ async def _apply_draft_response(
         return apply_evidence_revision(candidate, response, feedback)
     if isinstance(response, ArchitectureRevision):
         assert isinstance(candidate, ArchitectureDesign)
-        return apply_architecture_revision(candidate, response)
+        binding = request.revision_binding
+        return apply_architecture_revision(
+            candidate,
+            response,
+            view_target=binding[1]
+            if binding and binding[0] == "architecture_view"
+            else None,
+        )
     if isinstance(response, (TaskPlanRevision, SetupRevision)):
         assert isinstance(candidate, TaskPlan)
-        return apply_task_revision(candidate, response, feedback)
+        return apply_task_revision(
+            candidate, response, feedback, target=request.owner_patch_target
+        )
     return response
 
 
@@ -549,6 +568,38 @@ def _application_repair(
     layout: str | None = None,
 ) -> AIRequest:
     """Use syntax, browser or review evidence to select the smallest HTML repair."""
+    if request.owner_patch_target and (
+        excerpt := appearance_screen(candidate.html, request.owner_patch_target)
+    ):
+        guidance = render_prompt(
+            "interactive_prototype/drafting_messages",
+            "appearance_edit",
+            screen=request.owner_patch_target,
+        )
+        visual_request = replace(
+            request,
+            sources=tuple(
+                s
+                for s in request.sources
+                if s.category
+                not in {
+                    "data_flow_design",
+                    "data_mapping_feasibility",
+                    "data_source_catalog",
+                    "entity_relationship_design",
+                    "test_case_baseline",
+                    "architecture_design",
+                    "synthetic_dataset",
+                    "implementation_plan",
+                }
+            ),
+        )
+        return revision_request(
+            _repair_request(visual_request, candidate, [*feedback, guidance]),
+            candidate,
+            excerpt=excerpt,
+            feedback=tuple(feedback),
+        )
     if span := syntax_repair_span(candidate.html, feedback):
         return syntax_revision_request(request, candidate.html, span, feedback)
     notes = _current_review_feedback(feedback)
@@ -1801,7 +1852,13 @@ async def reviewed_draft(
                 "Apply current review comments and recorded decisions. "
                 "Preserve unaffected items and their identifiers."
             ]
-            current = repair(base, feedback_history)
+            target = single_revision_target(review_messages)
+            if isinstance(base, ArchitectureDesign) and target:
+                current = architecture_repair_request(
+                    request, base, feedback_history, view_target=target
+                )
+            else:
+                current = repair(base, feedback_history)
         else:
             # A refreshed upstream input can leave this deliverable valid.
             recheck_candidate = True
@@ -1998,6 +2055,7 @@ async def reviewed_draft(
             elif (
                 isinstance(repair_candidate, SyntheticDataset)
                 and current.response_schema is SyntheticDatasetRevision
+                and not current.owner_patch_target
                 and (
                     batches := fixture_groups(
                         repair_candidate, feedback_history, request
@@ -2023,6 +2081,7 @@ async def reviewed_draft(
                 previous_review is not None
                 and repair_candidate is previous_review.base
                 and current.response_schema is PrototypeApplicationRevision
+                and not current.owner_patch_target
                 and (groups := screen_groups(previous_review.review))
             ):
                 report_progress(

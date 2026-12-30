@@ -1,16 +1,17 @@
 """Budget and correctness checks for scoped test-case generation and review."""
 
 import asyncio
+import hashlib
 import json
 import unittest
 from dataclasses import replace
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
 from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.prompts import render_prompt
-from core.v1.services.agents.runtime.contracts import AIRequest, AISource
+from core.v1.services.agents.runtime.contracts import AIMessage, AIRequest, AISource
 from core.v1.services.agents.runtime.quality_review import (
     ArtifactQualityReview,
     QualityReviewError,
@@ -19,6 +20,7 @@ from core.v1.services.agents.runtime.quality_review import (
 from core.v1.services.agents.runtime.quality_review_models import ReviewFinding
 from core.v1.services.data_design.evidence import compact_flow_sources
 from core.v1.services.data_design.schemas import ScenarioPath
+from core.v1.services.lifecycle.evidence_service import ApprovedEvidence, PriorEvidence
 from core.v1.services.prototype.screen_review import screen_evidence
 from core.v1.services.requirements import generation_service as gen
 from core.v1.services.requirements.baseline_contract import enforce_case_policy
@@ -34,12 +36,14 @@ from core.v1.services.requirements.story_generation import (
     case_review_sources,
     group_case_review,
     independent_case_owners,
+    owner_case_review_scope,
     patch_review_level,
     review_case_groups,
 )
 from tests.agent_stream_fakes import MemoryArtifactStorage
 from tests.agent_stream_results import _agent_result, test_cases_result
 from tests.test_data_design_lifecycle import flow_result, mapping_result, model_result
+from utils.v1.enum import ArtifactClassification
 from utils.v1.errors import ProviderUnavailableError
 
 
@@ -501,6 +505,136 @@ class CaseScopeTests(unittest.TestCase):
 
 
 class ParallelCaseReviewTests(unittest.IsolatedAsyncioTestCase):
+    async def test_selected_case_reuses_only_verified_unchanged_scenarios(self):
+        draft = test_cases_result()
+        draft.output.cases = draft.output.cases[:3]
+        for i, case in enumerate(draft.output.cases, 1):
+            case.requirement_ids = [f"REQ-{i:03}"]
+            case.scenario_ids = [f"REQ-{i:03}-SC-01"]
+        owners = {c.requirement_ids[0] for c in draft.output.cases}
+        scenarios = {c.scenario_ids[0] for c in draft.output.cases}
+        source = AISource(
+            uuid4(), "requirements", "requirement_baseline", "text/markdown", "Rules"
+        )
+        storage = MemoryArtifactStorage()
+        system_id, thread = uuid4(), uuid4()
+        provider = AsyncMock()
+        classification = list(ArtifactClassification)[0]
+        evidence = ApprovedEvidence(
+            uuid4(),
+            source.artifact_id,
+            uuid4(),
+            "a" * 64,
+            classification,
+            "initial",
+            source,
+            (),
+            None,
+        )
+
+        async def run(snapshot, session):
+            return await gen.RequirementsGenerationService._compose(
+                system_id,
+                thread,
+                provider,
+                storage,
+                uuid4(),
+                snapshot,
+                gen.TEST_CASES_SPEC,
+                session=session,
+            )
+
+        review = _agent_result(
+            ArtifactQualityReview(
+                coverage=[
+                    dict(
+                        evidence=next(iter(scenarios)),
+                        candidate_location="/cases/0/steps/0",
+                        status="covered",
+                        explanation="Checked",
+                    )
+                ],
+                findings=[],
+                decision_checks=[],
+            ),
+            "review",
+        )
+        with (
+            patch.object(gen, "_approved_case_scope", return_value=(owners, scenarios)),
+            patch.object(gen, "approved_source_documents", return_value=None),
+            patch.object(gen, "generate_cases", return_value=draft),
+            patch.object(gen, "group_case_review", return_value=False),
+            patch.object(gen, "review_artifact", return_value=review) as checker,
+        ):
+            rendered, _, _, state = await run(evidence, AsyncMock())
+            checksum = hashlib.sha256(rendered.markdown.encode()).hexdigest()
+            baseline = AISource(
+                uuid4(),
+                "cases",
+                "prior_test_case_baseline",
+                "text/markdown",
+                rendered.markdown,
+            )
+            prior = PriorEvidence(
+                baseline.artifact_id, uuid4(), checksum, classification, baseline
+            )
+            await gen.record_case_review(
+                storage, prior.artifact_id, state["case_review_binding"], checksum
+            )
+            change = draft.output.cases[0].model_copy(
+                update={"title": "Check withdrawal before release"}
+            )
+            target = AIMessage(
+                "user", "Clarify the case title", revision_target=change.case_id
+            )
+            updated = replace(
+                evidence, prior=prior, review_messages=(target,), fingerprint="next"
+            )
+            provider.generate.return_value = replace(
+                draft, output=gen.TestCaseRevisionOutput(cases=[change], retirements=[])
+            )
+
+            async def preserve(_provider, _request, result, *args, **kwargs):
+                return result
+
+            with patch.object(gen, "ensure_case_instructions", side_effect=preserve):
+                for live, expected in [
+                    (updated, set(change.scenario_ids)),
+                    (
+                        replace(updated, object_id=uuid4(), fingerprint="stale"),
+                        scenarios,
+                    ),
+                ]:
+                    with self.subTest(expect=expected):
+                        await run(live, AsyncMock())
+                        self.assertEqual(
+                            checker.call_args.kwargs["required_coverage_ids"], expected
+                        )
+                        prior_text = (
+                            provider.generate.call_args.args[0].sources[-1].content
+                        )
+                        self.assertEqual(
+                            "## TC-002" in prior_text, expected == scenarios
+                        )
+
+    def test_selected_case_expands_dependencies_and_widens_structural_edits(self):
+        before = test_cases_result().output
+        before.cases = before.cases[:3]
+        for i, case in enumerate(before.cases, 1):
+            case.requirement_ids = [f"REQ-{i:03}"]
+            case.scenario_ids = [f"REQ-{i:03}-SC-01"]
+        scenarios = {c.scenario_ids[0] for c in before.cases}
+        after = before.model_copy(deep=True)
+        after.cases[0].steps.append("Check the record from TC-002.")
+        self.assertEqual(
+            owner_case_review_scope(before, after, "TC-001", scenarios)[0],
+            {c.scenario_ids[0] for c in before.cases[:2]},
+        )
+        after.cases[0].mandatory = not before.cases[0].mandatory
+        self.assertEqual(
+            owner_case_review_scope(before, after, "TC-001", scenarios), (scenarios, "")
+        )
+
     async def test_interrupted_patch_resumes_only_changed_owner_with_exact_inputs(self):
         draft = test_cases_result()
         draft.output.cases = draft.output.cases[:3]

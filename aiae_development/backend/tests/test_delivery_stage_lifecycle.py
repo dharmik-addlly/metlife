@@ -288,12 +288,22 @@ class DeliveryStageLifecycleTests(RequirementsLifecycleCase):
         payload = {
             "id": str(uuid4()),
             "comment": "Clarify the consent evidence in the next revision.",
+            "target_id": "REQ-001",
         }
         original_stage = self.system.current_stage
         submitted = await self.client.post(endpoint, json=payload)
         retry = await self.client.post(endpoint, json=payload)
         self.assertEqual(submitted.status_code, 201, submitted.text)
         self.assertEqual(retry.json(), submitted.json())
+        self.assertEqual(
+            submitted.json()["revision_scope"],
+            {"target_id": "REQ-001", "artifact_id": str(artifact.id)},
+        )
+        self.assertTrue(submitted.json()["comment"].startswith("REQ-001 · "))
+        conflict = await self.client.post(
+            endpoint, json={**payload, "target_id": "REQ-002"}
+        )
+        self.assertEqual(conflict.status_code, 409)
         saved = await self.client.get(endpoint)
         self.assertEqual(saved.json(), [submitted.json()])
         self.assertEqual(self.system.current_stage, original_stage)

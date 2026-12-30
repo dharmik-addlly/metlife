@@ -135,12 +135,15 @@ async def request_artifact_changes(
     require_section_editor(scope, principal, artifact.kind)
     version_id = artifact.introduced_in_version_id
     await SystemVersionLockService.lock_exact(session, system_id, version_id)
+    selection = payload.selection_for(artifact_id, artifact.kind)
+    comment = payload.feedback_text()
     existing = await session.get(ArtifactChangeRequest, payload.id)
     if existing is not None:
         if (
             existing.artifact_id != artifact_id
             or existing.requested_by_id != principal.user_id
-            or existing.comment != payload.comment
+            or existing.revision_scope != selection
+            or existing.comment != comment
         ):
             raise ConflictError("This change request identifier is already in use.")
         if not payload.start_revision:
@@ -160,7 +163,8 @@ async def request_artifact_changes(
             id=payload.id,
             artifact_id=artifact_id,
             requested_by_id=principal.user_id,
-            comment=payload.comment,
+            comment=comment,
+            revision_scope=selection,
         )
         session.add(row)
         session.add(

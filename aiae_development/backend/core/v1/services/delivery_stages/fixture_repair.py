@@ -622,6 +622,61 @@ def row_consumers(dataset: SyntheticDataset, changed: set[tuple[str, int]]) -> s
     }
 
 
+def selected_fixture(
+    dataset: SyntheticDataset,
+    target: str,
+) -> tuple[SyntheticTable, int, str | None] | None:
+    """Resolve one immutable row address; never infer positions from feedback."""
+    match = re.fullmatch(r"(ENT-[0-9]{3,})/([1-9][0-9]{0,7})(?:/([^/\r\n]+))?", target)
+    if not match:
+        return None
+    tables = [table for table in dataset.tables if table.entity_id == match[1]]
+    row, column = int(match[2]), match[3]
+    if len(tables) != 1 or row > len(tables[0].rows):
+        return None
+    table = tables[0]
+    if len(table.rows[row - 1]) != len(table.columns) or (
+        column is not None and table.columns.count(column) != 1
+    ):
+        return None
+    return table, row, column
+
+
+def validate_owner_fixture(
+    before: SyntheticDataset, after: SyntheticDataset, target: str
+) -> None:
+    """Include host-side normalization in the final scope and no-op checks."""
+    original = selected_fixture(before, target)
+    address = selected_fixture(after, target)
+    if not original or not address:
+        raise InvalidFixtureRevisionError(
+            "Keep the selected row and its existing columns."
+        )
+    table, row, column = address
+    prior = original[0].rows[row - 1]
+    revised = table.rows[row - 1]
+    if table.columns != original[0].columns:
+        raise InvalidFixtureRevisionError("Preserve the selected row's columns.")
+    restored = revised.copy()
+    if column is None:
+        restored = prior
+    else:
+        index = table.columns.index(column)
+        restored[index] = prior[index]
+    if json.dumps(restored) == json.dumps(revised):
+        raise InvalidFixtureRevisionError(
+            "The selected value is unchanged after validation."
+        )
+    try:
+        table.rows[row - 1] = restored
+        if after.model_dump_json() != before.model_dump_json():
+            raise InvalidFixtureRevisionError(
+                "Preserve all data outside the selected fixture."
+            )
+    finally:
+        table.rows[row - 1] = revised
+
+
 def _base_header(content: str) -> str:
     """Bind even a partial view to the exact dataset supplied by the worker."""
     return f"Repair base {hashlib.sha256(content.encode()).hexdigest()}\n"
@@ -827,6 +882,19 @@ def fixture_revision_request(
             )
     if latest != feedback[-1]:
         notes += "\n" + feedback[-1]
+    owner_row = None
+    if request.owner_patch_target:
+        owner_row = selected_fixture(candidate, request.owner_patch_target)
+        if owner_row is None:
+            raise InvalidFixtureRevisionError(
+                "The selected fixture address is unavailable."
+            )
+        table, row, _ = owner_row
+        targets = row_consumers(candidate, {(table.entity_id, row)})
+        notes += (
+            f"\nEdit only {request.owner_patch_target} using cell_edits or row_edits. "
+            "For one column use cell_edits."
+        )
     isolated = {
         case.test_id
         for case in candidate.scenario_coverage
@@ -837,7 +905,28 @@ def fixture_revision_request(
     known = {
         c.test_id for c in candidate.scenario_coverage if isinstance(c, CaseFixture)
     }
-    if selected_tables or (targets and targets < known and latest == feedback[-1]):
+    if owner_row:
+        table, row, _ = owner_row
+        projection = json.dumps(
+            {
+                "tables": [
+                    {
+                        "entity_id": table.entity_id,
+                        "columns": table.columns,
+                        "rows": {row: table.rows[row - 1]},
+                        "row_count": len(table.rows),
+                    }
+                ],
+                "scenario_coverage": [
+                    c.model_dump()
+                    for c in candidate.scenario_coverage
+                    if isinstance(c, CaseFixture) and c.test_id in targets
+                ],
+            },
+            ensure_ascii=False,
+            separators=(",", ":"),
+        )
+    elif selected_tables or (targets and targets < known and latest == feedback[-1]):
         projection = fixture_projection(candidate, targets, selected_tables)
     elif any(len(t.rows) > 24 for t in candidate.tables):
         projection = numbered_catalog(candidate, setups=True)
@@ -943,6 +1032,31 @@ def apply_fixture_revision(
     if request is None and revision.dataset_sha256 is None:
         invalid("A repair base is required.")
     if request is not None:
+        if target := request.owner_patch_target:
+            address = selected_fixture(candidate, target)
+            if address is None:
+                invalid("The selected fixture address is unavailable.")
+            table, row, column = address
+            if (
+                revision.tables
+                or revision.remove_table_ids
+                or revision.scenario_coverage
+                or revision.remove_test_ids
+                or revision.title is not None
+                or revision.limitations is not None
+                or any(
+                    (edit.entity_id, edit.row) != (table.entity_id, row)
+                    for edit in (*revision.row_edits, *revision.cell_edits)
+                )
+                or (
+                    column is not None
+                    and (
+                        revision.row_edits
+                        or any(e.column != column for e in revision.cell_edits)
+                    )
+                )
+            ):
+                invalid(f"Edit only the selected fixture {target}.")
         for source in request.sources:
             if source.category == "fixture_parent_schema":
                 _check_parent_append(candidate, revision, json.loads(source.content))

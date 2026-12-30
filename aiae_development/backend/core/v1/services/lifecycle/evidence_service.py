@@ -33,6 +33,7 @@ from core.v1.services.lifecycle.evidence_queries import (
 )
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.auth import CurrentPrincipal
+from model.api.v1.revision_scope import message_selection
 from model.database.v1 import (
     Approval,
     Artifact,
@@ -137,6 +138,20 @@ async def comments_since_artifact(
     if saved_at is None:
         return comments
     return tuple(m for m in comments if m.sequence_no > saved_at)
+
+
+def review_note(message: Message, prior_id: UUID | None) -> AIMessage:
+    """Render an owner comment with its bound artifact selection."""
+    return AIMessage(
+        role="user",
+        text=render_prompt(
+            "shared/evidence_service_messages",
+            "review_comment",
+            id=str(message.id),
+            body=message.body,
+        ),
+        **message_selection(message.revision_scope, prior_id),
+    )
 
 
 class ArtifactEvidenceService:
@@ -427,15 +442,7 @@ class ArtifactEvidenceService:
                 artifact_object.checksum_sha256,
             ),
             review_messages=tuple(
-                AIMessage(
-                    role="user",
-                    text=render_prompt(
-                        "shared/evidence_service_messages",
-                        "review_comment",
-                        id=f"{message.id}",
-                        body=f"{message.body}",
-                    ),
-                )
+                review_note(message, prior.artifact_id if prior else None)
                 for message in comments
             ),
             prior=prior,

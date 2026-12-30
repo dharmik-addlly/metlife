@@ -12,6 +12,7 @@ from core.v1.services.agents.jobs.service import AgentRunService
 from core.v1.services.agents.runtime.contracts import AIRequest, AIResult
 from core.v1.services.agents.runtime.quality_review import (
     QualityReviewError,
+    _group_item_findings,
     review_artifact,
 )
 from core.v1.services.agents.runtime.quality_review_models import (
@@ -39,7 +40,12 @@ from core.v1.services.lifecycle.review_draft import (
     require_editable_requirements,
 )
 from core.v1.services.lifecycle.summary import load_review_versions
-from core.v1.services.requirements.story_generation import DependencyPatch, StoryPlan
+from core.v1.services.requirements import generation_service as generation
+from core.v1.services.requirements.story_generation import (
+    DependencyPatch,
+    StoryDetailPatch,
+    StoryPlan,
+)
 from core.v1.services.requirements.story_revision import StoryRevision
 from core.v1.services.system.version_lock_service import SystemVersionLockService
 from core.v1.storage.artifact_storage import StoredArtifactObject
@@ -494,9 +500,17 @@ class RequirementsLifecycleTests(RequirementsLifecycleCase):
             )
         )
         error.retry_stopped = True
+        review_provider = None
+
+        async def reject(provider, request, candidate, **options):
+            nonlocal review_provider
+            review_provider = provider
+            error.item_reviews = _group_item_findings(error.review, candidate, [])
+            raise error
+
         with patch(
             "core.v1.services.requirements.generation_service.review_artifact",
-            side_effect=error,
+            side_effect=reject,
         ):
             context_id = await self.approve_context()
         self.grant_roles(RoleKey.BUSINESS_OWNER)
@@ -520,9 +534,49 @@ class RequirementsLifecycleTests(RequirementsLifecycleCase):
         self.assertFalse(held["review_incomplete"])
         self.assertEqual(held["review_findings"][0]["scenario_id"], "REQ-001-SC-01")
         self.assertNotIn("Private evidence quote", str(held))
-        self.assertFalse(
-            any(k.startswith("baseline-review/") for k in self.storage.values)
+        self.assertEqual(
+            [k for k in self.storage.values if k.startswith("baseline-review/")],
+            [f"baseline-review/held/{artifact_id}.json"],
         )
+        snapshot = await ArtifactEvidenceService.load(
+            self.session,
+            self.principal,
+            self.system.id,
+            thread,
+            self.storage,
+            artifact_kind="context_package",
+            output_kind="requirement_baseline",
+            include_decisions=False,
+        )
+
+        async def recover(inputs):
+            return await generation._published_rejection(
+                self.session,
+                self.storage,
+                inputs,
+                review_provider,
+                self.system.id,
+                thread,
+            )
+
+        self.assertIsNotNone((await recover(snapshot))[0])
+        for changed in (
+            replace(snapshot, object_id=uuid4()),
+            replace(
+                snapshot,
+                source=replace(snapshot.source, content="A different approved answer."),
+            ),
+            replace(
+                snapshot,
+                prior=replace(
+                    snapshot.prior,
+                    source=replace(snapshot.prior.source, content="Edited draft."),
+                ),
+            ),
+        ):
+            self.assertIsNone((await recover(changed))[0])
+        with patch.object(generation, "_REQUIREMENTS_REVIEW_CONTRACT", "new-review"):
+            self.assertIsNone((await recover(snapshot))[0])
         await self.assert_gate(artifact_id, [context_id], "requirements")
         with self.assertRaisesRegex(ConflictError, "before approval"):
             await require_editable_requirements(self.session, artifact_id)
@@ -542,10 +596,21 @@ class RequirementsLifecycleTests(RequirementsLifecycleCase):
                     by_policy=by_policy,
                 )
             await self.session.refresh(self.system)
-        original = requirements_result(context_id).output.requirements[0]
-        original.acceptance_scenarios[0].given = "The lead has granted consent."
         self.provider = LifecycleProvider(
-            [_agent_result(StoryRevision(requirements=[original]), "edit")]
+            [
+                _agent_result(
+                    StoryDetailPatch(
+                        edits=[
+                            dict(
+                                requirement_id="REQ-001",
+                                location=error.review.findings[0].location,
+                                text="The lead has granted consent.",
+                            )
+                        ]
+                    ),
+                    "edit",
+                )
+            ]
         )
         corrected = await self.decide(
             thread,
@@ -560,10 +625,14 @@ class RequirementsLifecycleTests(RequirementsLifecycleCase):
             "waiting_for_requirements_approval",
             corrected.text,
         )
+        self.assertFalse(
+            any(r.response_schema is StoryRevision for r in self.provider.requests)
+        )
         revision = next(
-            r for r in self.provider.requests if r.response_schema is StoryRevision
+            r for r in self.provider.requests if r.response_schema is StoryDetailPatch
         )
         self.assertIn("Specify granted consent.", str(revision.messages))
+        self.assertIn("Build an India lead-nurturing journey.", str(revision.messages))
         self.assertNotIn(RECHECK_REQUIREMENTS, str(revision.messages))
         latest, previous = await versions()
         self.assertNotIn("review_findings", latest)

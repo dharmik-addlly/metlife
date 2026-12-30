@@ -2973,16 +2973,17 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
 
     async def test_requested_mapping_changes_create_a_new_bound_revision(self) -> None:
         await self._complete_requirements()
+        mapping = mapping_result()
+        revised_row = mapping.output.mappings[0].model_copy(
+            update={
+                "transformation": "Copy the lead's confirmed permission before contact."
+            }
+        )
         self.provider = LifecycleProvider(
             [
                 data_sources_result(),
-                mapping_result(),
-                _agent_result(
-                    MappingRevision(
-                        design_rationale="Check the lead's consent before contact."
-                    ),
-                    "m",
-                ),
+                mapping,
+                _agent_result(MappingRevision(mappings=[revised_row]), "m"),
             ]
         )
         started = await self.client.post(
@@ -3000,6 +3001,7 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
                 "step": "mapping",
                 "artifact_id": str(mapping_id),
                 "decision": "request_changes",
+                "target_id": "MAP-001",
                 "comment": "Explain the lead to application mapping.",
             },
         )
@@ -3036,6 +3038,7 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
         self.assertEqual(revised_artifact.artifact_revision, 2)
         patch_request = self.provider.requests[-1]
         self.assertIs(patch_request.response_schema, MappingRevision)
+        self.assertEqual(patch_request.revision_binding, ("mapping", "MAP-001"))
         self.assertIn(
             "Explain the lead to application mapping.",
             " ".join(m.text for m in patch_request.messages),

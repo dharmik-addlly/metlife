@@ -48,6 +48,7 @@ from core.v1.services.context.artifact_comparison import (
     comparison_request,
 )
 from core.v1.services.context.chat_changes import (
+    bind_proposal_selection,
     confirms_change,
     may_request_change,
     previous_proposal,
@@ -353,6 +354,13 @@ class ContextChatService:
         if human_turn.id != request_message_id:
             raise ConflictError(
                 "Context chat inputs changed before generation. Please try again."
+            )
+        change_selection = human_turn.revision_scope
+        if change_selection and str(
+            dict(grounding.deliverables).get(review_section_kind)
+        ) != change_selection.get("artifact_id"):
+            raise ConflictError(
+                "Open the current version before requesting this change."
             )
         review_turn = is_attached_review_turn(human_turn.body)
         review_body = discussion_body(human_turn.body) if review_turn else None
@@ -710,6 +718,14 @@ class ContextChatService:
 
             proposal = None
             deliverables = dict(current_grounding.deliverables)
+            if (
+                change_selection
+                and str(deliverables.get(review_section_kind))
+                != change_selection["artifact_id"]
+            ):
+                raise ConflictError(
+                    "Open the current version before requesting this change."
+                )
             if bound_kind and deliverables.get(bound_kind) != review_artifact_id:
                 raise ConflictError("Open the latest version of this review question.")
             answer_saved = False
@@ -837,6 +853,8 @@ class ContextChatService:
             if output.change_blocked:
                 proposal = None
                 stage_change = None
+            proposal = bind_proposal_selection(proposal, change_selection)
+            stage_change = bind_proposal_selection(stage_change, change_selection)
             should_apply = (
                 grounded_answer
                 and (
@@ -898,7 +916,8 @@ class ContextChatService:
                             stage_change,
                             correlation_id,
                             retry_run=retry_run,
-                            record_approved_followup=assess_answer,
+                            record_approved_followup=assess_answer
+                            or bool(stage_change and stage_change.target_id),
                         )
                     response_body = _change_notice(
                         proposal, stage_change, change_run_id
@@ -916,6 +935,14 @@ class ContextChatService:
                             output,
                             correlation_id,
                         )
+                    if (
+                        change_run_id is None
+                        and stage_change
+                        and stage_change.target_id
+                    ):
+                        # A saved follow-up is complete. A later confirmation
+                        # must never save another copy of the same change.
+                        stage_change = None
                 except DomainError as error:
                     response_body = f"I couldn’t start the change. {error.message}"
                     proposal = stage_change = None

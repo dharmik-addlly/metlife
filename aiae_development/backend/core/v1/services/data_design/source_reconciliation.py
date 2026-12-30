@@ -11,6 +11,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 
+from core.v1.services.agents.prompts import render_prompt
 from core.v1.services.agents.runtime.contracts import AISource
 from core.v1.services.agents.runtime.quality_review import QualityReviewError
 from core.v1.services.agents.runtime.structured_response import StructuredResponseError
@@ -21,6 +22,130 @@ from core.v1.services.data_design.schemas import (
     SourceField,
     SourceNameRevision,
 )
+
+
+def catalog_source_key(source: DataSource) -> tuple[str, ...]:
+    """Identify the physical interface independently of generated row IDs."""
+    # Distinct files from one system can use identical worksheet or object names.
+    filename = ""
+    if source.source_type == "file" and source.object_name:
+        path = PurePosixPath(source.name.replace("\\", "/"))
+        if path.suffix:
+            filename = path.name.casefold()
+    return (
+        source.system_name.strip().casefold(),
+        (source.object_name or source.name).strip().casefold(),
+        source.direction,
+        source.origin,
+        source.source_type,
+        filename,
+    )
+
+
+def _workbook_names(item: DataSource) -> list[str]:
+    """Find physical workbook names eligible for sheet-level qualification."""
+    if item.origin != "existing" or item.source_type != "file":
+        return []
+    return [
+        PurePosixPath(value.replace("\\", "/")).name.casefold()
+        for value in (item.name, item.system_name)
+        if value.lower().endswith((".xls", ".xlsx"))
+    ]
+
+
+class CatalogInventoryError(DataDesignValidationError):
+    """Retain the exact repairable catalog rows for an inventory mismatch."""
+
+    def __init__(self, issues: list[str], targets: set[str] | None) -> None:
+        super().__init__("\n".join(issues))
+        self.targets = targets
+
+
+def validate_catalog_inventory(
+    catalog: DataSourceCatalog,
+    reviewed_sources: Sequence[DataSource],
+    *,
+    workbook_profiles_checked: bool = False,
+) -> None:
+    """Check a reconciled catalog against the evidence for each interface."""
+    reviewed = defaultdict(list)
+    candidates = defaultdict(list)
+    for row in reviewed_sources:
+        reviewed[catalog_source_key(row)].append(row)
+    for row in catalog.sources:
+        candidates[catalog_source_key(row)].append(row)
+
+    issues = []
+    targets = set()
+    all_located = True
+    for key in sorted(reviewed.keys() | candidates.keys()):
+        evidence = reviewed[key]
+        rows = candidates[key]
+        verified = {
+            field.name.casefold(): field.name
+            for source in evidence
+            for field in source.fields
+            if field.availability == "verified"
+        }
+        present = {field.name.casefold() for row in rows for field in row.fields}
+        missing = sorted(verified[name] for name in verified.keys() - present)
+        if missing:
+            if len(rows) == 1:
+                location = rows[0].source_id
+                targets.add(location)
+            else:
+                location = " / ".join(part for part in key if part)
+                all_located = False
+            issues.append(
+                render_prompt(
+                    "data_design/generation_messages",
+                    "retry_missing_source_fields",
+                    location=location,
+                    field_names=json.dumps(missing, ensure_ascii=False),
+                )
+            )
+        for row in rows:
+            # Workbook qualification already checked every positive status and
+            # field against the exact sheet. That direct evidence can include
+            # headers omitted by the model when it summarized the inventory.
+            if workbook_profiles_checked and _workbook_names(row):
+                continue
+            unsupported = sorted(
+                field.name
+                for field in row.fields
+                if field.availability == "verified"
+                and field.name.casefold() not in verified
+            )
+            if unsupported:
+                targets.add(row.source_id)
+                issues.append(
+                    render_prompt(
+                        "data_design/generation_messages",
+                        "inventory_unverified_fields",
+                        location=row.source_id,
+                        field_names=json.dumps(unsupported, ensure_ascii=False),
+                    )
+                )
+            for label, state in (
+                ("existence", "verified"),
+                ("access", "available"),
+                ("sample_data", "available"),
+            ):
+                if getattr(row, label) == state and not any(
+                    getattr(source, label) == state for source in evidence
+                ):
+                    targets.add(row.source_id)
+                    issues.append(
+                        render_prompt(
+                            "data_design/generation_messages",
+                            "inventory_unsupported_status",
+                            location=row.source_id,
+                            label=label,
+                            state=state,
+                        )
+                    )
+    if issues:
+        raise CatalogInventoryError(issues, targets if all_located else None)
 
 
 @dataclass
@@ -235,12 +360,8 @@ def qualify_catalog_evidence(
     ]
     qualified = []
     for item in sources:
-        filenames = [
-            PurePosixPath(value.replace("\\", "/")).name.casefold()
-            for value in (item.name, item.system_name)
-            if value.lower().endswith((".xls", ".xlsx"))
-        ]
-        if item.origin != "existing" or item.source_type != "file" or not filenames:
+        filenames = _workbook_names(item)
+        if not filenames:
             qualified.append(item)
             continue
         matches = [

@@ -33,6 +33,7 @@ from core.v1.services.agents.runtime.contracts import (
     AIResult,
     AISource,
     request_digest,
+    single_revision_target,
 )
 from core.v1.services.agents.runtime.evidence_scope import compact_context_citations
 from core.v1.services.agents.runtime.preparation import take_prepared_requirements
@@ -63,10 +64,14 @@ from core.v1.services.lifecycle.deliverable import (
     PENDING_TEST_DECISIONS,
     RenderedDeliverable,
 )
-from core.v1.services.lifecycle.evidence_queries import approved_requirement_items
+from core.v1.services.lifecycle.evidence_queries import (
+    approved_requirement_items,
+    review_comments,
+)
 from core.v1.services.lifecycle.evidence_service import (
     ApprovedEvidence,
     ArtifactEvidenceService,
+    review_note,
 )
 from core.v1.services.lifecycle.execution_service import ExecutionService
 from core.v1.services.lifecycle.generated_artifact_service import (
@@ -103,6 +108,11 @@ from core.v1.services.requirements.baseline_contract import (
     scenario_heading_ids,
 )
 from core.v1.services.requirements.case_baseline import case_sections
+from core.v1.services.requirements.case_revision import (
+    case_review_binding,
+    prior_cases_verified,
+    record_case_review,
+)
 from core.v1.services.requirements.generation_specs import (
     REQUIREMENTS_SPEC,
     TEST_CASES_SPEC,
@@ -126,6 +136,7 @@ from core.v1.services.requirements.story_generation import (
     generate_stories,
     group_case_review,
     independent_case_owners,
+    owner_case_review_scope,
     patch_review_level,
     repair_baseline,
     repair_case_delta,
@@ -153,7 +164,7 @@ from utils.v1.errors import ConflictError, ProviderUnavailableError
 _MAX_GENERATION_ATTEMPTS = 5
 _MAX_BASELINE_REPAIRS = 2
 _LARGE_SCENARIO_COUNT = 24
-_REQUIREMENTS_REVIEW_CONTRACT = "requirements-review-v4"
+_REQUIREMENTS_REVIEW_CONTRACT = "requirements-review-v5"
 logger = logging.getLogger(__name__)
 
 
@@ -770,6 +781,27 @@ async def _pending_review(
     return review_key, pending
 
 
+def _story_review_identity(
+    request: AIRequest, provider: AIProvider, **scope: object
+) -> str:
+    """Invalidate working and published checkpoints when either review changes."""
+    return request_digest(
+        request,
+        provider,
+        **scope,
+        contract=_REQUIREMENTS_REVIEW_CONTRACT,
+        review_model=gemini_config.GEMINI_REVIEW_MODEL,
+        review_level=gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
+        review_prompt=story_review_instruction(single=False),
+        coverage_prompt=render_prompt(
+            "requirements/story_generation_messages", "review_domain"
+        ),
+        challenge_prompt=render_prompt(
+            "requirements/story_generation_messages", "challenge_scenarios"
+        ),
+    )
+
+
 async def _restore_checkpoint(
     storage: ArtifactStorage,
     key: str,
@@ -785,18 +817,7 @@ async def _restore_checkpoint(
         request.response_schema is RequirementsBaselineOutput and not evidence.prior
     )
     if portable:
-        identity = request_digest(
-            request,
-            provider,
-            scope=chunk_scope,
-            contract=_REQUIREMENTS_REVIEW_CONTRACT,
-            review_model=gemini_config.GEMINI_REVIEW_MODEL,
-            review_level=gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
-            review_prompt=story_review_instruction(single=False),
-            coverage_prompt=render_prompt(
-                "requirements/story_generation_messages", "review_domain"
-            ),
-        )
+        identity = _story_review_identity(request, provider, scope=chunk_scope)
         key = f"baseline-review/{identity}.json"
     target = key
     key, pending = await _pending_review(storage, key, contract_key)
@@ -851,6 +872,8 @@ async def _save_review(
             checkpoint.update(owners=owners, verified=verified, key=review_key)
             if rejection and not verified:
                 checkpoint["rejection"] = rejection.review.model_dump(mode="json")
+                if scope := getattr(rejection, "challenge_scope", None):
+                    checkpoint["challenge_scope"] = scope
                 primary = getattr(rejection, "verified_primary", None)
                 if isinstance(primary, ArtifactQualityReview):
                     checkpoint["verified_primary"] = primary.model_dump(mode="json")
@@ -893,11 +916,119 @@ def _saved_story_repair(
         return None, None
     digest = hashlib.sha256(candidate.model_dump_json().encode()).hexdigest()
     failure.rejected_candidate_hash = digest
+    if isinstance(pending.get("challenge_scope"), str):
+        failure.challenge_scope = pending["challenge_scope"]
     if primary is not None and not primary.findings and not primary.decision_checks:
         failure.verified_primary = primary
     return AIResult(
         candidate, "saved-artifact", "rejected-draft", 0, 0, 0, digest
     ), failure
+
+
+def _held_input_identity(
+    evidence: ApprovedEvidence,
+    provider: AIProvider,
+    system_id: UUID,
+    conversation_id: UUID,
+    rules: tuple[tuple[int, str, int], ...],
+) -> str:
+    """Bind a published repair to the approved snapshot and both review contracts."""
+    request = _baseline_request(
+        REQUIREMENTS_SPEC,
+        evidence,
+        load_agent_prompt(REQUIREMENTS_SPEC.prompt),
+        (),
+    )
+    return _story_review_identity(
+        request,
+        provider,
+        system=str(system_id),
+        conversation=str(conversation_id),
+        version=str(evidence.system_version_id),
+        checksum=evidence.checksum_sha256,
+        classification=str(evidence.classification),
+        rule_index=rules,
+    )
+
+
+async def _published_rejection(
+    session: AsyncSession,
+    storage: ArtifactStorage,
+    evidence: ApprovedEvidence,
+    provider: AIProvider,
+    system_id: UUID,
+    conversation_id: UUID,
+) -> tuple[dict | None, tuple[tuple[int, str, int], ...], tuple[AIMessage, ...]]:
+    """Restore a private rejection only for the exact published text and inputs."""
+    prior = evidence.prior
+    key = f"baseline-review/held/{prior.artifact_id}.json"
+    try:
+        published = await read_json(storage, key, DEFAULT_MAX_ARTIFACT_SIZE_BYTES)
+    except Exception:
+        logger.warning("Could not read the published story review.", exc_info=True)
+        return None, (), ()
+    if (
+        not published
+        or not isinstance(published.get("checkpoint"), dict)
+        or published.get("key") != key
+        or published.get("digest") != _checkpoint_digest(published)
+        or published.get("published_checksum") != prior.checksum_sha256
+        or published.get("approved_object") != str(evidence.object_id)
+        or type(published.get("initial_comment_count")) is not int
+        or published["initial_comment_count"] < 0
+    ):
+        return None, (), ()
+    # The first Requirements run can include the original brief and Context
+    # comments. They still apply when the owner requests only the saved fixes.
+    notes = ()
+    if count := published["initial_comment_count"]:
+        comments = await review_comments(session, conversation_id, limit=count)
+        notes = tuple(review_note(message, None) for message in comments)
+        await session.commit()
+    evidence = replace(evidence, review_messages=notes)
+    rules = await _approved_rule_index(storage, replace(evidence, prior=None), True)
+    if published.get("held_inputs") != _held_input_identity(
+        evidence, provider, system_id, conversation_id, rules
+    ):
+        return None, (), ()
+    pending = published["checkpoint"]
+    if (
+        not isinstance(pending.get("key"), str)
+        or not isinstance(pending.get("feedback"), list)
+        or not all(isinstance(note, str) for note in pending["feedback"])
+    ):
+        return None, (), ()
+    try:
+        candidate = RequirementsBaselineOutput.model_validate(pending.get("draft"))
+        markdown = RequirementsRenderer.requirements(candidate, evidence).markdown
+    except ValidationError, ProviderUnavailableError:
+        return None, (), ()
+    previous, _ = _saved_story_repair(pending, candidate, pending.get("key"))
+    if previous is None or markdown != prior.source.content:
+        return None, (), ()
+    return pending, rules, notes
+
+
+async def _retain_rejection(
+    storage: ArtifactStorage,
+    artifact_id: UUID,
+    approved_object: UUID,
+    pending: dict,
+    markdown: str,
+) -> None:
+    """Attach the private repair evidence to the immutable saved artifact."""
+    key = f"baseline-review/held/{artifact_id}.json"
+    published = {
+        **pending,
+        "key": key,
+        "approved_object": str(approved_object),
+        "published_checksum": hashlib.sha256(markdown.encode()).hexdigest(),
+    }
+    published["digest"] = _checkpoint_digest(published)
+    try:
+        await save_json(storage, key, published)
+    except Exception:
+        logger.warning("Could not retain the published story review.", exc_info=True)
 
 
 async def _clear_review(
@@ -982,12 +1113,13 @@ def _story_repair_targets(
     failure: QualityReviewError | None,
     *,
     followup: bool,
+    resuming_held: bool = False,
     sources: tuple[AISource, ...] = (),
 ) -> dict[str, str] | None:
     """Recompute editable fields against the current candidate on each repair."""
     if (
         not isinstance(candidate, RequirementsBaselineOutput)
-        or evidence.prior is not None
+        or (evidence.prior is not None and not resuming_held)
         or failure is None
     ):
         return None
@@ -1447,6 +1579,21 @@ class RequirementsGenerationService:
             if isinstance(result, ReviewDraft)
             else None,
         )
+        if isinstance(result, ReviewDraft) and result.rejection_checkpoint:
+            await _retain_rejection(
+                storage,
+                response.artifact_id,
+                evidence.object_id,
+                result.rejection_checkpoint,
+                rendered.markdown,
+            )
+        if pending and pending.get("case_review_binding"):
+            await record_case_review(
+                storage,
+                response.artifact_id,
+                pending["case_review_binding"],
+                hashlib.sha256(rendered.markdown.encode()).hexdigest(),
+            )
         await _clear_review(storage, review_key, pending)
         report_progress(
             progress,
@@ -1489,6 +1636,8 @@ class RequirementsGenerationService:
         original = None
         retired: set[str] = set()
         prior_review = {}
+        held = None
+        held_rules = ()
         if evidence.prior is not None:
             if spec.kind == "requirement_baseline":
                 prior_review = review_metadata(
@@ -1499,24 +1648,6 @@ class RequirementsGenerationService:
                         )
                     )
                 )
-                if prior_review:
-                    notes = tuple(
-                        m
-                        for m in evidence.review_messages
-                        if m.text.split("\n", 2)[-1] != RECHECK_REQUIREMENTS
-                    )
-                    if findings := prior_review["review_findings"]:
-                        notes += (
-                            AIMessage(
-                                "user",
-                                render_prompt(
-                                    "requirements/generation_service_messages",
-                                    "verify_these_prior_findings_against_the_current",
-                                    exc_detail=json.dumps(findings, ensure_ascii=False),
-                                ),
-                            ),
-                        )
-                    evidence = replace(evidence, review_messages=notes)
             rows = await session.execute(
                 select(WorkItem.item_key, WorkItem.acceptance_criteria).where(
                     WorkItem.system_version_id == evidence.system_version_id,
@@ -1530,6 +1661,39 @@ class RequirementsGenerationService:
             )
             retired = historical_ids([(key, criteria) for key, criteria in rows])
             await session.commit()
+            if prior_review:
+                notes = tuple(
+                    m
+                    for m in evidence.review_messages
+                    if m.text.split("\n", 2)[-1] != RECHECK_REQUIREMENTS
+                )
+                if (
+                    not notes
+                    and len(evidence.review_messages) == 1
+                    and evidence.review_messages[0]
+                    == AIMessage("user", evidence.review_messages[0].text)
+                    and not prior_review["review_incomplete"]
+                ):
+                    held, held_rules, notes = await _published_rejection(
+                        session,
+                        storage,
+                        evidence,
+                        provider,
+                        system_id,
+                        conversation_id,
+                    )
+                if not held and (findings := prior_review["review_findings"]):
+                    notes += (
+                        AIMessage(
+                            "user",
+                            render_prompt(
+                                "requirements/generation_service_messages",
+                                "verify_these_prior_findings_against_the_current",
+                                exc_detail=json.dumps(findings, ensure_ascii=False),
+                            ),
+                        ),
+                    )
+                evidence = replace(evidence, review_messages=notes)
         if spec.kind != "requirement_baseline":
             requirement_ids, scenario_ids = await _approved_case_scope(
                 session, evidence
@@ -1559,7 +1723,7 @@ class RequirementsGenerationService:
             retired.update(case_sections(previous_cases))
         prior_cases = saved_cases(previous_cases) if prior_case_revision else {}
         story_base = saved_stories(evidence) if requirement_ids is None else None
-        prior_baseline = None if evidence.review_messages else story_base
+        prior_baseline = None if evidence.review_messages or held else story_base
         if prior_case_revision:
             prior_baseline = _reusable_test_baseline(
                 previous_cases,
@@ -1569,8 +1733,10 @@ class RequirementsGenerationService:
                 scenario_ids,
             )
         high_water = highest_case_number(retired)
-        context_rules = await _approved_rule_index(
-            storage, evidence, requirement_ids is None
+        context_rules = (
+            held_rules
+            if held
+            else await _approved_rule_index(storage, evidence, requirement_ids is None)
         )
         generation_contract = load_agent_prompt(spec.prompt)
         request = _baseline_request(
@@ -1592,6 +1758,20 @@ class RequirementsGenerationService:
                 if story_base is None or s.category != "prior_requirement_baseline"
             ),
         )
+        case_binding = None
+        owner_base = None
+        owner_target = single_revision_target(evidence.review_messages)
+        if requirement_ids is not None and isinstance(evidence, ApprovedEvidence):
+            case_binding = case_review_binding(
+                review_request, evidence, provider, scenario_ids or set(), system_id
+            )
+            if owner_target in prior_cases and await prior_cases_verified(
+                storage, evidence.prior, case_binding
+            ):
+                owner_base = TestCaseBaselineOutput(
+                    cases=list(prior_cases.values()),
+                    retirements=saved_case_retirements(previous_cases),
+                )
         closed_context = requirement_ids is None and context_has_no_open_items(
             (evidence.source,)
         )
@@ -1607,7 +1787,7 @@ class RequirementsGenerationService:
         dual_review = (
             allow_overlap
             and closed_context
-            and evidence.prior is None
+            and (evidence.prior is None or held is not None)
             and len(request.sources) == 1
             and gemini_config.GEMINI_EVIDENCE_MAX_CONCURRENCY > 1
             and _initial_story_inputs(original_messages, evidence.review_messages)
@@ -1680,6 +1860,11 @@ class RequirementsGenerationService:
             provider,
             evidence=evidence,
         )
+        if pending is None and held:
+            # A retry in this execution may already have a newer working copy.
+            pending = {**held, "key": review_key}
+            pending["digest"] = _checkpoint_digest(pending)
+            review_request, pending_output = _resume_review(review_request, pending)
         scoped_candidate, review_failure = _saved_story_repair(
             pending, pending_output, review_key
         )
@@ -1763,6 +1948,7 @@ class RequirementsGenerationService:
                         evidence,
                         review_failure,
                         followup=followup,
+                        resuming_held=held is not None,
                         sources=review_sources,
                     )
                     result = await repair_baseline(
@@ -1805,8 +1991,32 @@ class RequirementsGenerationService:
                         detail,
                     )
                 elif evidence.prior is not None:
+                    writer = request
+                    if prior_review:
+                        # A hand-formatted held draft cannot be merged as typed
+                        # stories. Give the full writer the owner's actual text.
+                        writer = replace(
+                            request,
+                            sources=(
+                                *request.sources,
+                                replace(
+                                    evidence.prior.source, category="revision_reference"
+                                ),
+                            ),
+                        )
+                    if owner_base is not None and attempt == 0:
+                        sections = case_sections(previous_cases)
+                        writer = replace(
+                            request,
+                            sources=tuple(
+                                replace(source, content=sections[owner_target])
+                                if source.category == "prior_test_case_baseline"
+                                else source
+                                for source in request.sources
+                            ),
+                        )
                     result = await provider.generate(
-                        replace(request, recovery=attempt > 0)
+                        replace(writer, recovery=attempt > 0)
                     )
                 elif requirement_ids is None:
                     result = await generate_stories(
@@ -1905,7 +2115,12 @@ class RequirementsGenerationService:
                     )
                     case_review = replace(
                         review_request,
-                        sources=(*review_request.sources, prior_case_source),
+                        sources=tuple(
+                            prior_case_source
+                            if s.category == "prior_test_case_baseline"
+                            else s
+                            for s in review_request.sources
+                        ),
                     )
                 route = _initial_review(
                     case_review,
@@ -1922,7 +2137,9 @@ class RequirementsGenerationService:
                 )
                 if prior_review and len(candidate.requirements) > 1:
                     route = replace(
-                        route, story_instruction=story_review_instruction(single=False)
+                        route,
+                        include_contract=False,
+                        story_instruction=story_review_instruction(single=False),
                     )
                 checklist = scenario_ids
                 guidance = ""
@@ -1940,6 +2157,13 @@ class RequirementsGenerationService:
                         previous=scoped_candidate,
                         failure=review_failure,
                         previous_checklist=previous_checklist,
+                    )
+                if (
+                    isinstance(candidate, TestCaseBaselineOutput)
+                    and owner_base is not None
+                ):
+                    checklist, guidance = owner_case_review_scope(
+                        owner_base, candidate, owner_target, scenario_ids or set()
                     )
                 if saved_output is None:
                     pending = await _save_review(
@@ -2273,6 +2497,35 @@ class RequirementsGenerationService:
                         draft = _held_requirements(
                             reviewed, rejection, rejected_usage, generation_started
                         )
+                        if (
+                            isinstance(evidence, ApprovedEvidence)
+                            and (held or evidence.prior is None)
+                            and isinstance(rejection, QualityReviewError)
+                            and pending
+                            and pending.get("digest") == _checkpoint_digest(pending)
+                            and pending.get("key") == review_key
+                            and pending.get("rejection")
+                            == rejection.review.model_dump(mode="json")
+                            and pending.get("verified") is False
+                            and pending.get("draft")
+                            == reviewed.output.model_dump(mode="json")
+                        ):
+                            draft = replace(
+                                draft,
+                                rejection_checkpoint={
+                                    "checkpoint": pending,
+                                    "initial_comment_count": len(
+                                        evidence.review_messages
+                                    ),
+                                    "held_inputs": _held_input_identity(
+                                        evidence,
+                                        provider,
+                                        system_id,
+                                        conversation_id,
+                                        context_rules,
+                                    ),
+                                },
+                            )
                         return saved, draft, review_key, pending
                     raise
                 detail = (
@@ -2378,4 +2631,6 @@ class RequirementsGenerationService:
                 owners=rule_owners,
                 verified=True,
             )
+        if case_binding and not rendered.approval_blocker:
+            pending = {**(pending or {}), "case_review_binding": case_binding}
         return rendered, result, review_key, pending

@@ -587,7 +587,7 @@ def story_corrections(
     resumed: bool = False,
     rule_owners: tuple[tuple[int, str], ...] = (),
 ) -> StoryCorrections | None:
-    """Reuse unchanged owners' exact source proofs within one generation only.
+    """Reuse unchanged owners' exact source proofs for the same approved inputs.
 
     Every edit, answer and unresolved proof needs fresh evidence. Keep the
     complete candidate for structural changes or uncertain dependencies.

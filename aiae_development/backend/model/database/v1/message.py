@@ -97,6 +97,7 @@ class Message(Base):
     is_required = Column(Boolean, nullable=True)
     answer_not_sure = Column(Boolean, nullable=True)
     requirement_change = Column(JSON, nullable=True)
+    revision_scope = Column(JSON, nullable=True)
     stage_change = Column(JSON, nullable=True)
     change_run_id = Column(
         GUID(), ForeignKey("agent_runs.id", ondelete="SET NULL"), nullable=True

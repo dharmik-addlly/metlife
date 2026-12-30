@@ -9,7 +9,13 @@ from core.v1.services.agents.runtime.schemas import (
     GroundedChatOutput,
     StageChangeOutput,
 )
-from model.database.v1 import AgentRun, Approval, Execution, Message
+from model.database.v1 import (
+    AgentRun,
+    Approval,
+    ArtifactChangeRequest,
+    Execution,
+    Message,
+)
 from tests.agent_stream_fakes import parse_sse
 from tests.agent_stream_results import LifecycleProvider, _agent_result
 from tests.prototype_fixture import PrototypeLifecycleCase
@@ -217,6 +223,9 @@ class PrototypeLifecycleTests(PrototypeLifecycleCase):
                 "view_key": "project-conversation",
                 "stage_key": LifecycleStage.INTERACTIVE_PROTOTYPE,
                 "message": "Update SCR-001 to clarify contact permission.",
+                "section_kind": "html_prototype",
+                "change_artifact_id": original,
+                "target_id": "SCR-001",
             },
         )
         reply_id = UUID(self._event_data(chat, "chat_completed")["chat_message_id"])
@@ -225,6 +234,7 @@ class PrototypeLifecycleTests(PrototypeLifecycleCase):
         run = await self.session.get(AgentRun, reply.change_run_id)
         self.assertTrue(run.request_payload["revise_after_request"])
         self.assertEqual(run.request_payload["artifact_id"], original)
+        self.assertEqual(run.request_payload["target_id"], "SCR-001")
 
         self.set_outputs("Revised contact permission")
         revised = await self._stream(run.request_payload)
@@ -239,6 +249,72 @@ class PrototypeLifecycleTests(PrototypeLifecycleCase):
                 for message in request.messages
             )
         )
+
+    async def test_approved_appearance_feedback_survives_chat_confirmation(self):
+        _, original = await self.start_prototype()
+        await self._stream(
+            {
+                "action": "decide_prototype",
+                "artifact_id": original,
+                "decision": "approve",
+            }
+        )
+        proposal = GroundedChatOutput(
+            answer="The heading can use navy.",
+            evidence_basis="conversation",
+            change_intent="advisory",
+            stage_change=StageChangeOutput(
+                kind="html_prototype", change="Make the selected heading navy."
+            ),
+        )
+        self.provider = LifecycleProvider([_agent_result(proposal, "proposal")])
+        url = f"/systems/{self.system.id}/agent-stream"
+        proposed = await self.client.post(
+            url,
+            json={
+                "action": "chat",
+                "view_key": "project-conversation",
+                "section_kind": "html_prototype",
+                "stage_key": LifecycleStage.INTERACTIVE_PROTOTYPE,
+                "message": "Request changes to Prototype: SCR-001 · Navy heading.",
+                "change_artifact_id": original,
+                "target_id": "SCR-001",
+                "revision_mode": "appearance_only",
+            },
+        )
+        message = await self.session.get(
+            Message,
+            UUID(self._event_data(proposed, "chat_completed")["chat_message_id"]),
+        )
+        self.assertEqual(message.stage_change["target_id"], "SCR-001")
+        self.assertEqual(message.stage_change["revision_mode"], "appearance_only")
+        query = select(ArtifactChangeRequest).where(
+            ArtifactChangeRequest.artifact_id == UUID(original)
+        )
+        self.assertIsNone(await self.session.scalar(query))
+        confirm = {
+            "action": "chat",
+            "conversation_id": str(message.conversation_id),
+            "message": "do it",
+        }
+        applied = await self.client.post(url, json=confirm)
+        saved = await self.session.get(
+            Message,
+            UUID(self._event_data(applied, "chat_completed")["chat_message_id"]),
+        )
+        self.assertIn("recorded the change request", saved.body)
+        self.assertIsNone(saved.change_run_id)
+        followup = (await self.session.scalars(query)).one()
+        self.assertEqual(
+            followup.revision_scope,
+            {
+                "artifact_id": original,
+                "target_id": "SCR-001",
+                "revision_mode": "appearance_only",
+            },
+        )
+        await self.client.post(url, json=confirm)
+        self.assertEqual((await self.session.scalars(query)).one().id, followup.id)
 
     async def test_unapproved_inputs_and_cross_system_reads_are_denied(
         self,

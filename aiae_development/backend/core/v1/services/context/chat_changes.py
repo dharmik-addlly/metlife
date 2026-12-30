@@ -291,6 +291,31 @@ async def record_related_changes(
     return notice
 
 
+def bind_proposal_selection[T: (StageChangeProposal, RequirementChangeProposal)](
+    proposal: T | None,
+    selection: dict | None,
+) -> T | None:
+    """Keep a selected item only on the exact artifact chosen by the assessment."""
+    if (
+        proposal is None
+        or not selection
+        or selection.get("artifact_id") != str(proposal.artifact_id)
+    ):
+        return proposal
+    if (
+        isinstance(proposal, RequirementChangeProposal)
+        and selection["target_id"] != proposal.requirement_id
+    ):
+        return proposal
+    return proposal.model_copy(
+        update={
+            key: selection[key]
+            for key in ("target_id", "revision_mode")
+            if key in selection
+        }
+    )
+
+
 async def queue_chat_change(
     session: AsyncSession,
     principal: CurrentPrincipal,
@@ -344,6 +369,7 @@ async def queue_chat_change(
     else:
         raise ConflictError("Name the requirement or deliverable you want to change.")
     feedback_id = chat_change_id(human_turn.id)
+    selected = (proposal or stage_change).selection()
     artifact = await session.get(Artifact, artifact_id)
     if (
         artifact is None
@@ -387,7 +413,7 @@ async def queue_chat_change(
                 principal,
                 system_id,
                 artifact_id,
-                ChangeRequestCreate(id=feedback_id, comment=change),
+                ChangeRequestCreate(id=feedback_id, comment=change, **selected),
                 correlation_id,
                 commit=False,
             )
@@ -402,6 +428,7 @@ async def queue_chat_change(
             decision=ContextDecision.REQUEST_CHANGES,
             comment=change,
             revise_after_request=True,
+            **selected,
         )
         if kind in _DATA_STEPS:
             command = DecideDataDesignAction(
@@ -450,7 +477,7 @@ async def queue_chat_change(
         principal,
         system_id,
         artifact_id,
-        ChangeRequestCreate(id=feedback_id, comment=change),
+        ChangeRequestCreate(id=feedback_id, comment=change, **selected),
         correlation_id,
         commit=False,
     )

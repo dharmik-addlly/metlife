@@ -44,6 +44,32 @@ class MappingRevision(StructuredOutput):
     unmapped_fields: list[UnmappedSourceField] | None = None
     unresolved_questions: list[str] | None = None
 
+    def require_selected_row(self, base: MappingFeasibilityDesign, target: str) -> None:
+        """Permit updates, splits and removal of the selected binding."""
+        original = {m.mapping_id: m for m in base.mappings}
+        if (
+            target not in original
+            or set(self.remove_mapping_ids) - {target}
+            or any(
+                m.mapping_id in original
+                and m.mapping_id != target
+                and m != original[m.mapping_id]
+                for m in self.mappings
+            )
+        ):
+            raise DataDesignValidationError("Keep other existing mappings unchanged.")
+        owners = set(original[target].requirement_ids)
+        owners.update(k for m in self.mappings for k in m.requirement_ids)
+        owners.update(
+            f.requirement_id
+            for f in base.feature_feasibility
+            if target in f.mapping_ids
+        )
+        if any(f.requirement_id not in owners for f in self.feature_feasibility):
+            raise DataDesignValidationError(
+                "Only update feasibility for the selected binding."
+            )
+
 
 class UnchangedInventoryError(DataDesignValidationError):
     """Keep writer feedback private and name the failed inventory in the workflow."""

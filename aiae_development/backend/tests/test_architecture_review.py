@@ -129,6 +129,28 @@ def finding(source_ids):
 
 
 class ArchitectureReviewTests(unittest.IsolatedAsyncioTestCase):
+    def test_owner_selected_view_preserves_sibling_and_shared_references(self):
+        draft = azure_architecture()
+        selected, sibling = draft.views
+        repair = architecture_repair_request(
+            request(source("requirement_baseline")),
+            draft,
+            ["Clarify this view."],
+            view_target=selected.kind,
+        )
+        context = json.loads(repair.messages[-2].text)
+        self.assertEqual(context["views"], [selected.model_dump(mode="json")])
+        self.assertIn(sibling.kind, context["other_view_components"])
+        self.assertEqual(
+            context["coverage"], [row.model_dump(mode="json") for row in draft.coverage]
+        )
+        self.assertEqual(repair.revision_binding, ("architecture_view", selected.kind))
+        patch = ArchitectureRevision(
+            views=[sibling.model_copy(update={"title": "Unexpected"})]
+        )
+        with self.assertRaises(ProviderUnavailableError):
+            apply_architecture_revision(draft, patch, view_target=selected.kind)
+
     def test_local_claim_scope_preserves_dependencies_quotes_and_shared_controls(self):
         draft = azure_architecture()
         coverage = draft.coverage[0]

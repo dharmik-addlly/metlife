@@ -185,7 +185,7 @@ application.include_router(connect_router_v1, prefix=api_config.API_VER_STR_V1)
 
 
 @application.get("/health-check")
-def health_check() -> dict[str, str]:
+async def health_check() -> dict[str, str]:
     """Report that the application process is running."""
     return {"status": "ok", "service": "MetLife Agentic AI Backend V1"}
 

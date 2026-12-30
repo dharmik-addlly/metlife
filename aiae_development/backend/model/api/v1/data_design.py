@@ -11,6 +11,7 @@ from uuid import UUID
 from pydantic import Field, model_validator
 
 from model.api.v1.conversation import MessageResponse, StrictRequest, StrictResponse
+from model.api.v1.revision_scope import RevisionSelection
 from utils.v1.constant import MAX_CONVERSATION_VIEW_KEY_LENGTH, MAX_MESSAGE_BODY_LENGTH
 from utils.v1.enum import (
     ApprovalStatus,
@@ -39,7 +40,7 @@ class DataDesignArtifactResponse(StrictResponse):
     step: DataDesignStep
 
 
-class DataDesignDecisionRequest(StrictRequest):
+class DataDesignDecisionRequest(RevisionSelection):
     """Validate a decision for one exact Data Design stage artifact."""
 
     artifact_id: UUID
