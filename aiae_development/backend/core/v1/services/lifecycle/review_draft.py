@@ -23,10 +23,38 @@ RECHECK_REQUIREMENTS = (
     "and recheck the affected stories."
 )
 
+MODEL_QUESTIONS_PENDING = "Answer ER questions before independent review."
+ER_ANSWERS_REQUIRED = "Submit the ER answers for independent review before approval."
+
 FLOW_REVIEW_PENDING = "Data Flow draft saved. Complete the review before approval."
 RECHECK_FLOW = (
     "Resolve the outstanding Data Flow review findings and recheck the affected paths."
 )
+
+
+async def has_pending_review_questions(
+    session: AsyncSession,
+    system_id: UUID,
+    version_id: UUID,
+    artifact_id: UUID,
+    scope_text: str,
+) -> bool:
+    """Check for an active, question-blocked approval of this exact artifact."""
+    return bool(
+        await session.scalar(
+            select(Approval.id)
+            .where(
+                Approval.system_id == system_id,
+                Approval.system_version_id == version_id,
+                Approval.subject_id == artifact_id,
+                Approval.scope_text == scope_text,
+                Approval.status == "pending",
+                Approval.invalidated_at.is_(None),
+                Approval.superseded_by_id.is_(None),
+            )
+            .limit(1)
+        )
+    )
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

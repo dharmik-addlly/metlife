@@ -1,5 +1,7 @@
 import { reviewChatTurn, suggestedReviewAnswer } from "../src/Components/System/Lifecycle/reviewNoteAnswers.js";
 import { reviewNoteContext } from "../src/Components/System/Lifecycle/requirementNotes.js";
+import { reviewNoteGroups, supportsReviewNotes } from "../src/Components/System/Lifecycle/reviewNotes.js";
+import { reviewStatus, reviewSubmission, stageReview } from "../src/Components/System/Lifecycle/stageReviewState.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { applyReviewAnswers, composeReviewReply, reviewCounts } from "../src/Components/System/Lifecycle/reviewNoteAnswers.js";
@@ -7,6 +9,25 @@ import { applyReviewAnswers, composeReviewReply, reviewCounts } from "../src/Com
 const groups = [{ title: "Open questions", notes: [{ label: "Question 1", text: "Who approves it?" }] }];
 const record = { id: "answer", conversation_id: "thread", stage_key: "requirements", created_at: "2026-12-09T08:00:00Z",
   body: "Question 3 · Field mapping version 2\nWho approves it?\n\nResponse:\nThe Data Owner." };
+
+test("Architecture holds approval until the published revision has resolved its questions", () => {
+  const artifact = { artifact_id: "a", conversation_id: "t", requires_architecture_answers: true,
+    approvals: [{ status: "pending", role: "technical_owner" }] };
+  const view = { kind: "architecture_design", action: "architecture", stage: "solution_design" };
+  const state = { current_stage: view.stage, artifacts: {} };
+  const system = { currentUserRoles: ["technical_owner"] };
+  const review = stageReview({ artifact, state, view, system, user: { user_id: "u" } });
+  assert.equal(supportsReviewNotes(view.kind), true);
+  const notes = reviewNoteGroups({ unresolved_inputs: ["Who approves it?", "Where is it hosted?", "Who approves it?"] }, view.kind);
+  assert.deepEqual(notes[0].notes.map((note) => note.label), ["Question 1", "Question 2"]);
+  assert.equal(review.answerArtifactId, "a");
+  assert.equal(review.canApprove, false);
+  assert.equal(reviewStatus(review, {}).label, "Architecture answers required");
+  assert.equal(reviewSubmission(review, false, applyReviewAnswers(notes, [record]), true), null);
+  const answered = applyReviewAnswers(notes, [record, { ...record, body: "Question 2 · Architecture version 1\nWhere is it hosted?\n\nResponse:\nA local server." }]);
+  assert.equal(reviewSubmission(review, false, answered, false), null);
+  assert.match(reviewSubmission(review, false, answered, true).comment, /architecture/i);
+});
 
 test("BRD sign-off status stays out of open questions without losing answers or application decisions", () => {
   const signoff = "Has the draft Todo_Application_BRD.docx received formal approval (name, date, and signature) from both the Business Owner and the Project Representative?";

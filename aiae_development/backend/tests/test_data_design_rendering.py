@@ -200,6 +200,7 @@ class DataDesignRenderingTests(unittest.TestCase):
             )
 
         evidence = Mock(
+            generated_write=None,
             inputs=(
                 source("data_source_catalog", {"sources": [{"source_id": "SRC-001"}]}),
                 source(
@@ -214,7 +215,7 @@ class DataDesignRenderingTests(unittest.TestCase):
                         ],
                     },
                 ),
-            )
+            ),
         )
         output = flow_result().output.model_copy(deep=True)
         output.steps[0].input_ids = ["SRC-001"]

@@ -484,6 +484,21 @@ def _quote_location(
 
 _NEED_ID = re.compile(r"\b[A-Z][A-Z0-9_]*-[0-9]+\b")
 COVERAGE_ID = re.compile(r"^\s*(?:\*\*|`)?([\w-]+)(?=[\s:`*]|$)")
+_FLOW_CASE_HEADING = re.compile(r"^(REQ-\d+)\s*[:/]\s*(REQ-\d+-SC-\d+)\b")
+
+
+def _qualified_flow_case(text: str) -> str | None:
+    """Read a single parent/child heading. An empty value marks an ambiguous claim."""
+    heading = _FLOW_CASE_HEADING.match(text)
+    if not heading:
+        return None
+    parent, case = heading.groups()
+    title = text[heading.start(2) :].partition(":")[0]
+    if case.partition("-SC-")[0] != parent or set(
+        re.findall(r"\bREQ-\d+-SC-\d+\b", title)
+    ) != {case}:
+        return ""
+    return case
 
 
 _DESIGN_POINTER = r"/[a-z_]+(?:/[a-z_0-9]+)*"
@@ -549,6 +564,7 @@ class ReviewFieldIndex:
     references: dict[str, str]
     eligible: dict[str, set[str]]
     prompt_content: str | None = None
+    flow_case_ids: frozenset[str] | None = None
 
     def scoped_references(self, keys: set[str]) -> dict[str, str]:
         """Expose only the fields eligible for this batch of coverage IDs."""
@@ -569,6 +585,21 @@ class ReviewFieldIndex:
     def paths(self, check: CoverageCheck) -> set[str] | None:
         """Return the candidate fields eligible to support this coverage claim."""
         match = COVERAGE_ID.match(check.evidence)
+        if self.flow_case_ids is not None:
+            case = _qualified_flow_case(check.evidence)
+            if case is not None:
+                if case not in self.flow_case_ids:
+                    return set()
+                # The parent consistency graph omits runtime case paths. A
+                # verified parent/case heading may use that parent's fields.
+                parent = case.partition("-SC-")[0]
+                return self.eligible.get(case, self.eligible.get(parent, set()))
+            if match and "-SC-" in match[1]:
+                return (
+                    self.eligible.get(match[1], set())
+                    if match[1] in self.flow_case_ids
+                    else set()
+                )
         return self.eligible.get(match[1]) if match else None
 
     def citation_message(
@@ -1322,10 +1353,9 @@ class _CoverageValidation:
         for index, check in enumerate(review.coverage):
             if (
                 excluded_cases
-                and (named := re.match(r"^(REQ-\d+):\s*(\1-SC-\d+)\b", check.evidence))
-                and named[2] in excluded_cases
+                and (case := _qualified_flow_case(check.evidence)) in excluded_cases
             ):
-                check.evidence = check.evidence[named.start(2) :]
+                check.evidence = check.evidence[check.evidence.index(case) :]
             if candidate_type == "DataFlowDesign" and check.candidate_reference:
                 # Rejoin the exact two pieces from the compact flow index before
                 # the usual quote, owner and selected-branch checks.

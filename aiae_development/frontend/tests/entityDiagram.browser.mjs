@@ -46,6 +46,57 @@ async function serveDiagram(page, content, mappingRequests = []) {
   });
 }
 
+test("ER questions replace a rejected approval and saved answers go to independent review", async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    page.setDefaultTimeout(6000);
+    const question = "What should happen to receipts when their lead is deleted?";
+    const answer = "Keep each receipt with the archived lead reference.";
+    const er = { ...artifacts.entity_relationship_design, conversation_id: "er-thread", requires_er_answers: true };
+    const rejected = { id: "rejected", action: "decide_data_design", status: "failed", data_design_step: "model",
+      conversation_id: er.conversation_id, requires_er_answers_for: er.artifact_id, error_code: "workflow_failed" };
+    let latest = rejected;
+    let answers = [];
+    const commands = [];
+    await serveDiagram(page, { ...model, unresolved_questions: [question] });
+    await page.route(`**/api/v1${base}`, (route) => route.fulfill({ json: { id: project, display_name: "ER review",
+      status: "active", current_stage: "data_design", current_user_roles: ["technical_owner"], working_version_id: "working",
+      review_gate_roles: { data_model: ["technical_owner"] } } }));
+    await page.route(`**/api/v1${base}/lifecycle`, (route) => route.fulfill({ json: {
+      artifacts: { ...artifacts, entity_relationship_design: er }, runs: [latest], current_stage: "data_design" } }));
+    await page.route("**/artifacts/model/review-answers", (route) => route.fulfill({ json: answers }));
+    await page.route(`**/api/v1${base}/agent-runs`, (route) => {
+      if (route.request().method() !== "POST") return route.fallback();
+      commands.push(route.request().postDataJSON());
+      return route.fulfill({ json: { id: "revision", status: "queued", action: "decide_data_design" } });
+    });
+    await page.goto(origin + base + "/data/model");
+    await page.getByText("ER answers required", { exact: true }).waitFor();
+    const approve = page.getByRole("button", { name: "Approve", exact: true });
+    const retry = page.getByRole("button", { name: "Retry", exact: true });
+    const submit = page.getByRole("button", { name: "Submit answers for review" });
+    assert.equal(await approve.count(), 0);
+    assert.equal(await retry.count(), 0);
+    assert.equal(await submit.count(), 0);
+    await page.getByRole("button", { name: /Review 1 open questions in conversation/ }).click();
+    await page.getByRole("heading", { name: "Open questions" }).waitFor();
+    answers = [{ id: "answer", conversation_id: er.conversation_id,
+      body: `Question 1 · ER diagram version 1\n${question}\n\nResponse:\n${answer}` }];
+    latest = { ...rejected, id: "revision-failed", action: "revise_data_design", requires_er_answers_for: null };
+    await page.reload();
+    await page.getByText("Answers ready for review", { exact: true }).waitFor();
+    await retry.waitFor();
+    assert.equal(await approve.count(), 0);
+    await Promise.all([page.waitForResponse(`${origin}/api/v1${base}/agent-runs`), submit.click()]);
+    assert.deepEqual(commands, [{ action: "decide_data_design", step: "model", artifact_id: er.artifact_id,
+      conversation_id: er.conversation_id, decision: "request_changes", revise_after_request: true,
+      comment: "Apply the saved ER answers and submit the revised diagram for independent review." }]);
+  } finally {
+    await browser.close();
+  }
+});
+
 test("Complete ER model stays stable on hover and expands fields inline", async () => {
   const browser = await chromium.launch();
   try {

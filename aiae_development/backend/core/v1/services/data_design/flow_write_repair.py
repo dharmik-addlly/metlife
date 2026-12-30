@@ -9,6 +9,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from core.v1.services.data_design.evidence import DataDesignEvidence
 from core.v1.services.data_design.model_integrity import (
     GeneratedCreationField,
+    VerifiedERWrite,
+    apply_generated_write,
     creation_issues,
 )
 from core.v1.services.data_design.rendering import (
@@ -79,11 +81,11 @@ def bind_generated_write(
     ).model_dump(mode="json")
 
 
-async def verified_generated_write(
+async def verified_write_contract(
     evidence: DataDesignEvidence,
     storage: ArtifactStorage,
     reference: dict | None,
-) -> GeneratedCreationField | None:
+) -> VerifiedERWrite | None:
     """Verify lineage independently of any additional requested revisions."""
     if not reference or not evidence.prior or evidence.previous_mapping:
         return None
@@ -121,7 +123,27 @@ async def verified_generated_write(
             },
         )
         if len(issues) == 1 and issues[0].generated_write == ref.change:
-            return ref.change
+            corrected = apply_generated_write(flow, ref.change)
+            if corrected is not None:
+                return VerifiedERWrite.from_entity(
+                    ref.change,
+                    next(
+                        e for e in model.entities if e.entity_id == ref.change.entity_id
+                    ),
+                    str(evidence.prior.artifact_id),
+                    str(evidence.output_artifact_id or evidence.prior.artifact_id),
+                    ref.checkpoint,
+                    ref.model_sha256,
+                    VerifiedERWrite.writer_hash(corrected, ref.change),
+                )
     except KeyError, TypeError, ValueError, ModelValidationError:
         return None
     return None
+
+
+async def verified_generated_write(
+    evidence: DataDesignEvidence, storage: ArtifactStorage, reference: dict | None
+) -> GeneratedCreationField | None:
+    """Read the precise field requested by the original ER diagnostic."""
+    proof = await verified_write_contract(evidence, storage, reference)
+    return proof.change if proof else None

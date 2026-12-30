@@ -13,7 +13,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from core.v1.services.agents.claim import require_session_claim
 from core.v1.services.conversation.scope_service import ConversationScopeService
 from core.v1.services.data_design.evidence import DataDesignEvidenceService
-from core.v1.services.data_design.persistence import MODEL_QUESTIONS_PENDING
 from core.v1.services.data_design.specs import SPECS
 from core.v1.services.lifecycle.decision_records import (
     POLICY_REVIEW_EVENT,
@@ -24,7 +23,11 @@ from core.v1.services.lifecycle.decision_records import (
     policy_approval,
     record_review_decision,
 )
-from core.v1.services.lifecycle.review_draft import FLOW_REVIEW_PENDING
+from core.v1.services.lifecycle.review_draft import (
+    ER_ANSWERS_REQUIRED,
+    FLOW_REVIEW_PENDING,
+    MODEL_QUESTIONS_PENDING,
+)
 from core.v1.services.system.version_lock_service import SystemVersionLockService
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.data_design import (
@@ -249,9 +252,7 @@ class DataDesignDecisionService:
             if request.decision is ContextDecision.APPROVE and any(
                 a.scope_text == MODEL_QUESTIONS_PENDING for a in approvals
             ):
-                raise ConflictError(
-                    "Submit the ER answers for independent review before approval."
-                )
+                raise ConflictError(ER_ANSWERS_REQUIRED)
             if by_policy:
                 approval, assignment = (
                     policy_approval(approvals, request.decision),

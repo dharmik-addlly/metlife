@@ -29,14 +29,19 @@ from core.v1.services.delivery_stages.schemas import (
     CaseFixture,
     SyntheticDataset,
 )
+from core.v1.services.lifecycle.deliverable import PENDING_ARCHITECTURE_DECISIONS
 from core.v1.services.lifecycle.evidence_queries import required_roles
 from core.v1.services.lifecycle.generated_artifact_service import (
     GeneratedArtifactMetadata,
     GeneratedArtifactService,
 )
 from core.v1.services.lifecycle.reopening import reopen_artifact_for_qa
+from core.v1.services.lifecycle.summary import load_lifecycle_summary
 from core.v1.services.prototype.schemas import PrototypeBundle
-from model.api.v1.delivery_stage import StartSyntheticDataAction
+from model.api.v1.delivery_stage import (
+    DecideArchitectureAction,
+    StartSyntheticDataAction,
+)
 from model.database.v1 import (
     AccessAssignment,
     AgentRun,
@@ -64,6 +69,7 @@ from tests.prototype_fixture import (
     prototype_plan,
 )
 from tests.requirements_lifecycle_fixture import RequirementsLifecycleCase
+from tests.test_architecture_review import large_design
 from tests.test_stage_job_recovery import isolated_stage_worker
 from utils.v1.enum import (
     ArtifactClassification,
@@ -325,6 +331,25 @@ class DeliveryStageLifecycleTests(RequirementsLifecycleCase):
         first = self._event_data(response, "architecture_completed")[
             "architecture_artifact_id"
         ]
+        command = DecideArchitectureAction(
+            action="decide_architecture",
+            conversation_id=self.conversation.id,
+            artifact_id=UUID(first),
+            decision="approve",
+        )
+        with self.assertRaisesRegex(
+            ConflictError, "Resolve the open architecture questions"
+        ):
+            await AgentRunService.submit(
+                self.session, self.principal, self.system.id, command, uuid4()
+            )
+        self.assertIsNone(
+            await self.session.scalar(
+                select(AgentRun.id).where(
+                    AgentRun.conversation_id == self.conversation.id
+                )
+            )
+        )
         decision = await self._stream(
             {
                 "action": "decide_architecture",
@@ -334,6 +359,163 @@ class DeliveryStageLifecycleTests(RequirementsLifecycleCase):
         )
         self.assertNotIn("architecture_approved", decision.text)
         self.assertIn("Resolve the open architecture questions", decision.text)
+
+    async def test_architecture_question_hold_is_bound_to_current_revision(self):
+        await self.stage(LifecycleStage.SOLUTION_DESIGN)
+        candidate = azure_architecture()
+        candidate.unresolved_inputs = ["Who owns the deployment?"]
+        self.provider = LifecycleProvider([_agent_result(candidate, "q")])
+        response = await self._stream({"action": "start_architecture"})
+        first = self._event_data(response, "architecture_completed")[
+            "architecture_artifact_id"
+        ]
+        rejected = AgentRun(
+            system_id=self.system.id,
+            system_version_id=self.system.working_version_id,
+            created_by_id=self.principal.user_id,
+            action="decide_architecture",
+            request_payload={"decision": "approve", "artifact_id": first},
+            request_hash="1" * 64,
+            correlation_id=uuid4(),
+            status="failed",
+            current_message=PENDING_ARCHITECTURE_DECISIONS,
+        )
+        self.session.add(rejected)
+        await self.session.flush()
+        summary = await load_lifecycle_summary(
+            self.session,
+            self.system.id,
+            self.system.working_version_id,
+            "solution_design",
+        )
+        artifact = summary["artifacts"]["architecture_design"]
+        self.assertTrue(artifact["requires_architecture_answers"])
+        failed = next(run for run in summary["runs"] if run["id"] == rejected.id)
+        self.assertEqual(failed["requires_architecture_answers_for"], first)
+        self.assertNotIn("requires_er_answers", artifact)
+        answer = "The platform team owns deployment."
+        chat = Conversation(
+            system_id=self.system.id,
+            system_version_id=self.system.working_version_id,
+            created_by_id=self.principal.user_id,
+            stage_key=LifecycleStage.SOLUTION_DESIGN,
+            view_key="project-conversation:architecture_design",
+            status="open",
+        )
+        self.session.add(chat)
+        await self.session.flush()
+        self.session.add(
+            Message(
+                conversation_id=chat.id,
+                sender_id=self.principal.user_id,
+                sender_type=MessageSenderType.USER,
+                message_kind=MessageKind.COMMENT,
+                sequence_no=1,
+                body=answer,
+                review_answer_body=(
+                    "Question 1 · Architecture version 1\n"
+                    f"Who owns the deployment?\n\nResponse:\n{answer}"
+                ),
+            )
+        )
+        await self.session.commit()
+        revision = ArchitectureRevision(
+            decisions=[*candidate.decisions, answer], unresolved_inputs=[]
+        )
+        self.provider = LifecycleProvider([_agent_result(revision, "r")])
+        result = await self._stream(
+            {
+                "action": "decide_architecture",
+                "artifact_id": first,
+                "decision": "request_changes",
+                "revise_after_request": True,
+                "comment": (
+                    "Apply the saved Architecture answers and submit the revised "
+                    "design for independent review."
+                ),
+            }
+        )
+        self.assertIn("architecture_completed", result.text, result.text)
+        second = self._event_data(result, "architecture_completed")[
+            "architecture_artifact_id"
+        ]
+        self.assertNotEqual(first, second)
+        self.assertTrue(
+            any(
+                answer in message.text
+                for request in self.provider.requests
+                for message in request.messages
+            )
+        )
+        refreshed = await load_lifecycle_summary(
+            self.session,
+            self.system.id,
+            self.system.working_version_id,
+            "solution_design",
+        )
+        self.assertNotIn(
+            "requires_architecture_answers",
+            refreshed["artifacts"]["architecture_design"],
+        )
+
+    async def test_selected_architecture_edit_reuses_unchanged_view_after_publication(
+        self,
+    ):
+        await self.stage(LifecycleStage.SOLUTION_DESIGN)
+        draft = large_design()
+        self.provider = LifecycleProvider([_agent_result(draft, "original")])
+        response = await self._stream({"action": "start_architecture"})
+        first = self._event_data(response, "architecture_completed")[
+            "architecture_artifact_id"
+        ]
+        nodes = draft.views[0].nodes
+        node = nodes[-1].model_copy(
+            update={"responsibility": "Hold API secret references."}
+        )
+        revision = ArchitectureRevision(
+            patches=[{"kind": "infrastructure", "nodes": [node]}]
+        )
+        self.provider = LifecycleProvider([_agent_result(revision, "revision")])
+        with patch.object(
+            self.provider, "generate", wraps=self.provider.generate
+        ) as generate:
+            response = await self._stream(
+                {
+                    "action": "decide_architecture",
+                    "artifact_id": first,
+                    "decision": "request_changes",
+                    "target_id": "infrastructure",
+                    "comment": "Clarify what the vault stores for the application API.",
+                    "revise_after_request": True,
+                }
+            )
+        second = self._event_data(response, "architecture_completed")[
+            "architecture_artifact_id"
+        ]
+        self.assertNotEqual(first, second)
+        saved = await self.client.get(
+            f"/systems/{self.system.id}/architectures/{second}"
+        )
+        self.assertEqual(saved.status_code, 200)
+        self.assertIn(node.responsibility, saved.text)
+        calls = [call.args[0] for call in generate.await_args_list]
+        claims = {
+            key
+            for request in calls
+            for message in request.messages
+            if "Coverage subjects: " in message.text
+            for key in json.loads(message.text.split("Coverage subjects: ", 1)[1])
+            if key.startswith("ARCH-")
+        }
+        self.assertIn(f"ARCH-INFRASTRUCTURE-NODE-{len(nodes):03d}", claims)
+        self.assertTrue(all(key.startswith("ARCH-INFRASTRUCTURE-") for key in claims))
+        self.assertTrue(
+            any(
+                request.response_schema is ArtifactQualityReview
+                and "views" in json.loads(request.sources[-1].content)
+                for request in calls
+            )
+        )
 
     async def test_architecture_revisions_are_immutable_and_approvals_advance_to_cases(
         self,

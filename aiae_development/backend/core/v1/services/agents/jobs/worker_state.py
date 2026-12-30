@@ -32,6 +32,7 @@ from core.v1.services.agents.runtime.structured_response import (
 )
 from core.v1.services.lifecycle.review_draft import (
     FLOW_REVIEW_PENDING,
+    MODEL_QUESTIONS_PENDING,
     REQUIREMENTS_REVIEW_PENDING,
 )
 from model.database.v1 import AgentRun, AgentRunEvent, Approval, LifecycleBudget
@@ -246,6 +247,7 @@ class AgentRunWorkerState:
                     if (run.current_step, run.current_message)
                     in {
                         ("waiting_for_data_flow_approval", FLOW_REVIEW_PENDING),
+                        ("waiting_for_data_model_approval", MODEL_QUESTIONS_PENDING),
                         (
                             "waiting_for_requirements_approval",
                             REQUIREMENTS_REVIEW_PENDING,

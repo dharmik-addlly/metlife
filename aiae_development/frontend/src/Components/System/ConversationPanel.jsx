@@ -908,6 +908,8 @@ const revisionEvents = {
 };
 
 function reviewHold(artifact, kind) {
+  if (artifact?.requires_er_answers) return "ER answers required before approval";
+  if (artifact?.requires_architecture_answers) return "Architecture answers required before approval";
   if (needsRecheck(artifact)) return "Draft saved · Approval on hold";
   if (!artifact || artifact.approvals.length) return null;
   if (kind === "build_candidate") return "Build checks failed";

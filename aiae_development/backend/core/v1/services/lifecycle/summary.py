@@ -10,9 +10,14 @@ from sqlalchemy import Select, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.services.agents.jobs.build_runs import build_runs, is_build_execution
+from core.v1.services.lifecycle.deliverable import PENDING_ARCHITECTURE_DECISIONS
 from core.v1.services.lifecycle.evidence_queries import requirement_titles
 from core.v1.services.lifecycle.execution_service import ExecutionService
-from core.v1.services.lifecycle.review_draft import review_metadata
+from core.v1.services.lifecycle.review_draft import (
+    ER_ANSWERS_REQUIRED,
+    MODEL_QUESTIONS_PENDING,
+    review_metadata,
+)
 from model.database.v1 import (
     AgentRun,
     Approval,
@@ -143,6 +148,7 @@ async def artifact_review_records(
         )
     }
     approvals = {artifact_id: [] for artifact_id in artifact_ids}
+    answer_scopes = {}
     query = select(Approval).where(
         Approval.system_id == system_id,
         Approval.system_version_id == version_id,
@@ -154,6 +160,11 @@ async def artifact_review_records(
     for approval in await session.scalars(
         query.order_by(Approval.requested_at, Approval.id)
     ):
+        if approval.scope_text in {
+            MODEL_QUESTIONS_PENDING,
+            PENDING_ARCHITECTURE_DECISIONS,
+        }:
+            answer_scopes[approval.subject_id] = approval.scope_text
         approvals[approval.subject_id].append(
             {
                 "role": approval.required_role_key,
@@ -218,6 +229,16 @@ async def artifact_review_records(
             "conversation_id": execution.thread_id if execution else None,
             "approvals": approvals[artifact.id],
         }
+        if (
+            artifact.kind == "entity_relationship_design"
+            and answer_scopes.get(artifact.id) == MODEL_QUESTIONS_PENDING
+        ):
+            record["requires_er_answers"] = True
+        if (
+            artifact.kind == "architecture_design"
+            and answer_scopes.get(artifact.id) == PENDING_ARCHITECTURE_DECISIONS
+        ):
+            record["requires_architecture_answers"] = True
         if (
             artifact.kind in {"data_flow_design", "requirement_baseline"}
             and execution is not None
@@ -344,6 +365,27 @@ async def _recent_runs(
             and run.status == "failed"
             and public_build_pause(run.error_code) is not None,
             "error_code": run.error_code,
+            **(
+                {"requires_er_answers_for": run.request_payload.get("artifact_id")}
+                if run.status == "failed"
+                and run.action == "decide_data_design"
+                and run.request_payload.get("step") == "model"
+                and run.request_payload.get("decision") == "approve"
+                and run.current_message == ER_ANSWERS_REQUIRED
+                else {}
+            ),
+            **(
+                {
+                    "requires_architecture_answers_for": run.request_payload.get(
+                        "artifact_id"
+                    )
+                }
+                if run.status == "failed"
+                and run.action == "decide_architecture"
+                and run.request_payload.get("decision") == "approve"
+                and run.current_message == PENDING_ARCHITECTURE_DECISIONS
+                else {}
+            ),
             **(
                 {
                     "deferred": run.status == "queued"

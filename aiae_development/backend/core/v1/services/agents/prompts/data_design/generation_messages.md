@@ -735,6 +735,9 @@ Put only genuinely new flow-backed fields in additional_fields
 using full definitions. Check for missing state even when all mapped fields are
 present. Preserve the key, evidence and privacy decisions for every
 field. Return the complete relationships, constraints, controls and recovery rules.
+Ask about dependent deletion only when a flow step, affirmative source rule or
+recorded owner decision calls for permanent deletion. Otherwise leave on_delete
+unset. Retaining receipts on withdrawal does not make the parent deletable.
 <!-- /prompt -->
 
 <!-- Purpose: Correct invalid compact field choices while retaining the full graph. -->
@@ -768,6 +771,9 @@ If equality is ambiguous, require unresolved_questions for equality and preserve
 the behavior below and above the threshold. Reject invented boundaries and any
 refresh before checking expiry or revival of an expired or ended session.
 Use recorded answers to resolve earlier suggestions for the same rule and scope.
+Check each deletion-policy question against an approved permanent-delete step,
+affirmative source rule or recorded owner decision. Flag an unsupported hypothetical
+question for removal. Preserve actual ownership, retention and deletion decisions.
 Accept this local extension with proposed status and empty mapping_ids. Never
 demand a catalog change or mapping blocker solely for such an internal field.
 If its write evidence is incomplete, request a field correction. Still require
@@ -1050,6 +1056,13 @@ even when the screen and metric names exist.
 Permissions and state have independent reviewers. Flag any contradictions or
 missing dependencies across those boundaries, especially when a summary grants
 more authority than the original answer. Report concrete affected step IDs.
+<!-- /prompt -->
+
+<!-- Purpose: Locate the exact classifications in the parent-level graph review. -->
+<!-- prompt: flow_external_cases -->
+The candidate classifies these scenarios as external: {cases}. For each
+classification under review, use the scenario's own key and reason. Check
+that reason against the approved scope and flag any required runtime behavior.
 <!-- /prompt -->
 
 <!-- Purpose: Complete an omitted planned write before graph review. -->

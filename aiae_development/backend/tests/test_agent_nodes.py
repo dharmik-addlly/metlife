@@ -2,6 +2,7 @@ import hashlib
 import unittest
 from dataclasses import replace
 from datetime import UTC, datetime
+from types import SimpleNamespace
 from typing import cast
 from unittest.mock import AsyncMock, patch
 from uuid import uuid4
@@ -10,7 +11,10 @@ from langgraph.graph import StateGraph
 from langgraph.runtime import Runtime
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from core.v1.services.agents.graph.data_design import attach_data_design_workflow
+from core.v1.services.agents.graph.data_design import (
+    attach_data_design_workflow,
+    flow_gate,
+)
 from core.v1.services.agents.nodes import (
     clarification_agent,
     context_chat_agent,
@@ -31,6 +35,7 @@ from core.v1.services.context.clarification_service import ClarificationService
 from core.v1.services.context.context_chat_service import ContextChatService
 from core.v1.services.context.context_package_service import ContextPackageService
 from core.v1.services.data_design.model_integrity import FlowRevisionRequired
+from core.v1.services.lifecycle.review_draft import RECHECK_FLOW
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.context import (
@@ -38,7 +43,8 @@ from model.api.v1.context import (
     ContextPackageResponse,
 )
 from model.api.v1.conversation import MessageResponse
-from utils.v1.enum import MessageKind, MessageSenderType, RoleKey
+from model.api.v1.data_design import DataDesignStep
+from utils.v1.enum import ApprovalStatus, MessageKind, MessageSenderType, RoleKey
 from utils.v1.errors import MappingRevisionRequired
 
 
@@ -128,6 +134,39 @@ class AgentNodeTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(finished["generated_write_reference"])
         self.assertIsNone(finished["flow_write_blocker"])
         self.assertEqual(finished["phase"], "waiting_for_data_flow_approval")
+
+        # The next normal Fix and recheck resumes this gate without reviving
+        # the transient blocker or losing the exact reason for its handoff.
+        head = {**state, **repair, **finished}
+        gate = "core.v1.services.agents.graph.data_design"
+        decision = dict(
+            artifact_id=finished["data_design_artifact_id"],
+            step="flow",
+            decision="request_changes",
+            revise_after_request=True,
+            comment=RECHECK_FLOW,
+        )
+        with (
+            patch(f"{gate}.optional_review", return_value=False),
+            patch(f"{gate}.interrupt", return_value=decision),
+            patch(
+                f"{gate}.DataDesignDecisionService.decide",
+                return_value=SimpleNamespace(
+                    step=DataDesignStep.FLOW,
+                    status=ApprovalStatus.CHANGES_REQUESTED,
+                    approval_id=uuid4(),
+                    remaining_roles=[],
+                ),
+            ),
+            patch(service, new_callable=AsyncMock) as revise,
+        ):
+            delta = await flow_gate(head, self.runtime)
+            self.assertEqual(delta["phase"], "data_design_revising")
+            await data_flow_agent({**head, **delta}, self.runtime)
+            self.assertEqual(
+                revise.await_args.kwargs["failed_model_diagnosis"], error.diagnosis
+            )
+            self.assertIsNone(revise.await_args.kwargs["mapping_blocker"])
 
     async def test_legacy_mapping_repair_rechecks_model_once_before_revising(self):
         blocker = "STEP-001 needs an activity timestamp."

@@ -58,7 +58,12 @@ from core.v1.services.delivery_stages.schemas import (
     ArchitectureRevision,
 )
 from core.v1.services.lifecycle.evidence_service import ArtifactEvidenceService
-from core.v1.services.lifecycle.review_draft import FLOW_REVIEW_PENDING, RECHECK_FLOW
+from core.v1.services.lifecycle.review_draft import (
+    ER_ANSWERS_REQUIRED,
+    FLOW_REVIEW_PENDING,
+    MODEL_QUESTIONS_PENDING,
+    RECHECK_FLOW,
+)
 from core.v1.services.lifecycle.summary import (
     load_lifecycle_summary,
     load_review_versions,
@@ -103,11 +108,12 @@ from utils.v1.enum import (
     ArtifactExtractionStatus,
     ArtifactScanStatus,
     ArtifactStorageStatus,
+    ContextDecision,
     ConversationStatus,
     LifecycleStage,
     RoleKey,
 )
-from utils.v1.errors import ProviderUnavailableError
+from utils.v1.errors import ConflictError, ProviderUnavailableError
 
 
 def data_sources_result():
@@ -865,8 +871,8 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
         entered = asyncio.Event()
         persist = DataDesignPersistence.persist
 
-        async def interrupt_after_commit(*args):
-            response = await persist(*args)
+        async def interrupt_after_commit(*args, **kwargs):
+            response = await persist(*args, **kwargs)
             if response.step.value == step:
                 entered.set()
                 await asyncio.Future()
@@ -2381,6 +2387,74 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
         self.assertTrue(approval.review_optional)
         self.assertEqual(approval.status, "approved")
         self.assertIsNone(approval.approver_id)
+
+    async def test_er_question_draft_exposes_gate_before_queuing_approval(self):
+        thread = await self._complete_requirements()
+        model = model_result()
+        model.output.unresolved_questions.append(
+            "How long should the workspace retain consent history?"
+        )
+        self.provider = LifecycleProvider(
+            [
+                data_sources_result(),
+                mapping_result(),
+                flow_result(self.requirement_baseline_id),
+                model,
+            ]
+        )
+        started = await self._stream(
+            {"action": "start_data_design", "conversation_id": str(thread)}
+        )
+        mapping = self._event_data(started, "data_mapping_completed")[
+            "data_design_artifact_id"
+        ]
+        waiting = await self._decide_data(thread, "mapping", mapping)
+        flow = self._event_data(waiting, "data_flow_completed")[
+            "data_design_artifact_id"
+        ]
+        waiting = await self._decide_data(thread, "flow", flow)
+        model_id = self._event_data(waiting, "data_model_completed")[
+            "data_design_artifact_id"
+        ]
+        self.assertIn(MODEL_QUESTIONS_PENDING, waiting.text)
+        approval = await self.session.scalar(
+            select(Approval).where(Approval.subject_id == UUID(model_id))
+        )
+        self.assertEqual(approval.scope_text, MODEL_QUESTIONS_PENDING)
+        versions = await load_review_versions(
+            self.session,
+            self.system.id,
+            approval.system_version_id,
+            "entity_relationship_design",
+        )
+        self.assertTrue(versions[0]["requires_er_answers"])
+        command = DecideDataDesignAction(
+            action="decide_data_design",
+            conversation_id=thread,
+            step="model",
+            artifact_id=UUID(model_id),
+            decision="approve",
+        )
+        with self.assertRaisesRegex(ConflictError, ER_ANSWERS_REQUIRED):
+            await AgentRunService.submit(
+                self.session, self.principal, self.system.id, command, uuid4()
+            )
+        runs = select(AgentRun).where(AgentRun.conversation_id == thread)
+        self.assertIsNone(await self.session.scalar(runs))
+        queued = await AgentRunService.submit(
+            self.session,
+            self.principal,
+            self.system.id,
+            command.model_copy(
+                update={
+                    "decision": ContextDecision.REQUEST_CHANGES,
+                    "comment": "Apply the saved answers.",
+                    "revise_after_request": True,
+                }
+            ),
+            uuid4(),
+        )
+        self.assertEqual(queued.status, "queued")
 
     async def test_flow_answer_queues_revision_and_flags_linked_approved_mapping(self):
         thread = await self._complete_requirements()

@@ -1,6 +1,6 @@
 import useConnectedRun from "../../../features/context/useConnectedRun";
 import { streamInterval } from "../../../features/context/streamHealth.js";
-import { stageReview, reviewRecovery, reviewStatus } from "./stageReviewState";
+import { stageReview, reviewRecovery, reviewStatus, reviewSubmission } from "./stageReviewState";
 import useStageDocument from "./useStageDocument";
 import { formatElapsed } from "../../../util/useElapsed";
 import { isTechnicalBuildPause, technicalBuildReason } from "../Build/buildPresentation";
@@ -209,7 +209,7 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
   const mappingRepair = view.step === "model" && dataDesignRunStep(latest) === "mapping";
   const busy = Boolean(active) || sending;
   const workingHere = sending || (!historical && activeInView);
-  const failedHere = !historical && !busy && currentIndex === stageIndex && isStageFailure(latest);
+  const failedHere = !historical && !busy && currentIndex === stageIndex && isStageFailure(latest, review.answerArtifactId);
   const { approved, reviewWaived, pending, decisions, hasPriorApproval, changes, reviewIsCurrent,
     canDecide, canApprove, prerequisite, waitingOn, decisionAuthor } = review;
   const retryCaseRevision = isTestCases && failedHere && changes && latest?.conversation_id === artifact?.conversation_id &&
@@ -309,6 +309,7 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
     ? applyReviewAnswers(reviewNoteGroups(reviewContent, view.kind, reviewSources), reviewAnswers.currentData ?? [], {
       kind: view.kind, title: view.title, revision: reviewRevision, draft: showWorkingDraft,
     }) : undefined, [reviewContent, view.kind, view.title, reviewSources, reviewAnswers.currentData, reviewRevision, showWorkingDraft]);
+  const submission = reviewSubmission(review, artifact?.review_incomplete, reviewGroups, reviewAnswers.isSuccess);
 
   useEffect(() => {
     if (!supportsReviewNotes(view.kind) || !onReviewNotes) return;
@@ -710,7 +711,7 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
               <StatusIndicator {...reviewStatus(review, {
-                historical, isBuild, isApplicationTesting, checkStatus: saved?.data?.status,
+                historical, isBuild, isApplicationTesting, checkStatus: saved?.data?.status, submission,
               })} />
               {waitingOn && (
                 <p className="hint">One approval required · {waitingOn}</p>
@@ -721,12 +722,12 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
             {!historical && <div className="ml-auto flex min-w-0 max-w-full flex-wrap justify-end gap-2 max-sm:[&>.btn]:px-2">
               {canRequestChanges && <ReviewChangeAction prototype={isPrototype} expanded={showPreview}
                 screen={reviewScreen} onPrototype={requestPrototypeChanges} targets={changeTargets} onRequest={openFeedback} />}
-              {canRequestChanges && review.recheckComment && <button type="button" className="btn btn--primary"
+              {canRequestChanges && submission && !prerequisite && <button type="button" className="btn btn--primary" disabled={busy}
                 onClick={() => command({
                   ...decisionPayload("request_changes"),
                   revise_after_request: true,
-                  comment: review.recheckComment,
-                })}>{artifact.review_incomplete ? "Recheck draft" : "Fix and recheck"}</button>}
+                  comment: submission.comment,
+                })}>{submission.label}</button>}
               {prerequisite && <Link className="btn btn--primary" to={`${base}/${prerequisite.path}`}>{prerequisite.label}</Link>}
               {canApprove && !changes && <button type="button" disabled={busy} className="btn btn--approve" onClick={() => command(decisionPayload("approve"))}>{view.kind === "context_package" ? "Approve Context package" : hasPriorApproval ? "Continue with existing approval" : "Approve"}</button>}
               {editable && changes && view.action && !isHandover && (

@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from core.v1.services.agents.runtime.contracts import AIRequest
 from core.v1.services.agents.runtime.quality_review import (
     InvalidReviewResponseError,
+    QualityReviewError,
     review_artifact,
 )
 from core.v1.services.agents.runtime.quality_review_models import ReviewCoveragePatch
@@ -139,18 +140,45 @@ class FlowReferenceGroupsTests(unittest.IsolatedAsyncioTestCase):
             candidate_reference=reasons[0],
         )
 
-        async def run(rows):
+        async def run(rows, *, repair=None):
             async def generate(request):
                 self.calls.append(request)
+                if request.response_schema is ReviewCoveragePatch:
+                    message = request.messages[-1].text
+                    choices = json.loads(
+                        message.partition("Eligible keys by coverage index: ")[
+                            2
+                        ].splitlines()[0]
+                    )
+                    self.assertEqual(choices, {"1": [repair]})
+                    evidence = json.loads(
+                        message.partition("Rows: ")[2].splitlines()[0]
+                    )[0]["evidence"]
+                    return _agent_result(
+                        dict(
+                            corrections=[
+                                {
+                                    "coverage_index": 1,
+                                    "evidence": evidence,
+                                    "candidate_location": "ref",
+                                    "candidate_reference": repair,
+                                    "status": "covered",
+                                    "explanation": "Verified the rule.",
+                                }
+                            ],
+                            missing_coverage=[],
+                        ),
+                        "r",
+                    )
                 return _agent_result(
                     dict(
                         coverage=[
-                            dict(
-                                status="covered",
-                                explanation="Checked against the approved requirement",
-                                candidate_location="ref",
+                            {
+                                "status": "covered",
+                                "explanation": "Verified the rule.",
+                                "candidate_location": "ref",
                                 **row,
-                            )
+                            }
                             for row in rows
                         ],
                         decision_checks=[],
@@ -167,7 +195,8 @@ class FlowReferenceGroupsTests(unittest.IsolatedAsyncioTestCase):
                 required_coverage_ids={"REQ-001"},
                 require_candidate_quotes=True,
                 enforce_source_inventory=False,
-                retry_invalid_response=False,
+                repair_review_citations=bool(repair),
+                retry_invalid_response=bool(repair),
             )
 
         result = await run([parent, valid])
@@ -187,8 +216,45 @@ class FlowReferenceGroupsTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             result.output.coverage[1].candidate_quote, "External acceptance log"
         )
+        slash = dict(valid, evidence="REQ-001 / REQ-001-SC-20: External acceptance log")
+        before = len(self.calls)
+        result = await run([parent, slash])
+        self.assertEqual(len(self.calls), before + 1)
+        self.assertEqual(
+            result.output.coverage[1].candidate_location, "/non_flow_scenarios/0/reason"
+        )
+        before = len(self.calls)
+        result = await run(
+            [parent, dict(slash, candidate_reference="stale")], repair=reasons[0]
+        )
+        self.assertEqual(len(self.calls), before + 2)
+        self.assertEqual(
+            result.output.coverage[1].candidate_quote, "External acceptance log"
+        )
+        with self.assertRaises(QualityReviewError) as rejected:
+            await run(
+                [
+                    parent,
+                    dict(
+                        slash,
+                        status="conflict",
+                        explanation="The scope requires an application workflow.",
+                    ),
+                ]
+            )
+        self.assertIn("requires an application workflow", rejected.exception.detail)
         for rows in (
             [valid],
+            [slash],
+            [parent, dict(parent, evidence="REQ-001 / REQ-001-SC-99: Unknown case")],
+            [parent, dict(parent, evidence="REQ-001 / REQ-002-SC-20: Wrong parent")],
+            [
+                parent,
+                dict(
+                    parent,
+                    evidence="REQ-001 / REQ-001-SC-20 / REQ-001-SC-21: Two exclusions",
+                ),
+            ],
             [parent, dict(valid, candidate_reference=reasons[1])],
             [parent, dict(valid, evidence="REQ-001")],
             [

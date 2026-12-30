@@ -34,10 +34,12 @@ from core.v1.services.agents.runtime.state import (
     ContextAgentState,
 )
 from core.v1.services.data_design.decision import DataDesignDecisionService
+from core.v1.services.lifecycle.deliverable import PENDING_ARCHITECTURE_DECISIONS
 from core.v1.services.lifecycle.evidence_queries import (
     approved_input,
     require_current_draft,
 )
+from core.v1.services.lifecycle.review_draft import has_pending_review_questions
 from model.api.v1.build import DecideBuildAction
 from model.api.v1.context import (
     ClarificationAnswersRequest,
@@ -156,6 +158,53 @@ async def _checkpoint_update(
 ) -> AsyncIterator[dict[str, object]]:
     """Replay a settled checkpoint without executing its paused graph nodes."""
     yield update
+
+
+async def _blocked_architecture_review(
+    snapshot: StateSnapshot | Snapshot, runtime: AgentRuntimeContext
+) -> bool:
+    """Recognize a saved human gate retained by an earlier rejected approval."""
+    artifact = snapshot.values.get("architecture_artifact_id")
+    if (
+        not isinstance(snapshot, Snapshot)
+        or snapshot.metadata.get("aiae_transition_kind") != "failed"
+        or snapshot.values.get("phase") != "waiting_for_architecture_approval"
+        or not artifact
+        or snapshot.interrupts
+        != ({"kind": "architecture_decision", "artifact_id": artifact},)
+        or len(snapshot.tasks) != 1
+        or snapshot.tasks[0].name != "architecture_decision_gate"
+        or snapshot.tasks[0].error != "ConflictError"
+    ):
+        return False
+    system = UUID(snapshot.values["system_id"])
+    version = UUID(snapshot.values["system_version_id"])
+    artifact_id = UUID(artifact)
+    if runtime.agent_run_id and not await runtime.session.scalar(
+        select(AgentRun.id)
+        .where(
+            AgentRun.system_id == system,
+            AgentRun.system_version_id == version,
+            AgentRun.conversation_id == UUID(snapshot.values["conversation_id"]),
+            AgentRun.correlation_id == UUID(snapshot.metadata[_RECOVERY_COMMAND]),
+            AgentRun.action == "decide_architecture",
+            AgentRun.request_payload["artifact_id"].as_string() == artifact,
+            AgentRun.request_payload["decision"].as_string() == "approve",
+            AgentRun.status == "failed",
+            AgentRun.current_message == PENDING_ARCHITECTURE_DECISIONS,
+        )
+        .limit(1)
+    ):
+        # A failed owner edit must keep its own diagnostic.
+        return False
+    if not await has_pending_review_questions(
+        runtime.session, system, version, artifact_id, PENDING_ARCHITECTURE_DECISIONS
+    ):
+        return False
+    await require_current_draft(
+        runtime.session, system, version, "architecture_design", artifact_id
+    )
+    return True
 
 
 async def _cancelled_generation(
@@ -574,7 +623,19 @@ class AgentGraphStreaming:
             runtime_context,
             allow_actor_change=actor_changed,
         )
-        if snapshot.interrupts and not failed_tasks:
+        manual_retry = not (
+            recovery_checkpoint_id
+            or resume_interrupted_build
+            or revision_approval_id
+            or build_retry_origin
+        )
+        if snapshot.interrupts and (
+            not failed_tasks
+            or (
+                manual_retry
+                and await _blocked_architecture_review(snapshot, runtime_context)
+            )
+        ):
             return _checkpoint_update({"__interrupt__": snapshot.interrupts})
         if not snapshot.tasks and snapshot.values.get("phase") == "completed":
             return _checkpoint_update({"__completed__": True})
@@ -586,10 +647,7 @@ class AgentGraphStreaming:
         )
         resume_cancelled = (
             isinstance(snapshot, Snapshot)
-            and not recovery_checkpoint_id
-            and not resume_interrupted_build
-            and not revision_approval_id
-            and not build_retry_origin
+            and manual_retry
             and not failed_tasks
             and await _cancelled_generation(snapshot, runtime_context)
         )
@@ -736,10 +794,9 @@ class AgentGraphStreaming:
             gate_phase = f"waiting_for_data_{step}_approval"
             metadata = snapshot.metadata or {}
             owner = metadata.get("aiae_head_command", metadata.get(_RECOVERY_COMMAND))
-            at_original_gate = (
-                state.get("phase") == gate_phase
-                and state.get("data_design_artifact_id") == str(request.artifact_id)
-            )
+            at_original_gate = state.get("phase") == gate_phase and state.get(
+                "data_design_artifact_id"
+            ) == str(request.artifact_id)
             # An untouched human gate belongs to the preceding command. Once
             # claimed, only the worker for that physical head may continue it.
             if (

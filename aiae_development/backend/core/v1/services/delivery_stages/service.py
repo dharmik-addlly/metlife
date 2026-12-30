@@ -46,6 +46,7 @@ from core.v1.services.delivery_stages.architecture_profile import (
     workspace_architecture_policy,
 )
 from core.v1.services.delivery_stages.architecture_review import (
+    ArchitectureClaimHistory,
     align_proposed_protocols,
     architecture_draft_request,
 )
@@ -751,6 +752,7 @@ async def _draft_architecture(
         messages=evidence.generation_messages,
         prompt_version="architecture-review-v24",
     )
+    claims = ArchitectureClaimHistory(evidence)
     output = await reviewed_draft(
         provider,
         request,
@@ -771,8 +773,9 @@ async def _draft_architecture(
         review_request=review_request,
         original_documents=documents,
         required_coverage_ids=requirement_ids,
+        architecture_history=claims,
     )
-    return record_architecture_profile(
+    published = record_architecture_profile(
         output,
         profile,
         approved_model_sources=(
@@ -781,3 +784,5 @@ async def _draft_architecture(
             if isinstance(source.content, str)
         ),
     )
+    await claims.save(storage, output, published)
+    return published

@@ -120,15 +120,17 @@ export function latestStageRun(runs, view, artifacts = {}) {
   });
 }
 
-export function isStageFailure(run) {
+export function isStageFailure(run, answerArtifactId) {
   if (!["failed", "cancelled"].includes(run?.status)) return false;
+  if (answerArtifactId && (run.requires_er_answers_for === answerArtifactId ||
+      run.requires_architecture_answers_for === answerArtifactId)) return false;
   // A rejected handoff has not attempted generation of the next section.
   return run.error_code !== "section_read_only" &&
     run.message !== "This section is read-only. Only its assigned reviewer may make changes.";
 }
 
-export function retryStageCommand(run, view) {
-  if (!isStageFailure(run)) return null;
+export function retryStageCommand(run, view, answerArtifactId) {
+  if (!isStageFailure(run, answerArtifactId)) return null;
   return run.conversation_id ? {action: "retry_current_step", conversation_id: run.conversation_id}
     : view.start ? {action: view.start} : null;
 }

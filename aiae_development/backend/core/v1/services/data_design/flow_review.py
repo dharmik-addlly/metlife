@@ -1129,7 +1129,14 @@ def flow_fields(
             digest = hashlib.sha256(item.reason.encode()).hexdigest()[:10]
             refs[f"{key}/reason@{digest}"] = path
             eligible[key] = {path}
-    return ReviewFieldIndex(refs, eligible, graph.prompt_json() if for_prompt else None)
+    return ReviewFieldIndex(
+        refs,
+        eligible,
+        graph.prompt_json() if for_prompt else None,
+        frozenset(key for key in eligible if "-SC-" in key)
+        if graph.non_flow_scenarios and graph.scenario_paths
+        else None,
+    )
 
 
 def _scenario_fields(
@@ -2218,6 +2225,14 @@ async def review_flow(
             "data_design/generation_messages", "flow_links_review"
         )
         dimensions_by_name = _dimension_instructions(write_contract)
+    if consistency_graph.non_flow_scenarios:
+        consistency_focus += "\n\n" + render_prompt(
+            "data_design/generation_messages",
+            "flow_external_cases",
+            cases=", ".join(
+                row.scenario_id for row in consistency_graph.non_flow_scenarios
+            ),
+        )
     if scope.separate_questions and graph.unresolved_questions:
         consistency_focus += "\n\n" + render_prompt(
             "data_design/generation_messages", "flow_pending_decisions"
@@ -2505,6 +2520,9 @@ async def review_flow(
                 prompt_content=indexed_flow_prompt(
                     consistency_graph, tables=pack_tables
                 ),
+                flow_case_ids=frozenset(cases)
+                if consistency_graph.non_flow_scenarios
+                else None,
             ),
             review_instruction=instruction,
             focus=consistency_focus,

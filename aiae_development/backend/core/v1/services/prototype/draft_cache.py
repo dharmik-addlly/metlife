@@ -53,6 +53,7 @@ from core.v1.services.data_design.evidence import (
 from core.v1.services.data_design.schemas import EntityRelationshipDesign
 from core.v1.services.delivery_stages.architecture_draft import draft_architecture
 from core.v1.services.delivery_stages.architecture_review import (
+    ArchitectureClaimHistory,
     apply_architecture_revision,
     apply_evidence_revision,
     architecture_repair_request,
@@ -1672,6 +1673,7 @@ async def reviewed_draft(
     on_checked: Callable[[BaseModel], None] | None = None,
     review_plan: Callable | None = None,
     precheck: Callable[[PrototypeApplication, str], Awaitable[None]] | None = None,
+    architecture_history: ArchitectureClaimHistory | None = None,
 ) -> BaseModel:
     """Reuse a checked draft. Only intermediate evidence can skip its own review."""
 
@@ -2468,6 +2470,7 @@ async def reviewed_draft(
                         focus,
                         passed_claims,
                         cross_review=check_design,
+                        history=architecture_history,
                     )
                 elif (
                     scoped

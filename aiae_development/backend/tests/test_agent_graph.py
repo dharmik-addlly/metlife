@@ -44,6 +44,7 @@ from model.api.v1.context import (
 from model.api.v1.context_source import ClarificationQuestionResponse
 from model.api.v1.conversation import MessageResponse
 from model.api.v1.data_design import DecideDataDesignAction
+from model.api.v1.delivery_stage import DecideArchitectureAction
 from model.api.v1.requirements import (
     RequirementsArtifactResponse,
 )
@@ -873,6 +874,96 @@ class AgentGraphTests(unittest.IsolatedAsyncioTestCase):
             updates = await self.manager.prepare_retry_stream(state, self._runtime())
             self.assertEqual([row async for row in updates], [{"__completed__": True}])
         stream.assert_not_called()
+
+    async def test_retry_of_saved_blocked_architecture_gate_requires_current_review(
+        self,
+    ):
+        store = MemoryStore()
+        manager = AgentGraphManager(native_store=store)
+        await manager.connect()
+        self.addAsyncCleanup(manager.disconnect)
+        state = self._state("architecture")
+        gate = {"kind": "architecture_decision", "artifact_id": str(uuid4())}
+        head = Transition(
+            thread=graph_config(state)["configurable"]["thread_id"],
+            command=str(uuid4()),
+            kind="failed",
+            node="architecture_decision_gate",
+            values={
+                **state,
+                "architecture_artifact_id": gate["artifact_id"],
+                "phase": "waiting_for_architecture_approval",
+                "approval_ids": [str(uuid4())],
+            },
+            error="ConflictError",
+            gate=gate,
+        )
+        await store.save(head, None)
+        current = "core.v1.services.agents.graph.streaming.require_current_draft"
+        with patch.object(manager, "_updates") as execute, patch(current) as check:
+            self.session.scalar.return_value = uuid4()
+            for _ in range(2):
+                updates = await manager.prepare_retry_stream(
+                    state, replace(self._runtime(), agent_run_id=uuid4())
+                )
+                self.assertEqual(
+                    [event async for event in updates], [{"__interrupt__": (gate,)}]
+                )
+            self.assertEqual(head, await store.read(head.thread))
+            check.assert_awaited_with(
+                self.session,
+                self.system_id,
+                self.version_id,
+                "architecture_design",
+                UUID(gate["artifact_id"]),
+            )
+            self.session.scalar.return_value = None
+            # A historical worker conflict must come from the blocked approval.
+            with self.assertRaises(ConflictError):
+                await manager.prepare_retry_stream(
+                    state, replace(self._runtime(), agent_run_id=uuid4())
+                )
+            with self.assertRaises(ConflictError):
+                await manager.prepare_retry_stream(state, self._runtime())
+            self.session.scalar.return_value = uuid4()
+            for delta in (
+                {"gate": {**gate, "artifact_id": str(uuid4())}},
+                {"error": "ProviderUnavailableError"},
+            ):
+                changed = head.model_copy(update={**delta, "id": str(uuid4())})
+                await store.save(changed, head.id)
+                with self.assertRaises(ConflictError):
+                    await manager.prepare_retry_stream(state, self._runtime())
+                await store.save(head, changed.id)
+            execute.assert_not_called()
+            check.side_effect = ConflictError("A newer artifact was saved")
+            with self.assertRaisesRegex(ConflictError, "newer artifact"):
+                await manager.prepare_retry_stream(state, self._runtime())
+        # Submitting the owner's actual answer still consumes the original gate.
+        self.session.scalar.return_value = None
+        request = DecideArchitectureAction(
+            action="decide_architecture",
+            conversation_id=self.conversation_id,
+            artifact_id=UUID(gate["artifact_id"]),
+            decision=ContextDecision.REQUEST_CHANGES,
+            comment="Use the existing assignment policy.",
+        )
+        with patch(
+            "core.v1.services.agents.graph.delivery_stages.ArtifactDecisionService.decide",
+            return_value=SimpleNamespace(
+                approval_id=uuid4(),
+                remaining_roles=[],
+                status=ApprovalStatus.CHANGES_REQUESTED,
+            ),
+        ) as decide:
+            updates = await manager.prepare_requirements_decision_stream(
+                state, request, self._runtime()
+            )
+            _ = [event async for event in updates]
+            self.assertEqual(
+                (await store.read(head.thread)).values["phase"], "architecture_revision"
+            )
+            decide.assert_awaited_once()
 
     async def test_retry_by_another_reviewer_rechecks_section_authority(self):
         state = self._state("lifecycle")

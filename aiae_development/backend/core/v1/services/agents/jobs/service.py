@@ -17,6 +17,12 @@ from core.v1.services.agents.jobs.build_runs import build_runs, is_build_executi
 from core.v1.services.agents.jobs.store import AgentRunStore
 from core.v1.services.conversation.conversation_service import ConversationService
 from core.v1.services.conversation.scope_service import ConversationScopeService
+from core.v1.services.lifecycle.deliverable import PENDING_ARCHITECTURE_DECISIONS
+from core.v1.services.lifecycle.review_draft import (
+    ER_ANSWERS_REQUIRED,
+    MODEL_QUESTIONS_PENDING,
+    has_pending_review_questions,
+)
 from core.v1.services.system.version_lock_service import SystemVersionLockService
 from model.api.v1.agent_run import (
     AgentRunEventResponse,
@@ -138,6 +144,21 @@ class AgentRunService:
                 if commit:
                     await session.commit()
                 return response
+        # Give the reviewer the outstanding action before a worker consumes the
+        # decision gate. A request for changes still goes through normal revision.
+        if request.action == "decide_architecture" or (
+            request.action == "decide_data_design" and request.step == "model"
+        ):
+            architecture = request.action == "decide_architecture"
+            scope_text = (
+                PENDING_ARCHITECTURE_DECISIONS
+                if architecture
+                else MODEL_QUESTIONS_PENDING
+            )
+            if request.decision == "approve" and await has_pending_review_questions(
+                session, system_id, scope.version.id, request.artifact_id, scope_text
+            ):
+                raise ConflictError(scope_text if architecture else ER_ANSWERS_REQUIRED)
         if (
             conversation_id is None
             and isinstance(request, ChatAction)

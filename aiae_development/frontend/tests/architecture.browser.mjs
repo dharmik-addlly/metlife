@@ -41,6 +41,79 @@ const planned = {
   ],
 };
 
+test("Architecture approval questions survive stale retries and genuine revision failures remain retryable", async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    page.setDefaultTimeout(6000);
+    const saved = { ...architecture, approvals: [approval], requires_architecture_answers: true };
+    const question = "Which region should host the application?";
+    const rejected = { id: "approval", status: "failed", action: "decide_architecture",
+      conversation_id: saved.conversation_id, requires_architecture_answers_for: saved.artifact_id, error_code: "workflow_failed" };
+    let runs = [
+      { id: "stale-retry", status: "failed", action: "retry_current_step", conversation_id: saved.conversation_id,
+        current_stage: null, message: "The workflow has no failed agent step to retry." },
+      rejected,
+    ];
+    let answers = [];
+    const commands = [];
+    await page.route("**/*", (route) => {
+      const request = route.request();
+      const url = new URL(request.url());
+      if (url.origin !== origin) return route.abort();
+      if (!url.pathname.startsWith("/api/v1/")) {
+        const path = resolve(dist, url.pathname.startsWith("/assets/") ? "." + url.pathname : "index.html");
+        assert.ok(path.startsWith(dist + sep));
+        return route.fulfill({ path });
+      }
+      const api = url.pathname.slice("/api/v1".length);
+      const json = (value) => route.fulfill({ json: value });
+      if (api === "/auth/me") return json({ principal: { user_id: "reviewer", is_workspace_admin: true } });
+      if (api === base) return json({ id: project, display_name: "Architecture review", status: "active", working_version_id: "working",
+        current_stage: "solution_design", current_user_roles: ["technical_owner"], review_gate_roles: { architecture: ["technical_owner"] } });
+      if (api === base + "/lifecycle") return json({ current_stage: "solution_design", runs, artifacts: { ...artifacts, architecture_design: saved } });
+      if (api.endsWith("/architectures/arch-v2")) return json({ ...planned, unresolved_inputs: [question] });
+      if (api.endsWith("/artifacts/arch-v2/review-answers")) return json(answers);
+      if (api === base + "/agent-runs" && request.method() === "POST") {
+        commands.push(request.postDataJSON());
+        return json({ id: "command", status: "queued", action: commands.at(-1).action });
+      }
+      if (api.endsWith("/unread-count")) return json({ unread: 0, needs_action: 0 });
+      if (api.endsWith("/events")) return route.fulfill({ contentType: "text/event-stream", body: "" });
+      return json([]);
+    });
+    await page.goto(origin + base + "/design/architecture");
+    const retry = page.getByRole("button", { name: "Retry", exact: true });
+    const approve = page.getByRole("button", { name: "Approve", exact: true });
+    const submit = page.getByRole("button", { name: "Submit answers for review" });
+    await page.getByRole("tab", { name: "Infrastructure" }).waitFor();
+    assert.equal(await retry.count(), 0, "rejected approval has no generation checkpoint to retry");
+    await page.getByText("Architecture answers required", { exact: true }).waitFor();
+    assert.equal(await approve.count(), 0);
+    assert.equal(await submit.count(), 0);
+    await page.getByRole("button", { name: "Review 1 open questions in conversation" }).click();
+    await page.getByText(question, { exact: true }).waitFor();
+    answers = [{ id: "answer", conversation_id: saved.conversation_id,
+      body: "Question 1 · Architecture version 2\n" + question + "\n\nResponse:\nUse Japan East." }];
+    await page.reload();
+    await page.getByText("Answers ready for review", { exact: true }).waitFor();
+    const posted = () => page.waitForResponse((response) => response.request().method() === "POST" && response.url().endsWith("/agent-runs"));
+    await Promise.all([posted(), submit.click()]);
+    assert.equal(commands.length, 1);
+    assert.deepEqual(commands[0], { action: "decide_architecture", decision: "request_changes", artifact_id: saved.artifact_id,
+      conversation_id: saved.conversation_id, revise_after_request: true,
+      comment: "Apply the saved Architecture answers and submit the revised design for independent review." });
+
+    runs = [{ id: "failed-revision", action: "revise_architecture", status: "failed", current_stage: "architecture",
+      conversation_id: saved.conversation_id, error_code: "provider_timeout" }, ...runs];
+    await page.reload();
+    await Promise.all([posted(), retry.click()]);
+    assert.deepEqual(commands[1], { action: "retry_current_step", conversation_id: saved.conversation_id });
+  } finally {
+    await browser.close();
+  }
+});
+
 test("Infrastructure connects the application and proposed Azure services on one canvas", async () => {
   const browser = await chromium.launch();
   try {

@@ -56,6 +56,9 @@ async def _generate(
         generated_write_reference=state.get("generated_write_reference")
         if step is DataDesignStep.FLOW and state.get("phase") == "data_flow_repair"
         else None,
+        failed_model_diagnosis=state.get("flow_write_repair_sha256")
+        if step is DataDesignStep.FLOW
+        else None,
         blocked_model_reference=state.get("blocked_model_reference")
         if step is DataDesignStep.MODEL and state.get("mapping_repair_steps")
         else None,
@@ -129,7 +132,7 @@ async def data_model_agent(
             "flow_write_repair_sha256": "",
         }
     except FlowRevisionRequired as error:
-        diagnosis = hashlib.sha256(error.message.encode()).hexdigest()
+        diagnosis = error.diagnosis
         if state.get("flow_write_repair_sha256") == diagnosis:
             raise
         report_progress(

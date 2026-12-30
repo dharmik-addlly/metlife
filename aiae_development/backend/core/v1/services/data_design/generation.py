@@ -104,7 +104,7 @@ from core.v1.services.data_design.flow_views import (
 from core.v1.services.data_design.flow_write_history import recover_generated_write
 from core.v1.services.data_design.flow_write_repair import (
     bind_generated_write,
-    verified_generated_write,
+    verified_write_contract,
 )
 from core.v1.services.data_design.mapping_batches import (
     can_plan_entities,
@@ -130,9 +130,11 @@ from core.v1.services.data_design.model_draft import (
 )
 from core.v1.services.data_design.model_integrity import (
     FlowRevisionRequired,
+    VerifiedERWrite,
     apply_generated_write,
     creation_issues,
     deletion_gaps,
+    needs_deletion_question_review,
 )
 from core.v1.services.data_design.model_inventory import MappingInventory
 from core.v1.services.data_design.model_repair import (
@@ -206,7 +208,11 @@ from core.v1.services.lifecycle.generation_failures import (
     fail_provider,
     fail_staging,
 )
-from core.v1.services.lifecycle.review_draft import FLOW_REVIEW_PENDING, ReviewDraft
+from core.v1.services.lifecycle.review_draft import (
+    FLOW_REVIEW_PENDING,
+    MODEL_QUESTIONS_PENDING,
+    ReviewDraft,
+)
 from core.v1.services.requirements.baseline_contract import (
     compact_scenario_rows,
     scenario_heading_ids,
@@ -1772,7 +1778,12 @@ class _DesignInputs:
         )
 
     def bind_model(
-        self, result: AIResult, request: AIRequest, *, checkpoint: bool
+        self,
+        result: AIResult,
+        request: AIRequest,
+        *,
+        checkpoint: bool,
+        approved_write: VerifiedERWrite | None = None,
     ) -> AIResult:
         """Restore the approved mapping bindings on every generated ER model."""
         if self.approved_mapping is not None:
@@ -1787,6 +1798,8 @@ class _DesignInputs:
                 self.approved_mapping,
                 mapping_id=self.mapping_id,
             )
+            if approved_write is not None:
+                bound = approved_write.restore(bound)
             if bound is not result.output:
                 result = replace(
                     result,
@@ -2231,6 +2244,7 @@ class DataDesignGenerationService:
         source_artifact_ids: list[UUID] | None = None,
         mapping_blocker: str | None = None,
         generated_write_reference: dict | None = None,
+        failed_model_diagnosis: str | None = None,
         blocked_model_reference: str | None = None,
         review_origin: UUID | None = None,
     ) -> DataDesignArtifactResponse:
@@ -2276,10 +2290,12 @@ class DataDesignGenerationService:
             )
             if saved is not None:
                 return saved
+        key_contract = None
         if step is DataDesignStep.FLOW and mapping_blocker:
-            generated_write = await verified_generated_write(
+            key_contract = await verified_write_contract(
                 evidence, storage, generated_write_reference
             )
+            generated_write = key_contract.change if key_contract else None
             evidence = replace(
                 evidence,
                 generated_write=generated_write,
@@ -2409,7 +2425,10 @@ class DataDesignGenerationService:
                 await session.scalars(items.with_only_columns(WorkItem.item_key))
             )
         raw_sources = raw_context.sources if raw_context else ()
-        if step is DataDesignStep.FLOW and evidence.prior and not mapping_blocker:
+        approved_write = None
+        if step is DataDesignStep.MODEL or (
+            step is DataDesignStep.FLOW and evidence.prior and not mapping_blocker
+        ):
 
             def historical_checkpoint(
                 original: DataDesignEvidence, origin: UUID
@@ -2425,16 +2444,20 @@ class DataDesignGenerationService:
                     DataDesignStep.MODEL,
                 )
 
-            change = await recover_generated_write(
+            historical_write = await recover_generated_write(
                 session,
                 system_id,
                 conversation_id,
                 evidence,
                 storage,
                 historical_checkpoint,
+                failed_model_diagnosis=failed_model_diagnosis,
             )
-            if change is not None:
-                evidence = replace(evidence, generated_write=change)
+            if step is DataDesignStep.MODEL:
+                approved_write = historical_write
+            elif historical_write is not None:
+                key_contract = historical_write
+                evidence = replace(evidence, generated_write=key_contract.change)
         await session.commit()
         request = _design_request(spec, evidence, raw_sources, source_inventory)
         allow_question_draft = False
@@ -2477,6 +2500,7 @@ class DataDesignGenerationService:
                 scenario_ids=scenario_ids,
                 storage=storage,
                 allow_question_draft=allow_question_draft,
+                approved_write=approved_write,
                 flow_recovery=flow_recovery,
                 review_checkpoint=review_checkpoint,
                 blocked_checkpoint=blocked_model_key(
@@ -2536,6 +2560,7 @@ class DataDesignGenerationService:
                 spec,
                 correlation_id,
                 result,
+                key_contract=key_contract,
             )
         except SaveInterrupted:
             await fail_staging(session, handle)
@@ -2557,7 +2582,7 @@ class DataDesignGenerationService:
             message=(
                 FLOW_REVIEW_PENDING
                 if isinstance(result, ReviewDraft)
-                else "Answer ER questions before independent review"
+                else MODEL_QUESTIONS_PENDING
                 if isinstance(result, QuestionDraft)
                 else "Data sources reviewed; assessing field mapping and feasibility"
                 if step is DataDesignStep.SOURCES
@@ -2583,6 +2608,7 @@ class DataDesignGenerationService:
         review_checkpoint: str | None = None,
         blocked_checkpoint: str | None = None,
         allow_question_draft: bool = False,
+        approved_write: VerifiedERWrite | None = None,
         flow_recovery: _FlowReviewRecovery | None = None,
     ) -> tuple[AIResult, RenderedDataDesign]:
         """Draft, check, review and refine a candidate before artifact staging."""
@@ -2792,7 +2818,10 @@ class DataDesignGenerationService:
                     result = await inputs.generate(provider, request, attempt, retry)
                 resume = None
                 result = inputs.bind_model(
-                    result, request, checkpoint=saved is not None
+                    result,
+                    request,
+                    checkpoint=saved is not None,
+                    approved_write=approved_write,
                 )
                 if step is DataDesignStep.SOURCES:
                     result = _prepare_catalog(
@@ -2839,6 +2868,15 @@ class DataDesignGenerationService:
                             )
                         )
                         inputs.approved_flow = flow
+                        gaps = creation_issues(
+                            result.output,
+                            flow,
+                            {
+                                e.entity_id: {f.name for f in e.fields}
+                                for e in inputs.approved_mapping.target_entities
+                            },
+                            require_model_fields=True,
+                        )
                         questions = deletion_gaps(result.output, flow)
                         if questions:
                             pending = list(
@@ -2993,6 +3031,9 @@ class DataDesignGenerationService:
                     and (prior is None or questions)
                     and not result.output.mapping_blockers
                     and result.output.unresolved_questions
+                    and not needs_deletion_question_review(
+                        result.output.unresolved_questions, questions, flow
+                    )
                     and (
                         questions
                         or len(result.output.unresolved_questions) > 1
@@ -3012,19 +3053,8 @@ class DataDesignGenerationService:
                         }
                     ), rendered
                 if step is DataDesignStep.MODEL and not result.output.mapping_blockers:
-                    gaps = creation_issues(
-                        result.output,
-                        flow,
-                        {
-                            e.entity_id: {f.name for f in e.fields}
-                            for e in inputs.approved_mapping.target_entities
-                        },
-                    )
                     if gaps:
-                        error = FlowRevisionRequired(
-                            "Correct and approve the creation steps. "
-                            + " ".join(g.message for g in gaps)
-                        )
+                        error = FlowRevisionRequired.from_gaps(gaps)
                         if (
                             rendered is not None
                             and saved is not None
