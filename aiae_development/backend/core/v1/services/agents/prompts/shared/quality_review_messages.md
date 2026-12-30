@@ -61,7 +61,7 @@ For each subject, inspect its candidate row and independently judge whether its 
 
 <!-- Purpose: Keep full requirement evidence while binding component claims locally. -->
 <!-- prompt: architecture_subjects -->
-Return one verdict per ARCH subject in coverage. Inspect each complete row and
+Return one verdict per listed component subject in coverage. Inspect each complete row and
 its citations. Use the exact ARCH ID alone in evidence. The host binds its
 location and claim. Preserve all decision checks and findings, including
 cross-component omissions.
@@ -70,7 +70,8 @@ Coverage subjects: {ensure_ascii_false}
 
 <!-- Purpose: Keep each unbound architectural consequence independently cited. -->
 <!-- prompt: architecture_requirements -->
-Put each listed REQ verdict in requirements. Start evidence with the exact ID.
+Put every required ID below in requirements, including ARCH-QUESTION when assigned.
+Start evidence with the exact ID.
 Check each clause, prerequisite and outcome. For covered behavior select the
 supplied candidate reference or give the exact field and a verbatim quote.
 Split verdicts where proof or status differs. Include other unbound checks here.

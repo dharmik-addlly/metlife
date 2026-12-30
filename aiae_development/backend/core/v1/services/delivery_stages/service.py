@@ -34,6 +34,7 @@ from core.v1.services.agents.runtime.contracts import (
     AISource,
     single_revision_target,
 )
+from core.v1.services.agents.runtime.decision_evidence import question_key
 from core.v1.services.agents.runtime.progress import ProgressReporter, report_progress
 from core.v1.services.context.source_context_builder import SourceContext
 from core.v1.services.context.source_extractors import label_untrusted_text
@@ -119,7 +120,7 @@ from utils.v1.enum import ArtifactClassification
 from utils.v1.errors import ProviderUnavailableError
 
 PROMPT_VERSIONS = {
-    "architecture": "architecture-v26",
+    "architecture": "architecture-v27",
     "synthetic_data": "synthetic-data-v17",
 }
 
@@ -685,6 +686,51 @@ async def draft_dataset(
     return output
 
 
+def _architecture_questions(
+    evidence: ApprovedEvidence,
+) -> tuple[set[str], tuple[AIMessage, ...]]:
+    """Give the writer and reviewer the predecessor's questions and saved answer IDs."""
+    prior = evidence.prior
+    if prior is None or not evidence.architecture_answer_ids:
+        return set(), ()
+    try:
+        previous = json.loads(prior.source.content)
+    except ValueError:
+        return set(), ()
+    # Older diagrams can still have valid saved questions even when another
+    # part of their design no longer satisfies today's writer schema.
+    pending = previous.get("unresolved_inputs") if isinstance(previous, dict) else None
+    if (
+        not isinstance(pending, list)
+        or not pending
+        or not all(isinstance(q, str) for q in pending)
+    ):
+        return set(), ()
+    answers = {
+        question_key(question): key
+        for message in evidence.decision_messages
+        for key, question, _ in message.decision_records
+        if key in evidence.architecture_answer_ids
+    }
+    if not answers:
+        return set(), ()
+    questions = {
+        f"ARCH-QUESTION-{i:03d}": {
+            "question": question,
+            "exact_answer_id": answers.get(question_key(question)),
+        }
+        for i, question in enumerate(pending, 1)
+    }
+    note = render_prompt(
+        "shared/service_messages",
+        "architecture_question_dispositions",
+        prior_id=str(prior.artifact_id),
+        answers=json.dumps(sorted(answers.values())),
+        questions=json.dumps(questions, ensure_ascii=False),
+    )
+    return set(questions), (AIMessage(role="user", text=note),)
+
+
 async def _draft_architecture(
     evidence: ApprovedEvidence,
     provider: AIProvider,
@@ -717,6 +763,9 @@ async def _draft_architecture(
     request = _draft_request(
         evidence, "architecture", approved_inputs, documents, instruction
     )
+    question_ids, question_messages = _architecture_questions(evidence)
+    if question_messages:
+        request = replace(request, messages=(*request.messages, *question_messages))
     request = architecture_draft_request(request, requirement_ids)
 
     def validate(output: ArchitectureDesign) -> None:
@@ -749,10 +798,10 @@ async def _draft_architecture(
     review_request = replace(
         request,
         system_instruction=artifact_review_prompt(ArchitectureDesign.__name__),
-        messages=evidence.generation_messages,
-        prompt_version="architecture-review-v24",
+        messages=(*evidence.generation_messages, *question_messages),
+        prompt_version="architecture-review-v25",
     )
-    claims = ArchitectureClaimHistory(evidence)
+    claims = ArchitectureClaimHistory(evidence, question_messages=question_messages)
     output = await reviewed_draft(
         provider,
         request,
@@ -772,7 +821,7 @@ async def _draft_architecture(
         review_messages=evidence.review_messages,
         review_request=review_request,
         original_documents=documents,
-        required_coverage_ids=requirement_ids,
+        required_coverage_ids=requirement_ids | question_ids,
         architecture_history=claims,
     )
     published = record_architecture_profile(

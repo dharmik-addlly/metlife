@@ -318,14 +318,32 @@ class ModelRepairTests(unittest.IsolatedAsyncioTestCase):
             model.entities[0].model_copy(update={"entity_id": f"ENT-{i:03}"})
             for i in range(1, 6)
         ]
+        self.flow.scenario_paths = [
+            self.flow.scenario_paths[0].model_copy(
+                update={"scenario_id": f"REQ-001-SC-{i:02d}"}
+            )
+            for i in range(1, 31)
+        ]
+        flow = AISource(
+            uuid4(),
+            "Approved flow",
+            "data_flow_design",
+            "application/json",
+            self.flow.model_dump_json(),
+        )
+        sources = design_prompt_sources((flow,))
         request = AIRequest(
-            "ER", (), (), EntityRelationshipDesign, "model", "v1", "medium"
+            "ER", (), sources, EntityRelationshipDesign, "model", "v1", "medium"
         )
         entered = asyncio.Event()
         groups = []
 
         async def check(provider, request, output, **kwargs):
             if "review_rows" in kwargs:
+                self.assertEqual(request.prompt_version, "v1-entity-review")
+                self.assertFalse(
+                    any(s.category == flow.category for s in request.sources)
+                )
                 groups.append(kwargs["review_rows"]["entities"])
                 self.assertEqual(len(output.entities), max(groups[-1]) + 1)
                 self.assertEqual(output.relationships, [])
@@ -346,6 +364,11 @@ class ModelRepairTests(unittest.IsolatedAsyncioTestCase):
                     decision_checks=[],
                 )
                 return _agent_result(verdict, "g")
+            routes = json.loads(request.sources[0].content)["evidence"][
+                "scenario_paths"
+            ]
+            self.assertEqual(len(routes["scenarios"]), len(self.flow.scenario_paths))
+            self.assertEqual(request.prompt_version, "v1-routes-v1")
             self.assertIs(output, model)
             await asyncio.wait_for(entered.wait(), 1)
             raise QualityReviewError(

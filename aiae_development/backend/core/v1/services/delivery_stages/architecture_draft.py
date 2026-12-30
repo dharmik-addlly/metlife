@@ -5,7 +5,6 @@ deployment, permission, claim and whole-design checks as the single writer.
 """
 
 import json
-import re
 from dataclasses import replace
 from time import perf_counter
 from typing import Literal
@@ -31,6 +30,7 @@ from core.v1.services.agents.runtime.draft_groups import repair_groups
 from core.v1.services.agents.runtime.schemas import StructuredOutput
 from core.v1.services.data_design.flow_scope import (
     approved_paths,
+    pack_scenario_routes,
     scoped_path_baseline,
 )
 from core.v1.services.delivery_stages.schemas import (
@@ -175,74 +175,6 @@ def _size(request: AIRequest) -> int:
     )
 
 
-def _route_rows(table: dict | list) -> list[dict]:
-    """Read either representation produced by pack_rows without losing fields."""
-    if isinstance(table, list):
-        return table
-    columns = table["columns"]
-    if set(table) != {"columns", "rows"} or len(columns) != len(set(columns)):
-        raise ValueError("Unrecognized scenario table")
-    return [dict(zip(columns, row, strict=True)) for row in table["rows"]]
-
-
-def _packed_writer_flow(flow: AISource) -> AISource:
-    """Index exact ordered runs in the single writer's private, verified graph."""
-    body = json.loads(flow.content)
-    graph = body["evidence"]
-    original = graph["scenario_paths"]
-    routes = {}
-    scenarios = []
-
-    def number(step_id: str) -> int:
-        if not re.fullmatch(r"STEP-[0-9]{3}", step_id):
-            raise ValueError("Unrecognized step ID")
-        return int(step_id[5:])
-
-    def index(run: dict) -> int:
-        if run.keys() - {"trigger_step_id", "required_step_ids", "result_step_ids"}:
-            raise ValueError("Unrecognized route fields")
-        required = (
-            tuple(map(number, run["required_step_ids"]))
-            if "required_step_ids" in run
-            else None
-        )
-        key = (
-            number(run["trigger_step_id"]),
-            required,
-            tuple(map(number, run["result_step_ids"])),
-        )
-        return routes.setdefault(key, len(routes))
-
-    for case in _route_rows(original):
-        primary = case.copy()
-        scenario_id = primary.pop("scenario_id")
-        primary.pop("additional_runs", None)
-        row = [scenario_id, index(primary)]
-        if "additional_runs" in case:
-            row.append([index(run) for run in _route_rows(case["additional_runs"])])
-        scenarios.append(row)
-    compact = {
-        "format": (
-            "Scenario rows contain scenario_id, primary route index and optional "
-            "ordered alternate indices. Routes are zero-indexed [trigger, required, "
-            "results]. Each step number expands to STEP- plus three digits. "
-            "Null means required_step_ids was omitted."
-        ),
-        "routes": list(routes),
-        "scenarios": scenarios,
-    }
-    # Compare the tables first, so whitespace elsewhere cannot mask a larger index.
-    if len(json.dumps(compact, separators=(",", ":"))) >= len(
-        json.dumps(original, separators=(",", ":"))
-    ):
-        return flow
-    graph["scenario_paths"] = compact
-    content = json.dumps(body, ensure_ascii=False, separators=(",", ":"))
-    if len(content.encode()) >= len(flow.content.encode()):
-        return flow
-    return replace(flow, content=content, evidence_index=None)
-
-
 def _single_writer_request(request: AIRequest, required: set[str] | None) -> AIRequest:
     """Keep the complete graph and original documents when a split would cost more."""
     if (
@@ -265,10 +197,7 @@ def _single_writer_request(request: AIRequest, required: set[str] | None) -> AIR
         scoped = _scope_design(baseline, "combined", required, paths)
     except KeyError, TypeError, IndexError, ValueError, RecursionError, AttributeError:
         return request
-    try:
-        packed = _packed_writer_flow(flow)
-    except KeyError, TypeError, IndexError, ValueError, RecursionError, AttributeError:
-        packed = flow
+    packed = pack_scenario_routes(flow)
     if len(scoped.content) >= len(baseline.content):
         scoped = baseline
     if scoped is baseline and packed is flow:

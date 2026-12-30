@@ -84,6 +84,7 @@ class ApprovedEvidence:
     # A verified, test-only execution projection never replaces approved inputs.
     execution_plan: AISource | None = None
     execution_fixture: AISource | None = None
+    architecture_answer_ids: frozenset[str] = frozenset()
 
     def execution_sources(self) -> tuple[AISource, ...]:
         """Expose approved sources with the checked Build test schedule, if present."""
@@ -250,8 +251,16 @@ class ArtifactEvidenceService:
                 )
             )
         # Snapshot answers for this run without invalidating prior approval lineage.
+        architecture_questions = (
+            {} if prior_row and output_kind == "architecture_design" else None
+        )
         decision_messages = (
-            await load_decision_messages(session, system_id, version_id)
+            await load_decision_messages(
+                session,
+                system_id,
+                version_id,
+                architecture_questions=architecture_questions,
+            )
             if include_decisions
             else ()
         )
@@ -273,6 +282,11 @@ class ArtifactEvidenceService:
             comments=comments,
             prior_row=prior_row,
             decision_messages=decision_messages,
+            architecture_answer_ids=frozenset(
+                key
+                for key, revision in (architecture_questions or {}).items()
+                if prior_row is not None and revision <= prior_row[0].artifact_revision
+            ),
             revalidate_prior=revalidate_prior,
         )
 
@@ -368,6 +382,7 @@ class ArtifactEvidenceService:
         prior_row: tuple[Artifact, ArtifactObject] | None = None,
         revalidate_prior: bool = False,
         prior_titles: dict[str, str] | None = None,
+        architecture_answer_ids: frozenset[str] = frozenset(),
     ) -> ApprovedEvidence:
         """Verify and index the selected artifact objects in canonical prompt order."""
         artifact, artifact_object = primary
@@ -460,6 +475,7 @@ class ArtifactEvidenceService:
             prior=prior,
             additional=additional,
             decision_messages=decision_messages,
+            architecture_answer_ids=architecture_answer_ids,
             revalidate_prior=revalidate_prior,
         )
 

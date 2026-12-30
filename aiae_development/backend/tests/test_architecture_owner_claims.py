@@ -70,14 +70,17 @@ class ArchitectureOwnerClaimTests(unittest.IsolatedAsyncioTestCase):
         await history.save(self.storage, self.draft, self.published)
         self.passed_cache = self.storage.values.copy()
 
-    async def review(self, draft, evidence):
+    async def review(self, draft, evidence, question_messages=()):
         self.batches.clear()
         self.cross.reset_mock()
         self.permissions.reset_mock()
-        history = ArchitectureClaimHistory(evidence)
+        history = ArchitectureClaimHistory(
+            evidence, question_messages=question_messages
+        )
         prior = (evidence.prior.source,) if evidence.prior else ()
         req = replace(
-            request(self.baseline, *prior), messages=evidence.generation_messages
+            request(self.baseline, *prior),
+            messages=(*evidence.generation_messages, *question_messages),
         )
         await review_architecture_claims(
             self.provider,
@@ -118,6 +121,16 @@ class ArchitectureOwnerClaimTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             self.batches, [{"ARCH-AI-NODE-012", "ARCH-AI-NODE-013", "ARCH-AI-EDGE-012"}]
         )
+
+    async def test_question_checklist_is_scoped_to_the_whole_design(self):
+        draft, evidence = self.owner_edit()
+        note = AIMessage("user", "Check ARCH-QUESTION-001 on the complete design.")
+        await self.review(draft, evidence, (note,))
+        self.assertEqual(
+            self.batches, [{"ARCH-AI-NODE-012", "ARCH-AI-NODE-013", "ARCH-AI-EDGE-012"}]
+        )
+        permission_request = self.permissions.await_args.args[1]
+        self.assertEqual(permission_request.messages, evidence.generation_messages)
 
     async def test_changed_evidence_decisions_or_shared_design_require_all_claims(self):
         draft, evidence = self.owner_edit()

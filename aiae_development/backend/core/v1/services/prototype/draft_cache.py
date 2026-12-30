@@ -50,6 +50,7 @@ from core.v1.services.data_design.evidence import (
     compact_review_mapping,
     flow_prompt_sources,
 )
+from core.v1.services.data_design.flow_scope import pack_request_routes
 from core.v1.services.data_design.schemas import EntityRelationshipDesign
 from core.v1.services.delivery_stages.architecture_draft import draft_architecture
 from core.v1.services.delivery_stages.architecture_review import (
@@ -1580,8 +1581,13 @@ async def _generate_candidate(
     """Select the architecture writer or the provider and apply the response once."""
     call = replace(current, recovery=recovery)
     if current.response_schema is ArchitectureDesign:
-        result = await draft_architecture(provider, storage, required, call)
+        # Only baseline requirements belong in the design's coverage table.
+        # Owner questions are checked separately in the whole-design review.
+        requirements = {key for key in required or () if key.startswith("REQ-")}
+        result = await draft_architecture(provider, storage, requirements, call)
     else:
+        if current.response_schema is ArchitectureRevision:
+            call = pack_request_routes(call)
         result = await provider.generate(call)
     usage.append(result)
     output = await _apply_draft_response(

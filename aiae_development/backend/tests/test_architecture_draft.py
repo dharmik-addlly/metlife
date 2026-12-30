@@ -20,10 +20,13 @@ from core.v1.services.delivery_stages.architecture_draft import (
     draft_architecture,
     view_requests,
 )
-from core.v1.services.delivery_stages.schemas import ArchitectureDesign
+from core.v1.services.delivery_stages.schemas import (
+    ArchitectureDesign,
+    ArchitectureRevision,
+)
 from core.v1.services.delivery_stages.service import architecture_review_subjects
 from core.v1.services.delivery_stages.validation import validate_architecture
-from core.v1.services.prototype.draft_cache import reviewed_draft
+from core.v1.services.prototype.draft_cache import _generate_candidate, reviewed_draft
 from tests.agent_stream_fakes import MemoryArtifactStorage
 from tests.agent_stream_results import _agent_result
 from tests.delivery_stage_results import azure_architecture
@@ -281,7 +284,17 @@ class ArchitectureDraftTests(IsolatedAsyncioTestCase):
             self.request, sources=(baseline, context, flow, *rest), thinking_level="low"
         )
         provider = AsyncMock()
-        await draft_architecture(provider, None, self.required, req)
+        provider.generate.return_value = _agent_result(azure_architecture(), "design")
+        await _generate_candidate(
+            provider,
+            req,
+            None,
+            [],
+            [],
+            None,
+            self.required | {"ARCH-QUESTION-001"},
+            recovery=False,
+        )
         sent = provider.generate.await_args.args[0]
         graph_copy = json.loads(sent.sources[2].content)["evidence"]
         table = graph_copy.pop("scenario_paths")
@@ -318,6 +331,27 @@ class ArchitectureDraftTests(IsolatedAsyncioTestCase):
         self.assertIn(
             "columns", json.loads(req.sources[2].content)["evidence"]["scenario_paths"]
         )
+        revision_request = replace(req, response_schema=ArchitectureRevision)
+        base = azure_architecture()
+        decisions = [*base.decisions, "Keep connected tests gated on endpoint access."]
+        provider.generate.return_value = _agent_result(
+            ArchitectureRevision(decisions=decisions), "revision"
+        )
+        revised, _ = await _generate_candidate(
+            provider,
+            revision_request,
+            base,
+            [],
+            [],
+            None,
+            self.required,
+            recovery=False,
+        )
+        revision_call = provider.generate.await_args.args[0]
+        self.assertEqual(revision_call.sources[2], sent.sources[2])
+        self.assertEqual(revision_call.messages, req.messages)
+        self.assertIs(revision_request.sources[2], flow)
+        self.assertEqual(revised.decisions, decisions)
         for table in (
             pack_rows([{"scenario_id": c["scenario_id"], **second} for c in cases[:2]]),
             {**graph["scenario_paths"], "extra_policy": "Keep all evidence."},

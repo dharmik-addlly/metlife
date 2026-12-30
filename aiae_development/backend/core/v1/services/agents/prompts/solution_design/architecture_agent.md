@@ -103,7 +103,11 @@ API and store as the main path. Attach required hosting, identity and monitoring
 services to their consumers once. Keep proposals distinct from deployed services.
 Omit optional infrastructure without an evidenced need. Give nodes short labels.
 Group related provisioning tasks in one concise note. Reserve unresolved_inputs
-for decisions that change an approved behavior or block a required verification.
+for decisions needed to choose an architecture that satisfies the approved scope.
+When a recorded answer authorizes a fallback for current work, record what
+may proceed, what stays blocked and which evidence unlocks it in decisions.
+Keep deferred verification pending. Ask again only for a distinct choice
+still needed now, including any conflict with an approved obligation.
 When hosting is a workspace proposal, keep future domains, certificates, alert
 recipients, sizing, backup targets and service levels with the deployment
 assumptions. Ask about them only where approved scope makes them necessary.

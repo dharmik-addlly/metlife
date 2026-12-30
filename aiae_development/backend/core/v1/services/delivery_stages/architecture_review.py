@@ -762,6 +762,7 @@ class ArchitectureClaimHistory:
 
     evidence: ApprovedEvidence
     checked: tuple[str, str, dict[str, str]] | None = None
+    question_messages: tuple[AIMessage, ...] = ()
 
     def scope(self, request: AIRequest, provider: AIProvider, policy: dict) -> str:
         """Owner feedback stays in every new review; match all stable inputs here."""
@@ -1132,6 +1133,16 @@ async def review_architecture_claims(
     history: ArchitectureClaimHistory | None = None,
 ) -> None:
     """Check large views independently. Only successful checks are reusable."""
+    if (
+        history is not None
+        and cross_review is not None
+        and history.question_messages
+        and request.messages
+        == (*history.evidence.generation_messages, *history.question_messages)
+    ):
+        # Only the whole-design reviewer can see decisions and open questions.
+        # Local reviewers still receive the complete owner answers and comments.
+        request = replace(request, messages=history.evidence.generation_messages)
     policy = workspace_architecture_policy()
     instruction = (
         load_agent_prompt(AgentPromptName.SHARED_EVIDENCE_CONTRACT)

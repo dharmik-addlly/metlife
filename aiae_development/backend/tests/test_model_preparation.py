@@ -10,7 +10,11 @@ from uuid import uuid4
 from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.runtime.contracts import AIMessage, AISource
 from core.v1.services.agents.runtime.model_work import preparation_scope
-from core.v1.services.data_design.evidence import DataDesignEvidence, EvidenceItem
+from core.v1.services.data_design.evidence import (
+    DataDesignEvidence,
+    EvidenceItem,
+    design_prompt_sources,
+)
 from core.v1.services.data_design.generation import (
     DataDesignGenerationService,
     _design_request,
@@ -144,6 +148,7 @@ class ModelPreparationTests(unittest.IsolatedAsyncioTestCase):
                 storage=self.storage,
             )
             reviewer.assert_awaited_once()
+            self.review_request = reviewer.await_args.args[1]
         return result
 
     async def test_draft_reuse_requires_exact_flow_and_decisions(self):
@@ -156,6 +161,33 @@ class ModelPreparationTests(unittest.IsolatedAsyncioTestCase):
         await self.model(changed=True)
         await self.model(decision=True)
         self.assertEqual(len(self.calls), 3)
+
+    async def test_er_writer_and_review_pack_the_same_approved_routes(self):
+        self.flow.scenario_paths = [
+            self.flow.scenario_paths[0].model_copy(
+                update={"scenario_id": f"REQ-001-SC-{i:02d}"}
+            )
+            for i in range(1, 31)
+        ]
+        raw = self.item("data_flow_design", self.flow.model_dump_json()).source
+        (original,) = design_prompt_sources((raw,))
+        self.assertIn(
+            "columns", json.loads(original.content)["evidence"]["scenario_paths"]
+        )
+        await self.model()
+        for request in (self.calls[0][1], self.review_request):
+            (source,) = (s for s in request.sources if s.category == raw.category)
+            paths = json.loads(source.content)["evidence"]["scenario_paths"]
+            self.assertEqual(paths["routes"], [[1, None, [2]]])
+            self.assertEqual(
+                paths["scenarios"],
+                [[s.scenario_id, 0] for s in self.flow.scenario_paths],
+            )
+            self.assertEqual(source.artifact_id, self.evidence.output_artifact_id)
+            self.assertTrue(request.prompt_version.endswith("-routes-v1"))
+            self.assertLess(
+                len(source.content.encode()), len(original.content.encode())
+            )
 
     async def test_provider_failure_defers_to_normal_model_stage(self):
         self.failure = True

@@ -75,7 +75,12 @@ class FirstCaseHandoffTests(RequirementsLifecycleCase):
             )
         )
         await self.session.commit()
-        self.provider = LifecycleProvider([_agent_result(azure_architecture(), "a")])
+        architecture = azure_architecture()
+        readiness = (
+            "Run offline acceptance now. Verify endpoint access before connected tests."
+        )
+        architecture.decisions.append(readiness)
+        self.provider = LifecycleProvider([_agent_result(architecture, "a")])
         # Run the worker-owned callback after the stream closes: this fixture's
         # rollback transaction has a single connection shared by all its sessions.
         with patch(
@@ -137,3 +142,11 @@ class FirstCaseHandoffTests(RequirementsLifecycleCase):
             [call.args[0].response_schema for call in generate.await_args_list],
             [TestCaseBaselineOutput, ArtifactQualityReview],
         )
+        for call in generate.await_args_list:
+            self.assertTrue(
+                any(
+                    source.category == "architecture_design"
+                    and readiness in source.content
+                    for source in call.args[0].sources
+                )
+            )

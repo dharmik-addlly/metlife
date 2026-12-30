@@ -87,6 +87,7 @@ from core.v1.services.data_design.flow_review import (
     shared_route_focus,
     unresolved_flow_items,
 )
+from core.v1.services.data_design.flow_scope import pack_request_routes
 from core.v1.services.data_design.flow_views import (
     INLINE_SCENARIOS,
     FlowViewAdditions,
@@ -1350,6 +1351,8 @@ async def _revise_design(
     ):
         # Reasoning and edits share the provider's output ceiling.
         request = replace(request, thinking_level="medium")
+    if schema is DataModelRevision:
+        request = pack_request_routes(request)
     revision = await provider.generate(
         replace(request, response_schema=schema, recovery=True)
     )
@@ -2030,14 +2033,13 @@ class _DesignInputs:
         ):
             reviewer = review_mapping
             options["catalog"] = self.approved_catalog
-        if (
-            self.step is DataDesignStep.MODEL
-            and len(output.entities) > 4
-            and "review_rows" not in options
-        ):
-            reviewer = review_model
-            options["mapping"] = self.approved_mapping
-            options["flow"] = self.approved_flow
+        if self.step is DataDesignStep.MODEL and "review_rows" not in options:
+            if len(output.entities) > 4:
+                reviewer = review_model
+                options["mapping"] = self.approved_mapping
+                options["flow"] = self.approved_flow
+            else:
+                active_review = pack_request_routes(active_review)
         # Pack repeated scenario labels only after selecting the review scope.
         # Flow reviewers retain the original scenario text and citation format.
         if self.step is not DataDesignStep.FLOW:

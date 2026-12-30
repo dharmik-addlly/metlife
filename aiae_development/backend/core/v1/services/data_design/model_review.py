@@ -30,6 +30,7 @@ from core.v1.services.data_design.evidence import (
     compact_flow_sources,
     scope_flow_baseline,
 )
+from core.v1.services.data_design.flow_scope import pack_request_routes
 from core.v1.services.data_design.mapping_repair import mapping_scope
 from core.v1.services.data_design.prompt_scope import scope_context
 from core.v1.services.data_design.schemas import (
@@ -250,6 +251,7 @@ async def review_model(
                 ),
             )
         else:
+            scoped = pack_request_routes(request)
             settings["focus"] = (
                 options["focus"]
                 + "\n"

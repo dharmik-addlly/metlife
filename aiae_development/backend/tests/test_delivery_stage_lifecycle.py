@@ -363,7 +363,15 @@ class DeliveryStageLifecycleTests(RequirementsLifecycleCase):
     async def test_architecture_question_hold_is_bound_to_current_revision(self):
         await self.stage(LifecycleStage.SOLUTION_DESIGN)
         candidate = azure_architecture()
-        candidate.unresolved_inputs = ["Who owns the deployment?"]
+        questions = [
+            "Who owns the deployment?",
+            "Is the endpoint ready for connected tests?",
+        ]
+        answers = [
+            "The platform team owns deployment.",
+            "Use offline fixtures. Verify endpoint access before connected tests.",
+        ]
+        candidate.unresolved_inputs = questions
         self.provider = LifecycleProvider([_agent_result(candidate, "q")])
         response = await self._stream({"action": "start_architecture"})
         first = self._event_data(response, "architecture_completed")[
@@ -393,7 +401,6 @@ class DeliveryStageLifecycleTests(RequirementsLifecycleCase):
         failed = next(run for run in summary["runs"] if run["id"] == rejected.id)
         self.assertEqual(failed["requires_architecture_answers_for"], first)
         self.assertNotIn("requires_er_answers", artifact)
-        answer = "The platform team owns deployment."
         chat = Conversation(
             system_id=self.system.id,
             system_version_id=self.system.working_version_id,
@@ -404,49 +411,70 @@ class DeliveryStageLifecycleTests(RequirementsLifecycleCase):
         )
         self.session.add(chat)
         await self.session.flush()
-        self.session.add(
-            Message(
-                conversation_id=chat.id,
-                sender_id=self.principal.user_id,
-                sender_type=MessageSenderType.USER,
-                message_kind=MessageKind.COMMENT,
-                sequence_no=1,
-                body=answer,
-                review_answer_body=(
-                    "Question 1 · Architecture version 1\n"
-                    f"Who owns the deployment?\n\nResponse:\n{answer}"
-                ),
+        for index, (question, answer) in enumerate(
+            zip(questions, answers, strict=True), 1
+        ):
+            self.session.add(
+                Message(
+                    conversation_id=chat.id,
+                    sender_id=self.principal.user_id,
+                    sender_type=MessageSenderType.USER,
+                    message_kind=MessageKind.COMMENT,
+                    sequence_no=index,
+                    body=answer,
+                    review_answer_body=(
+                        f"Question {index} · Architecture version 1\n"
+                        f"{question}\n\nResponse:\n{answer}"
+                    ),
+                )
             )
-        )
         await self.session.commit()
         revision = ArchitectureRevision(
-            decisions=[*candidate.decisions, answer], unresolved_inputs=[]
+            decisions=[*candidate.decisions, *answers], unresolved_inputs=[]
         )
         self.provider = LifecycleProvider([_agent_result(revision, "r")])
-        result = await self._stream(
-            {
-                "action": "decide_architecture",
-                "artifact_id": first,
-                "decision": "request_changes",
-                "revise_after_request": True,
-                "comment": (
-                    "Apply the saved Architecture answers and submit the revised "
-                    "design for independent review."
-                ),
-            }
-        )
+        with patch.object(
+            self.provider, "generate", wraps=self.provider.generate
+        ) as generate:
+            result = await self._stream(
+                {
+                    "action": "decide_architecture",
+                    "artifact_id": first,
+                    "decision": "request_changes",
+                    "revise_after_request": True,
+                    "comment": (
+                        "Apply the saved Architecture answers and submit the revised "
+                        "design for independent review."
+                    ),
+                }
+            )
         self.assertIn("architecture_completed", result.text, result.text)
         second = self._event_data(result, "architecture_completed")[
             "architecture_artifact_id"
         ]
         self.assertNotEqual(first, second)
-        self.assertTrue(
-            any(
-                answer in message.text
-                for request in self.provider.requests
-                for message in request.messages
-            )
+        requests = [call.args[0] for call in generate.await_args_list]
+        self.assertEqual(
+            sum(r.response_schema is ArchitectureRevision for r in requests), 1
         )
+        owner_checks = [
+            r
+            for r in requests
+            if r.response_schema is ArtifactQualityReview
+            and all(
+                f"ARCH-QUESTION-{n:03d}"
+                in r.system_instruction + "\n".join(m.text for m in r.messages)
+                for n in (1, 2)
+            )
+        ]
+        self.assertEqual(len(owner_checks), 1)
+        for answer in answers:
+            self.assertTrue(any(answer in m.text for m in owner_checks[0].messages))
+        saved = await self.client.get(
+            f"/systems/{self.system.id}/architectures/{second}"
+        )
+        self.assertEqual(saved.json()["unresolved_inputs"], [])
+        self.assertIn(answers[1], saved.json()["decisions"])
         refreshed = await load_lifecycle_summary(
             self.session,
             self.system.id,

@@ -1621,6 +1621,23 @@ class _CoverageValidation:
             location = _design_quote_pointer(
                 check.candidate_location, check.candidate_quote or "", locations
             )
+        if (
+            type(output).__name__ == "ArchitectureDesign"
+            and (subject := COVERAGE_ID.match(check.evidence))
+            and subject[1].startswith("ARCH-QUESTION-")
+            and subject[1] in required_ids
+            and not re.fullmatch(
+                r"/(?:decisions|unresolved_inputs)/\d+", location or ""
+            )
+        ):
+            self.invalid_indices.add(index)
+            self.invalid.append(
+                f"{subject[1]}: quote the corresponding decision or open question"
+            )
+            self.issues.append(
+                {"code": "candidate_scope_mismatch", "coverage_index": index}
+            )
+            return
         mapping = type(output).__name__ == "MappingFeasibilityDesign"
         if (
             location is not None
@@ -4073,6 +4090,7 @@ async def review_artifact(
         gate_inventory,
         required_ids,
         bind_coverage_subjects=field_index is not None,
+        coverage_subjects=coverage_subjects,
         usage=tuple(review_results),
         locations=locations or None,
     )
@@ -4163,6 +4181,45 @@ def _architecture_repair_sources(
     return finding.repair_source_ids
 
 
+def _bind_control_finding(
+    review: ArtifactQualityReview, subjects: dict[str, tuple[str, str]]
+) -> CoverageCheck | None:
+    """Keep the reviewer's evidence on a single failed, host-assigned control."""
+    if len(review.findings) != 1 or any(
+        d.status != "consistent" for d in review.decision_checks
+    ):
+        return None
+    finding = review.findings[0]
+    if finding.confidence != "high" or finding.repair_source_ids is None:
+        return None
+    failed = [row for row in review.coverage if row.status != "covered"]
+    if len(failed) != 1 or failed[0].status != "unsupported":
+        return None
+    check = failed[0]
+    if finding.item_key != check.evidence or not re.fullmatch(
+        r"ARCH-(?:AI|INFRASTRUCTURE)-CONTROL-\d{3,}", check.evidence
+    ):
+        return None
+    subject = subjects.get(check.evidence)
+    if (
+        not subject
+        or not re.fullmatch(r"/views/\d+/controls/\d+", subject[0])
+        or _candidate_pointer(check.candidate_location) != subject[0]
+        or _candidate_pointer(finding.location) != subject[0]
+    ):
+        return None
+    # An unsupported verdict blocks the draft even when the written finding
+    # calls it minor. Preserve both explanations, including their source IDs.
+    check.candidate_location = subject[0]
+    review.findings[0] = finding.model_copy(
+        update={
+            "location": subject[0],
+            "severity": "material" if finding.severity == "minor" else finding.severity,
+        }
+    )
+    return check
+
+
 def _require_review_pass(
     review: ArtifactQualityReview,
     output: BaseModel,
@@ -4171,6 +4228,7 @@ def _require_review_pass(
     required_ids: set[str],
     *,
     bind_coverage_subjects: bool,
+    coverage_subjects: dict[str, tuple[str, str]] | None = None,
     usage: tuple[AIResult, ...] = (),
     locations: dict[str, object] | None = None,
 ) -> None:
@@ -4182,7 +4240,14 @@ def _require_review_pass(
     explicit = (
         review.findings.copy() if isinstance(output, TestCaseBaselineOutput) else []
     )
+    control = (
+        _bind_control_finding(review, coverage_subjects)
+        if type(output).__name__ == "ArchitectureDesign" and coverage_subjects
+        else None
+    )
     for check in review.coverage:
+        if check is control:
+            continue
         if _reported_case_gap(check, explicit, output):
             # _group_item_findings includes failed coverage for this exact case.
             continue

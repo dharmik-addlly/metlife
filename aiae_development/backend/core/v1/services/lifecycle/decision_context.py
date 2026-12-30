@@ -129,6 +129,7 @@ async def load_decision_messages(
     version_id: UUID,
     *,
     included_answers: list[tuple[str, str]] | None = None,
+    architecture_questions: dict[str, int] | None = None,
     for_clarification: bool = False,
     as_of: datetime | None = None,
 ) -> tuple[AIMessage, ...]:
@@ -151,6 +152,13 @@ async def load_decision_messages(
                     uuid5(NAMESPACE_URL, f"aiae:answer:{answer_id}:{question_text}")
                 )
             records.append((row["created_at"], answer_id, question_text, answer))
+            if (
+                architecture_questions is not None
+                and header["artifact"] == "Architecture"
+                and header["item"] == "Question"
+                and header["version_type"] == "version"
+            ):
+                architecture_questions[answer_id] = int(header["revision"])
 
     question = aliased(Message)
     extra = ()

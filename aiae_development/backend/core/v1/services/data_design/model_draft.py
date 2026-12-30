@@ -21,7 +21,11 @@ from core.v1.services.agents.runtime.contracts import (
     AISource,
 )
 from core.v1.services.agents.runtime.schemas import StructuredOutput
-from core.v1.services.data_design.flow_scope import approved_paths, scoped_path_baseline
+from core.v1.services.data_design.flow_scope import (
+    approved_paths,
+    pack_request_routes,
+    scoped_path_baseline,
+)
 from core.v1.services.data_design.rendering import ModelValidationError
 from core.v1.services.data_design.schemas import (
     Entity,
@@ -102,7 +106,7 @@ class LocalDecisionError(ModelValidationError):
         )
         result = await provider.generate(
             replace(
-                request,
+                pack_request_routes(request),
                 response_schema=EntityCorrections,
                 messages=(*request.messages, AIMessage("user", prompt)),
                 recovery=True,
@@ -256,22 +260,26 @@ def _model_sources(
 def model_draft_request(
     request: AIRequest, mapping: MappingFeasibilityDesign | None
 ) -> AIRequest:
-    """Only compact fresh large models. Checkpoints and revisions use full models."""
-    if (
-        mapping is None
-        or request.recovery
-        or sum(len(t.fields) for t in mapping.target_entities) <= 32
-        or any(not t.fields for t in mapping.target_entities)
-    ):
+    """Scope approved paths before encoding routes for the ER writer."""
+    if request.response_schema is not EntityRelationshipDesign:
         return request
-    return replace(
-        request,
-        sources=_model_sources(request, mapping),
-        response_schema=ModelDecisions,
-        system_instruction=request.system_instruction
-        + "\n\n"
-        + render_prompt("data_design/generation_messages", "mapped_field_decisions"),
-    )
+    if (
+        mapping is not None
+        and not request.recovery
+        and sum(len(t.fields) for t in mapping.target_entities) > 32
+        and all(t.fields for t in mapping.target_entities)
+    ):
+        request = replace(
+            request,
+            sources=_model_sources(request, mapping),
+            response_schema=ModelDecisions,
+            system_instruction=request.system_instruction
+            + "\n\n"
+            + render_prompt(
+                "data_design/generation_messages", "mapped_field_decisions"
+            ),
+        )
+    return pack_request_routes(request)
 
 
 async def generate_design(
