@@ -3790,7 +3790,7 @@ class FlowViewTests(unittest.IsolatedAsyncioTestCase):
             candidate = json.loads(req.sources[-1].content)
             self.assertIn(
                 "record_writes schema accepts create, update and delete",
-                req.system_instruction,
+                req.system_instruction + "\n" + "\n".join(m.text for m in req.messages),
             )
             self.assertEqual(
                 req.thinking_level, gemini_config.GEMINI_REVIEW_THINKING_LEVEL

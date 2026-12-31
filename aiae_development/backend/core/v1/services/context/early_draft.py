@@ -175,7 +175,7 @@ class EarlyDrafts:
             for m in answers
         )
         try:
-            request = ContextPackageService._provider_request(
+            request = ContextPackageService.provider_request(
                 sources, answers, grounding
             )
             request = draft_with_cases(request, acceptance_cases(request.sources))
@@ -420,7 +420,7 @@ async def compose_early(
                     )
 
                     original = brief.revision
-                    draft = ContextPackageService._expand_draft_references(
+                    draft = ContextPackageService.expand_draft_references(
                         original.draft, original.sources, (), ()
                     )
                     _validate_traceability(brief.request, draft.output)

@@ -478,9 +478,8 @@ class CorrectionReviewTests(unittest.IsolatedAsyncioTestCase):
                     ),
                     "catalog",
                 )
-            if (
-                req.response_schema is ArtifactQualityReview
-                and "For each COR ID" in req.system_instruction
+            if req.response_schema is ArtifactQualityReview and any(
+                "For each COR ID" in m.text for m in req.messages
             ):
                 body = json.loads(
                     next(

@@ -1011,7 +1011,6 @@ class ClarificationService:
             else render_prompt(
                 "context/clarification_service_messages",
                 "check_submitted_answers",
-                batch_id=batch_id,
             )
         )
         return "\n\n".join(

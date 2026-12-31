@@ -12,6 +12,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from itertools import combinations
 from time import perf_counter
+from typing import Any
 
 from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.prompts import render_prompt
@@ -837,7 +838,14 @@ async def _resolve_unowned_gaps(
     return [*accepted, proof]
 
 
-def _domain_layout(request, candidate, owners, ids, previous, stable):
+def _domain_layout(
+    request: AIRequest,
+    candidate: RequirementsBaselineOutput,
+    owners: tuple[tuple[int, str], ...],
+    ids: tuple[str, ...],
+    previous: tuple[AIRequest, ArtifactQualityReview] | None,
+    stable: bool,
+) -> tuple[Any, ...] | None:
     """Group readers by approved ownership before the last writer finishes."""
     source = request.sources[0]
     lines = source.content.splitlines(keepends=True)
@@ -907,7 +915,9 @@ def _domain_layout(request, candidate, owners, ids, previous, stable):
     )
 
 
-def _project_domains(request, layout):
+def _project_domains(
+    request: AIRequest, layout: tuple[Any, ...]
+) -> Any:
     """Keep the evidence and story coordinates identical for early and final checks."""
     lines, inventory, readers, stories, domains, worksheets, partitions, _ = layout
     assigned = domains.keys() | worksheets.keys()
@@ -965,7 +975,13 @@ def _project_domains(request, layout):
 class EarlyDomainReviews:
     """Review completed groups and match their final inputs before reuse."""
 
-    def __init__(self, review: Callable, request: AIRequest, required: set[str]):
+    def __init__(
+        self,
+        review: Callable[..., Awaitable[AIResult]],
+        request: AIRequest,
+        required: set[str],
+    ) -> None:
+        """Initialize the speculative domain-review runner for shared evidence."""
         self.review = review
         self.request = request
         self.required = required
@@ -1021,9 +1037,10 @@ class EarlyDomainReviews:
         self,
         part: AIRequest,
         keys: set[str],
-        rows: dict,
+        rows: dict[str, set[int]],
         candidate: RequirementsBaselineOutput,
-    ):
+    ) -> AIResult | ProviderUnavailableError:
+        """Execute one speculative domain review and capture provider failures."""
         try:
             return await _domain_review(self.review, part, candidate, keys, rows, None)
         except ProviderUnavailableError as error:
@@ -1039,7 +1056,15 @@ class EarlyDomainReviews:
             await asyncio.gather(*tasks, return_exceptions=True)
 
 
-async def _domain_review(review, part, candidate, keys, rows, cases):
+async def _domain_review(
+    review: Callable[..., Awaitable[AIResult]],
+    part: AIRequest,
+    candidate: RequirementsBaselineOutput,
+    keys: set[str],
+    rows: dict[str, set[int]],
+    cases: dict[str, str] | None,
+) -> AIResult:
+    """Run one scoped domain review with the shared domain instruction prompt."""
     return await review(
         part,
         candidate,

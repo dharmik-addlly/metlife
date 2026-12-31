@@ -8,7 +8,7 @@ the existing lifecycle and review rules.
 import asyncio
 import json
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from functools import partial
 from hashlib import sha256
@@ -413,6 +413,176 @@ async def _apply_display_edit(
     return response_body, changed_caption
 
 
+async def _resolve_chat_edit_targets(
+    session: AsyncSession,
+    principal: CurrentPrincipal,
+    system_id: UUID,
+    storage: ArtifactStorage,
+    body: str,
+    can_confirm: bool,
+    can_intend_change: bool,
+    review_section_kind: str | None,
+    review_artifact_id: UUID | None,
+    review_intent: str | None,
+    change_selection: object,
+    artifact_ids: Sequence[UUID],
+    discussion_stage: str,
+    deliverables: dict[str, UUID],
+    requirement_titles: dict[str, str],
+) -> tuple[object, object, object, UUID | None]:
+    """Validate optional ER-field, diagram, or requirement rename targets."""
+    rename = None
+    caption_edit = None
+    field_edit = (
+        er_field_rename(body, review_section_kind)
+        if can_confirm and can_intend_change
+        else None
+    )
+    if (
+        field_edit
+        and review_artifact_id
+        and review_artifact_id != deliverables.get("entity_relationship_design")
+    ):
+        raise ConflictError("Open the latest ER diagram before renaming a field.")
+    flow_id = deliverables.get("data_flow_design")
+    if (
+        can_intend_change
+        and not field_edit
+        and not review_intent
+        and not change_selection
+        and not artifact_ids
+        and discussion_stage != "context"
+    ):
+        rename, caption_edit = await _display_rename(
+            session,
+            principal,
+            system_id,
+            storage,
+            body,
+            {} if review_section_kind == "data_flow_design" else requirement_titles,
+            flow_id,
+        )
+    return field_edit, rename, caption_edit, flow_id
+
+
+async def _local_chat_output(
+    session: AsyncSession,
+    storage: ArtifactStorage,
+    system_id: UUID,
+    system_version_id: UUID,
+    compare: tuple[str, str] | None,
+    human_turn_body: str,
+    task_id: str | None,
+    plan_id: UUID | None,
+    field_edit: object,
+    rename: object,
+    caption_edit: object,
+    local_model: str | None,
+) -> GroundedChatOutput | None:
+    """Resolve deterministic chat turns locally without calling the model provider."""
+    if compare is not None:
+        response_body = await compare_saved(
+            session,
+            storage,
+            system_id,
+            system_version_id,
+            *compare,
+            explain="why" in human_turn_body.casefold().split(),
+        )
+        return GroundedChatOutput(answer=response_body, evidence_basis="conversation")
+    if task_id and plan_id:
+        response_body = await locate_plan_task(
+            session, storage, system_id, system_version_id, plan_id, task_id
+        )
+        return GroundedChatOutput(answer=response_body, evidence_basis="conversation")
+    if field_edit:
+        return GroundedChatOutput(
+            answer="Rename an ER field.", evidence_basis="formal_records"
+        )
+    if rename or caption_edit:
+        return GroundedChatOutput(
+            answer="Rename diagram label." if caption_edit else "Rename requirement.",
+            evidence_basis="formal_records",
+        )
+    if local_model == "local-review-answer":
+        return GroundedChatOutput(answer="Answer saved.", evidence_basis="conversation")
+    return None
+
+
+def _select_local_chat_model(
+    field_edit: object,
+    caption_edit: object,
+    rename: object,
+    compare: object,
+    task_id: str | None,
+    explicit_save: bool,
+    assess_answer: bool,
+    review_body: str,
+) -> str | None:
+    """Return the local deterministic handler model name when no LLM call is needed."""
+    if field_edit:
+        return "local-er-field-rename"
+    if caption_edit:
+        return "local-diagram-rename"
+    if rename:
+        return "local-requirement-rename"
+    if compare is not None:
+        return "local-artifact-comparison"
+    if task_id:
+        return "local-plan-task"
+    if explicit_save and not assess_answer and not review_revision_target(review_body):
+        return "local-review-answer"
+    return None
+
+
+def _prior_review_body(
+    history: Sequence[Message],
+    human_turn: Message,
+    review_turn: bool,
+    project_wide: bool,
+    review_section_kind: str | None,
+    review_body: str,
+) -> tuple[str, str, str, bool]:
+    """Carry forward the prior review context when the user continues that turn."""
+    prior_user, prior_reply = "", ""
+    if len(history) < 3:
+        return prior_user, prior_reply, review_body, False
+    origin, previous = history[-3:-1]
+    if not (
+        origin.sender_type == MessageSenderType.USER
+        and previous.sender_type == MessageSenderType.AGENT
+        and previous.reply_to_message_id == origin.id
+        and origin.sender_id == human_turn.sender_id
+    ):
+        return prior_user, prior_reply, review_body, False
+    prior_user, prior_reply = origin.body, previous.body
+    if (
+        review_turn
+        or previous.change_followup
+        or not is_attached_review_turn(prior_user)
+    ):
+        return prior_user, prior_reply, review_body, bool(previous.change_followup)
+    context, sep, _ = discussion_body(prior_user).partition(DISCUSSION_SEPARATOR)
+    header = REVIEW_HEADER.match(context)
+    same_section = (
+        not project_wide
+        or not review_section_kind
+        or (
+            header is not None
+            and header["artifact"]
+            in {
+                REVIEW_TITLES.get(review_section_kind),
+                "Requirements"
+                if review_section_kind == "requirement_baseline"
+                else None,
+            }
+        )
+    )
+    if sep and same_section and not origin.review_answer_saved:
+        review_body = context + sep + human_turn.body
+    return prior_user, prior_reply, review_body, bool(previous.change_followup)
+
+
 class ContextChatService:
     """Generate advisory chat responses grounded in current Context evidence."""
 
@@ -497,41 +667,16 @@ class ContextChatService:
             and bound_kind
             and all(allows_review_revision(discussion_body(item)) for item in replies)
         )
-        prior_user, prior_reply = "", ""
-        if len(grounding.history) >= 3:
-            origin, previous = grounding.history[-3:-1]
-            if (
-                origin.sender_type == MessageSenderType.USER
-                and previous.sender_type == MessageSenderType.AGENT
-                and previous.reply_to_message_id == origin.id
-                and origin.sender_id == human_turn.sender_id
-            ):
-                prior_user, prior_reply = origin.body, previous.body
-                if (
-                    not review_turn
-                    and not previous.change_followup
-                    and is_attached_review_turn(prior_user)
-                ):
-                    context, sep, _ = discussion_body(prior_user).partition(
-                        DISCUSSION_SEPARATOR
-                    )
-                    header = REVIEW_HEADER.match(context)
-                    same_section = (
-                        not project_wide
-                        or not review_section_kind
-                        or (
-                            header is not None
-                            and header["artifact"]
-                            in {
-                                REVIEW_TITLES.get(review_section_kind),
-                                "Requirements"
-                                if review_section_kind == "requirement_baseline"
-                                else None,
-                            }
-                        )
-                    )
-                    if sep and same_section and not origin.review_answer_saved:
-                        review_body = context + sep + human_turn.body
+        prior_user, prior_reply, review_body, previous_change_followup = (
+            _prior_review_body(
+                grounding.history,
+                human_turn,
+                review_turn,
+                project_wide,
+                review_section_kind,
+                review_body,
+            )
+        )
         compare = (
             comparison_request(
                 human_turn.body,
@@ -584,56 +729,32 @@ class ContextChatService:
             and not request.artifact_ids
             and compare is None
         )
-        rename = None
-        caption_edit = None
-        field_edit = (
-            er_field_rename(human_turn.body, review_section_kind)
-            if can_confirm and can_intend_change
-            else None
+        field_edit, rename, caption_edit, flow_id = await _resolve_chat_edit_targets(
+            session,
+            principal,
+            system_id,
+            storage,
+            human_turn.body,
+            can_confirm,
+            can_intend_change,
+            review_section_kind,
+            review_artifact_id,
+            review_intent,
+            change_selection,
+            request.artifact_ids,
+            discussion_stage,
+            dict(grounding.deliverables),
+            grounding.requirement_titles,
         )
-        if (
-            field_edit
-            and review_artifact_id
-            and review_artifact_id
-            != dict(grounding.deliverables).get("entity_relationship_design")
-        ):
-            raise ConflictError("Open the latest ER diagram before renaming a field.")
-        flow_id = dict(grounding.deliverables).get("data_flow_design")
-        if (
-            can_intend_change
-            and not field_edit
-            and not review_intent
-            and not change_selection
-            and not request.artifact_ids
-            and discussion_stage != "context"
-        ):
-            rename, caption_edit = await _display_rename(
-                session,
-                principal,
-                system_id,
-                storage,
-                human_turn.body,
-                {}
-                if review_section_kind == "data_flow_design"
-                else grounding.requirement_titles,
-                flow_id,
-            )
-        local_model = (
-            "local-er-field-rename"
-            if field_edit
-            else "local-diagram-rename"
-            if caption_edit
-            else "local-requirement-rename"
-            if rename
-            else "local-artifact-comparison"
-            if compare is not None
-            else "local-plan-task"
-            if task_id
-            else "local-review-answer"
-            if explicit_save
-            and not assess_answer
-            and not review_revision_target(review_body or "")
-            else None
+        local_model = _select_local_chat_model(
+            field_edit,
+            caption_edit,
+            rename,
+            compare,
+            task_id,
+            explicit_save,
+            assess_answer,
+            review_body or "",
         )
         started = perf_counter()
         source_builder = SourceContextBuilder()
@@ -653,6 +774,7 @@ class ContextChatService:
         # An exact field edit depends on the signed data design, not the changing
         # project status summary used to answer open-ended questions.
         def inputs(chat: _ChatGrounding) -> tuple[_GroundingRecord, ...]:
+            """Exclude mutable project status when hashing an exact field rename."""
             if not field_edit:
                 return chat.records
             return replace(chat, project_record=None).records
@@ -682,47 +804,22 @@ class ContextChatService:
             correlation_id=correlation_id,
         )
         try:
-            if compare is not None:
-                response_body = await compare_saved(
-                    session,
-                    storage,
-                    system_id,
-                    conversation.system_version_id,
-                    *compare,
-                    explain="why" in human_turn.body.casefold().split(),
-                )
-                output = GroundedChatOutput(
-                    answer=response_body, evidence_basis="conversation"
-                )
-            elif task_id and plan_id:
-                response_body = await locate_plan_task(
-                    session,
-                    storage,
-                    system_id,
-                    conversation.system_version_id,
-                    plan_id,
-                    task_id,
-                )
-                output = GroundedChatOutput(
-                    answer=response_body, evidence_basis="conversation"
-                )
-            elif field_edit:
-                response_body = "Rename an ER field."
-                output = GroundedChatOutput(
-                    answer=response_body, evidence_basis="formal_records"
-                )
-            elif rename or caption_edit:
-                output = GroundedChatOutput(
-                    answer="Rename diagram label."
-                    if caption_edit
-                    else "Rename requirement.",
-                    evidence_basis="formal_records",
-                )
-                response_body = output.answer
-            elif local_model == "local-review-answer":
-                output = GroundedChatOutput(
-                    answer="Answer saved.", evidence_basis="conversation"
-                )
+            local_output = await _local_chat_output(
+                session,
+                storage,
+                system_id,
+                conversation.system_version_id,
+                compare,
+                human_turn.body,
+                task_id,
+                plan_id,
+                field_edit,
+                rename,
+                caption_edit,
+                local_model,
+            )
+            if local_output is not None:
+                output = local_output
                 response_body = output.answer
             else:
                 indexed_chat = await _indexed_chat_enabled(
@@ -801,7 +898,7 @@ class ContextChatService:
                     stream_answer is not None
                     and generate_stream is not None
                     and not can_intend_change
-                    and not (can_confirm and prior_reply and previous.change_followup)
+                    and not (can_confirm and prior_reply and previous_change_followup)
                     and not review_body
                     and not candidates
                 ):

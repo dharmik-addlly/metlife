@@ -565,7 +565,10 @@ class ReviewRepairTests(unittest.IsolatedAsyncioTestCase):
             calls[rows[0][1]["requirement_id"] if len(rows) == 1 else "shared"] += 1
             self.assertEqual(sent.recovery, request.recovery and len(rows) > 1)
             self.assertEqual(
-                "This is the shared consistency pass." in sent.system_instruction,
+                any(
+                    "This is the shared consistency pass." in m.text
+                    for m in sent.messages
+                ),
                 len(rows) > 1,
             )
             self.assertIn("candidate_contract", {s.category for s in sent.sources})

@@ -95,6 +95,7 @@ class DatabaseModelTests(unittest.TestCase):
                 "region_code",
                 "environment",
                 "status",
+                "role_screens",
             },
             "access_assignments": {
                 "id",

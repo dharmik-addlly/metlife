@@ -2254,7 +2254,8 @@ def _context_anchors(
 def _review_prompt(
     output: BaseModel, instruction: str | None, quotes: bool, focus: str | None
 ) -> str:
-    """Keep citation instructions consistent with the candidate representation."""
+    """Keep citation instructions static so provider prefix caching stays hot."""
+    _ = focus
     name = type(output).__name__
     prompt = instruction or artifact_review_prompt(name)
     if name in _CITATION_CANDIDATES:
@@ -2272,8 +2273,6 @@ def _review_prompt(
             if isinstance(output, RequirementsBaselineOutput)
             else "candidate_locations",
         )
-    if focus:
-        prompt += render_prompt("shared/quality_review_messages", "prompt", focus=focus)
     return prompt
 
 
@@ -3164,21 +3163,32 @@ def _story_pointer_prompt(
 
 
 def _candidate_review_message(
-    prompt: str, contract: str, include_generation_contract: bool
+    prompt: str,
+    contract: str,
+    include_generation_contract: bool,
+    focus: str | None = None,
 ) -> str:
-    """Include the generation contract once when the review requires it."""
+    """Include the generation contract once and append optional per-batch focus."""
     if not include_generation_contract:
-        return render_prompt(
+        message = render_prompt(
             "shared/quality_review_messages", "review_candidate_against_evidence"
         )
-    shared = load_agent_prompt(AgentPromptName.SHARED_EVIDENCE_CONTRACT) + "\n\n"
-    if prompt.startswith(shared):
-        contract = contract.removeprefix(shared)
-    return render_prompt(
-        "shared/quality_review_messages",
-        "review_this_candidate_against_the_evidence_and",
-        request_system_instruction=contract,
-    )
+    else:
+        shared = load_agent_prompt(AgentPromptName.SHARED_EVIDENCE_CONTRACT) + "\n\n"
+        if prompt.startswith(shared):
+            contract = contract.removeprefix(shared)
+        message = render_prompt(
+            "shared/quality_review_messages",
+            "review_this_candidate_against_the_evidence_and",
+            request_system_instruction=contract,
+        )
+    if focus:
+        # Place per-batch focus in the trailing user message so sibling reviews
+        # share one immutable system_instruction for Gemini prefix caching.
+        message += render_prompt(
+            "shared/quality_review_messages", "prompt", focus=focus
+        )
+    return message
 
 
 def _indexed_context_request(
@@ -3425,6 +3435,147 @@ class _GroupedFlowClaims:
         return sources, messages
 
 
+def _prepare_indexed_review_sources(
+    output: BaseModel,
+    request: AIRequest,
+    candidate: str,
+    field_refs: dict[str, str],
+    indexed: bool,
+    inline_checklist: bool,
+    indexed_inventory: bool,
+    citation_paths: set[str] | None,
+    required_ids: set[str],
+) -> tuple[tuple[AISource, ...], str, dict[str, object], bool, bool, bool]:
+    """Project verbatim source passages for indexed Context reviews when beneficial."""
+    review_sources = tuple(
+        compact_context_citations(source)
+        for source in request.sources
+        if not source.category.startswith("prior_")
+    )
+    visible_candidate = candidate
+    line_matches: dict[str, object] = {}
+    mostly_verbatim = False
+    if indexed or inline_checklist:
+        inline_paths = None
+        if inline_checklist:
+            inline_paths = (
+                citation_paths
+                if citation_paths is not None
+                else set(field_refs.values())
+            )
+        projection = project_passages(
+            output,
+            review_sources,
+            candidate,
+            field_refs,
+            inline_paths=inline_paths,
+            compact_results=indexed_inventory,
+        )
+        review_sources = projection.sources
+        visible_candidate = projection.candidate
+        remaining = len(field_refs) - len(projection.matches)
+        if indexed:
+            line_matches = projection.matches
+            mostly_verbatim = bool(line_matches) and remaining <= min(
+                12, len(field_refs) // 10
+            )
+        else:
+            inline_checklist = projection.candidate != candidate
+            indexed_inventory = indexed_inventory and inline_checklist
+            if indexed_inventory and gemini_config.APP_ENVIRONMENT == "development":
+                remaining -= len(projection.result_ids)
+                mostly_verbatim = (
+                    projection.result_ids == required_ids
+                    and remaining <= min(16, len(field_refs) // 10)
+                )
+    return (
+        review_sources,
+        visible_candidate,
+        line_matches,
+        mostly_verbatim,
+        inline_checklist,
+        indexed_inventory,
+    )
+
+
+def _story_pointer_flags(
+    output: BaseModel,
+    request: AIRequest,
+    candidate: str,
+    field_refs: dict[str, str],
+    requirements: bool,
+    enforce_source_inventory: bool,
+    review_instruction: str | None,
+    include_generation_contract: bool,
+    require_candidate_quotes: bool,
+    review_rows: dict[str, set[int]] | None,
+    story_partition: bool,
+    compact_story: bool,
+    parallel_story_check: bool,
+    field_index: ReviewFieldIndex | None,
+    coverage_subjects: dict[str, tuple[str, str]] | None,
+    evidence_scope: ReviewEvidenceScope | None,
+) -> tuple[bool, bool]:
+    """Determine whether local-story and pointer-indexed review schemas apply."""
+    local_story = (
+        requirements
+        and len(output.requirements) == 1
+        and request.response_schema is RequirementOutput
+        and not enforce_source_inventory
+        and (len(candidate) >= 8_000 or len(field_refs) >= 20)
+    )
+    story_pointers = (
+        requirements
+        and (
+            local_story
+            or (
+                len(output.requirements) > 1
+                and (len(candidate) >= 16_000 or story_partition or compact_story)
+            )
+        )
+        and review_instruction is not None
+        and not include_generation_contract
+        and require_candidate_quotes
+        and (
+            not review_rows
+            or story_partition
+            or (request.recovery_task == "story-corrections" and parallel_story_check)
+        )
+        and not (field_index or coverage_subjects or evidence_scope)
+    )
+    return local_story, story_pointers
+
+
+def _compact_review_enabled(
+    output: BaseModel,
+    coverage_subjects: dict[str, tuple[str, str]] | None,
+    required_ids: set[str],
+    coverage_citations: dict[str, tuple[str, str]] | None,
+    field_index: ReviewFieldIndex | None,
+    evidence_scope: ReviewEvidenceScope | None,
+    require_candidate_quotes: bool,
+    review_instruction: str | None,
+    enforce_source_inventory: bool,
+) -> bool:
+    """Check whether a closed list of host-bound claims can use the compact schema."""
+    return bool(
+        coverage_subjects
+        and not (required_ids or coverage_citations or field_index or evidence_scope)
+        and (
+            (
+                type(output).__name__ == "TaskPlan"
+                and len(coverage_subjects) >= 16
+                and not require_candidate_quotes
+            )
+            or (
+                review_instruction is not None
+                and not enforce_source_inventory
+                and len(coverage_subjects) >= 8
+            )
+        )
+    )
+
+
 async def review_artifact(
     provider: AIProvider,
     request: AIRequest,
@@ -3514,23 +3665,16 @@ async def review_artifact(
         request, inventory_fields = _context_inventory_references(
             request, output, inventory, required_ids
         )
-    # Only a closed list of host-bound claims can omit the redundant
-    # location/quote fields. Mixed and executable reviews keep the full schema.
-    compact = bool(
-        coverage_subjects
-        and not (required_ids or coverage_citations or field_index or evidence_scope)
-        and (
-            (
-                type(output).__name__ == "TaskPlan"
-                and len(coverage_subjects) >= 16
-                and not require_candidate_quotes
-            )
-            or (
-                review_instruction is not None
-                and not enforce_source_inventory
-                and len(coverage_subjects) >= 8
-            )
-        )
+    compact = _compact_review_enabled(
+        output,
+        coverage_subjects,
+        required_ids,
+        coverage_citations,
+        field_index,
+        evidence_scope,
+        require_candidate_quotes,
+        review_instruction,
+        enforce_source_inventory,
     )
     field_refs = _review_fields(
         output,
@@ -3574,47 +3718,24 @@ async def review_artifact(
     indexed_inventory = _use_indexed_inventory(
         inline_checklist, citation_paths, inventory, retained_inventory
     )
-    review_sources = tuple(
-        compact_context_citations(source)
-        for source in request.sources
-        if not source.category.startswith("prior_")
+    (
+        review_sources,
+        visible_candidate,
+        line_matches,
+        mostly_verbatim,
+        inline_checklist,
+        indexed_inventory,
+    ) = _prepare_indexed_review_sources(
+        output,
+        request,
+        candidate,
+        field_refs,
+        indexed,
+        inline_checklist,
+        indexed_inventory,
+        citation_paths,
+        required_ids,
     )
-    visible_candidate = candidate
-    line_matches = {}
-    mostly_verbatim = False
-    if indexed or inline_checklist:
-        inline_paths = None
-        if inline_checklist:
-            inline_paths = (
-                citation_paths
-                if citation_paths is not None
-                else set(field_refs.values())
-            )
-        projection = project_passages(
-            output,
-            review_sources,
-            candidate,
-            field_refs,
-            inline_paths=inline_paths,
-            compact_results=indexed_inventory,
-        )
-        review_sources = projection.sources
-        visible_candidate = projection.candidate
-        remaining = len(field_refs) - len(projection.matches)
-        if indexed:
-            line_matches = projection.matches
-            mostly_verbatim = bool(line_matches) and remaining <= min(
-                12, len(field_refs) // 10
-            )
-        else:
-            inline_checklist = projection.candidate != candidate
-            indexed_inventory = indexed_inventory and inline_checklist
-            if indexed_inventory and gemini_config.APP_ENVIRONMENT == "development":
-                remaining -= len(projection.result_ids)
-                mostly_verbatim = (
-                    projection.result_ids == required_ids
-                    and remaining <= min(16, len(field_refs) // 10)
-                )
     line_refs = {row.ref for row in line_matches.values()}
     visible_refs = {
         key: path for key, path in field_refs.items() if key not in line_refs
@@ -3624,31 +3745,23 @@ async def review_artifact(
     # Large local reviews already have the full story with stable row positions.
     # Use its own pointers once the field list would repeat dozens of paths.
     # A correction can use the same stable coordinates as a complete baseline.
-    local_story = (
-        requirements
-        and len(output.requirements) == 1
-        and request.response_schema is RequirementOutput
-        and not enforce_source_inventory
-        and (len(candidate) >= 8_000 or len(field_refs) >= 20)
-    )
-    story_pointers = (
-        requirements
-        and (
-            local_story
-            or (
-                len(output.requirements) > 1
-                and (len(candidate) >= 16_000 or story_partition or compact_story)
-            )
-        )
-        and review_instruction is not None
-        and not include_generation_contract
-        and require_candidate_quotes
-        and (
-            not review_rows
-            or story_partition
-            or (request.recovery_task == "story-corrections" and parallel_story_check)
-        )
-        and not (field_index or coverage_subjects or evidence_scope)
+    local_story, story_pointers = _story_pointer_flags(
+        output,
+        request,
+        candidate,
+        field_refs,
+        requirements,
+        enforce_source_inventory,
+        review_instruction,
+        include_generation_contract,
+        require_candidate_quotes,
+        review_rows,
+        story_partition,
+        compact_story,
+        parallel_story_check,
+        field_index,
+        coverage_subjects,
+        evidence_scope,
     )
     if story_pointers and story_case_keys:
         field_index = _worksheet_index(candidate, story_case_keys)
@@ -3701,7 +3814,7 @@ async def review_artifact(
             propose_scenarios=propose_scenarios,
         )
     review_message = _candidate_review_message(
-        prompt, request.system_instruction, include_generation_contract
+        prompt, request.system_instruction, include_generation_contract, focus
     )
     review_request = replace(
         request,
@@ -3750,7 +3863,6 @@ async def review_artifact(
         if review_instruction is not None
         else (
             ARTIFACT_REVIEW_VERSION
-            + ("-focused" if focus else "")
             + ("-independent" if not include_generation_contract else "")
         ),
     )

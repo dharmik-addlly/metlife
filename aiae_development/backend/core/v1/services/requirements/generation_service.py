@@ -597,7 +597,7 @@ def _early_domains(
     request: AIRequest,
     storage: ArtifactStorage,
     eligible: bool,
-):
+) -> None:
     """Use the first-pass reviewer and the approved checklist for completed groups."""
     if not early or not eligible:
         return

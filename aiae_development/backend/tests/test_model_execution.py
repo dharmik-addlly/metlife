@@ -10,11 +10,9 @@ from email.utils import format_datetime
 from unittest.mock import AsyncMock, Mock, patch
 from uuid import uuid4
 
-from pydantic import SecretStr
-
 from config.v1.agent_run_config import agent_run_config as settings
+from config.v1.metiq_config import gemini_config
 from core.v1.integrations.gemini.dependency import get_ai_provider
-from core.v1.integrations.text_provider import supports_text
 from core.v1.services.agents.jobs.worker_state import _retry_after
 from core.v1.services.agents.runtime.contracts import (
     AIRequest,
@@ -56,7 +54,12 @@ class ModelExecutionTests(unittest.IsolatedAsyncioTestCase):
         self.alternate.generate.return_value = self.result
         self.routes = RoutedProvider(
             Route("gemini", self.primary),
-            Route("openai", self.alternate, "other", supports_text),
+            Route(
+                "gemini-fallback",
+                self.alternate,
+                "other",
+                lambda req: all(isinstance(s.content, str) for s in req.sources),
+            ),
             frozenset({"generation"}),
         )
         self.journal = WorkflowObservations()
@@ -159,7 +162,7 @@ class ModelExecutionTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("retry_input_hash", retry)
         self.assertEqual(retry["thinking_level"], first["thinking_level"])
         self.assertEqual(retry["model"], "other")
-        self.assertEqual(retry["route"], "openai")
+        self.assertEqual(retry["route"], "gemini-fallback")
         self.assertEqual(self.alternate.generate.await_args.args[0].model, "other")
         self.assertEqual(len(self.journal.budget.ledger.charges), 2)
         self.assertEqual(retry["budget_pool"], "recovery")
@@ -353,26 +356,26 @@ class ModelExecutionTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_credential_and_node_configuration_fail_closed(self):
         with (
-            patch.object(settings, "AIAE_FALLBACK_PROVIDER", "openai"),
+            patch.object(settings, "AIAE_FALLBACK_PROVIDER", "gemini"),
             patch.object(settings, "AIAE_FALLBACK_NODES", frozenset()),
             self.assertRaises(ProviderUnavailableError),
         ):
             await anext(get_ai_provider())
         with (
-            patch.object(settings, "AIAE_AGENT_PROVIDER", "anthropic"),
-            patch.object(settings, "AIAE_AGENT_MODEL", "configured"),
-            patch.object(settings, "AIAE_ANTHROPIC_API_KEY", None),
+            patch.object(settings, "AIAE_AGENT_PROVIDER", "gemini"),
+            patch.object(gemini_config, "GEMINI_ENABLED", False),
             self.assertRaises(ProviderUnavailableError),
         ):
             await anext(get_ai_provider())
 
     async def test_opt_in_primary_honors_model_and_lifetime(self):
         with (
-            patch.object(settings, "AIAE_AGENT_PROVIDER", "openai"),
+            patch.object(settings, "AIAE_AGENT_PROVIDER", "gemini"),
             patch.object(settings, "AIAE_AGENT_MODEL", "configured"),
-            patch.object(settings, "AIAE_OPENAI_API_KEY", SecretStr("fake")),
+            patch.object(gemini_config, "GEMINI_ENABLED", True),
+            patch.object(gemini_config, "GOOGLE_CLOUD_PROJECT", "test-proj"),
             patch(
-                "core.v1.integrations.text_provider.TextProvider",
+                "core.v1.integrations.gemini.dependency.GeminiAIProvider",
                 return_value=self.primary,
             ),
         ):
@@ -386,7 +389,7 @@ class ModelExecutionTests(unittest.IsolatedAsyncioTestCase):
                 )
         self.primary.aclose.assert_awaited_once()
         self.assertEqual(self.primary.generate.await_args.args[0].model, "configured")
-        self.assertEqual(self.journal.rows[0]["route"], "openai")
+        self.assertEqual(self.journal.rows[0]["route"], "gemini")
 
     def test_cooldown_allows_one_probe_and_resets(self):
         health = ModelHealth()
@@ -416,7 +419,7 @@ class ModelExecutionTests(unittest.IsolatedAsyncioTestCase):
         when = _retry_after("provider_quota", 1, seconds)
         self.assertGreaterEqual((when - now).total_seconds(), 179)
 
-    def test_openai_reasoning_does_not_spend_budget_twice(self):
+    def test_inclusive_reasoning_does_not_spend_budget_twice(self):
         ledger = FakeBudget().ledger
         ledger.reserve("a", "build", "scope", "a", False, 20, 20, 0.0)
         ledger.reconcile(

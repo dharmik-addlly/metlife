@@ -191,9 +191,13 @@ class PlanningDraftingTests(unittest.IsolatedAsyncioTestCase):
                 provider.generate.assert_awaited_once()
                 sent = provider.generate.await_args.args[0]
                 self.assertIs(sent.response_schema, schema)
-                self.assertIn(
+                self.assertNotIn(
                     "one missing verdict and two separate findings",
                     sent.system_instruction,
+                )
+                self.assertIn(
+                    "one missing verdict and two separate findings",
+                    "\n".join(m.text for m in sent.messages),
                 )
                 self.assertIn("separate findings", sent.messages[-1].text)
                 rejected_review = rejected.exception.review
@@ -1274,7 +1278,8 @@ class PlanningDraftingTests(unittest.IsolatedAsyncioTestCase):
             "provides no PostgreSQL service or driver", task_request.system_instruction
         )
         self.assertIn(
-            "Independent implementation planning review", requests[3].system_instruction
+            "Independent implementation planning review",
+            "\n".join(m.text for m in requests[3].messages),
         )
         self.assertIn(
             "Clarify the affected permission outcome", requests[4].messages[-1].text

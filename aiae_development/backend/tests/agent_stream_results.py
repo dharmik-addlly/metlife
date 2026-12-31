@@ -178,7 +178,7 @@ class LifecycleProvider:
                             subjects.setdefault(
                                 key, (f"/steps/{i}/description", step["description"])
                             )
-            if "Native case paths: " in request.system_instruction:
+            if any("Native case paths: " in m.text for m in request.messages):
                 from core.v1.services.build.schemas import VerificationSuite
                 from core.v1.services.build.verification_integrity import (
                     verification_case_citations,

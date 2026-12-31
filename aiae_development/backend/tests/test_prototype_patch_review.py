@@ -1289,7 +1289,9 @@ class PrototypePatchReviewTests(unittest.IsolatedAsyncioTestCase):
         full, _, followup = [
             call.args[0] for call in self.provider.generate.await_args_list
         ]
-        self.assertIn("Review all screens", followup.system_instruction)
+        self.assertIn(
+            "Review all screens", "\n".join(m.text for m in followup.messages)
+        )
         self.assertIn("previous_decisions_to_recheck", str(followup.messages))
         self.assertIn("old_text", str(followup.messages))
         self.assertEqual(followup.thinking_level, full.thinking_level)

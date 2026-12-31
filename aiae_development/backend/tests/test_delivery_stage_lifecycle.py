@@ -844,9 +844,12 @@ class DeliveryStageLifecycleTests(RequirementsLifecycleCase):
                 "LangSmith for AI tracing and evaluation",
                 "only for the delivered application's runtime model use",
             ):
-                self.assertIn(
-                    preference.casefold(), request.system_instruction.casefold()
+                text = (
+                    request.system_instruction
+                    if request is draft
+                    else "\n".join(m.text for m in request.messages)
                 )
+                self.assertIn(preference.casefold(), text.casefold())
         self.assertEqual(len({review.sources[-1].content for review in reviews}), 1)
         self.assertFalse(
             any(

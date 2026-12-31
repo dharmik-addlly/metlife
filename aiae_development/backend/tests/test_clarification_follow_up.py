@@ -381,7 +381,7 @@ class ClarificationFollowUpTests(unittest.IsolatedAsyncioTestCase):
         )
         initial, wider = calls
         self.assertNotEqual(initial.sources, full.sources)
-        self.assertIn(str(self.batch), initial.system_instruction)
+        self.assertNotIn(str(self.batch), initial.system_instruction)
         self.assertIn("question_id", initial.system_instruction)
         self.assertIn("questions=[]", initial.system_instruction)
         self.assertLess(len(initial.system_instruction), len(full.system_instruction))

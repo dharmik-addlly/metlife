@@ -3256,15 +3256,12 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
         )
         draft, first_review, review = sent
         self.assertEqual(first_review.sources[-1].content, review.sources[-1].content)
-        self.assertIn(
-            "Finish reviewing the entire candidate", review.system_instruction
-        )
-        self.assertIn("report the root defect once", review.system_instruction)
+        review_messages = "\n".join(m.text for m in review.messages)
+        self.assertIn("Finish reviewing the entire candidate", review_messages)
+        self.assertIn("report the root defect once", review_messages)
         self.assertIn("before the effect", draft.system_instruction)
-        self.assertIn("each independent arrival", review.system_instruction)
-        self.assertIn(
-            "cannot establish a guard on a bypass path", review.system_instruction
-        )
+        self.assertIn("each independent arrival", review_messages)
+        self.assertIn("cannot establish a guard on a bypass path", review_messages)
         self.assertFalse(
             any(draft.system_instruction in message.text for message in review.messages)
         )
@@ -3302,7 +3299,10 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
         self.assertIn(
             "preserve every approved canonical entity", repaired.messages[-1].text
         )
-        self.assertIn("endpoint minimum independently", review.system_instruction)
+        self.assertIn(
+            "endpoint minimum independently",
+            "\n".join(m.text for m in review.messages),
+        )
         self.assertTrue(
             {"requirement_baseline", "data_flow_design", "data_mapping_feasibility"}
             <= {source.category for source in review.sources}
@@ -3358,7 +3358,9 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
         self.assertIs(first_review.response_schema, ArtifactQualityReview)
         self.assertIn("standalone mandatory cases", draft.system_instruction)
         self.assertIn("all are distinct", draft.system_instruction)
-        review_instruction = " ".join(first_review.system_instruction.split())
+        review_instruction = " ".join(
+            " ".join(m.text for m in first_review.messages).split()
+        )
         self.assertIn("establishing a usable session", review_instruction)
         self.assertIn("multiple successful creates", review_instruction)
         self.assertEqual(first_review, second_review)

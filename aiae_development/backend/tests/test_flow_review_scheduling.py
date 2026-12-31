@@ -774,7 +774,9 @@ class FlowReviewSchedulingTests(unittest.IsolatedAsyncioTestCase):
                 "Required coverage IDs: " in request.messages[-1].text
                 and '"REQ-002"' in request.messages[-1].text
             ):
-                self.assertIn("Never combine IDs", request.system_instruction)
+                self.assertIn(
+                    "Never combine IDs", "\n".join(m.text for m in request.messages)
+                )
                 result.output["coverage"].append(
                     dict(
                         evidence="REQ-001-SC-03, SC-04, SC-05, SC-06, SC-08",

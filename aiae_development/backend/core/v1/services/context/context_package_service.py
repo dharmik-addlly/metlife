@@ -1993,6 +1993,18 @@ class ContextPackageService:
         return ContextPackageService._provider_request(sources, ())
 
     @staticmethod
+    def provider_request(
+        sources: SourceContext,
+        answers: tuple[Message, ...],
+        grounding: tuple[GroundingRecord, ...] = (),
+        feedback_id: UUID | None = None,
+    ) -> AIRequest:
+        """Build a bounded Context Package request via the public service API."""
+        return ContextPackageService._provider_request(
+            sources, answers, grounding, feedback_id=feedback_id
+        )
+
+    @staticmethod
     def _provider_request(
         sources: SourceContext,
         answers: tuple[Message, ...],
@@ -2850,6 +2862,18 @@ class ContextPackageService:
                 items=json.dumps(items, ensure_ascii=False),
             ),
             validate,
+        )
+
+    @staticmethod
+    def expand_draft_references(
+        result: AIResult,
+        sources: SourceContext,
+        answers: tuple[Message, ...],
+        notes: tuple[GroundingRecord, ...],
+    ) -> AIResult:
+        """Expand short draft citations through the public service interface."""
+        return ContextPackageService._expand_draft_references(
+            result, sources, answers, notes
         )
 
     @staticmethod

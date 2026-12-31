@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.integrations.github.client import GitHubClient, get_github_client
 from core.v1.services.auth import get_current_principal
-from core.v1.services.github.branch_review import (
+from core.v1.services.github import (
     SHA_PATTERN,
     ReviewRepository,
     review_repository,

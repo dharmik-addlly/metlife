@@ -7,7 +7,7 @@ independently of active execution and token limits.
 from typing import Literal
 from uuid import UUID
 
-from pydantic import Field, PositiveFloat, SecretStr
+from pydantic import Field, PositiveFloat
 
 from config.v1 import BaseSettingsWrapper
 
@@ -15,13 +15,11 @@ from config.v1 import BaseSettingsWrapper
 class AgentRunConfig(BaseSettingsWrapper):
     """Hold polling and renewable lease settings for agent workers."""
 
-    AIAE_AGENT_PROVIDER: Literal["gemini", "anthropic", "openai"] = "gemini"
+    AIAE_AGENT_PROVIDER: Literal["gemini"] = "gemini"
     AIAE_AGENT_MODEL: str | None = Field(default=None, pattern=r"^\S+$")
-    AIAE_FALLBACK_PROVIDER: Literal["gemini", "anthropic", "openai"] | None = None
+    AIAE_FALLBACK_PROVIDER: Literal["gemini"] | None = None
     AIAE_FALLBACK_MODEL: str | None = Field(default=None, pattern=r"^\S+$")
     AIAE_FALLBACK_NODES: frozenset[str] = frozenset()
-    AIAE_OPENAI_API_KEY: SecretStr | None = None
-    AIAE_ANTHROPIC_API_KEY: SecretStr | None = None
     AIAE_MODEL_CONNECT_SECONDS: float = Field(default=10, gt=0, le=300)
     AIAE_MODEL_FIRST_RESPONSE_SECONDS: float = Field(default=120, gt=0, le=1800)
     AIAE_MODEL_IDLE_SECONDS: float = Field(default=90, gt=0, le=1800)

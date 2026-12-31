@@ -18,7 +18,7 @@ after checking all sources and replies. Leave decision_reviews empty.
 
 <!-- Purpose: Audits downstream owner decisions before proceeding to Context drafting. -->
 <!-- prompt: check_submitted_answers -->
-Review batch `{batch_id}` against all sources, notes and saved replies. Read each
+Review the submitted batch against all sources, notes and saved replies. Read each
 reply in its language and scope. Wording, topic or format alone settles nothing.
 Check the effects, including downstream requirements and tests. Apply
 explicit precedence and cite both sides of remaining conflicts.
@@ -43,7 +43,7 @@ preference only when the reply makes it relevant. Never repeat skipped ones.
 
 <!-- Purpose: Allows a wider evidence check when selected passages are insufficient. -->
 <!-- prompt: selected_passages -->
-Check each submitted decision in batch {batch_id} using selected source passages and all saved
+Check each submitted decision in the submitted batch using selected source passages and all saved
 replies. Preserve the original question's scope. Check every affected actor,
 resource, visible or hidden field, exception and downstream consequence.
 Return questions=[] unless a retained complete source reveals an additional

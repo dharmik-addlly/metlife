@@ -263,7 +263,7 @@ async def focused_request(
             else source
         )
     guidance = render_prompt(
-        "context/clarification_service_messages", "selected_passages", batch_id=batch_id
+        "context/clarification_service_messages", "selected_passages"
     )
     instructions = (
         load_agent_prompt(AgentPromptName.SHARED_EVIDENCE_CONTRACT) + "\n\n" + guidance

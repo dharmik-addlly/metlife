@@ -1,4 +1,8 @@
-"""Validate targeted HTML corrections before creating a new prototype review."""
+"""Validate targeted HTML corrections before creating a new prototype review.
+
+Applies scoped plan or markup revisions and verifies rendered navigation before
+saving artifacts.
+"""
 
 from itertools import pairwise
 from uuid import UUID
@@ -42,6 +46,7 @@ async def edit_prototype(
     async def render(
         _artifact: Artifact, evidence: ApprovedEvidence
     ) -> RenderedDeliverable:
+        """Validate approved inputs, apply edits, and rerender the prototype."""
         assert evidence.prior is not None
         bundle = PrototypeBundle.model_validate_json(evidence.prior.source.content)
         approved = {

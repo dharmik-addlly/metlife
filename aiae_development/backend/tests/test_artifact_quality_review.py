@@ -4621,5 +4621,8 @@ class QualityReviewTests(unittest.IsolatedAsyncioTestCase):
         )
 
         sent = provider.generate.call_args.args[0]
-        self.assertIn("Inspect each contact decision record", sent.system_instruction)
-        self.assertEqual(sent.prompt_version, "artifact-quality-review-v18-focused")
+        self.assertNotIn(
+            "Inspect each contact decision record", sent.system_instruction
+        )
+        self.assertIn("Inspect each contact decision record", sent.messages[-1].text)
+        self.assertEqual(sent.prompt_version, "artifact-quality-review-v18")

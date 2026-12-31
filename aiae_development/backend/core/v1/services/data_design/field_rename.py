@@ -1,4 +1,8 @@
-"""Carry a single mapped field rename through the normal Data Design reviews."""
+"""Carry a single mapped field rename through the normal Data Design reviews.
+
+Preserves approved lineage, mapping contracts, and review gates without
+mutating prior snapshots.
+"""
 
 from uuid import UUID, uuid4
 
@@ -39,7 +43,10 @@ class FieldRename(BaseModel):
     prior: dict[str, UUID]
 
     def apply(self, design: BaseModel, *, mapping_id: UUID | None = None) -> None:
+        """Apply the approved field rename across a compatible design artifact."""
+
         def renamed(field: str) -> str:
+            """Replace the original field name when it matches the rename target."""
             return self.new if field == self.old else field
 
         if isinstance(design, DataFlowDesign):

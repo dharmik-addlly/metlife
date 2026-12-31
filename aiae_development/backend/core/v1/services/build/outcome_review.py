@@ -342,11 +342,21 @@ def validate_outcome_review(
     project: BuildProject,
 ) -> None:
     """Fail a ready verdict without complete, path-bound source evidence."""
-    # A concrete blocker can go straight to repair. Ready still requires full evidence.
+    sources = {file.path: file.content for file in project.files}
+    # High blockers or path-grounded medium defects may go straight to repair.
+    # Unanchored medium complaints cannot bypass complete outcome verification.
     if (
         assessment.verdict != "ready"
         and not assessment.outcome_checks
-        and any(item.severity in {"high", "medium"} for item in assessment.findings)
+        and any(
+            item.severity == "high"
+            or (
+                item.severity == "medium"
+                and item.path in sources
+                and bool(item.evidence.strip())
+            )
+            for item in assessment.findings
+        )
     ):
         return
     checks = {item.outcome_id: item for item in assessment.outcome_checks}
@@ -357,7 +367,6 @@ def validate_outcome_review(
             f"Report each Build outcome once. Missing: {missing}; "
             f"unknown: {unknown}; no duplicate IDs."
         )
-    sources = {file.path: file.content for file in project.files}
     # The retry includes one issue for every pending ID. Repeating the full
     # missing list in each issue made an incomplete assessment quadratic.
     invalid = {key: f"Missing: {[key]}" for key in missing}

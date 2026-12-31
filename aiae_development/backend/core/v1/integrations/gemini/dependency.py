@@ -22,24 +22,14 @@ from utils.v1.errors import ProviderUnavailableError
 
 
 def _route(name: str, model: str | None) -> Route:
-    """Keep credentials scoped to the selected transport."""
-    if name == "gemini":
-        if not gemini_config.GEMINI_ENABLED:
-            raise ProviderUnavailableError("provider_disabled")
-        if not gemini_config.GOOGLE_CLOUD_PROJECT:
-            raise ProviderUnavailableError("provider_not_configured")
-        return Route(name, GeminiAIProvider(gemini_config), model)
-
-    from core.v1.integrations.text_provider import TextProvider, supports_text
-
-    key = (
-        settings.AIAE_OPENAI_API_KEY
-        if name == "openai"
-        else settings.AIAE_ANTHROPIC_API_KEY
-    )
-    if not model or not key or not key.get_secret_value().strip():
+    """Keep credentials scoped to the Gemini provider route."""
+    if name != "gemini":
         raise ProviderUnavailableError("provider_not_configured")
-    return Route(name, TextProvider(name, key.get_secret_value()), model, supports_text)
+    if not gemini_config.GEMINI_ENABLED:
+        raise ProviderUnavailableError("provider_disabled")
+    if not gemini_config.GOOGLE_CLOUD_PROJECT:
+        raise ProviderUnavailableError("provider_not_configured")
+    return Route(name, GeminiAIProvider(gemini_config), model)
 
 
 async def get_ai_provider() -> AsyncGenerator[AIProvider]:

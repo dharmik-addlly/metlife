@@ -1883,6 +1883,7 @@ def _validate_plan(
         # The planner sometimes repeats its temporary answer keys in an open
         # decision. Expand only whole keys, preserving IDs such as TASK-ANS1.
         def expand_decision(text: str) -> str:
+            """Replace temporary answer keys with their canonical decision IDs."""
             return re.sub(
                 r"(?<![\w-])ANS\d+(?![\w-])",
                 lambda match: answer_keys.get(match[0], match[0]),
@@ -2083,7 +2084,8 @@ def _initial_writers(
 class _WriterSlots:
     """Keep disputed assignments out of the provider queue during plan repairs."""
 
-    def __init__(self, slots: asyncio.Semaphore):
+    def __init__(self, slots: asyncio.Semaphore) -> None:
+        """Initialize writer slot gating with an active repaired event."""
         self.slots = slots
         self.blocked: set[str] = set()
         self.repaired = asyncio.Event()
@@ -2623,6 +2625,161 @@ async def _draft_pair(
     return valid
 
 
+def _prepare_story_plan_request(
+    request: AIRequest,
+    draft_sources_for_plan: tuple[AISource, ...],
+    dual_review: bool,
+    baseline_review: bool,
+    decisions: dict[str, tuple[str, str]],
+    review_notes: tuple[AIMessage, ...],
+) -> tuple[
+    AIRequest,
+    AIRequest,
+    dict[int, tuple[str, int]] | None,
+    dict[str, str] | None,
+    bool,
+    bool,
+    set[str],
+    tuple[AISource, ...],
+    str,
+    bool,
+]:
+    """Build planning sources, prompt, thinking budget, and review-mode flags."""
+    rule_index, headings = _plan_headings(request)
+    if rule_index is None:
+        rule_index = statement_headings(draft_sources_for_plan)
+    combined = (
+        dual_review
+        and baseline_review
+        and bool(decisions)
+        and _settled_context(request, review_notes)
+    )
+    inventory = small_story_inventory(request)
+    claim_ids = explicit_context_ids(request.sources)
+    plan_prompt = _planning_instruction(claim_ids)
+    full_plan_sources = numbered_plan_sources(request.sources, headings=rule_index)
+    evidence_contract = load_agent_prompt(AgentPromptName.SHARED_EVIDENCE_CONTRACT)
+    bounded = bounded_context_draft(
+        request,
+        min(20_000, gemini_config.GEMINI_EVIDENCE_CHUNK_BYTES)
+        if decisions
+        else gemini_config.GEMINI_EVIDENCE_CHUNK_BYTES,
+        allow_open=bool(decisions),
+    )
+    if not (inventory or bounded or combined):
+        request = replace(
+            request, thinking_level=gemini_config.GEMINI_COMPLEX_THINKING_LEVEL
+        )
+    plan_request = replace(
+        request,
+        sources=compact_sources(full_plan_sources),
+        system_instruction=render_prompt(
+            "requirements/story_generation_messages",
+            "for_this_planning_step",
+            request_system_instruction=evidence_contract,
+            plan_prompt=plan_prompt,
+        ),
+        response_schema=StoryPlan,
+        prompt_version="story-plan-v24",
+    )
+    return (
+        request,
+        plan_request,
+        rule_index,
+        headings,
+        combined,
+        inventory,
+        claim_ids,
+        full_plan_sources,
+        evidence_contract,
+        bounded,
+    )
+
+
+def _writer_source_index(
+    request: AIRequest,
+    draft_sources_for_plan: tuple[AISource, ...],
+    rule_index: dict[int, tuple[str, int]] | None,
+    decisions: dict[str, tuple[str, str]],
+) -> tuple[
+    dict[str, dict[str, list[str]]],
+    dict[str, str],
+    dict[int, str],
+    set[str],
+    tuple[AISource, ...],
+]:
+    """Build reusable answer and policy citation tables for parallel story writers."""
+    answer_sections = (
+        _answer_sections(draft_sources_for_plan[0])
+        if decisions and len(draft_sources_for_plan) == 1
+        else {}
+    )
+    citations = answer_citations(draft_sources_for_plan[0]) if answer_sections else {}
+    rule_labels = writer_rule_labels(draft_sources_for_plan, rule_index)
+    numbered_policies = set(rule_labels.values())
+    full_writer_sources = (
+        writer_sources(draft_sources_for_plan, labels=rule_labels, compact_status=False)
+        if rule_labels or citations
+        else request.sources
+    )
+    return (
+        answer_sections,
+        citations,
+        rule_labels,
+        numbered_policies,
+        full_writer_sources,
+    )
+
+
+def _can_parallelize_writers(
+    allow_speculation: bool,
+    request: AIRequest,
+    resumed_plan: bool,
+    plan: StoryPlan,
+    limit: int,
+    inherited: bool,
+    baseline_review: bool,
+    claim_ids: set[str],
+    local_review: bool,
+    bounded: bool,
+    closed_context: bool,
+) -> bool:
+    """Determine whether story writers may overlap with plan verification."""
+    assigned = claim_ids <= {
+        key for row in plan.stories for key in _CLAIM_ID.findall(row.outcome)
+    }
+    return bool(
+        allow_speculation
+        and not request.recovery
+        and not resumed_plan
+        and _may_overlap_writers(plan, limit, inherited)
+        and (baseline_review or assigned)
+        and (
+            local_review
+            or (bounded and closed_context)
+            or (baseline_review and _unrelated_to_open_decisions(plan))
+        )
+    )
+
+
+def _story_plan_decisions(
+    request: AIRequest,
+) -> tuple[bool, dict[str, tuple[str, str]], dict[str, str]]:
+    """Extract closure status, decision records, and temporary answer aliases."""
+    closed_context = context_has_no_open_items(request.sources)
+    decisions = {
+        key: (question, answer)
+        for message in request.messages
+        for key, question, answer in message.decision_records
+    }
+    answer_keys = {
+        f"ANS{i}": key
+        for i, key in enumerate(decisions, 1)
+        if len(key) == 36 and f"ANS{i}" not in decisions
+    }
+    return closed_context, decisions, answer_keys
+
+
 async def generate_stories(
     provider: AIProvider,
     request: AIRequest,
@@ -2641,22 +2798,28 @@ async def generate_stories(
     request = replace(
         request, messages=tuple(m for m in request.messages if m.role == "user")
     )
-    closed_context = context_has_no_open_items(request.sources)
-    decisions = {
-        key: (question, answer)
-        for message in request.messages
-        for key, question, answer in message.decision_records
-    }
-    answer_keys = {
-        f"ANS{i}": key
-        for i, key in enumerate(decisions, 1)
-        if len(key) == 36 and f"ANS{i}" not in decisions
-    }
+    closed_context, decisions, answer_keys = _story_plan_decisions(request)
 
     draft_sources_for_plan = compact_sources(request.sources)
-    rule_index, headings = _plan_headings(request)
-    if rule_index is None:
-        rule_index = statement_headings(draft_sources_for_plan)
+    (
+        request,
+        plan_request,
+        rule_index,
+        headings,
+        combined,
+        inventory,
+        claim_ids,
+        full_plan_sources,
+        evidence_contract,
+        bounded,
+    ) = _prepare_story_plan_request(
+        request,
+        draft_sources_for_plan,
+        dual_review,
+        baseline_review,
+        decisions,
+        review_notes,
+    )
     worksheet = _worksheet_links(draft_sources_for_plan)
     validate_plan = partial(
         _validate_plan,
@@ -2666,48 +2829,6 @@ async def generate_stories(
         statements=rule_index,
         worksheet_ids=frozenset(worksheet),
         headings=headings,
-    )
-
-    # The production caller guarantees two independent semantic checks on
-    # the assembled baseline. A custom caller or uncertain evidence keeps
-    # the ordinary story-by-story path.
-    combined = (
-        dual_review
-        and baseline_review
-        and bool(decisions)
-        and _settled_context(request, review_notes)
-    )
-    inventory = small_story_inventory(request)
-    claim_ids = explicit_context_ids(request.sources)
-    plan_prompt = _planning_instruction(claim_ids)
-    # Compact citations in place. The rule identities stay identical for plan
-    # patches and retries with the original, unabridged citations.
-    full_plan_sources = numbered_plan_sources(request.sources, headings=rule_index)
-    evidence_contract = load_agent_prompt(AgentPromptName.SHARED_EVIDENCE_CONTRACT)
-    bounded = bounded_context_draft(
-        request,
-        min(20_000, gemini_config.GEMINI_EVIDENCE_CHUNK_BYTES)
-        if decisions
-        else gemini_config.GEMINI_EVIDENCE_CHUNK_BYTES,
-        allow_open=bool(decisions),
-    )
-    # Select the generation budget before dispatching either the planner or
-    # the parallel writers. Review effort is independently configurable.
-    if not (inventory or bounded or combined):
-        request = replace(
-            request, thinking_level=gemini_config.GEMINI_COMPLEX_THINKING_LEVEL
-        )
-    plan_request = replace(
-        request,
-        sources=compact_sources(full_plan_sources),
-        system_instruction=render_prompt(
-            "requirements/story_generation_messages",
-            "for_this_planning_step",
-            request_system_instruction=evidence_contract,
-            plan_prompt=plan_prompt,
-        ),
-        response_schema=StoryPlan,
-        prompt_version="story-plan-v24",
     )
 
     inventory_request, canonical = _inventory_request(
@@ -2974,17 +3095,18 @@ async def generate_stories(
             key for row in snapshot.stories for key in _CLAIM_ID.findall(row.outcome)
         }
 
-    parallel = (
-        allow_speculation
-        and not request.recovery
-        and not resumed_plan
-        and _may_overlap_writers(plan, limit, inherited)
-        and (baseline_review or assigned(plan))
-        and (
-            local_review
-            or (bounded and closed_context)
-            or (baseline_review and _unrelated_to_open_decisions(plan))
-        )
+    parallel = _can_parallelize_writers(
+        allow_speculation,
+        request,
+        resumed_plan,
+        plan,
+        limit,
+        inherited,
+        baseline_review,
+        claim_ids,
+        local_review,
+        bounded,
+        closed_context,
     )
     initial_plan = plan
     jobs: dict[tuple, asyncio.Task[AIResult | None]] = {}
@@ -3018,19 +3140,13 @@ async def generate_stories(
     cached_headings = cache(headings_for)
     indexed_plan = None
     handoffs = {}
-    answer_sections = (
-        _answer_sections(draft_sources_for_plan[0])
-        if decisions and len(draft_sources_for_plan) == 1
-        else {}
-    )
-    citations = answer_citations(draft_sources_for_plan[0]) if answer_sections else {}
-    rule_labels = writer_rule_labels(draft_sources_for_plan, rule_index)
-    numbered_policies = set(rule_labels.values())
-    full_writer_sources = (
-        writer_sources(draft_sources_for_plan, labels=rule_labels, compact_status=False)
-        if rule_labels or citations
-        else request.sources
-    )
+    (
+        answer_sections,
+        citations,
+        rule_labels,
+        numbered_policies,
+        full_writer_sources,
+    ) = _writer_source_index(request, draft_sources_for_plan, rule_index, decisions)
 
     def writer_request(story: PlannedStory, snapshot: StoryPlan) -> AIRequest:
         """Carry handoff rules across slices without forwarding unrelated answers."""

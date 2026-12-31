@@ -1,9 +1,14 @@
-"""Preview uploads without flattening or evaluating spreadsheet cells."""
+"""Preview uploads without flattening or evaluating spreadsheet cells.
+
+Produces bounded sheet and text views while preserving exact raw formatting
+and formula boundaries.
+"""
 
 import csv
 from collections.abc import Iterable, Iterator
 from io import BytesIO, StringIO
 from pathlib import PurePath
+from typing import Any
 
 import xlrd
 from openpyxl import load_workbook
@@ -70,7 +75,7 @@ def extract_preview(filename: str, data: bytes) -> ArtifactPreview:
         raise SourceExtractionError("The document could not be read safely.") from error
 
 
-def _xlsx_rows(sheet) -> Iterator[list[str]]:
+def _xlsx_rows(sheet: Any) -> Iterator[list[str]]:
     """Ignore formatted padding and keep literal formula text and zero-padded IDs."""
     for row in sheet.iter_rows(max_col=_MAX_COLUMNS + 1):
         cells = [_display_value(cell.value, cell.number_format) for cell in row]
@@ -79,7 +84,7 @@ def _xlsx_rows(sheet) -> Iterator[list[str]]:
         yield cells
 
 
-def _xls_rows(sheet) -> Iterator[list[str]]:
+def _xls_rows(sheet: Any) -> Iterator[list[str]]:
     """Limit the width before reading values from the legacy workbook."""
     for row in range(sheet.nrows):
         yield [

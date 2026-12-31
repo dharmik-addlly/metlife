@@ -125,7 +125,11 @@ def test_login():
         writer, reviewer = (call.args[0] for call in provider.generate.await_args_list)
         for compiled in (writer, reviewer):
             with self.subTest(schema=compiled.response_schema.__name__):
-                prompt = compiled.system_instruction
+                prompt = (
+                    compiled.system_instruction
+                    if compiled is writer
+                    else "\n".join(m.text for m in compiled.messages)
+                )
                 self.assertIn("outbound network access", prompt)
                 self.assertIn("controlled transport", prompt)
                 self.assertIn("live integration remains unverified", prompt)
@@ -139,7 +143,8 @@ def test_login():
         self.assertIn("invoke the permitted entrypoint", writer.system_instruction)
         self.assertIn("Never launch local", writer.system_instruction)
         self.assertIn(
-            "subprocess launches of application-local", reviewer.system_instruction
+            "subprocess launches of application-local",
+            "\n".join(m.text for m in reviewer.messages),
         )
 
     async def test_a_reference_to_another_case_is_rejected_even_with_a_valid_quote(
@@ -206,7 +211,11 @@ def test_login():
         )
         self.assertEqual(provider.generate.await_count, 1)
         request = provider.generate.call_args.args[0]
-        prompt = " ".join(request.system_instruction.split())
+        prompt = " ".join(
+            " ".join(
+                m.text for m in request.messages if '"references"' not in m.text
+            ).split()
+        )
         self.assertIn("candidate_reference and leave candidate_quote null", prompt)
         self.assertIn("Otherwise leave candidate_reference null", prompt)
         self.assertNotIn("A covered verdict must quote", prompt)
@@ -446,7 +455,10 @@ def test_login():
         location = "test_http.py:15 → prepare"
         self.assertNotIn(location, reviewer.system_instruction)
         self.assertTrue(any(location in m.text for m in reviewer.messages))
-        self.assertIn("scenario expects that rejection", reviewer.system_instruction)
+        self.assertIn(
+            "scenario expects that rejection",
+            "\n".join(m.text for m in reviewer.messages),
+        )
         provider.generate.assert_awaited_once()
 
     def test_named_node_case_cannot_cite_trailing_helper_or_sibling(self):

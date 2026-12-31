@@ -160,22 +160,17 @@ After three consecutive transport failures a workflow pauses that model for
 30 seconds, then allows one probe. A provider retry delay controls the pause
 when present. Cancellation, validation and manual decisions remain separate.
 
-Gemini remains the default. To select a text-only primary, set
-`AIAE_AGENT_PROVIDER` to `openai` or `anthropic` and set `AIAE_AGENT_MODEL`
-to the approved model ID. That model overrides per-stage Gemini selections.
-Supply `AIAE_OPENAI_API_KEY` or `AIAE_ANTHROPIC_API_KEY` through runtime secret
-injection. Choose a model that accepts streaming, reasoning effort and structured
-outputs on the provider's public endpoint. Binary evidence is rejected locally
-by these adapters. Keep Gemini for workflows that require binary inputs.
+Gemini is the configured provider. To override the primary Gemini model ID, set
+`AIAE_AGENT_PROVIDER=gemini` and `AIAE_AGENT_MODEL` to the approved model ID.
 
-For optional fallback, configure all of `AIAE_FALLBACK_PROVIDER`,
+For optional Gemini fallback, configure all of `AIAE_FALLBACK_PROVIDER=gemini`,
 `AIAE_FALLBACK_MODEL` and `AIAE_FALLBACK_NODES` as shown in
 [the sample configuration](../../../../.env.sample). Only allow nodes whose
-full prompts, history and source evidence may be processed at that destination
-for every tenant using this deployment. A failed transport or a paused primary
-can select an approved alternative. Each attempt has its own budget reservation
-and observation. Direct calls outside the metered workflow use only the primary.
-Leave fallback unset to keep evidence with the selected provider.
+full prompts, history and source evidence may be processed by that model route.
+A failed transport or a paused primary can select the approved fallback model.
+Each attempt has its own budget reservation and observation. Direct calls outside
+the metered workflow use only the primary. Leave fallback unset to keep all work
+on the primary model.
 
 ## Measure the work
 

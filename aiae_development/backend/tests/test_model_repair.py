@@ -536,7 +536,12 @@ class ModelRepairTests(unittest.IsolatedAsyncioTestCase):
             candidate = json.loads(sent.sources[-1].content)
             visible = [e["entity_id"] for e in candidate["entities"] if e]
             if len(visible) == len(self.model.entities):
-                self.assertIn("shortest exact source clause", sent.system_instruction)
+                self.assertTrue(
+                    any(
+                        "shortest exact source clause" in m.text
+                        for m in sent.messages
+                    )
+                )
                 keys = required
             else:
                 local.append(sent)

@@ -1,4 +1,8 @@
-"""Check generated grouping keys and narrow evidence for validated field routes."""
+"""Check generated grouping keys and narrow evidence for validated field routes.
+
+Confirms intake rules, persisted record identities, and matching exports
+before batch drafting.
+"""
 
 import re
 from dataclasses import replace

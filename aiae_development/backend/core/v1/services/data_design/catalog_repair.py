@@ -76,6 +76,7 @@ class CatalogPreflightError(DataDesignValidationError):
     """Carry only the affected source IDs and explicitly requested additions."""
 
     def __init__(self, issues: list[str], targets: set[str], append: bool) -> None:
+        """Store preflight validation errors along with editable source targets."""
         super().__init__("\n".join(issues))
         self.targets = targets
         self.append = append

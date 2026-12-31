@@ -1,4 +1,8 @@
-"""Read branch heads and verified comparisons from one authorized project repository."""
+"""Read branch heads and verified comparisons from one authorized project repository.
+
+Fetches immutable commit snapshots and bounded source blobs without mutating
+repository state.
+"""
 
 import re
 from dataclasses import dataclass, field

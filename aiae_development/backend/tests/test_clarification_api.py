@@ -263,7 +263,7 @@ class ClarificationRequestTests(unittest.TestCase):
         follow = ClarificationService._provider_request(
             source, [], (decision,), after_batch_id=batch_id
         )
-        self.assertIn(str(batch_id), follow.system_instruction)
+        self.assertNotIn(str(batch_id), follow.system_instruction)
         self.assertIn("decision_reviews", follow.system_instruction)
         self.assertIn("answer_not_sure", follow.system_instruction)
         self.assertIn("follow_up_number", follow.system_instruction)
