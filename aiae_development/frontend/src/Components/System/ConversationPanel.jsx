@@ -283,7 +283,11 @@ export default function ConversationPanel({
       setReply((current) => current + text);
     });
     stream.addEventListener("chat_completed", (event) => {
-      setReplyId(JSON.parse(event.data).payload.chat_message_id);
+      const { chat_message_id, updated_display_artifact_id } = JSON.parse(event.data).payload;
+      setReplyId(chat_message_id);
+      if (updated_display_artifact_id) {
+        dispatch(contextApi.util.invalidateTags([{ type: "Artifact", id: updated_display_artifact_id }]));
+      }
     });
     for (const outcome of ["agent_run_completed", "agent_run_waiting", "workflow_failed", "agent_run_cancelled"]) {
       stream.addEventListener(outcome, () => {
@@ -294,7 +298,7 @@ export default function ConversationPanel({
       });
     }
     return () => { disposed = true; stream.close(); };
-  }, [mode, pointerKey, refetchRun, runId, systemId]);
+  }, [dispatch, mode, pointerKey, refetchRun, runId, systemId]);
 
   useEffect(() => {
     if (!run || !TERMINAL.has(run.status)) return;
@@ -644,9 +648,11 @@ export default function ConversationPanel({
         draft={draft} setDraft={setDraft} notes={selectedNotes} onRemoveNote={removeNote} onLockNotes={setRequestNotesLocked}
         onView={() => showDockPane("details")} onClear={clearRequest}
         canUpload={canUpload} chatBusy={busy || (loadingThread && !threadError) || savingAnswer.isLoading}
-        onAssess={async (comment, documents, selection, retryKey) => {
-          const selected = selection.target_id ? { ...selection, change_artifact_id: request.artifactId } : undefined;
-          const sent = await send("Request changes to " + request.title + ": " + comment, request.kind, documents, selected, retryKey);
+        onAssess={async (comment, documents, selection, retryKey, question) => {
+          const selected = question ? { review_artifact_id: request.artifactId }
+            : selection.target_id ? { ...selection, change_artifact_id: request.artifactId } : undefined;
+          const body = question ? comment : "Request changes to " + request.title + ": " + comment;
+          const sent = await send(body, request.kind, documents, selected, retryKey);
           if (sent) {
             onClearRequest();
             setSurface("chat");
@@ -819,14 +825,14 @@ function ChangeProposal({ systemId, kind, proposal, artifact, body, files, onOpe
       <Link className="link inline-flex min-h-8 items-center" to={`/systems/${systemId}/${path}?${params}`}>
         {existingId ?? view.title} · v{artifact.revision}
       </Link>
-      <ImpactPreview systemId={systemId} artifactId={proposal.artifact_id} />
+      <ImpactPreview systemId={systemId} artifactId={proposal.artifact_id} target={existingId} />
     </div>
   </div>;
 }
 
-function ImpactPreview({ systemId, artifactId }) {
+function ImpactPreview({ systemId, artifactId, target }) {
   const [enabled, setEnabled] = useState(false);
-  const impact = useGetRevisionImpactQuery({ systemId, artifactId }, { skip: !enabled });
+  const impact = useGetRevisionImpactQuery({ systemId, artifactId, target }, { skip: !enabled });
   return <details onToggle={(event) => { if (event.currentTarget.open) setEnabled(true); }} className="min-w-0 text-xs text-ink-2 open:basis-full">
     <summary className="w-fit cursor-pointer rounded-ctl py-2 font-medium focus-visible:outline-2 focus-visible:outline-primary">
       Affected stages{impact.currentData?.length ? ` (${impact.currentData.length})` : ""}
@@ -835,13 +841,25 @@ function ImpactPreview({ systemId, artifactId }) {
       {impact.isFetching ? <p className="hint">Checking linked reviews…</p>
         : impact.isError ? <p className="hint">Could not check linked reviews. <button type="button" className="link" onClick={impact.refetch}>Retry</button></p>
           : impact.currentData?.length ? <ul className="divide-y divide-line">
-            {impact.currentData.map(({ kind, revision }) => <li key={kind} className="flex items-baseline justify-between gap-2 py-1.5">
-              <span>{Object.values(lifecycleViews).find((view) => view.kind === kind)?.title ?? kind.replaceAll("_", " ")}</span>
+            {impact.currentData.map(({ kind, revision, verification_scope, item_ids }) => <li key={kind} className="flex items-baseline justify-between gap-2 py-1.5">
+              <span>{Object.values(lifecycleViews).find((view) => view.kind === kind)?.title ?? kind.replaceAll("_", " ")}
+                {verification_scope === "linked_items" && <span className="block text-ink-3">{item_ids.join(", ")}</span>}
+                {verification_scope === "whole_stage" && <span className="block text-ink-3">Full stage review required</span>}
+              </span>
               <span className="shrink-0 text-ink-3">v{revision}</span>
             </li>)}
           </ul> : <p className="hint">No current downstream reviews depend on this version yet.</p>}
     </div>
   </details>;
+}
+
+function retrySourceChange(refresh) {
+  if (refresh.removes_artifact_id) return { removes_artifact_id: refresh.removes_artifact_id };
+  if (!refresh.source_artifact_id) return null;
+  return {
+    source_artifact_id: refresh.source_artifact_id,
+    ...(refresh.replaces_artifact_id && { replaces_artifact_id: refresh.replaces_artifact_id }),
+  };
 }
 
 function ContextSyncStatus({ system, state, trackedMessages }) {
@@ -859,7 +877,7 @@ function ContextSyncStatus({ system, state, trackedMessages }) {
   const active = runs.some(isActiveRun);
   const failed = refresh?.status === "failed" || refresh?.status === "cancelled";
   const unchanged = refresh?.status === "completed" && refresh.current_step === "source_already_covered";
-  const retryUpload = failed && refresh.source_artifact_id;
+  const retryChange = failed && retrySourceChange(refresh);
   const approving = Boolean(attempt && !TERMINAL.has(approvalRun?.status));
   if (trackedMessages?.some((message) => message.change_run_id && message.change_run_id === refresh?.id)) return null;
   if (!pending && !deferred && !failed && !unchanged && !isActiveRun(refresh ?? {})) return null;
@@ -889,8 +907,10 @@ function ContextSyncStatus({ system, state, trackedMessages }) {
     </div>}
     {!pending && failed && <p className="hint">{refresh.message || "The last approved Context has not changed."}</p>}
     {!pending && unchanged && <p className="hint">{refresh.message || "The approved Context already covers this change."}</p>}
-    {!pending && retryUpload && <button type="button" className="link text-sm" disabled={active || submitting.isLoading}
-      onClick={() => run({ action: "refresh_context", source_artifact_id: retryUpload }, `context-retry-${refresh.id}`)}>Retry upload sync</button>}
+    {!pending && retryChange && <button type="button" className="link text-sm" disabled={active || submitting.isLoading}
+      onClick={() => run({ action: "refresh_context", ...retryChange }, `context-retry-${refresh.id}`)}>
+      {retryChange.removes_artifact_id ? "Retry document removal" : "Retry upload sync"}
+    </button>}
     {deferred && <p className="hint">Queued changes wait until the current Context review finishes.</p>}
     {(error || approvalRun?.status === "failed") && <p role="alert" className="text-sm text-danger-700">
       {error || approvalRun.message || "Could not approve this version."}
@@ -1106,7 +1126,9 @@ function LinkedChangeRequest({ system, systemId, request, workflowState, onView,
   // Direct approval and feedback APIs only accept text. The chat API binds files to the request.
   const selection = selectedRevision(request, notes, documents);
   const scopedDecision = Boolean(command && reviseAfterRequest && selection.target_id);
-  const assess = documents.length > 0 || !scopedDecision && ["context_package", "architecture_design", "data_flow_design",
+  const planQuestion = request.kind === "implementation_plan" && !documents.length && !notes.length &&
+    /^(?:where|what|why|who|how|when|is|are|does|show|find|locate|(?:i )?(?:can['’]?t|cannot|cnt) (?:see|find))\b/i.test(draft.trim());
+  const assess = planQuestion || documents.length > 0 || !scopedDecision && ["context_package", "architecture_design", "data_flow_design",
     "synthetic_dataset", "entity_relationship_design", "html_prototype"].includes(request.kind);
   const key = useRef(null);
   const [submit, submitting] = useCreateAgentRunMutation();
@@ -1131,7 +1153,7 @@ function LinkedChangeRequest({ system, systemId, request, workflowState, onView,
       setError("");
       setAssessing(true);
       try {
-        await onAssess(comment, documents, selection, key.current.id);
+        await onAssess(planQuestion ? message : comment, documents, selection, key.current.id, planQuestion);
       } catch (cause) {
         setError(getErrorMessage(cause, "Could not send your change request."));
       } finally {
@@ -1193,8 +1215,8 @@ function LinkedChangeRequest({ system, systemId, request, workflowState, onView,
       <MessageComposer inputRef={inputRef} pickerRef={pickerRef} attachDisabled={!canUpload || disabled || queue.uploading}
         id="change-request-note" autoFocus value={draft} disabled={disabled} onEnter={send}
         maxLength={Math.min(2000, Math.max(0, 4000 - prefix.length - noteContext.length))}
-        onChange={(event) => setDraft(event.target.value)} placeholder="Describe the change…">
-        <button type="submit" disabled={sendDisabled || !draft.trim()} aria-label="Send change request"
+        onChange={(event) => setDraft(event.target.value)} placeholder={request.kind === "implementation_plan" ? "Ask about the plan or describe a change…" : "Describe the change…"}>
+        <button type="submit" disabled={sendDisabled || !draft.trim()} aria-label={planQuestion ? "Ask about the plan" : "Send change request"}
           className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-primary text-white shadow-xs enabled:hover:bg-primary-hover disabled:opacity-35">
           <ArrowUpIcon className="h-5 w-5" aria-hidden="true" strokeWidth={2.25} />
         </button>

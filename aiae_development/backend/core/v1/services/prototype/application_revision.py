@@ -5,12 +5,14 @@ preserves the approved plan and unrelated interface behavior.
 """
 
 import hashlib
+import json
 import re
 from collections import Counter
 from dataclasses import replace
 from html.parser import HTMLParser
+from time import perf_counter
 
-from pydantic import Field
+from pydantic import Field, ValidationError
 from pydantic_core import from_json
 from tree_sitter import Language, Parser
 from tree_sitter_typescript import language_typescript
@@ -21,12 +23,18 @@ from core.v1.services.agents.runtime.contracts import (
     AIProvider,
     AIRequest,
     AIResult,
+    combine_results,
+)
+from core.v1.services.agents.runtime.structured_response import (
+    StructuredResponseError,
+    parse_response,
 )
 from core.v1.services.prototype.controls import assemble_controls, compact_controls
 from core.v1.services.prototype.schemas import (
     BrowserChecks,
     LocalRoute,
     PrototypeApplication,
+    PrototypeBrowserCheck,
     PrototypeCoverage,
     PrototypeCriterion,
     PrototypeField,
@@ -94,6 +102,9 @@ class BehaviorEdit(PrototypeModel):
     screen_id: str
     label: str = Field(min_length=1)
     behavior: str = Field(min_length=1)
+    flow_step_ids: list[str] = Field(
+        default_factory=list, description="Additional approved role actions to bind."
+    )
 
 
 class ScreenRoute(PrototypeModel):
@@ -123,6 +134,143 @@ class PrototypePlanRevision(PrototypeModel):
     title: str | None = Field(default=None, min_length=1)
     summary: str | None = Field(default=None, min_length=1)
     design_guidance: str | None = Field(default=None, min_length=1)
+
+
+class BrowserCheckCorrection(PrototypeModel):
+    """One browser check bound to its original rejected patch and position."""
+
+    patch_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    check: PrototypeBrowserCheck
+
+
+def _invalid_browser_check(
+    error: StructuredResponseError, plan: PrototypePlan
+) -> tuple[dict, str, int, list[str]] | None:
+    """Accept only a complete patch with one isolated, invalid browser check."""
+    diagnostic = error.diagnostics
+    if (
+        not error.raw_response
+        or diagnostic["schema"] != PrototypePlanRevision.__name__
+        or diagnostic["category"] != "schema"
+        or not diagnostic["issues"]
+    ):
+        return None
+    paths = [issue.get("path", []) for issue in diagnostic["issues"]]
+    field, index = paths[0][:2] if len(paths[0]) >= 2 else ("", -1)
+    if (
+        field not in {"update_checks", "add_checks", "browser_checks"}
+        or type(index) is not int
+        or index < 0
+        or any(path[:2] != [field, index] for path in paths)
+    ):
+        return None
+    try:
+        data = json.loads(error.raw_response)
+        if (
+            data["plan_sha256"]
+            != hashlib.sha256(plan.model_dump_json().encode()).hexdigest()
+        ):
+            return None
+        row = data[field].pop(index)
+        if not isinstance(row, dict) or not isinstance(row.get("title"), str):
+            return None
+        if (
+            field == "update_checks"
+            and sum(c.title == row["title"] for c in plan.browser_checks) != 1
+        ):
+            return None
+        # A second invalid field, an unexpected key or a stale base cannot
+        # be repaired by replacing this row alone.
+        PrototypePlanRevision.model_validate_json(json.dumps(data), strict=True)
+        data[field].insert(index, row)
+    except ValueError, TypeError, KeyError, IndexError, AttributeError, RecursionError:
+        return None
+    try:
+        PrototypeBrowserCheck.model_validate_json(json.dumps(row), strict=True)
+    except ValidationError as exc:
+        reasons = [
+            f"{'.'.join(map(str, issue['loc'])) or 'check'}: {issue['msg']}"
+            for issue in exc.errors(
+                include_input=False, include_context=False, include_url=False
+            )
+        ]
+        return data, field, index, reasons
+    return None
+
+
+async def generate_plan_revision(
+    provider: AIProvider, request: AIRequest, plan: PrototypePlan
+) -> AIResult:
+    """Repair one invalid check without redrafting the rest of the plan patch."""
+    started = perf_counter()
+    try:
+        return await provider.generate(request)
+    except StructuredResponseError as error:
+        rejected = _invalid_browser_check(error, plan)
+        if rejected is None:
+            raise
+        data, field, index, reasons = rejected
+        row = data[field][index]
+        digest = error.diagnostics["response_sha256"]
+        context = {
+            "patch_sha256": digest,
+            "location": f"{field}[{index}]",
+            "validation": reasons,
+            "rejected_check": row,
+            "original_check": next(
+                (
+                    c.model_dump()
+                    for c in plan.browser_checks
+                    if c.title == row["title"]
+                ),
+                None,
+            ),
+        }
+        correction = replace(
+            request,
+            system_instruction=render_prompt(
+                "interactive_prototype/application_revision_messages",
+                "repair_browser_check",
+            ),
+            messages=(AIMessage("user", json.dumps(context, ensure_ascii=False)),),
+            sources=(),
+            evidence_selection=None,
+            response_schema=BrowserCheckCorrection,
+            revision_binding=("patch_sha256", digest),
+            prompt_version=request.prompt_version + "-browser-check-v1",
+            thinking_level="low",
+            recovery=True,
+        )
+        result = await provider.generate(correction)
+        replacement = BrowserCheckCorrection.model_validate(result.output)
+        if (
+            replacement.patch_sha256 != digest
+            or replacement.check.title != row["title"]
+        ):
+            raise InvalidApplicationRevisionError(
+                "Preserve the targeted check title and patch hash."
+            ) from error
+        corrected = replacement.check.model_dump()
+        if any(
+            row[key] != corrected.get(key)
+            for key in ("test_ids", "screen_ids", "design_reason")
+            if row.get(key)
+        ):
+            raise InvalidApplicationRevisionError(
+                "Preserve the check's existing case and screen bindings."
+            ) from error
+        data[field][index] = corrected
+        patch = parse_response(
+            json.dumps(data, ensure_ascii=False), PrototypePlanRevision
+        )
+        original = replace(
+            result,
+            response_hash=digest,
+            input_token_count=error.input_token_count,
+            output_token_count=error.output_token_count,
+            cached_input_token_count=error.cached_input_token_count,
+        )
+        return combine_results([original, result], patch, started)
 
 
 def plan_revision_request(
@@ -243,8 +391,14 @@ def _edit_controls(
                 raise InvalidApplicationRevisionError("Edit an action only once.")
             edited.add((key, edit.label))
             index = _control_index(labels, edit.label)
-            actions[index] = actions[index].model_copy(
-                update={"behavior": edit.behavior}
+            action = actions[index]
+            actions[index] = action.model_copy(
+                update={
+                    "behavior": edit.behavior,
+                    "flow_step_ids": list(
+                        dict.fromkeys((*action.flow_step_ids, *edit.flow_step_ids))
+                    ),
+                }
             )
         else:
             if edit.label in labels:

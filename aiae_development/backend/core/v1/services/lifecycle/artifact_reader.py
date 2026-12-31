@@ -4,6 +4,7 @@ Readers verify stored bytes and expose review/history metadata. Generated HTML i
 returned only through the sandboxed preview shell; JSON artifacts remain downloadable.
 """
 
+from pathlib import Path
 from uuid import UUID
 
 from pydantic import BaseModel, ValidationError
@@ -124,6 +125,7 @@ class ReviewedArtifactReader[BundleT: BaseModel]:
         storage: ArtifactStorage,
         *,
         view_schema: type[BundleT] | None = None,
+        verified_cache: Path | None = None,
     ) -> BundleT:
         """Authorize and verify one saved artifact before exposing its typed bundle."""
         await ConversationScopeService.load_visible(session, principal, system_id)
@@ -144,7 +146,9 @@ class ReviewedArtifactReader[BundleT: BaseModel]:
         if row is None:
             raise NotFoundError("Reviewed artifact not found.")
         await session.commit()
-        data = await ArtifactEvidenceService.read_verified(storage, row)
+        data = await ArtifactEvidenceService.read_verified(
+            storage, row, verified_cache=verified_cache
+        )
         if view_schema is None:
             return cls.schema.model_validate_json(data)
         try:

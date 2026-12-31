@@ -369,7 +369,9 @@ to the same graph index. Each routes row is [trigger, intermediate step IDs,
 result IDs, scenario IDs sharing this path]. Stop each run at its first result.
 When reaching a later result would require continuing past a result or using an
 incompatible branch, report the affected scenario IDs and blocking steps in gaps.
-Select only from the supplied graph. Report missing landmarks.
+Select only from the supplied graph. Report missing landmarks. Keep workflow
+labels and display order separate from the graph's conditions and effects.
+Exclude unrelated branches even when they leave a shared step.
 Show each result from its trigger through the relevant actions and choices.
 Include the required landing screen before handing off to another workflow.
 Trace every authorized role to the same shared operation through its own

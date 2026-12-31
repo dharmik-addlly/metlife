@@ -4,7 +4,7 @@ This module validates HTTP inputs, delegates work to services and converts servi
 results into versioned API responses.
 """
 
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 from uuid import UUID
 
 from pydantic import Field, model_validator
@@ -228,11 +228,23 @@ class RefreshContextAction(StrictRequest):
     base_artifact_id: UUID | None = None
     feedback_id: UUID | None = None
     source_artifact_id: UUID | None = None
+    replaces_artifact_id: UUID | None = None
+    removes_artifact_id: UUID | None = None
 
     @model_validator(mode="after")
     def require_one_change(self) -> RefreshContextAction:
         """Reject ambiguous requests that combine an upload with reviewer feedback."""
-        if self.source_artifact_id is not None:
+        if self.replaces_artifact_id is not None and self.source_artifact_id in (
+            None,
+            self.replaces_artifact_id,
+        ):
+            raise ValueError("Select a different uploaded source as the replacement.")
+        if self.removes_artifact_id is not None:
+            if not any(
+                (self.source_artifact_id, self.base_artifact_id, self.feedback_id)
+            ):
+                return self
+        elif self.source_artifact_id is not None:
             if self.base_artifact_id is None and self.feedback_id is None:
                 return self
         elif self.base_artifact_id is not None and self.feedback_id is not None:
@@ -292,7 +304,8 @@ class ChatAction(SourceSelectionRequest, RevisionSelection):
     )
 
     @model_validator(mode="after")
-    def bind_change_selection(self):
+    def bind_change_selection(self) -> Self:
+        """Bind a selected change to the exact saved artifact and section."""
         if bool(self.target_id) != bool(self.change_artifact_id):
             raise ValueError("A selected change requires its saved artifact and item.")
         if self.target_id and (

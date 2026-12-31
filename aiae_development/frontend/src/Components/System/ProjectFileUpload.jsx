@@ -1,4 +1,5 @@
 import { useSelector } from "react-redux";
+import { isSignedOut } from "../../features/auth/sessionHint";
 import { selectAuthUser } from "../../features/auth/authSlice";
 import { useSystem } from "../../features/systems/useSystems";
 import { canEditSection } from "../../features/context/reviewAuthority";
@@ -12,7 +13,7 @@ import { getErrorMessage, unwrapApi } from "../../features/auth/authUtils";
 
 const MAX_PARALLEL_UPLOADS = 3;
 
-export default function ProjectFileUpload({ systemId, systemVersionId, pickerRef, onUploaded, onQueueChange, categoryKeys, categoryChoice, readOnly = false }) {
+export default function ProjectFileUpload({ systemId, systemVersionId, pickerRef, replacementRef, onUploaded, onQueueChange, categoryKeys, categoryChoice, readOnly = false }) {
   const user = useSelector(selectAuthUser);
   const { system } = useSystem(systemId);
   const allowed = !readOnly && canEditSection(system, user, "context_package");
@@ -35,11 +36,13 @@ export default function ProjectFileUpload({ systemId, systemVersionId, pickerRef
     if (!allowed || inFlight.current || !sources.length) return;
     inFlight.current = true;
     const ownEpoch = feedbackEpoch();
+    // A late upload response may arrive after logout, even after another sign-in.
+    const stillSignedIn = () => ownEpoch === feedbackEpoch() && !isSignedOut();
     const completed = new Array(sources.length);
     let next = 0;
     let failed = rejectedCount;
     const uploadNext = async () => {
-      while (next < sources.length) {
+      while (next < sources.length && stillSignedIn()) {
         const index = next++;
         const source = sources[index];
         setUploadingIds((ids) => [...ids, source.id]);
@@ -47,9 +50,10 @@ export default function ProjectFileUpload({ systemId, systemVersionId, pickerRef
         try {
           const response = await uploadArtifact({
             systemId,
-            systemVersionId,
+            systemVersionId: source.versionId,
             file: source.file,
             sourceCategoryKey: source.category,
+            replacesArtifactId: source.replacesArtifactId,
           }).unwrap();
           completed[index] = unwrapApi(response);
           dismiss(source.id);
@@ -66,7 +70,7 @@ export default function ProjectFileUpload({ systemId, systemVersionId, pickerRef
       const workers = Math.min(MAX_PARALLEL_UPLOADS, sources.length);
       await Promise.all(Array.from({ length: workers }, uploadNext));
       // Attach successful files in picker order, regardless of completion order.
-      completed.forEach((file) => onUploaded?.(file));
+      if (stillSignedIn()) completed.forEach((file) => onUploaded?.(file));
     } finally {
       inFlight.current = false;
       const uploaded = completed.filter(Boolean).length;
@@ -77,15 +81,18 @@ export default function ProjectFileUpload({ systemId, systemVersionId, pickerRef
   const addDocuments = (event) => {
     const files = Array.from(event.target.files);
     event.target.value = "";
-    if (!files.length || inFlight.current) return;
-    const keys = categoryChoice?.current ? [categoryChoice.current] : categoryKeys;
+    if (!allowed || !files.length || inFlight.current) return;
+    const replacement = replacementRef?.current;
+    if (replacementRef) replacementRef.current = null;
+    const keys = replacement?.categoryKey ? [replacement.categoryKey] : categoryChoice?.current ? [categoryChoice.current] : categoryKeys;
     const picked = files.map((file) => {
       const screening = screenFile(file, extensions ?? undefined);
       const category = keys
         ? uploadCategoryOptions(keys, categories, file.name)[0]?.category_key
         : inferSourceCategory(file.name, categories);
       const blocked = screening.reason || (!category ? "This file type is not supported for this document category." : "");
-      return { id: createUuid(), file, category, blocked };
+      return { id: createUuid(), file, category, blocked, replacesArtifactId: replacement?.id,
+        versionId: systemVersionId ?? system.workingVersionId };
     });
     setPending((items) => [...items, ...picked]);
     void upload(picked.filter((source) => !source.blocked), picked.filter((source) => source.blocked).length);

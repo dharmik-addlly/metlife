@@ -237,6 +237,9 @@ class BuildLifecycleCase(RequirementsLifecycleCase):
                     gate_key=kind,
                     subject_type=kind,
                     subject_id=artifact.id,
+                    subject_hash=obj.checksum_sha256
+                    if kind == "implementation_plan"
+                    else None,
                     required_role_key=role,
                     requested_by_id=self.principal.user_id,
                     status="approved",

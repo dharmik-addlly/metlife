@@ -15,6 +15,9 @@ export default function TestCaseEditor({ row, deleting, onSave, onCancel }) {
     expected_result: row.body.match(/^- \*\*Expected result:\*\* ([\s\S]+)$/m)?.[1].trim() ?? "",
   };
   const [fields, setFields] = useState(initial);
+  const [classification, setClassification] = useState("");
+  const proofEdited = ["steps", "preconditions", "expected_result"].some((key) => fields[key] !== initial[key]);
+  const changeKind = proofEdited ? (classification || "behavior") : "wording";
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const changed = Object.keys(initial).some((key) => initial[key] !== fields[key]);
@@ -35,6 +38,7 @@ export default function TestCaseEditor({ row, deleting, onSave, onCancel }) {
     try {
       await onSave(row, deleting ? undefined : {
         title: oneLine(fields.title),
+        change_kind: changeKind,
         preconditions: lines(fields.preconditions),
         steps: lines(fields.steps),
         expected_result: oneLine(fields.expected_result),
@@ -50,6 +54,13 @@ export default function TestCaseEditor({ row, deleting, onSave, onCancel }) {
     {deleting ? <p className="text-sm leading-6">
       Remove <strong>{row.name}</strong> from the new version? The previous version stays in history.
     </p> : <>
+      {proofEdited && <label className="block text-sm font-semibold">
+        Scope of edit
+        <select value={changeKind} onChange={(e) => setClassification(e.target.value)}>
+          <option value="behavior">Changes what is tested · assign a new case ID</option>
+          <option value="wording">Clarifies wording · keep the case ID</option>
+        </select>
+      </label>}
       <p className="hint">Save a new version for review. Later stages will use the revised cases after approval.</p>
       <label className="block text-sm font-semibold">
         Title

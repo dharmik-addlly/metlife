@@ -66,8 +66,11 @@ export function RunProgressPanel({ title, steps = [], message, terminal, onStop,
           <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-primary-ink">{terminal ? OUTCOME_LABELS[terminal.status] : "AIAE working"}</p>
           <h2 className="mt-1 type-section-title">{title}</h2>
           {statusMessage && <p className="mt-1 type-subtitle break-words">{statusMessage}</p>}
-          {!terminal && current?.progress && <progress className="mt-2 block h-1 w-full accent-primary-ink"
-            aria-label="Current step progress" value={current.progress.completed} max={current.progress.total} />}
+          {!terminal && current?.progress && <>
+            {current.progress.label && <p className="mt-1 text-xs text-ink-3">{current.progress.label}</p>}
+            <progress className="mt-2 block h-1 w-full accent-primary-ink"
+              aria-label={current.progress.unit || "Current step progress"} value={current.progress.completed} max={current.progress.total} />
+          </>}
         </div>
         {!terminal && <RunElapsed startedAt={startedAt} queuedAt={queuedAt} />}
       </header>

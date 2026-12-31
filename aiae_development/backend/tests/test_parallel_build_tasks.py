@@ -110,6 +110,33 @@ class ParallelTasksTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(pool.launchable(tasks, scope), [])
             self.assertIs(pool.next_ready(tasks), tasks[1])
 
+    async def test_changed_live_limit_caps_new_waves_and_prevents_direct_bypass(self):
+        plan = PlanningBundle.model_validate_json(
+            build_evidence().additional[-1].source.content
+        )
+        tasks = [
+            plan.plan.tasks[0].model_copy(update={"task_id": f"TASK-{i:03}"})
+            for i in range(1, 5)
+        ]
+        base = project()
+        base.tasks = []
+        scope = TaskBuildScope(tasks[0], (), SimpleNamespace(project=base))
+        provider = SimpleNamespace(concurrency_limit=2)
+
+        async def wait(*args, **kwargs):
+            await asyncio.Event().wait()
+
+        async with IndependentTasks(3, builder=wait) as pool:
+            await pool.launch(tasks, scope, provider, None, None, None)
+            self.assertEqual(set(pool.pending), {"TASK-001", "TASK-002"})
+            provider.concurrency_limit = 1
+            self.assertIs(pool.next_ready([*tasks[2:], *tasks[:2]], provider), tasks[0])
+            await pool.launch(tasks, scope, provider, None, None, None)
+            self.assertEqual(len(pool.pending), 2)
+            provider.concurrency_limit = 8
+            await pool.launch(tasks, scope, provider, None, None, None)
+            self.assertEqual(len(pool.pending), 3)
+
     async def test_shared_writes_stay_serial_across_waves(self):
         plan = PlanningBundle.model_validate_json(
             build_evidence().additional[-1].source.content

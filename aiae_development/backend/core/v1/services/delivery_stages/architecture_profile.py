@@ -36,6 +36,19 @@ def workspace_architecture_policy() -> str:
     return (marker + policy).strip()
 
 
+def default_azure_services() -> tuple[str, ...]:
+    """Share the policy inventory between the writer and deployment validation."""
+    _, _, services = workspace_architecture_policy().partition(
+        "\n### Default Azure services\n"
+    )
+    baseline = services.partition("\n### ")[0].strip()
+    if not baseline:
+        raise RuntimeError(
+            "The architecture prompt is missing its default Azure services."
+        )
+    return tuple(entry.removeprefix("- ") for entry in baseline.splitlines())
+
+
 def planned_profile(profiles: list[BuildRuntimeProfile]) -> BuildRuntimeProfile | None:
     """Only pin a profile when there is exactly one fixed Build option."""
     return (
@@ -67,6 +80,14 @@ def _browser_support(profile: BuildRuntimeProfile) -> str:
             "for browser tests. These are test tools outside the application stack."
         )
     return ""
+
+
+def _sqlite_acceptance(profile: BuildRuntimeProfile) -> bool:
+    """Identify the bundled SQLite acceptance contract for this profile."""
+    return (
+        bundled_fullstack(profile)
+        and profile.environment.get("AIAE_ACCEPTANCE_STORAGE_CONTRACT") == "columns-v1"
+    )
 
 
 def acceptance_environment(
@@ -102,10 +123,7 @@ def acceptance_environment(
             )
         context = f"The only configured Build profile is {profile.id}."
 
-    if (
-        bundled_fullstack(profile)
-        and profile.environment.get("AIAE_ACCEPTANCE_STORAGE_CONTRACT") == "columns-v1"
-    ):
+    if _sqlite_acceptance(profile):
         return (
             f"{context} Isolated acceptance uses a real SQLite datastore in "
             "AIAE_DATA_DIR and trusted SQLite storage checks. The bundled image "
@@ -133,6 +151,13 @@ def profile_instructions(profile: BuildRuntimeProfile | None) -> str:
         features = [
             row.name for row in project_dependencies(profile) if row.group == "feature"
         ]
+        orchestration = (
+            " For durable multi-step workflows propose LangGraph unless project "
+            "constraints conflict. Bind langgraph to its orchestrator and workloads. "
+            "Show the checkpoint owner and resume boundary."
+            if any(name.casefold() == "langgraph" for name in features)
+            else ""
+        )
         return (
             boundary
             + "Build is pinned to React with TypeScript and Vite for the frontend, "
@@ -141,13 +166,15 @@ def profile_instructions(profile: BuildRuntimeProfile | None) -> str:
             "backend feature packages by their exact provisioned names. "
             f"Available optional packages: {', '.join(features) or 'none listed'}. "
             "Document other needed dependencies and their provisioning in the design."
+            + orchestration
             + _browser_support(profile)
         )
     if profile.id == "python-browser":
         return (
             boundary
             + "Build is pinned to the Python standard library with a browser UI. "
-            "Do not add React, FastAPI, or third-party application dependencies."
+            "Use only standard library application dependencies. Do not propose "
+            "third-party workflow or model libraries for this profile."
         )
     return (
         boundary
@@ -155,6 +182,19 @@ def profile_instructions(profile: BuildRuntimeProfile | None) -> str:
         + f"({public_text(profile, profile.description)}). "
         "Use plain component labels and do not infer dependencies from requirements."
     )
+
+
+def architecture_environment(profile: BuildRuntimeProfile | None) -> str:
+    """Supply only the selected runtime's storage boundary to Architecture."""
+    if profile and _sqlite_acceptance(profile):
+        return (
+            "Isolated acceptance uses SQLite in AIAE_DATA_DIR with trusted storage "
+            "checks. It provides no PostgreSQL service or driver. If shown, label "
+            "this store SQLite (local acceptance). Keep it outside the production "
+            "deployment inventory. The same boundary applies to SQLite workflow "
+            "checkpoints. These checks do not establish a hosting override."
+        )
+    return ""
 
 
 def record_architecture_profile(

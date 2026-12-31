@@ -1,17 +1,34 @@
 from collections.abc import AsyncGenerator
-from uuid import uuid4
+from uuid import UUID, uuid4
 
-from sqlalchemy import event, text
+from sqlalchemy import delete, event, text
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 from config.v1.database_config import db_config
 from config.v1.foundation_config import FoundationConfig
+from model.database.v1 import Notification, NotificationOutbox
 
 
 async def enable_database_maintenance(session: AsyncSession) -> None:
     """Enable owner-only trigger bypass for committed integration-test cleanup."""
     await session.execute(
         text("SELECT set_config('aiae.maintenance_mode', 'on', true)")
+    )
+
+
+async def clear_workspace_notifications(
+    session: AsyncSession, workspace_id: UUID
+) -> None:
+    """Remove notification events and deliveries for one committed fixture."""
+    # Projectors lock outbox rows until they commit their deliveries. Wait for
+    # those locks first so the next DELETE sees every newly committed delivery.
+    await session.execute(
+        delete(NotificationOutbox).where(
+            NotificationOutbox.workspace_id == workspace_id
+        )
+    )
+    await session.execute(
+        delete(Notification).where(Notification.workspace_id == workspace_id)
     )
 
 

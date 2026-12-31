@@ -110,6 +110,7 @@ class MappingValidationError(DataDesignValidationError):
         section: str,
         fields: set[tuple[str, str]] | None = None,
         requirements: set[str] | None = None,
+        rules: set[str] | None = None,
     ) -> None:
         """Keep repair targets private and limit public feedback to requirement IDs."""
         public_ids = sorted(
@@ -125,6 +126,7 @@ class MappingValidationError(DataDesignValidationError):
         self.section = section
         self.fields = frozenset(fields or ())
         self.requirements = frozenset(requirements or ())
+        self.rules = frozenset(rules or ())
 
 
 class WorkflowValidationError(DataDesignValidationError):
@@ -425,6 +427,7 @@ class DataDesignRenderer:
         unmapped_fields: list[UnmappedSourceField],
         source_fields: dict[str, set[str]],
         requirement_ids: set[str],
+        source_types: dict[tuple[str, str], str] | None = None,
     ) -> None:
         """Validate one field group or the complete set against its exact scope."""
         targets = {
@@ -433,10 +436,56 @@ class DataDesignRenderer:
         DataDesignRenderer._unique([item.entity_id for item in entities], "entity")
         DataDesignRenderer._unique([item.mapping_id for item in mappings], "mapping")
         issues = []
+        seen_bindings = {}
+        target_types = {
+            (e.entity_id, f.name): f.data_type for e in entities for f in e.fields
+        }
         copies = defaultdict(set)
         invalid = set()
         for item in mappings:
             before = len(issues)
+            identity = (
+                item.source_id,
+                item.source_field,
+                item.target_entity_id,
+                item.target_field,
+                item.transformation.strip(),
+                item.null_handling.strip(),
+                item.status,
+                frozenset(item.requirement_ids),
+            )
+            if identity in seen_bindings:
+                issues.append(
+                    f"{item.mapping_id} duplicates {seen_bindings[identity]}. "
+                    "Keep one binding with the evidence from both."
+                )
+            else:
+                seen_bindings[identity] = item.mapping_id
+            if source_types and item.transformation.strip().casefold().rstrip(".") in {
+                "direct copy",
+                "copy unchanged",
+                "copy as is",
+                "identity",
+                "no transformation",
+            }:
+                source_type = source_types.get(
+                    (item.source_id, item.source_field), ""
+                ).casefold()
+                target_type = target_types.get(
+                    (item.target_entity_id, item.target_field), ""
+                ).casefold()
+                # Use only unambiguous, disjoint primitive storage classes. Other
+                # conversions and natural-language type names need independent review.
+                exact = {"boolean", "integer", "date", "datetime", "string"}
+                if (
+                    source_type in exact
+                    and target_type in exact
+                    and source_type != target_type
+                ):
+                    issues.append(
+                        f"{item.mapping_id}: direct copy from {source_type} to "
+                        f"{target_type} needs an explicit conversion."
+                    )
             prefix, _, field = item.source_field.rpartition(".")
             if field.casefold() in {"password", "passwd", "password_hash"} and (
                 item.target_field.casefold()
@@ -535,6 +584,7 @@ class DataDesignRenderer:
         requirement_ids: set[str],
         ready_sources: set[str] | None = None,
         unknown_fields: set[tuple[str, str]] | None = None,
+        source_types: dict[tuple[str, str], str] | None = None,
     ) -> RenderedDataDesign:
         """Render mappings and require one feasibility result per requirement."""
         value = MappingFeasibilityDesign.model_validate(output)
@@ -546,6 +596,7 @@ class DataDesignRenderer:
             value.unmapped_fields,
             source_fields,
             requirement_ids,
+            source_types,
         )
         mapping_ids = {item.mapping_id for item in value.mappings}
         counts = Counter(item.requirement_id for item in value.feature_feasibility)
@@ -554,13 +605,19 @@ class DataDesignRenderer:
             # An invented story cannot safely be retained in a partial assessment.
             invalid = set(requirement_ids)
         issues = []
+        rules = set()
         if invalid or counts.keys() - requirement_ids:
+            rules.add("assessment_coverage")
             issues.append(
                 "Feasibility must include every approved requirement exactly once."
             )
         for item in value.feature_feasibility:
             before = len(issues)
             if unknown := set(item.mapping_ids) - mapping_ids:
+                if "ALL" in unknown:
+                    rules.add("invalid_all_selection")
+                if unknown - {"ALL"}:
+                    rules.add("unknown_mapping")
                 issues.append(
                     f"{item.requirement_id}: unknown mapping IDs {sorted(unknown)}."
                 )
@@ -573,6 +630,7 @@ class DataDesignRenderer:
                 item.requirement_id not in mapping.requirement_ids
                 for mapping in selected_mappings
             ):
+                rules.add("mapping_owner")
                 issues.append(
                     f"{item.requirement_id} references mappings that do not support it."
                 )
@@ -582,6 +640,7 @@ class DataDesignRenderer:
                 and not no_data
                 and not selected_mappings
             ):
+                rules.add("partial_without_mapping")
                 issues.append(
                     f"{item.requirement_id} needs an evidenced field mapping "
                     "for its implementable subset; otherwise use needs_information."
@@ -589,16 +648,19 @@ class DataDesignRenderer:
             if no_data and (
                 not item.data_dependency_rationale.strip() or selected_mappings
             ):
+                rules.add("no_data_dependency")
                 issues.append(
                     f"{item.requirement_id}: no data dependency needs a reason "
                     "and no mappings."
                 )
             if item.data_dependency == "unknown" and item.status == "fully_feasible":
+                rules.add("unknown_dependency")
                 issues.append(
                     f"{item.requirement_id}: unknown data dependency cannot "
                     "be fully feasible."
                 )
             if item.status == "fully_feasible" and item.additional_data_needed:
+                rules.add("unresolved_data")
                 issues.append(
                     f"{item.requirement_id} cannot be fully feasible while it still "
                     "needs additional data or a business decision."
@@ -614,6 +676,7 @@ class DataDesignRenderer:
                     or (row.source_id, row.source_field) in (unknown_fields or ())
                 ]
                 if not selected_mappings or blocked:
+                    rules.add("unavailable_binding")
                     issues.append(
                         f"{item.requirement_id} needs confirmed mappings from "
                         "verified, accessible sources or explicitly authorized "
@@ -622,6 +685,7 @@ class DataDesignRenderer:
                         "Keep required bindings and report the supported scope."
                     )
             if item.status != "fully_feasible" and not item.additional_data_needed:
+                rules.add("missing_data_gap")
                 issues.append(
                     f"{item.requirement_id} must name the additional data needed."
                 )
@@ -629,7 +693,10 @@ class DataDesignRenderer:
                 invalid.add(item.requirement_id)
         if issues:
             raise MappingValidationError(
-                "\n".join(issues), section="feasibility", requirements=invalid
+                "\n".join(issues),
+                section="feasibility",
+                requirements=invalid,
+                rules=rules,
             )
         lines = [
             "# Field Mapping and Feasibility",

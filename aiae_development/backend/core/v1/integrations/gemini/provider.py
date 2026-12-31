@@ -32,6 +32,7 @@ from config.v1.agent_run_config import agent_run_config
 from config.v1.metiq_config import GeminiConfig
 from core.v1.integrations.gemini.prompt_cache import GeminiPromptCache
 from core.v1.integrations.gemini.schema_compatibility import compact_schema
+from core.v1.services.agents.runtime.budget import payload_components
 from core.v1.services.agents.runtime.contracts import (
     AIRequest,
     AIResult,
@@ -193,6 +194,15 @@ async def _observe_send(request: httpx.Request) -> None:
     else:
         return
     metrics[key] = int(metrics.get(key, 0)) + 1
+    # Count HTTP request bodies only. Never inspect the payload or credentials.
+    prefix = key.removesuffix("_http_attempts")
+    length = request.headers.get("content-length", "")
+    if length.isdecimal():
+        size_key = prefix + "_http_body_bytes"
+        metrics[size_key] = int(metrics.get(size_key, 0)) + int(length)
+    else:
+        missing_key = prefix + "_unknown_body_sizes"
+        metrics[missing_key] = int(metrics.get(missing_key, 0)) + 1
 
 
 def _observe_usage(usage: object | None) -> None:
@@ -352,6 +362,19 @@ class GeminiAIProvider:
                 or request.response_schema
             )
 
+            if metrics is not None:
+                components = payload_components(
+                    request, wire_schema if isinstance(wire_schema, dict) else None
+                )
+                metrics["provider_prompt_bytes"] = sum(components.values())
+                metrics["provider_schema_bytes"] = components["schema_bytes"]
+                metrics["provider_source_bytes"] = components["source_bytes"]
+                metrics["provider_assembly_us"] = max(
+                    0,
+                    round((perf_counter() - started_at) * 1_000_000)
+                    - 1000 * int(metrics["cache_lookup_ms"]),
+                )
+
             emitted = ""
 
             def emit(text: str) -> None:
@@ -366,6 +389,7 @@ class GeminiAIProvider:
                 if metrics is not None:
                     metrics["sdk_sends"] = int(metrics.get("sdk_sends", 0)) + 1
                     metrics["explicit_cache_used"] = bool(cached_content)
+                assemble_started = perf_counter()
                 selected = self._build_contents(
                     request, skip_sources=prefix_count if cached_content else 0
                 )
@@ -390,6 +414,10 @@ class GeminiAIProvider:
                     ),
                 )
                 started = perf_counter()
+                if metrics is not None:
+                    metrics["provider_assembly_us"] += round(
+                        (started - assemble_started) * 1_000_000
+                    )
                 try:
                     models = client.aio.models
                     stream_api = getattr(models, "generate_content_stream", None)
@@ -397,7 +425,7 @@ class GeminiAIProvider:
                         return await models.generate_content(
                             model=request.model, contents=selected, config=config
                         )
-                    async with stream_watch(request) as progress:
+                    async with stream_watch() as progress:
                         stream = await stream_api(
                             model=request.model, contents=selected, config=config
                         )

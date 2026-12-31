@@ -34,6 +34,7 @@ from model.database.v1 import (
     SourceCategory,
     SystemVersion,
 )
+from tests.agent_stream_fakes import MemoryArtifactStorage
 from tests.foundation_fakes import FoundationDatabaseTestCase
 from utils.v1.enum import (
     ArtifactClassification,
@@ -46,10 +47,10 @@ from utils.v1.enum import (
     MessageSenderType,
     SystemVersionStatus,
 )
-from utils.v1.errors import BadRequestError
+from utils.v1.errors import BadRequestError, ConflictError
 
 
-class MemoryStorage:
+class MemoryStorage(MemoryArtifactStorage):
     def __init__(self, values: dict[str, bytes], session) -> None:
         self.values = values
         self.session = session
@@ -129,6 +130,60 @@ class SourceContextBuilderTests(
 
     async def asyncTearDown(self) -> None:
         await self.close_foundation_database()
+
+    async def test_snapshot_rechecks_implicit_selection_without_adding_unselected_files(
+        self,
+    ):
+        first = await self._add_source("first.txt", b"First requirement")
+        await self.session.commit()
+        args = (
+            self.session,
+            self.principal,
+            self.system.id,
+            self.system.working_version_id,
+            self.storage,
+        )
+        automatic = await self.builder.build(
+            *args, large_corpus=True, defer_content=True
+        )
+        selected = await self.builder.build(
+            *args, [first.id], large_corpus=True, defer_content=True
+        )
+        await self.builder.verify_snapshot(self.session, automatic)
+        self.assertFalse(self.session.in_transaction())
+        second = await self._add_source("second.txt", b"New conflicting requirement")
+        await self.session.commit()
+        with self.assertRaises(ConflictError):
+            await self.builder.verify_snapshot(self.session, automatic)
+        await self.builder.verify_snapshot(self.session, selected)
+        self.assertFalse(self.session.in_transaction())
+        fresh = await self.builder.build(
+            *args, [first.id], large_corpus=True, defer_content=True
+        )
+        self.assertEqual(set(fresh.selected_artifact_ids), {first.id})
+        manifest = fresh.project_source_manifest
+        self.assertEqual(
+            {row.artifact_id for row in manifest.sources},
+            {str(first.id), str(second.id)},
+        )
+        self.assertNotEqual(
+            manifest.identity, selected.project_source_manifest.identity
+        )
+        from core.v1.services.agents.runtime.contracts import AIRequest
+        from core.v1.services.agents.runtime.evidence_scope import (
+            source_context_selection,
+        )
+        from core.v1.services.agents.runtime.schemas import GroundedChatOutput
+
+        request = AIRequest(
+            "inspect", (), fresh.sources, GroundedChatOutput, "model", "v1", "low"
+        )
+        receipt = source_context_selection(request, fresh).evidence_selection.record()
+        self.assertEqual(receipt["project_source_inventory"], manifest.record())
+        self.assertEqual(
+            [row["artifact_id"] for row in receipt["selection"]], [str(first.id)]
+        )
+        self.assertNotIn("New conflicting requirement", json.dumps(receipt))
 
     async def test_builder_extracts_supported_source_formats(self) -> None:
         sources = {

@@ -440,13 +440,18 @@ class ContextPackageRevisionTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_rejected_revision_is_not_requeued_as_a_provider_outage(self):
         with (
-            patch.object(ContextPackageService, "_fail_execution", AsyncMock()) as fail,
+            patch(
+                "core.v1.services.lifecycle.execution_service.ExecutionService.fail",
+                new_callable=AsyncMock,
+            ) as fail,
             self.assertRaises(ProviderUnavailableError) as caught,
         ):
             await ContextPackageService._fail_provider(
                 None, SimpleNamespace(input_hash="saved"), ValueError("Stale anchor")
             )
-        self.assertEqual(fail.await_args.args[2], "provider_invalid_response")
+        self.assertEqual(
+            fail.await_args.kwargs["error_code"], "provider_invalid_response"
+        )
         self.assertFalse(caught.exception.retryable_generation)
         self.assertNotIn("Stale anchor", caught.exception.message)
 

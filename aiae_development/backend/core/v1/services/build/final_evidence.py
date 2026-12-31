@@ -5,6 +5,8 @@ hashes. Artifact reads use the same tenant and checksum checks as other
 deliverables.
 """
 
+from dataclasses import dataclass
+from pathlib import Path
 from uuid import UUID
 
 from sqlalchemy import select
@@ -12,17 +14,22 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.services.build.final_testing import (
     FinalTestReport,
+    require_build_inputs,
     require_matching_runtime,
+    require_passing_regression,
 )
 from core.v1.services.build.schemas import BuildBundle
 from core.v1.services.build.validation import files_hash
+from core.v1.services.github.delivery import lock_current_build, require_passing_build
 from core.v1.services.lifecycle.artifact_reader import ReviewedArtifactReader
-from core.v1.services.lifecycle.decision_records import require_fresh
-from core.v1.services.lifecycle.evidence_queries import approved_input
+from core.v1.services.lifecycle.evidence_queries import (
+    approved_snapshot,
+    deliverable_inputs,
+)
 from core.v1.services.lifecycle.evidence_service import ArtifactEvidenceService
 from core.v1.storage.artifact_storage import ArtifactStorage
-from model.database.v1 import Approval, Execution
-from utils.v1.enum import ArtifactStorageStatus
+from model.api.v1.auth import CurrentPrincipal
+from model.database.v1 import Artifact, ArtifactObject, Execution
 from utils.v1.errors import ConflictError
 
 
@@ -33,53 +40,120 @@ class FinalTestReader(ReviewedArtifactReader[FinalTestReport]):
     schema = FinalTestReport
 
 
+@dataclass(frozen=True)
+class HandoverEvidence:
+    """The approved Build and QA result with their exact upstream objects."""
+
+    bundle: BuildBundle
+    report: FinalTestReport
+    regression: ArtifactObject
+    inputs: dict[UUID, ArtifactObject]
+    baseline: Artifact
+
+
 async def approved_final_report(
     session: AsyncSession,
+    principal: CurrentPrincipal,
     system_id: UUID,
-    version_id: UUID,
     build_artifact_id: UUID,
-    bundle: BuildBundle,
     storage: ArtifactStorage,
-) -> tuple[FinalTestReport, tuple[UUID, str]]:
-    """Return exact QA evidence for an already-authorized project version."""
-    artifact, obj = await approved_input(
-        session, system_id, version_id, "final_test_report"
+    *,
+    verified_cache: Path,
+) -> HandoverEvidence:
+    """Check each approval and its own comments against one locked snapshot."""
+    latest = await lock_current_build(
+        session, principal, system_id, build_artifact_id, write=False
     )
-    if obj.storage_status != ArtifactStorageStatus.AVAILABLE:
-        raise ConflictError("The approved final regression is unavailable.")
-    report = FinalTestReport.model_validate_json(
-        await ArtifactEvidenceService.read_verified(storage, obj)
+    version_id = latest.introduced_in_version_id
+    kinds = (
+        "requirement_baseline",
+        *deliverable_inputs("final_test_report"),
+        "final_test_report",
     )
-    require_matching_runtime(report.check, bundle.checks[-1])
-    approval = await session.scalar(
-        select(Approval).where(
-            Approval.subject_id == artifact.id,
-            Approval.system_version_id == version_id,
-            Approval.invalidated_at.is_(None),
-            Approval.superseded_by_id.is_(None),
-            Approval.system_id == system_id,
-            Approval.gate_key == "final_tests",
-            Approval.status == "approved",
-        )
-    )
-    execution = await session.scalar(
-        select(Execution).where(
-            Execution.output_artifact_id == artifact.id,
-            Execution.system_id == system_id,
-        )
-    )
+    rows, approvals = await approved_snapshot(session, system_id, version_id, kinds)
+    objects = {kind: obj for kind, (_, obj) in rows.items()}
+    build = objects["build_candidate"]
+    final = objects["final_test_report"]
     if (
-        not report.passed
-        or not report.check.passed
-        or report.build_artifact_id != build_artifact_id
+        build.artifact_id != build_artifact_id
+        or approvals[final.artifact_id].gate_key != "final_tests"
+    ):
+        raise ConflictError("The approved build or its final evidence is unavailable.")
+    threads = dict(
+        (
+            await session.execute(
+                select(Execution.output_artifact_id, Execution.thread_id).where(
+                    Execution.system_id == system_id,
+                    Execution.system_version_id == version_id,
+                    Execution.output_artifact_id.in_(
+                        [build_artifact_id, final.artifact_id]
+                    ),
+                )
+            )
+        ).all()
+    )
+    for kind in ("build_candidate", "final_test_report"):
+        obj = objects[kind]
+        approval = approvals[obj.artifact_id]
+        thread = threads.get(obj.artifact_id)
+        if not thread or approval.subject_hash != obj.checksum_sha256:
+            raise ConflictError("Approved execution evidence is missing or changed.")
+        current = await ArtifactEvidenceService.snapshot_fingerprint(
+            session,
+            version_id,
+            UUID(thread),
+            objects,
+            "requirement_baseline",
+            deliverable_inputs(kind),
+        )
+        if current != approval.input_fingerprint:
+            raise ConflictError("The baseline inputs have changed.")
+
+    bundle, report = await read_verified_regression(
+        storage, objects, final, verified_cache=verified_cache
+    )
+    inputs = {
+        obj.id: obj
+        for kind, obj in objects.items()
+        if kind not in {"build_candidate", "final_test_report"}
+    }
+    return HandoverEvidence(
+        bundle, report, final, inputs, rows["requirement_baseline"][0]
+    )
+
+
+async def read_verified_regression(
+    storage: ArtifactStorage,
+    objects: dict[str, ArtifactObject],
+    final: ArtifactObject,
+    *,
+    verified_cache: Path | None = None,
+) -> tuple[BuildBundle, FinalTestReport]:
+    """Bind the stored report to the exact executable checks and approved source."""
+    build = objects["build_candidate"]
+    build_text, final_text = await ArtifactEvidenceService.read_texts(
+        storage, [build, final], verified_cache=verified_cache
+    )
+    bundle = BuildBundle.model_validate_json(build_text)
+    require_build_inputs(
+        bundle,
+        {
+            kind: (obj.artifact_id, obj.id, obj.checksum_sha256)
+            for kind, obj in objects.items()
+            if kind not in {"build_candidate", "final_test_report"}
+        },
+    )
+    require_passing_build(bundle)
+    report = FinalTestReport.model_validate_json(final_text)
+    require_matching_runtime(report.check, bundle.checks[-1])
+    require_passing_regression(report, bundle)
+    if (
+        report.build_artifact_id != build.artifact_id
         or report.source_sha256 != files_hash(bundle.project.files)
         or report.check.project_sha256 != report.source_sha256
         or report.check.verification_sha256 != files_hash(bundle.verification.files)
-        or approval is None
-        or execution is None
     ):
         raise ConflictError(
             "Run and approve final regression on the current build before handover."
         )
-    await require_fresh(session, artifact, approval, UUID(execution.thread_id))
-    return report, (obj.id, obj.checksum_sha256)
+    return bundle, report

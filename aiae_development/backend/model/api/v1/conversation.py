@@ -101,6 +101,7 @@ class SelectedChangeProposal(StrictResponse):
     )
 
     def selection(self) -> dict:
+        """Return the saved revision target and any requested appearance change."""
         return self.model_dump(
             include={"target_id", "revision_mode"}, exclude_none=True
         )
@@ -158,6 +159,7 @@ class MessageResponse(StrictResponse):
     requirement_change: RequirementChangeProposal | None = None
     stage_change: StageChangeProposal | None = None
     change_run_id: UUID | None = None
+    updated_display_artifact_id: UUID | None = None
     created_at: datetime
 
 

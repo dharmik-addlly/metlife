@@ -5,6 +5,7 @@ from unittest import IsolatedAsyncioTestCase
 from uuid import uuid4
 
 from core.v1.services.agents.runtime.contracts import AIRequest, AISource
+from core.v1.services.prototype.controls import application_instruction
 from core.v1.services.prototype.draft_cache import reviewed_draft
 from core.v1.services.prototype.schemas import PrototypeApplication, PrototypePlan
 from core.v1.services.prototype.screen_drafting import ScreenModule
@@ -93,6 +94,25 @@ class IndependentScreenTests(IsolatedAsyncioTestCase):
             ],
         )
         validate_plan(self.plan, {"REQ-001", "REQ-002"})
+
+    def test_application_only_includes_applicable_control_guides(self):
+        instruction = application_instruction(self.plan)
+        self.assertIn("previewRuntime(", instruction)
+        self.assertIn("Bind each rendered action", instruction)
+        for control in (
+            "previewIntake(",
+            "previewDecision(",
+            "previewTable(",
+            "previewErrors(",
+        ):
+            self.assertNotIn(control, instruction)
+        self.plan.screens[0].interactions[
+            1
+        ].behavior = "Confirm deletion of selected rows"
+        instruction = application_instruction(self.plan, "<!--aiae:intake-->")
+        for control in ("previewIntake(", "previewDecision(", "previewTable("):
+            self.assertIn(control, instruction)
+        self.assertNotIn("previewErrors(", instruction)
 
     async def generate(self, request):
         self.calls.append(request.response_schema)

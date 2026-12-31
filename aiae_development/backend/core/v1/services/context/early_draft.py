@@ -132,7 +132,7 @@ class EarlyDrafts:
             """Keep an unavailable preview from failing the worker's task group."""
             try:
                 result = await self.compose(brief)
-                if self.storage is not None:
+                if brief.questions and self.storage is not None:
                     with suppress(DomainError, RuntimeError, OSError, ValueError):
                         await save_draft(
                             self.storage,
@@ -173,6 +173,7 @@ class EarlyDrafts:
         questions: dict[UUID, str],
         *,
         starters: dict[str, tuple[str, str]] | None = None,
+        expected: AIRequest | None = None,
     ) -> AIResult | None:
         """Reject changed sources, questions and budgets on consumption."""
         entry = self.jobs.pop(key, None)
@@ -202,6 +203,14 @@ class EarlyDrafts:
         if (
             not _eligible(key[1])
             or questions != brief.questions
+            or (
+                not questions
+                and (
+                    expected is None
+                    or request_digest(expected, None)
+                    != request_digest(brief.request, None)
+                )
+            )
             or context_fingerprint(sources) != brief.fingerprint
         ):
             task.cancel()
@@ -209,10 +218,12 @@ class EarlyDrafts:
         try:
             result = await task
             if isinstance(result, StructuredResponseError):
+                if not questions:
+                    return None
                 raise result
             if result is not None and starters is not None:
                 starters.update(brief.starters)
-            if result is not None and self.storage is not None:
+            if questions and result is not None and self.storage is not None:
                 with suppress(DomainError, RuntimeError, OSError):
                     await self.storage.delete(
                         _checkpoint(
@@ -227,6 +238,34 @@ class EarlyDrafts:
 
 
 early_drafts: ContextVar[EarlyDrafts | None] = ContextVar("early_drafts", default=None)
+
+
+def start_empty_batch_draft(
+    key: Key, correlation_id: UUID, sources: SourceContext
+) -> None:
+    """Overlap the empty-batch check with an exact, worker-local initial draft."""
+    pool = early_drafts.get()
+    if (
+        not pool
+        or not _eligible(key[1])
+        or sources.sources_skipped
+        or not sources.sources
+        or any(not isinstance(s.content, str) for s in sources.sources)
+    ):
+        return
+    from core.v1.services.context.context_package_service import (
+        ContextPackageService,
+        draft_with_cases,
+    )
+    from core.v1.services.context.package_revision import acceptance_cases
+
+    try:
+        request = ContextPackageService.provisional_request(sources)
+        request = draft_with_cases(request, acceptance_cases(request.sources))
+    except DomainError, ValueError:
+        # The ordinary Context gate handles a missing or oversized inventory.
+        return
+    pool.start(Brief(key, correlation_id, context_fingerprint(sources), {}, request))
 
 
 def start_early_draft(
@@ -263,7 +302,7 @@ async def compose_early(
                     ObservedProvider(provider, journal),
                     brief.request,
                     (),
-                    starters=brief.starters,
+                    starters=brief.starters if brief.questions else None,
                 )
     finally:
         if journal.rows:

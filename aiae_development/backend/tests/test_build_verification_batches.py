@@ -1,6 +1,7 @@
 """Verify exact baseline coverage survives bounded native test generation."""
 
 import asyncio
+import hashlib
 import json
 import re
 import unittest
@@ -9,8 +10,10 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
+from uuid import uuid4
 
 from config.v1.build_config import RUNTIME_PROFILES_DIR, BuildConfig
+from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.runtime.quality_review import QualityReviewError
 from core.v1.services.agents.runtime.quality_review_models import ArtifactQualityReview
 from core.v1.services.build.drafting import _prepare_verification, draft_build
@@ -20,7 +23,7 @@ from core.v1.services.build.schemas import (
     VerificationFileRepair,
     VerificationSuite,
 )
-from core.v1.services.build.structured_generation import _recovery_task
+from core.v1.services.build.structured_generation import BuildProvider, _recovery_task
 from core.v1.services.build.task_scope import TaskBuildScope
 from core.v1.services.build.verification_generation import (
     _CLOCK_CHANGE,
@@ -33,14 +36,17 @@ from core.v1.services.build.verification_generation import (
     _partition_cases,
     _partition_findings,
     _patchable_contract,
+    _verified_partition,
     draft_verification,
     verification_checkpoint,
     verification_context,
     verification_draft_context,
     verification_policy,
 )
+from core.v1.services.lifecycle.evidence_index import index_source
 from core.v1.services.planning.schemas import PlanningBundle, TestPrerequisite
 from model.api.v1.code_change import CodeReviewAssessment
+from tests.agent_stream_fakes import MemoryArtifactStorage
 from tests.agent_stream_results import _agent_result
 from tests.build_fixture import build_evidence
 from tests.build_runtime_fixture import (
@@ -124,6 +130,12 @@ class VerificationBatchTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(any(finding in m.text for m in request.messages[:-1]))
 
     async def test_large_contract_reviews_overlap_and_combine_all_findings(self):
+        await self._contract_review_capacity(4)
+
+    async def test_contract_review_honors_the_metered_live_limit(self):
+        await self._contract_review_capacity(2)
+
+    async def _contract_review_capacity(self, width):
         cases = {f"TC-{i:03d}": "REQ-001: Case" for i in range(1, 75)}
         profile = native_profile("python")
         profile.verification_batch_size = 5
@@ -156,8 +168,9 @@ class VerificationBatchTests(unittest.IsolatedAsyncioTestCase):
                 )
             )
         )
+        provider.concurrency_limit = width
         groups = []
-        started = asyncio.Event()
+        active = peak = 0
 
         async def review(_, request, value, *, required_coverage_ids, **kwargs):
             self.assertEqual(value.model_dump(), contract.model_dump())
@@ -182,9 +195,11 @@ class VerificationBatchTests(unittest.IsolatedAsyncioTestCase):
                     {min(required_coverage_ids)},
                 )
             groups.append(required_coverage_ids)
-            if len(groups) == 4:
-                started.set()
-            await asyncio.wait_for(started.wait(), timeout=2)
+            nonlocal active, peak
+            active += 1
+            peak = max(peak, active)
+            await asyncio.sleep(0)
+            active -= 1
             baseline = next(
                 s.content for s in request.sources if s.category == "test_case_baseline"
             )
@@ -209,12 +224,13 @@ class VerificationBatchTests(unittest.IsolatedAsyncioTestCase):
         self.contract_review.side_effect = review
         with self.assertRaises(QualityReviewError) as error:
             await draft_verification(
-                provider,
+                BuildProvider(provider, []),
                 initial_request(build_evidence(cases=cases)),
                 set(cases),
                 {"REQ-001"},
                 profile,
             )
+        self.assertEqual(peak, width)
         self.assertEqual(set().union(*groups[:4]), set(cases))
         self.assertEqual(sum(map(len, groups[:4])), len(cases))
         writer = provider.generate.await_args_list[0].args[0].messages[-1].text
@@ -1494,6 +1510,25 @@ class VerificationBatchTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaisesRegex(ValueError, "outside its table"):
                 verification_context(replace(request, sources=(bad,)), {"TC-001"})
 
+    def test_unproven_fixture_ownership_keeps_the_full_evidence(self):
+        request = initial_request(build_evidence())
+        original = next(s for s in request.sources if s.category == "synthetic_dataset")
+        row = {"test_id": "TC-001", "rows": [{"entity_id": "ENT-001", "row": 1}]}
+        for entries, tables in (
+            ([], []),
+            ([row, row], []),
+            ([row], []),
+            ([row], [{"name": "legacy table"}]),
+        ):
+            source = replace(
+                original,
+                content=json.dumps({"scenario_coverage": entries, "tables": tables}),
+            )
+            current = verification_context(
+                replace(request, sources=(source,)), {"TC-001"}
+            )
+            self.assertEqual(current.sources[0].content, source.content)
+
     def test_fixture_modes_reduce_table_copies_inside_each_priority_group(self):
         request = initial_request(build_evidence())
         source = next(s for s in request.sources if s.category == "synthetic_dataset")
@@ -1901,18 +1936,31 @@ class VerificationBatchTests(unittest.IsolatedAsyncioTestCase):
     async def test_each_original_case_is_generated_once_and_combined_suite_is_reviewed(
         self,
     ):
+        await self._verification_partition_capacity(8, expected=2)
+
+    async def test_partitions_reserve_capacity_for_the_first_writer(self):
+        await self._verification_partition_capacity(2, expected=1)
+
+    async def _verification_partition_capacity(self, width, *, expected):
         cases = {f"TC-{i:03d}" for i in range(1, 5)}
         generated = []
+        active = peak = 0
 
         async def generate(request):
             if issubclass(request.response_schema, VerificationContract):
-                return SimpleNamespace(
-                    output=VerificationContract(
+                return _agent_result(
+                    VerificationContract(
                         contract="Fixed public API", **CONTRACT_DETAILS
-                    )
+                    ),
+                    "contract",
                 )
             selected = set(re.findall(r"TC-\d{3}", request.messages[-1].text))
             generated.append(selected)
+            nonlocal active, peak
+            active += 1
+            peak = max(peak, active)
+            await asyncio.sleep(0)
+            active -= 1
             suite = VerificationSuite(
                 contract="Incomplete batch summary without public routes",
                 files=[
@@ -1930,17 +1978,19 @@ class VerificationBatchTests(unittest.IsolatedAsyncioTestCase):
                     for key in selected
                 ],
             )
-            return SimpleNamespace(output=suite)
+            return _agent_result(suite, "suite")
 
         profile = native_profile("python")
         profile.verification_batch_size = 2
-        provider = SimpleNamespace(generate=AsyncMock(side_effect=generate))
+        provider = SimpleNamespace(
+            generate=AsyncMock(side_effect=generate), concurrency_limit=width
+        )
         with patch(
             "core.v1.services.build.verification_generation.check_verification",
             new_callable=AsyncMock,
         ) as review:
             suite = await draft_verification(
-                provider,
+                BuildProvider(provider, []),
                 initial_request(
                     build_evidence(cases={key: "REQ-001: Case" for key in cases})
                 ),
@@ -1948,6 +1998,7 @@ class VerificationBatchTests(unittest.IsolatedAsyncioTestCase):
                 {"REQ-001"},
                 profile,
             )
+        self.assertEqual(peak, expected)
         self.assertEqual(set().union(*generated), cases)
         self.assertEqual(sum(map(len, generated)), len(cases))
         self.assertEqual(len({file.path for file in suite.files}), 2)
@@ -1990,6 +2041,142 @@ class VerificationBatchTests(unittest.IsolatedAsyncioTestCase):
                 call.args[2].contract == suite.contract
                 for call in review.await_args_list
             )
+        )
+
+    async def test_batch_reuse_binds_setup_chain_and_falls_back_for_shared_rules(self):
+        storage, version = MemoryArtifactStorage(), uuid4()
+        cases = {"TC-001", "TC-002", "TC-003"}
+        request = initial_request(build_evidence())
+        source = next(s for s in request.sources if s.category == "test_case_baseline")
+
+        async def project(setup, action="use TC-002", prefix=""):
+            text = (
+                f"{prefix}TC-001: REQ-001: {setup}\n"
+                "TC-002: REQ-001: use TC-001\n"
+                f"TC-003: REQ-001: {action}"
+            )
+            baseline = await index_source(
+                storage,
+                version,
+                replace(source, content=text, artifact_id=uuid4()),
+                uuid4(),
+                hashlib.sha256(text.encode()).hexdigest(),
+            )
+            partition = _verified_partition(
+                replace(request, sources=(baseline,)), {"TC-003"}, cases
+            )
+            return partition.sources[0]
+
+        first = await project("create")
+        revised = await project("delete")
+        self.assertEqual(first.content, revised.content)
+        self.assertNotEqual(first.dependency_digest(), revised.dependency_digest())
+        self.assertIsNotNone(first.projection_proof)
+        for uncertain in (
+            await project("create", prefix="Shared permission: admin only.\n"),
+            await project("create", action="use previous case"),
+            await project("create", action="use TC-101"),
+            await project("create", action="use TC-001 through TC-002"),
+            replace(first, content=first.content + " changed"),
+        ):
+            self.assertEqual(
+                uncertain.dependency_digest(), uncertain.evidence_index.content_hash
+            )
+
+    async def test_changed_case_only_rewrites_its_verified_batch(self):
+        cases = {"TC-001", "TC-002"}
+        profile = native_profile("python")
+        profile.verification_batch_size = 1
+        request = initial_request(
+            build_evidence(
+                cases={key: "REQ-001: save locally" for key in sorted(cases)}
+            )
+        )
+        version, storage = uuid4(), MemoryArtifactStorage()
+        self.enterContext(
+            patch.object(
+                gemini_config, "GEMINI_DEPENDENCY_REUSE", {version: frozenset({"*"})}
+            )
+        )
+
+        async def revision(changed):
+            sources = []
+            for source in request.sources:
+                if source.category == "test_case_baseline":
+                    if changed:
+                        source = replace(
+                            source,
+                            artifact_id=uuid4(),
+                            content=source.content.replace(
+                                "TC-002: REQ-001: save locally",
+                                "TC-002: REQ-001: reject duplicate",
+                            ),
+                        )
+                    source = await index_source(
+                        storage,
+                        version,
+                        source,
+                        uuid4(),
+                        hashlib.sha256(source.content.encode()).hexdigest(),
+                    )
+                sources.append(source)
+            return replace(request, sources=tuple(sources))
+
+        generated = []
+
+        async def generate(current):
+            if issubclass(current.response_schema, VerificationContract):
+                return SimpleNamespace(
+                    output=VerificationContract(
+                        contract="Shared API", **CONTRACT_DETAILS
+                    )
+                )
+            (key,) = re.findall(r"TC-\d{3}", current.messages[-1].text)
+            generated.append(key)
+            return SimpleNamespace(
+                output=VerificationSuite(
+                    contract="Shared API",
+                    files=[
+                        dict(
+                            path="test_api.py",
+                            content="def test_ok():\n    assert status == 200\n",
+                        )
+                    ],
+                    cases=[
+                        dict(
+                            test_id=key,
+                            requirement_ids=["REQ-001"],
+                            test_name="test_ok",
+                        )
+                    ],
+                )
+            )
+
+        provider = SimpleNamespace(generate=AsyncMock(side_effect=generate))
+        with (
+            TemporaryDirectory() as tmp,
+            patch(
+                "core.v1.services.build.verification_generation.check_verification",
+                new_callable=AsyncMock,
+            ) as review,
+        ):
+            for changed in (False, True):
+                await draft_verification(
+                    provider,
+                    await revision(changed),
+                    cases,
+                    {"REQ-001"},
+                    profile,
+                    cache_root=Path(tmp),
+                    image_id="tested-runtime",
+                )
+        self.assertCountEqual(generated, ["TC-001", "TC-002", "TC-002"])
+        self.assertEqual(
+            sum(
+                bool(call.kwargs.get("partitions_reviewed"))
+                for call in review.await_args_list
+            ),
+            2,
         )
 
     async def test_reviewed_checkpoint_avoids_regenerating_the_frozen_suite(self):

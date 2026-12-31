@@ -98,7 +98,13 @@ def saved_stories(evidence: ApprovedEvidence) -> RequirementsBaselineOutput | No
     """Do not guess at manual formatting or silently discard special citations."""
     if evidence.prior is None:
         return None
-    text = str(evidence.prior.source.content)
+    return rendered_stories(str(evidence.prior.source.content), evidence)
+
+
+def rendered_stories(
+    text: str, evidence: ApprovedEvidence
+) -> RequirementsBaselineOutput | None:
+    """Recover the structured stories only if rendering reproduces every clause."""
     try:
         stories, notes = text.split("\n## Assumptions\n", 1)
         assumptions, questions = notes.split("\n## Open questions\n", 1)

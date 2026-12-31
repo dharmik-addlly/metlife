@@ -72,7 +72,12 @@ test("Architecture approval questions survive stale retries and genuine revision
       if (api === base) return json({ id: project, display_name: "Architecture review", status: "active", working_version_id: "working",
         current_stage: "solution_design", current_user_roles: ["technical_owner"], review_gate_roles: { architecture: ["technical_owner"] } });
       if (api === base + "/lifecycle") return json({ current_stage: "solution_design", runs, artifacts: { ...artifacts, architecture_design: saved } });
-      if (api.endsWith("/architectures/arch-v2")) return json({ ...planned, unresolved_inputs: [question] });
+      if (api.endsWith("/architectures/arch-v2")) return json({
+        ...planned,
+        deployment_override: { quote: "Run the pilot locally with fictional accounts." },
+        technology_stack: planned.technology_stack.filter((item) => item.layer !== "azure"),
+        unresolved_inputs: [question],
+      });
       if (api.endsWith("/artifacts/arch-v2/review-answers")) return json(answers);
       if (api === base + "/agent-runs" && request.method() === "POST") {
         commands.push(request.postDataJSON());
@@ -87,6 +92,27 @@ test("Architecture approval questions survive stale retries and genuine revision
     const approve = page.getByRole("button", { name: "Approve", exact: true });
     const submit = page.getByRole("button", { name: "Submit answers for review" });
     await page.getByRole("tab", { name: "Infrastructure" }).waitFor();
+    const diagram = page.getByLabel("Application diagram");
+    await page.getByRole("heading", { name: "Infrastructure", exact: true }).first().waitFor();
+    await diagram.getByRole("button", { name: "React frontend, approved" }).waitFor();
+    for (const name of ["Azure Kubernetes Service (AKS)", "Azure Container Registry (ACR)", "Azure Virtual Network",
+      "Azure Database for PostgreSQL", "Azure Key Vault", "Azure Monitor"]) {
+      await diagram.getByRole("button", { name: name + ", proposed", exact: true }).waitFor();
+    }
+    assert.equal(await page.locator(".react-flow").count(), 1);
+    await diagram.locator('[aria-label="Proposed mapping from Application database to Azure Database for PostgreSQL"]').waitFor({ state: "attached" });
+    assert.equal(await page.getByRole("region", { name: "Proposed Azure stack after the pilot" }).count(), 0);
+    await diagram.getByRole("button", { name: "Azure Monitor, proposed" }).click();
+    await diagram.getByRole("tooltip").getByText("Track health, logs and alerts", { exact: true }).waitFor();
+    await page.keyboard.press("Escape");
+    await page.getByRole("tab", { name: "AI architecture" }).click();
+    const aiProposal = page.getByRole("region", { name: "Proposed AI stack if inference is added" });
+    await aiProposal.getByText("LangGraph", { exact: true }).waitFor();
+    await aiProposal.getByText("LangChain", { exact: true }).waitFor();
+    await aiProposal.getByText("METIQ", { exact: true }).waitFor();
+    await page.getByRole("heading", { name: "AI not required" }).waitFor();
+    assert.equal(await page.getByLabel("Runtime AI stack").count(), 0);
+    await page.getByRole("tab", { name: "Infrastructure" }).click();
     assert.equal(await retry.count(), 0, "rejected approval has no generation checkpoint to retry");
     await page.getByText("Architecture answers required", { exact: true }).waitFor();
     assert.equal(await approve.count(), 0);
@@ -109,6 +135,18 @@ test("Architecture approval questions survive stale retries and genuine revision
     await page.reload();
     await Promise.all([posted(), retry.click()]);
     assert.deepEqual(commands[1], { action: "retry_current_step", conversation_id: saved.conversation_id });
+
+    // Older revisions can include unresolved inputs even without a lifecycle hold.
+    saved.requires_architecture_answers = false;
+    runs = [];
+    await page.reload();
+    const recheck = page.getByRole("button", { name: "Recheck architecture", exact: true });
+    await recheck.waitFor();
+    assert.equal(await approve.isEnabled(), false);
+    await Promise.all([posted(), recheck.click()]);
+    assert.equal(commands[2].decision, "request_changes");
+    assert.equal(commands[2].revise_after_request, true);
+    assert.equal(commands[2].artifact_id, saved.artifact_id);
   } finally {
     await browser.close();
   }
@@ -216,7 +254,7 @@ test("Infrastructure connects the application and proposed Azure services on one
         await fullscreen.waitFor({ state: "hidden" });
         assert.equal(await page.evaluate(() => document.body.style.overflow), "");
       };
-      await checkFullscreen("Infrastructure map");
+      await checkFullscreen("Infrastructure");
       const checkFullscreenDetails = async (title, trigger, detailTitle, detailText) => {
         await page.getByRole("button", { name: "Full screen", exact: true }).click();
         const fullscreen = page.getByRole("dialog", { name: `${title} full screen`, exact: true });
@@ -249,7 +287,7 @@ test("Infrastructure connects the application and proposed Azure services on one
         await fullscreen.getByRole("button", { name: "Exit full screen", exact: true }).click();
         await fullscreen.waitFor({ state: "hidden" });
       };
-      await checkFullscreenDetails("Infrastructure map", "React frontend, approved", "React frontend", "Displays tasks.");
+      await checkFullscreenDetails("Infrastructure", "React frontend, approved", "React frontend", "Displays tasks.");
       const requestButton = page.getByRole("button", { name: "Change requests", exact: true });
       if (width === 1440) assert.equal(await requestButton.count(), 0);
       else {
@@ -260,9 +298,9 @@ test("Infrastructure connects the application and proposed Azure services on one
         await requests.getByRole("button", { name: "Close", exact: true }).click();
         await requests.waitFor({ state: "hidden" });
         await page.getByRole("button", { name: "Full screen", exact: true }).click();
-        await page.getByRole("dialog", { name: "Infrastructure map full screen" }).getByRole("button", { name: "Change requests", exact: true }).click();
+        await page.getByRole("dialog", { name: "Infrastructure full screen" }).getByRole("button", { name: "Change requests", exact: true }).click();
         await requests.getByText("Please improve the infrastructure diagram.").waitFor();
-        assert.equal(await page.getByRole("dialog", { name: "Infrastructure map full screen" }).count(), 0);
+        assert.equal(await page.getByRole("dialog", { name: "Infrastructure full screen" }).count(), 0);
         await page.keyboard.press("Escape");
         await requests.waitFor({ state: "hidden" });
       }

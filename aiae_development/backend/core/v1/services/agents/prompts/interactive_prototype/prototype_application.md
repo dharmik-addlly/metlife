@@ -2,7 +2,10 @@
 
 # Connected prototype behavior
 
-Use the reviewed plan for screens, actions and design. Requirements govern behavior,
+Use the assigned screens, actions and design from the reviewed plan. Implement
+shared behavior once and use it across every affected screen. For a scoped
+repair, shared_navigation describes surrounding routes and access, while the
+assigned screens contain the controls to repair. Requirements govern behavior,
 approved mappings govern data, and architecture governs system boundaries. Apply
 screen-prefixed feedback to that screen and directly affected transitions. Preserve
 unrelated behavior, drafts and screen IDs. For a screen-specific revision, copy
@@ -112,9 +115,13 @@ and show who acts next.
   A withdrawal must take precedence over a conflict or repeat where required.
   Cancel outstanding work for the verified subject and retain earlier receipts.
 - Explain the demo boundaries where they affect the journey. Demo sign-in selects
-  a sample identity. Mock decisions and writes affect preview data. A browser reload
-  restores the sample, so the preview can demonstrate a modeled pause/resume flow
-  within the session only. Keep real authentication and restart verification in the
+  a sample identity. Mock decisions and writes affect preview data. For a reviewed browser check with a reload step, use the host's
+  window.prototypeFixture API. At startup await prototypeFixture.read() and
+  restore the approved fictional fields, falling back to initial fixtures on null.
+  On a simulated commit await prototypeFixture.save(snapshot) before showing
+  success. Save only the fictional fields needed for recovery. Keep credentials,
+  identity/session tokens and transient controls out of the snapshot. All other
+  previews start fresh on reload. Closing the preview always clears its fixture. Keep real authentication and restart verification in the
   executable product tests.
 
 For editable flows:
@@ -136,7 +143,7 @@ For editable flows:
   stealing focus. Clear resolved errors on correction and allow a retry.
 - For destructive actions, name the record and consequence before confirmation.
   Provide a clear Cancel action and a separate destructive button.
-  Do not delete from the first click. Explain that reloading resets sample data.
+  Do not delete from the first click. Describe the actual reset behavior of the reviewed journey.
   Cancel changes nothing and restores focus. After a save or a review decision,
   show the new status in place and preserve the user's list filters on return.
 

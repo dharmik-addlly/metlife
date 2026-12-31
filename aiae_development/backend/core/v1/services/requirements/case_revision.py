@@ -1,4 +1,8 @@
-"""Reuse a completed test review only for the same evidence and a bounded edit."""
+"""Reuse a completed test review only for the same evidence and a bounded edit.
+
+A changed source or a wider decision sends the affected case baseline through
+the normal approval and independent review path.
+"""
 
 import logging
 from dataclasses import replace
@@ -34,6 +38,8 @@ def case_review_binding(
             s for s in request.sources if s.category != "prior_test_case_baseline"
         ),
         messages=evidence.decision_messages,
+        # The prior candidate is verified by its separate artifact checksum.
+        evidence_selection=None,
         response_schema=TestCaseBaselineOutput,
     )
     return request_digest(
@@ -56,6 +62,7 @@ def case_review_binding(
 async def prior_cases_verified(
     storage: ArtifactStorage, prior: PriorEvidence, binding: str
 ) -> bool:
+    """Read the review receipt for the exact prior case baseline and binding."""
     key = f"baseline-review/cases/{prior.artifact_id}.json"
     try:
         proof = await read_json(storage, key, 1024)
@@ -68,6 +75,7 @@ async def prior_cases_verified(
 async def record_case_review(
     storage: ArtifactStorage, artifact_id: UUID, binding: str, checksum: str
 ) -> None:
+    """Retain the verified baseline and source binding for scoped revisions."""
     try:
         await save_json(
             storage,

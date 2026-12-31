@@ -28,6 +28,7 @@ from core.v1.services.agents.runtime.contracts import (
 from core.v1.services.agents.runtime.quality_review import QualityReviewError
 from core.v1.services.agents.runtime.schemas import StructuredOutput
 from core.v1.services.data_design.evidence import compact_mapping_sources
+from core.v1.services.data_design.prompt_scope import design_writer_context
 from core.v1.services.data_design.rendering import (
     DataDesignRenderer,
     DataDesignValidationError,
@@ -138,11 +139,14 @@ def catalog_draft_request(request: AIRequest) -> AIRequest:
     _, key = _citation_key(request)
     if key is None or key in request.messages:
         return request
+    sources = compact_catalog_sources(
+        request.sources, profile_samples=not request.recovery
+    )
+    if not request.recovery:
+        sources = design_writer_context(request.sources, sources, stage="sources")
     return replace(
         request,
-        sources=compact_catalog_sources(
-            request.sources, profile_samples=not request.recovery
-        ),
+        sources=sources,
         messages=(*request.messages, key),
     )
 

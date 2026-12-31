@@ -51,7 +51,7 @@ def record_retry_after(value: str | None) -> None:
 
 
 @asynccontextmanager
-async def stream_watch(request: AIRequest) -> AsyncIterator[Callable[[], None]]:
+async def stream_watch() -> AsyncIterator[Callable[[], None]]:
     """Bound opening and silence between frames, including hidden reasoning."""
     metrics = request_metrics.get()
     loop = asyncio.get_running_loop()

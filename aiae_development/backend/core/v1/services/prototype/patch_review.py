@@ -295,6 +295,34 @@ def browser_repair_context(
     if not excerpt:
         return request, None
     data = plan.model_dump(mode="json", exclude_defaults=True)
+    # Retain the exact controls under test and the navigation contract for
+    # other screens. The shared script stays in the excerpt for every repair.
+    data["screens"] = [
+        screen for screen in data["screens"] if screen["screen_id"] in keep
+    ]
+    data["shared_navigation"] = [
+        {
+            "screen_id": screen.screen_id,
+            "title": screen.title,
+            "route": screen.route,
+            "roles": screen.roles,
+            "targets": [
+                action.target_screen_id
+                for action in screen.interactions
+                if action.target_screen_id
+            ],
+        }
+        for screen in plan.screens
+        if screen.screen_id not in keep
+    ]
+    required = {key for screen in data["screens"] for key in screen["requirement_ids"]}
+    for key in ("coverage", "criterion_coverage"):
+        if key in data:
+            data[key] = [row for row in data[key] if row["requirement_id"] in required]
+    if "journeys" in data:
+        data["journeys"] = [
+            row for row in data["journeys"] if keep.intersection(row["screen_ids"])
+        ]
     data["browser_checks"] = [
         {"check_number": index + 1, **data["browser_checks"][index]}
         for index in sorted(selected)

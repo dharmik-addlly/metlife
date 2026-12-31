@@ -4,17 +4,26 @@ import asyncio
 import hashlib
 import json
 import unittest
+from contextlib import nullcontext
 from dataclasses import replace
+from functools import partial
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
 from config.v1.agent_run_config import agent_run_config
 from config.v1.metiq_config import gemini_config
+from core.v1.services.agents.jobs.worker import AgentRunWorker
+from core.v1.services.agents.runtime.contract_work import (
+    ContractWorkers,
+    contract_workers,
+)
 from core.v1.services.agents.runtime.contracts import AIMessage
 from core.v1.services.agents.runtime.model_work import (
     PendingPreparations,
     pending_preparations,
 )
+from core.v1.services.agents.runtime.preparation import ModelSlots, SpareCapacity
 from core.v1.services.agents.runtime.quality_review_models import (
     ArtifactQualityReview,
     SubjectReview,
@@ -24,7 +33,6 @@ from core.v1.services.context.source_context_builder import (
     SourceObjectIdentity,
 )
 from core.v1.services.context.source_extractors import label_untrusted_text
-from core.v1.services.data_design.evidence import DataDesignEvidence, EvidenceItem
 from core.v1.services.delivery_stages.fixture_repair import (
     FixtureSeedDraft,
     FixtureSeries,
@@ -36,7 +44,6 @@ from core.v1.services.planning.drafting import (
     draft_planning_outcomes,
     prepare_planning_tasks,
 )
-from core.v1.services.planning.generation import prepare_source_outcomes
 from core.v1.services.planning.schemas import (
     PlanningObligations,
     TaskPlan,
@@ -62,73 +69,6 @@ PROTOTYPE = "core.v1.services.prototype.generation.draft_prototype"
 
 
 class StageOverlapTests(unittest.IsolatedAsyncioTestCase):
-    async def test_catalog_prepares_only_compatible_outcomes(self):
-        approved = build_evidence(
-            requirements={
-                f"REQ-{i:03}": "Only contact leads with confirmed consent."
-                for i in range(1, 7)
-            }
-        )
-        plan = task_plan()
-        plan.tasks[0].source_criteria = [
-            plan.tasks[0]
-            .source_criteria[0]
-            .model_copy(update={"requirement_id": f"REQ-{i:03}"})
-            for i in range(1, 7)
-        ]
-        provider = LifecycleProvider([_agent_result(plan, "planner")])
-        document = replace(
-            approved.source, category="business_requirements", artifact_id=uuid4()
-        )
-        context = SourceContext(
-            approved.system_version_id,
-            "hash",
-            (document.artifact_id,),
-            (document,),
-            (),
-            (),
-            approved.classification,
-            (),
-        )
-        evidence = DataDesignEvidence(
-            approved.system_version_id,
-            approved.classification,
-            approved.fingerprint,
-            (
-                EvidenceItem(
-                    approved.artifact_id,
-                    approved.object_id,
-                    approved.checksum_sha256,
-                    approved.source,
-                ),
-            ),
-            context,
-            (),
-            None,
-        )
-        with (
-            pending_preparations.set(PendingPreparations()),
-            patch.object(gemini_config, "GEMINI_EVIDENCE_MAX_CONCURRENCY", 4),
-        ):
-            changed = replace(context, sources=(replace(document, content=b"PDF"),))
-            self.assertIsNone(
-                prepare_source_outcomes(
-                    provider, replace(evidence, raw_context=changed), self.storage
-                )
-            )
-            task = prepare_source_outcomes(provider, evidence, self.storage)
-            self.assertIsNotNone(task)
-            await task
-            self.assertIn(
-                PlanningObligations, [r.response_schema for r in provider.requests]
-            )
-            provider.requests.clear()
-            result = await draft_planning_outcomes(
-                approved, provider, self.storage, context.sources, []
-            )
-            self.assertEqual(len(result.criteria), 7)
-            self.assertEqual(provider.requests, [])
-
     async def test_prepared_tasks_rechecked_only_for_same_screen_and_fixture(self):
         await self.check_prepared_tasks(interrupted=False)
 
@@ -545,6 +485,160 @@ class StageOverlapTests(unittest.IsolatedAsyncioTestCase):
             finally:
                 await worker.drain(completed=False)
 
+    async def test_worker_requeues_without_restarting_fixture_calls(self):
+        started, release, cleaned = asyncio.Event(), asyncio.Event(), asyncio.Event()
+        calls = []
+        run = SimpleNamespace(id=uuid4(), attempt_count=1)
+        worker = AgentRunWorker(
+            SimpleNamespace(session=lambda: nullcontext(None)),
+            None,
+            None,
+            self.storage,
+            worker_id="test",
+            lease_seconds=1,
+            poll_seconds=1,
+        )
+
+        async def prepare(evidence, provider, *args):
+            calls.append(provider.concurrency_limit)
+            started.set()
+            try:
+                await release.wait()
+                return dataset()
+            finally:
+                cleaned.set()
+
+        async def prototype(*args, **kwargs):
+            await started.wait()
+            if run.attempt_count < 3:
+                raise ProviderUnavailableError("provider_invalid_response")
+            release.set()
+            await cleaned.wait()
+            return self.result
+
+        async def execute(claim):
+            self.provider = SimpleNamespace(
+                concurrency_limit=2, route_identity=("route",)
+            )
+            with pending_preparations.set(
+                PendingPreparations(
+                    start_synthetic=partial(
+                        pool.start_synthetic, claim.id, system, correlation
+                    )
+                )
+            ):
+                await self.run_pair(self.evidence)
+
+        system, correlation = uuid4(), uuid4()
+        async with asyncio.timeout(3), asyncio.TaskGroup() as group:
+            pool = ContractWorkers(
+                group,
+                SpareCapacity(ModelSlots(4), 4),
+                worker._database,
+                lambda: nullcontext(SimpleNamespace(concurrency_limit=3)),
+            )
+            with (
+                contract_workers.set(pool),
+                patch(
+                    "core.v1.services.agents.jobs.worker.AgentRunQueue.claim",
+                    return_value=run,
+                ),
+                patch.object(worker, "_run_owned", side_effect=execute),
+                patch.object(worker, "_fail", return_value=True) as requeue,
+                patch(PREPARE, prepare),
+                patch(PROTOTYPE, prototype),
+            ):
+                for attempt in (1, 2, 3):
+                    run.attempt_count = attempt
+                    await worker.run_once()
+                    if attempt < 3:
+                        self.assertFalse(cleaned.is_set())
+                        self.assertFalse(pool.synthetic[run.id].task.done())
+                self.assertEqual(requeue.await_count, 2)
+                self.assertEqual(calls, [1])
+                self.assertFalse(pool.synthetic)
+
+    async def test_fixture_handoff_replaces_changed_inputs_and_expires(self):
+        drained = []
+        entered = asyncio.Queue()
+
+        async def prepare(evidence, provider, *args):
+            entered.put_nowait(evidence.source.content)
+            try:
+                await asyncio.Future()
+            finally:
+                drained.append(evidence.source.content)
+
+        async def prototype(*args, **kwargs):
+            await entered.get()
+            raise ProviderUnavailableError("provider_invalid_response")
+
+        run_id = uuid4()
+        async with asyncio.timeout(3), asyncio.TaskGroup() as group:
+            pool = ContractWorkers(
+                group, SpareCapacity(ModelSlots(3), 3), None, lambda: nullcontext(None)
+            )
+            start = partial(pool.start_synthetic, run_id, uuid4(), uuid4())
+            with patch(PREPARE, prepare), patch(PROTOTYPE, prototype):
+                for content in ("Approved input", "Updated input"):
+                    updated = replace(
+                        self.evidence,
+                        source=replace(self.evidence.source, content=content),
+                    )
+                    with (
+                        pending_preparations.set(
+                            PendingPreparations(start_synthetic=start)
+                        ),
+                        self.assertRaises(ProviderUnavailableError),
+                    ):
+                        await self.run_pair(updated)
+                    self.assertEqual(
+                        drained,
+                        ["Approved input"] if content.startswith("Updated") else [],
+                    )
+                    pool.synthetic[run_id].admission.grace_seconds = (
+                        0 if content.startswith("Updated") else 45
+                    )
+                    await pool.finish_synthetic(run_id, completed=False, retry=True)
+        self.assertEqual(drained, ["Approved input", "Updated input"])
+        self.assertFalse(pool.synthetic)
+
+    async def test_terminal_cancel_and_provider_limit_stop_private_work(self):
+        started, drained = asyncio.Event(), asyncio.Event()
+
+        async def prepare(*args):
+            started.set()
+            try:
+                await asyncio.Future()
+            finally:
+                await asyncio.sleep(0)
+                drained.set()
+
+        async def prototype(*args, **kwargs):
+            if self.provider.concurrency_limit > 1:
+                await started.wait()
+            raise asyncio.CancelledError
+
+        run_id = uuid4()
+        async with asyncio.timeout(3), asyncio.TaskGroup() as group:
+            pool = ContractWorkers(
+                group, SpareCapacity(ModelSlots(3), 3), None, lambda: nullcontext(None)
+            )
+            start = partial(pool.start_synthetic, run_id, uuid4(), uuid4())
+            with (
+                patch(PREPARE, prepare),
+                patch(PROTOTYPE, prototype),
+                pending_preparations.set(PendingPreparations(start_synthetic=start)),
+            ):
+                for limit in (1, 2):
+                    self.provider = SimpleNamespace(concurrency_limit=limit)
+                    with self.assertRaises(asyncio.CancelledError):
+                        await self.run_pair(self.evidence)
+                    self.assertEqual(bool(pool.synthetic), limit > 1)
+                    await pool.finish_synthetic(run_id, completed=False, retry=False)
+                    self.assertEqual(drained.is_set(), limit > 1)
+                    self.assertFalse(pool.synthetic)
+
     async def test_cancelling_planning_waiter_preserves_deferred_inputs(self):
         worker = PendingPreparations()
         started = asyncio.Event()
@@ -829,6 +923,10 @@ class StageOverlapTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_three_independent_branches_then_plan_reuses_reviewed_outcomes(self):
         evidence = self.large_project()
+        document = replace(
+            evidence.source, category="business_requirements", artifact_id=uuid4()
+        )
+        documents = (document,)
         plan = task_plan()
         plan.tasks[1].test_ids = [f"TC-{i:03}" for i in range(1, 75)]
         final_review = SubjectReview(
@@ -866,13 +964,15 @@ class StageOverlapTests(unittest.IsolatedAsyncioTestCase):
             patch(PROTOTYPE, prototype),
             patch.object(gemini_config, "GEMINI_EVIDENCE_MAX_CONCURRENCY", 3),
         ):
-            result = await self.run_pair(evidence)
+            result = await _draft_in_parallel(
+                self.provider, evidence, self.events.append, self.storage, documents
+            )
         self.assertEqual(result.input_token_count, 4 * 12)
         self.assertEqual(result.output_token_count, 4 * 8)
         self.assertEqual(
             [r.response_schema for r in self.provider.requests], [PlanningObligations]
         )
-        self.assertEqual(self.provider.requests[0].sources, (evidence.source,))
+        self.assertEqual(self.provider.requests[0].sources, (evidence.source, document))
         self.assertEqual(
             {event["step"] for event in self.events},
             {
@@ -883,7 +983,11 @@ class StageOverlapTests(unittest.IsolatedAsyncioTestCase):
         self.provider.requests.clear()
         events = []
         final = await draft_implementation_plan(
-            self.provider, evidence, events.append, storage=self.storage
+            self.provider,
+            evidence,
+            events.append,
+            storage=self.storage,
+            source_documents=documents,
         )
         schemas = [r.response_schema for r in self.provider.requests]
         self.assertNotIn(PlanningObligations, schemas)

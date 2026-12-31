@@ -9,6 +9,7 @@ import Dropdown from "../../util/Dropdown";
 import PreviewButton from "../../util/PreviewButton";
 import { INTAKE_STATUS, isUsable, statusOf, typeOf } from "../../util/intake";
 import ProjectFileUpload from "./ProjectFileUpload";
+import DeleteDocument from "./DeleteDocument";
 import { groupInputFiles, inputGroups } from "./Intake/inputGroups";
 
 const ICON = { strokeWidth: 1.75 };
@@ -155,15 +156,15 @@ export default function ProjectInputs({ system, files, loading, error, onRetry, 
 
           {loading && <p className="px-5 py-4 text-sm text-ink-3" role="status">Loading project documents…</p>}
           {visibleFiles.length > 0 ? <>
-            <div aria-hidden="true" className="hidden grid-cols-[minmax(0,1fr)_120px_80px] gap-4 border-b border-line bg-n-25 px-5 py-2 text-[11px] font-medium text-ink-3 @min-[600px]/inputs:grid">
-              <span>Document name</span><span>Status</span><span className="text-right">Action</span>
+            <div aria-hidden="true" className="hidden grid-cols-[minmax(0,1fr)_140px_128px] gap-4 border-b border-line bg-n-25 px-5 py-2 text-[11px] font-medium text-ink-3 @min-[600px]/inputs:grid">
+              <span>Document name</span><span>Status</span><span className="text-right">Actions</span>
             </div>
             <ul className="divide-y divide-line">
               {visibleFiles.map((file) => {
                 const type = typeOf(file.name);
-                const status = INTAKE_STATUS[statusOf(file)];
+                const status = file.removalPending ? { label: "Removal pending", tone: "warning" } : INTAKE_STATUS[statusOf(file)];
                 const data = ["CSV", "XLS", "XLSX", "JSON"].includes(type);
-                return <li key={file.id} className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-3 px-4 py-4 hover:bg-blue-25 @min-[600px]/inputs:grid-cols-[minmax(0,1fr)_120px_80px] @min-[600px]/inputs:px-5">
+                return <li key={file.id} className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-3 px-4 py-4 hover:bg-blue-25 @min-[600px]/inputs:grid-cols-[minmax(0,1fr)_140px_128px] @min-[600px]/inputs:px-5">
                   <div className="col-span-2 flex min-w-0 items-center gap-3 @min-[600px]/inputs:col-span-1">
                     <span aria-hidden="true" className={`grid h-10 w-10 shrink-0 place-items-center rounded-ctl text-[10px] font-semibold ${data ? "bg-success-50 text-success-700" : "bg-blue-50 text-primary-ink"}`}>
                       {type.length <= 4 ? type : <DocumentTextIcon className="h-4 w-4" {...ICON} />}
@@ -174,7 +175,10 @@ export default function ProjectInputs({ system, files, loading, error, onRetry, 
                     </div>
                   </div>
                   <div><span className="tag shrink-0" data-tone={status.tone}>{status.label}</span></div>
-                  <PreviewButton name={file.name} className="justify-self-end" onClick={() => onOpenFile(file)} />
+                  <div className="flex items-center justify-end gap-1">
+                    <PreviewButton name={file.name} onClick={() => onOpenFile(file)} />
+                    {!readOnly && <DeleteDocument file={file} disabled={uploading} showLabel />}
+                  </div>
                 </li>;
               })}
             </ul>

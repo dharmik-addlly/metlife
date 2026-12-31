@@ -1,11 +1,13 @@
 import asyncio
 import hashlib
 import os
+import threading
 import time
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
+from unittest.mock import patch
 
 from config.v1.artifact_storage_config import ArtifactStorageConfig
 from core.v1.services.lifecycle.evidence_service import ArtifactEvidenceService
@@ -174,6 +176,105 @@ class LocalArtifactStorageTests(unittest.IsolatedAsyncioTestCase):
         await self.storage.delete(key)
 
         self.assertFalse((self.root / key).exists())
+
+    async def test_concurrent_cleanup_cannot_remove_a_writers_directory(self):
+        other = LocalArtifactStorage(self.config)
+        real_open = open
+
+        def clean_before_open(*args, **kwargs):
+            other._cleanup_evidence_cache()
+            return real_open(*args, **kwargs)
+
+        with patch(
+            "core.v1.storage.local_artifact_storage.open",
+            clean_before_open,
+            create=True,
+        ):
+            await self.storage.save(
+                object_key="evidence/live/item.json",
+                content=FakeAsyncReader(b"fresh"),
+                content_type="application/json",
+            )
+        self.assertEqual((self.root / "evidence/live/item.json").read_bytes(), b"fresh")
+
+    async def test_cancelled_open_cannot_leave_an_upload_or_publish_bytes(self):
+        loop = asyncio.get_running_loop()
+        entered = asyncio.Event()
+        finish = threading.Event()
+        real_open = open
+
+        def delayed_open(*args, **kwargs):
+            loop.call_soon_threadsafe(entered.set)
+            if not finish.wait(5):
+                raise TimeoutError("test did not release the blocked writer")
+            return real_open(*args, **kwargs)
+
+        with patch(
+            "core.v1.storage.local_artifact_storage.open", delayed_open, create=True
+        ):
+            save = asyncio.create_task(
+                self.storage.save(
+                    object_key="evidence/live/item.json",
+                    content=FakeAsyncReader(b"fresh"),
+                    content_type="application/json",
+                )
+            )
+            try:
+                await asyncio.wait_for(entered.wait(), 3)
+                save.cancel()
+                await asyncio.sleep(0)
+                await asyncio.sleep(0)
+            finally:
+                finish.set()
+            with self.assertRaises(asyncio.CancelledError):
+                await save
+        self.assertEqual([p for p in self.root.rglob("*") if p.is_file()], [])
+
+    async def test_atomic_publish_returns_ownership_before_the_next_cancellation(self):
+        # The upload service needs the returned key to discard an unpublished file.
+        key = "files/new-object"
+        loop = asyncio.get_running_loop()
+        rename = os.replace
+
+        def publish(source, target):
+            rename(source, target)
+            loop.call_soon_threadsafe(writer.cancel)
+
+        with patch.object(os, "replace", publish):
+            writer = asyncio.create_task(
+                self.storage.save(
+                    object_key=key,
+                    content=FakeAsyncReader(b"file"),
+                    content_type="text/plain",
+                )
+            )
+            stored = await writer
+        self.assertEqual(stored.object_key, key)
+        self.assertEqual((self.root / stored.object_key).read_bytes(), b"file")
+
+    async def test_cancelled_source_lock_waiter_releases_its_handle(self):
+        key = "files/source"
+        await self.storage.save(
+            object_key=key,
+            content=FakeAsyncReader(b"source"),
+            content_type="text/plain",
+        )
+        other = LocalArtifactStorage(self.config)
+        waiting = asyncio.Event()
+
+        async def compete():
+            waiting.set()
+            async with other.lock_source(key):
+                self.fail("competing extractor entered a held source lock")
+
+        async with self.storage.lock_source(key):
+            task = asyncio.create_task(compete())
+            await waiting.wait()
+            task.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+        async with asyncio.timeout(1), other.lock_source(key):
+            self.assertEqual((self.root / key).read_bytes(), b"source")
 
     async def test_evidence_save_removes_expired_cache_files(self) -> None:
         stale = self.root / "evidence" / "old" / "ledger.json"

@@ -8,7 +8,7 @@ from collections import Counter, defaultdict
 from collections.abc import Sequence
 from datetime import date, datetime, time
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 _MAX_CELLS = 50_000
 
@@ -19,6 +19,7 @@ class ColumnObservation(BaseModel):
     name: str
     empty: int
     observed_types: dict[str, int]
+    number_formats: list[str] = Field(default_factory=list)
     duplicate_count: int
     candidate_identifier: bool
 
@@ -70,15 +71,26 @@ class SampleScan:
         self.remaining = _MAX_CELLS
         self.rows: dict[str | None, list[tuple[int, tuple]]] = defaultdict(list)
 
-    def add(self, sheet: str | None, number: int, row: Sequence[object]) -> None:
+        self.formats: dict[str | None, dict[int, tuple]] = defaultdict(dict)
+
+    def add(
+        self,
+        sheet: str | None,
+        number: int,
+        row: Sequence[object],
+        formats: Sequence[str | None] = (),
+    ) -> None:
         """Capture actual cells from the existing reader, never a reparsed preview."""
         if self.remaining < 0:
             return
         self.remaining -= max(len(row), 1)
         if self.remaining < 0:
             self.rows.clear()
+            self.formats.clear()
         elif any(v is not None for v in row):
             self.rows[sheet].append((number, tuple(row)))
+            if any(f and f != "General" for f in formats):
+                self.formats[sheet][number] = tuple(formats)
 
     def observations(self) -> list[TableObservation]:
         """Retain locations and counts, never the duplicate or identifying values."""
@@ -90,10 +102,15 @@ class SampleScan:
             > _MAX_CELLS
         ):
             return []
-        return [_observe(sheet, rows) for sheet, rows in self.rows.items()]
+        return [
+            _observe(sheet, rows, self.formats[sheet])
+            for sheet, rows in self.rows.items()
+        ]
 
 
-def _observe(sheet: str | None, rows: list[tuple[int, tuple]]) -> TableObservation:
+def _observe(
+    sheet: str | None, rows: list[tuple[int, tuple]], formats: dict[int, tuple]
+) -> TableObservation:
     """A preamble or ambiguous layout always keeps the full document for review."""
     width = max(
         (j for _, row in rows for j, v in enumerate(row, 1) if v is not None),
@@ -121,6 +138,17 @@ def _observe(sheet: str | None, rows: list[tuple[int, tuple]]) -> TableObservati
                 name=name,
                 empty=len(data) - len(nonempty),
                 observed_types=dict(Counter(map(cell_type, nonempty))),
+                number_formats=sorted(
+                    {
+                        formats[n][index]
+                        for n, row in data
+                        if n in formats
+                        and len(row) > index
+                        and row[index] not in (None, "")
+                        and len(formats[n]) > index
+                        and formats[n][index] not in (None, "General", "")
+                    }
+                ),
                 duplicate_count=len(nonempty) - len(distinct),
                 candidate_identifier=len(data) > 1 and len(distinct) == len(data),
             )

@@ -4,7 +4,7 @@ import { useSelector } from "react-redux";
 import { canEditSection } from "../../features/context/reviewAuthority";
 import { RunProgressPanel } from "../../util/ContentLoader";
 import useRunProgress from "../../features/context/useRunProgress";
-import { currentRunSteps } from "../../features/context/runProgress";
+import { currentRunSteps, sourceEvidenceFailure } from "../../features/context/runProgress";
 import { selectAuthUser } from "../../features/auth/authSlice";
 import { projectSearchEntries } from "../../util/projectSearch";
 import { attachChangeRequest, combineChangeRequests, removeChangeRequest } from "../../util/reviewWorkspace";
@@ -41,11 +41,11 @@ import {
   ShareIcon,
   XMarkIcon,
 } from "@heroicons/react/24/outline";
-import { useSystem } from "../../features/systems/useSystems";
+import { useSystem, useWorkspaceInfo } from "../../features/systems/useSystems";
 import { useGetArtifactsQuery } from "../../features/systems/systemsApi";
 import { mapSourceFile } from "../../features/systems/systemMappers";
 import { AZURE_BOARDS_ENABLED } from "../../config/features";
-import { countedLifecycleModules, lifecycleModules, lifecycleSections, sectionForModule } from "../../util/Common";
+import { lifecycleModules, lifecycleSections, sectionForModule } from "../../util/Common";
 import { isUsable } from "../../util/intake";
 const Boards = lazy(() => import("../AzureBoards/Boards"));
 
@@ -62,8 +62,24 @@ const readCollapsed = () => {
 };
 
 export default function SystemLayout() {
-  const { systemId } = useParams();
-  return <SystemLayoutContent key={systemId} />;
+  const { systemId, moduleId, viewId } = useParams();
+  const workspace = useWorkspaceInfo();
+  const selected = workspace.raw?.role_screens?.[workspace.currentUserRole];
+  const visible = (path) => {
+    const screen = path === "context/understanding" ? "context/package" : path;
+    return !selected || selected.includes(screen);
+  };
+  const route = `${moduleId}/${viewId}`;
+  if (moduleId && lifecycleModules.some((item) => item.id === moduleId) && !visible(route)) {
+    return <Navigate to={`/systems/${systemId}`} replace />;
+  }
+  return <SystemLayoutContent key={systemId} visible={visible} />;
+}
+
+function visibleNavigation(navigation, visible) {
+  return navigation.map((section) => ({
+    ...section, steps: section.steps.filter(({ path }) => visible(path)),
+  })).filter((section) => section.steps.length > 0);
 }
 
 function contextRedirect(state, route, viewingSavedVersion) {
@@ -85,7 +101,31 @@ function legacyRoute(moduleId, viewId, search) {
   return null;
 }
 
-function SystemLayoutContent() {
+function useProjectDocuments(systemId, liveState, contextDraft) {
+  const { currentData: artifacts, isLoading: filesLoading, isError: filesError, refetch: refetchFiles } =
+    useGetArtifactsQuery({ systemId }, { skip: !systemId });
+  const removalRun = liveState?.runs.find((run) => run.removes_artifact_id);
+  useEffect(() => {
+    if (removalRun?.id) void refetchFiles();
+  }, [removalRun?.id, removalRun?.status, contextDraft?.artifact_id, liveState?.current_stage, refetchFiles]);
+  const inputFiles = useMemo(
+    () => (artifacts?.items ?? [])
+      .filter((artifact) => artifact.kind === "source_document")
+      .map(mapSourceFile),
+    [artifacts],
+  );
+  return { inputFiles, filesLoading, filesError, refetchFiles };
+}
+
+function SourcePreview({ panel, files, editable, versionId, setPanel }) {
+  const file = files.find((item) => item.id === panel.file.id) ?? panel.file;
+  const back = panel.returnTo === undefined ? () => setPanel({ kind: "files" }) : undefined;
+  const canDelete = editable && (!file.versionId || file.versionId === versionId);
+  return <FilePreview key={file.id} file={file} onDelete={canDelete ? back : undefined}
+    onClose={() => setPanel(panel.returnTo ?? null)} onBack={back} />;
+}
+
+function SystemLayoutContent({ visible }) {
   const { systemId, moduleId, viewId } = useParams();
   const principal = useSelector(selectAuthUser);
   const { system: apiSystem, isLoading: systemLoading } = useSystem(systemId);
@@ -123,15 +163,11 @@ function SystemLayoutContent() {
     (["start_context", "submit_answers", "refresh_context", "revise_context_package"].includes(run.action) && !run.deferred) ||
     (run.action === "retry_current_step" && (["intake", "context", "clarification", "context_package"].includes(run.current_stage) ||
       (pendingAnswerEdit && run.conversation_id === contextDraft.conversation_id))));
+  const contextFailure = ["failed", "cancelled"].includes(latestContextRun?.status)
+    ? sourceEvidenceFailure(latestContextRun) || latestContextRun.message || "Context processing stopped before completion."
+    : null;
   const contextRun = latestContextRun && isActiveRun(latestContextRun) ? latestContextRun : null;
-  const { currentData: artifacts, isLoading: filesLoading, isError: filesError, refetch: refetchFiles } =
-    useGetArtifactsQuery({ systemId }, { skip: !systemId });
-  const inputFiles = useMemo(
-    () => (artifacts?.items ?? [])
-      .filter((artifact) => artifact.kind === "source_document")
-      .map(mapSourceFile),
-    [artifacts],
-  );
+  const { inputFiles, filesLoading, filesError, refetchFiles } = useProjectDocuments(systemId, liveState, contextDraft);
   const navigate = useNavigate();
   const { search } = useLocation();
   const [navOpen, setNavOpen] = useState(false);
@@ -231,15 +267,16 @@ function SystemLayoutContent() {
   const openModuleIds = openLifecycleModules(moduleProgressById, buildAwaitingApproval);
 
   const firstOpenModule =
-    countedLifecycleModules.find(
+    lifecycleModules.find(
       (item) => openModuleIds[item.id] !== undefined,
-    ) ?? countedLifecycleModules[0];
+    ) ?? lifecycleModules[0];
   const canInteract = (kind) => canEditSection(system, principal, kind);
-  const navigation = lifecycleNavigation({ state: liveState,
+  const progress = lifecycleNavigation({ state: liveState,
     openModuleIds, doneViews: doneViewsByModule, route: currentRoute, search, intakeReady, analysisStarted, canInteract,
     showWorking: !terminal });
-  const overallPercent = Math.round(navigation.reduce((sum, section) => sum + section.percent, 0) / navigation.length);
-  const completedStages = navigation.filter((section) => section.percent === 100).length;
+  const overallPercent = Math.round(progress.reduce((sum, section) => sum + section.percent, 0) / progress.length);
+  const completedStages = progress.filter((section) => section.percent === 100).length;
+  const navigation = visibleNavigation(progress, visible);
 
   const steps = navigation.flatMap((section) => section.steps);
   const routeAccess = steps.find((step) => step.path === currentRoute);
@@ -283,25 +320,14 @@ function SystemLayoutContent() {
     );
   }
 
-  const moduleIndex = module
-    ? countedLifecycleModules.findIndex((item) => item.id === module.id)
-    : countedLifecycleModules.findIndex(
-      (item) => item.id === system.currentModule,
-    );
-
   const onAzure = moduleId === "azure" && AZURE_VIEWS.includes(viewId);
 
-  // MetLife validation and Corrections sit outside the counted stages, so they
-  // are not found in that list. Falling back to the first open stage made them say "Context".
-  const currentModule =
-    countedLifecycleModules[moduleIndex] ?? module ?? firstOpenModule;
-
   const conversationStage = liveState?.current_stage ?? system.currentStage;
-  const conversationModule = countedLifecycleModules.find(
+  const conversationModule = lifecycleModules.find(
     (item) => moduleBackendStages[item.id] === conversationStage,
-  ) ?? countedLifecycleModules.find((item) => item.id === system.currentModule) ?? currentModule;
+  ) ?? lifecycleModules.find((item) => item.id === system.currentModule) ?? module ?? firstOpenModule;
   const panelStage = panel?.stage ?? moduleBackendStages[module?.id] ?? moduleBackendStages[conversationModule.id];
-  const panelModule = countedLifecycleModules.find((item) => moduleBackendStages[item.id] === panelStage) ?? conversationModule;
+  const panelModule = lifecycleModules.find((item) => moduleBackendStages[item.id] === panelStage) ?? conversationModule;
   const panelSection = sectionForModule(panelModule.id);
   const panelStageIndex = lifecycleSections.indexOf(panelSection) + 1;
 
@@ -329,13 +355,14 @@ function SystemLayoutContent() {
     showDockPane("chat");
   };
 
-  const stageOptions = countedLifecycleModules.map((item) => ({
+  const stageOptions = lifecycleModules.filter((item) =>
+    item.views.some((view) => visible(`${item.id}/${view.id}`))).map((item) => ({
     key: moduleBackendStages[item.id],
     label: item.id === "requirements" ? "Business requirements" : item.id === "test" ? "Handover" : item.label,
   }));
   const deliverableLinks = Object.entries(lifecycleViews).flatMap(([path, view]) => {
     const artifact = liveState?.artifacts[view.kind];
-    return artifact && (view.action || view.kind === "data_source_catalog") ? [{
+    return visible(path) && artifact && (view.action || view.kind === "data_source_catalog") ? [{
       id: artifact.artifact_id,
       href: `/systems/${system.id}/${path}`,
       name: `${view.title} · Version ${artifact.revision}`,
@@ -438,7 +465,7 @@ function SystemLayoutContent() {
           system={system}
           inputFiles={workingInputs}
           activeContextRun={contextRun}
-          contextFailure={["failed", "cancelled"].includes(latestContextRun?.status) ? latestContextRun.message || "Context processing stopped before completion." : null}
+          contextFailure={contextFailure}
           failedContextRun={["failed", "cancelled"].includes(latestContextRun?.status) ? latestContextRun : null}
           workflowReady={Boolean(liveState)}
           workflowFailed={workflow.isError}
@@ -449,7 +476,7 @@ function SystemLayoutContent() {
           contextConversationId={contextDraft?.conversation_id}
           canEditAnswers={canEditContextAnswers && canInteract("context_package")}
           editable={canInteract("context_package")}
-          answerEditFailure={pendingAnswerEdit && latestContextRun?.status === "failed" ? latestContextRun.message : null}
+          answerEditFailure={pendingAnswerEdit && latestContextRun?.status === "failed" ? contextFailure : null}
           contextReviewAction={liveState ? contextReview : undefined}
           canStart={canInteract("context_package") && ["intake", "context"].includes(liveState?.current_stage ?? system.currentStage)}
           filesLoading={filesLoading}
@@ -470,6 +497,7 @@ function SystemLayoutContent() {
         <SystemSettings system={system} />
       ) : (
         <SystemOverview
+          visible={visible}
           system={system}
           state={liveState}
           currentModule={conversationModule}
@@ -487,7 +515,7 @@ function SystemLayoutContent() {
         systemId: system.id, name: system.name,
         loading: !liveState || filesLoading, error: workflow.isError || filesError,
         entries: projectSearchEntries({ systemId: system.id, navigation: liveState ? navigation : [], files: inputFiles,
-          understanding: liveState?.artifacts.understanding,
+          understanding: visible("context/package") && liveState?.artifacts.understanding,
           isAdmin: principal?.is_workspace_admin === true,
           isOwner: system.raw?.owners?.some((owner) => owner.user_id === principal?.user_id && owner.role_key === "project_owner" && owner.status === "active"),
         }),
@@ -642,14 +670,8 @@ function SystemLayoutContent() {
         />
       )}
 
-      {panel?.kind === "preview" && (
-        <FilePreview
-          key={panel.file.id}
-          file={panel.file}
-          onClose={() => setPanel(panel.returnTo ?? null)}
-          onBack={panel.returnTo === undefined ? () => setPanel({ kind: "files" }) : undefined}
-        />
-      )}
+      {panel?.kind === "preview" && <SourcePreview panel={panel} files={inputFiles}
+        editable={canInteract("context_package")} versionId={system.workingVersionId} setPanel={setPanel} />}
     </div>
     </TabHeaderContext.Provider>
   );

@@ -18,13 +18,7 @@ export const baseApi = createApi({
     "AgentRun",
     "Lifecycle",
     "Conversation",
-    "Context",
-    "Requirements",
-    "Data",
-    "Design",
     "Build",
-    "Testing",
-    "Evidence",
   ],
 
   endpoints: () => ({}),

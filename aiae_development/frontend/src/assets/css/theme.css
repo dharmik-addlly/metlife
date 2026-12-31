@@ -1404,16 +1404,16 @@ body[data-drawer-closing="true"] {
    on wider screens. On phones the details cover the canvas until dismissed. */
 .diagram-fullscreen > .workspace-drawer {
   top: 0;
-  width: min(420px, 100%);
+  width: min(var(--dock-pane-width), 100%);
 }
 
 @media (min-width: 768px) {
   .diagram-fullscreen:has(> .workspace-drawer[data-side="right"]:not([hidden])) > .diagram-workspace-canvas {
-    margin-right: 420px;
+    margin-right: var(--dock-pane-width);
   }
 
   .diagram-fullscreen:has(> .workspace-drawer[data-side="left"]:not([hidden])) > .diagram-workspace-canvas {
-    margin-left: 420px;
+    margin-left: var(--dock-pane-width);
   }
 }
 
@@ -1437,6 +1437,47 @@ body[data-drawer-closing="true"] {
   font-size: 14px;
   line-height: 20px;
 }
+
+.workspace-drawer .drawer-body .document-markdown {
+  line-height: 1.65;
+}
+
+.workspace-drawer .drawer-body .document-markdown h1 {
+  font-size: 20px;
+  line-height: 1.3;
+  font-weight: 650;
+}
+
+.workspace-drawer .drawer-body .document-markdown h2 {
+  margin-top: 1.5rem;
+  font-weight: 600;
+}
+
+.document-markdown :is(h3, h4, h5, h6) {
+  font-weight: 600;
+}
+
+.document-markdown :is(ul, ol) {
+  padding-inline-start: 1.4rem;
+}
+
+.document-markdown ul { list-style: disc; }
+.document-markdown ol { list-style: decimal; }
+.document-markdown li + li { margin-top: 0.25rem; }
+
+.document-markdown blockquote {
+  border-inline-start: 2px solid var(--border);
+  padding-inline-start: 0.75rem;
+}
+
+.document-markdown :is(code, pre) {
+  background: var(--n-50);
+  border-radius: 0.25rem;
+}
+
+.document-markdown code { padding: 0.1rem 0.25rem; }
+.document-markdown pre { overflow-x: auto; padding: 0.75rem; }
+.document-markdown pre code { padding: 0; }
 
 .workspace-drawer[data-side="left"] {
   right: auto;
@@ -1501,7 +1542,7 @@ body[data-drawer-closing="true"] {
   }
 }
 
-/* Keep details and chat at the normal chat width when shown side by side. */
+/* Keep the review and conversation panes the same width. */
 @media (min-width: 1280px) {
   body[data-dock-split="true"] {
     --review-column-width: var(--dock-pane-width);

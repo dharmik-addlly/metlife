@@ -1,4 +1,4 @@
-import { countedLifecycleModules, lifecycleSections } from "../../../util/Common.js";
+import { lifecycleModules, lifecycleSections } from "../../../util/Common.js";
 import { buildPageHref } from "../Build/buildPresentation.js";
 
 export const backendStages = [
@@ -120,8 +120,12 @@ export function latestStageRun(runs, view, artifacts = {}) {
   });
 }
 
-export function isStageFailure(run, answerArtifactId) {
+export function isStageFailure(run, answerArtifactId, testBlocker, conversationId) {
   if (!["failed", "cancelled"].includes(run?.status)) return false;
+  if (testBlocker && conversationId && run.conversation_id === conversationId && run.status === "failed" && (
+    (run.action === "decide_test_cases" && run.message === testBlocker) ||
+    (run.action === "retry_current_step" && run.message === "The workflow has no failed agent step to retry.")
+  )) return false;
   if (answerArtifactId && (run.requires_er_answers_for === answerArtifactId ||
       run.requires_architecture_answers_for === answerArtifactId)) return false;
   // A rejected handoff has not attempted generation of the next section.
@@ -182,7 +186,7 @@ export function workingRoute(state) {
 /** Permissions never advance the lifecycle beyond its preceding approval. */
 export function openLifecycleModules(progressById, buildAwaitingApproval = false) {
   const open = {};
-  for (const module of countedLifecycleModules) {
+  for (const module of lifecycleModules) {
     if (module.id === "test" && buildAwaitingApproval) break;
     open[module.id] = progressById[module.id] ?? 0;
     if (open[module.id] < 100) break;

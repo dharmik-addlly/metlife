@@ -10,6 +10,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 from uuid import UUID, uuid4
 
+from config.v1.agent_run_config import agent_run_config
 from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.prompts import (
     AgentPromptName,
@@ -17,10 +18,18 @@ from core.v1.services.agents.prompts import (
     render_prompt,
 )
 from core.v1.services.agents.runtime.contracts import AIMessage, AIRequest, AISource
+from core.v1.services.agents.runtime.model_work import (
+    PendingPreparations,
+    pending_preparations,
+    preparation_scope,
+)
 from core.v1.services.agents.runtime.quality_review import QualityReviewError
 from core.v1.services.agents.runtime.quality_review_models import ArtifactQualityReview
 from core.v1.services.data_design.evidence import DataDesignEvidence, EvidenceItem
-from core.v1.services.data_design.generation import DataDesignGenerationService
+from core.v1.services.data_design.generation import (
+    DataDesignGenerationService,
+    _design_request,
+)
 from core.v1.services.data_design.mapping_batches import (
     CompactMappingDesign,
     EntityMappingPlan,
@@ -34,6 +43,7 @@ from core.v1.services.data_design.mapping_batches import (
     _entity_batches,
     _entity_groups,
     _expand_mapping_sets,
+    _MappingRun,
     _merge_plan,
     _repair_groups,
     generate_mapping,
@@ -43,6 +53,7 @@ from core.v1.services.data_design.mapping_repair import MappingRepair, TargetFie
 from core.v1.services.data_design.rendering import (
     DataDesignRenderer,
     DataDesignValidationError,
+    MappingValidationError,
 )
 from core.v1.services.data_design.revisions import SourceCatalogRevision
 from core.v1.services.data_design.schemas import (
@@ -51,7 +62,9 @@ from core.v1.services.data_design.schemas import (
     UnmappedSourceField,
 )
 from core.v1.services.data_design.specs import MAPPING_SPEC, SOURCES_SPEC
+from core.v1.services.lifecycle.evidence_index import index_source
 from core.v1.services.requirements.baseline_contract import compact_scenario_rows
+from core.v1.services.telemetry.observations import WorkflowObservations
 from tests.agent_stream_fakes import MemoryArtifactStorage
 from tests.agent_stream_results import _agent_result
 from tests.test_data_design_lifecycle import data_sources_result, mapping_result
@@ -60,6 +73,81 @@ from utils.v1.errors import ProviderUnavailableError
 
 
 class MappingBatchTests(unittest.IsolatedAsyncioTestCase):
+    async def test_changed_catalog_review_reuses_only_content_equivalent_field_group(
+        self,
+    ):
+        catalog = data_sources_result().output
+        storage = MemoryArtifactStorage()
+        version = uuid4()
+        self.enterContext(
+            patch.object(
+                gemini_config, "GEMINI_DEPENDENCY_REUSE", {version: frozenset({"*"})}
+            )
+        )
+        calls = []
+        provider = AsyncMock()
+        owners = ["SRC-001.consent_status"]
+
+        async def run(version_id, group_text, result_text, scope):
+            raw = catalog.model_dump_json()
+            original = AISource(
+                uuid4(), "catalog.json", "data_source_catalog", "application/json", raw
+            )
+            indexed = await index_source(
+                storage,
+                version_id,
+                original,
+                uuid4(),
+                hashlib.sha256(raw.encode()).hexdigest(),
+            )
+            projected = replace(indexed, content=group_text)
+            plan = AISource(
+                uuid4(),
+                "mapping-target-plan.json",
+                "mapping_target_plan",
+                "application/json",
+                '{"fields":["consent_status"]}',
+            )
+            request = AIRequest(
+                "Bind",
+                (),
+                (projected, plan),
+                MappingAssessment,
+                "fake",
+                "mapping-v1",
+                "low",
+            )
+            provider.generate.return_value = _agent_result(
+                MappingAssessment(
+                    feature_feasibility=mapping_result().output.feature_feasibility,
+                    unresolved_questions=[result_text],
+                ),
+                "ok",
+            )
+            job = _MappingRun(
+                provider, request, catalog, {"REQ-001"}, None, storage, scope
+            )
+            result = await job.checked(
+                request, lambda draft: draft, owners=owners, history=calls
+            )
+            return result.unresolved_questions[0]
+
+        self.assertEqual(
+            await run(version, "approved boolean", "first", "revision-1"), "first"
+        )
+        self.assertEqual(
+            await run(version, "approved boolean", "second", "revision-2"), "first"
+        )
+        self.assertTrue(calls[-1]["draft_reused"])
+        self.assertEqual(provider.generate.await_count, 1)
+        self.assertEqual(
+            await run(version, "approved date", "changed", "revision-3"), "changed"
+        )
+        self.assertEqual(
+            await run(uuid4(), "approved boolean", "other", "other"), "other"
+        )
+        self.assertEqual(provider.generate.await_count, 3)
+
     async def test_one_call_mapping_expands_without_losing_decisions(self):
         sample = mapping_result().output
         catalog = data_sources_result().output
@@ -168,6 +256,23 @@ class MappingBatchTests(unittest.IsolatedAsyncioTestCase):
         )
         DataDesignRenderer.mapping(result.output, {"SRC-001": set(names)}, required)
         DataDesignRenderer.reference_ids(result.output, request.sources)
+        # A malformed selection must retain the generated bindings for a
+        # feasibility-only repair. The full renderer still rejects the row.
+        malformed = wire.model_copy(deep=True)
+        malformed.feature_feasibility[1].mapping_ids = ["ALL", "MAP-002"]
+        with patch.object(
+            provider, "generate", return_value=_agent_result(malformed, "p")
+        ):
+            invalid = await generate_mapping(
+                provider, request, *args, initial_draft=True
+            )
+        self.assertEqual(invalid.output.mappings, sample.mappings)
+        with self.assertRaises(MappingValidationError) as rejected:
+            DataDesignRenderer.mapping(
+                invalid.output, {"SRC-001": set(names)}, required
+            )
+        self.assertEqual(rejected.exception.requirements, {"REQ-002"})
+        self.assertEqual(rejected.exception.section, "feasibility")
         wire.mappings[0].source_references = ["[ref-999]"]
         with self.assertRaises(DataDesignValidationError):
             wire.design({})
@@ -376,6 +481,115 @@ class MappingBatchTests(unittest.IsolatedAsyncioTestCase):
                     [feature.model_copy(update={"mapping_ids": ids})], rows
                 )
         self.assertEqual(_expand_mapping_sets([feature], sample.mappings), [feature])
+
+    def test_owned_mapping_aliases_preserve_the_selected_subset(self):
+        draft = mapping_result().output
+        extra = draft.mappings[0].model_copy(update={"mapping_id": "MAP-002"})
+        other = extra.model_copy(
+            update={"mapping_id": "MAP-003", "requirement_ids": ["REQ-002"]}
+        )
+        bindings = [*draft.mappings, extra, other]
+        row = draft.feature_feasibility[0]
+        for keys, expected in (
+            (["MAP-1", "MAP-001"], ["MAP-001"]),
+            (["MAP-2"], ["MAP-002"]),
+            (["MAP-3", "MAP-999"], ["MAP-3", "MAP-999"]),
+            (["ALL"], ["MAP-001", "MAP-002"]),
+        ):
+            with self.subTest(keys=keys):
+                (expanded,) = _expand_mapping_sets(
+                    [row.model_copy(update={"mapping_ids": keys})], bindings
+                )
+                self.assertEqual(expanded.mapping_ids, expected)
+                self.assertEqual(expanded.status, row.status)
+
+    async def test_local_assessment_repair_keeps_dependencies_and_omits_other_fields(
+        self,
+    ):
+        catalog = data_sources_result().output
+        catalog.unresolved_questions = []
+        source = catalog.sources[0]
+        source.origin = "application_created"
+        source.creation_authority = "Use an application-owned record for the check."
+        source.gaps = []
+        draft = mapping_result().output
+        draft.unresolved_questions = []
+        row = draft.mappings[0]
+        row.status = "confirmed"
+        original = draft.feature_feasibility[0]
+        for i in (2, 3):
+            name = f"field_{i}"
+            source.fields.append(source.fields[0].model_copy(update={"name": name}))
+            target = draft.target_entities[0]
+            target.fields.append(target.fields[0].model_copy(update={"name": name}))
+            draft.mappings.append(
+                row.model_copy(
+                    update={
+                        "mapping_id": f"MAP-{i:03}",
+                        "source_field": name,
+                        "target_field": name,
+                        "requirement_ids": [f"REQ-{i:03}"],
+                    }
+                )
+            )
+            draft.feature_feasibility.append(
+                original.model_copy(
+                    update={
+                        "requirement_id": f"REQ-{i:03}",
+                        "mapping_ids": [f"MAP-{i:03}"],
+                    }
+                )
+            )
+        story = AISource(
+            uuid4(),
+            "baseline.md",
+            "requirement_baseline",
+            "text/markdown",
+            "## REQ-001 Consent\n## REQ-002 Delivery depends on REQ-001\n"
+            "## REQ-003 Reports",
+        )
+        supplied = AISource(
+            uuid4(),
+            "catalog.json",
+            "data_source_catalog",
+            "application/json",
+            catalog.model_dump_json(),
+        )
+        request = AIRequest(
+            "Map", (), (story, supplied), MappingFeasibilityDesign, "fake", "v1", "low"
+        )
+        owners = {"REQ-001", "REQ-002", "REQ-003"}
+        fields = {source.source_id: {f.name for f in source.fields}}
+        bad = draft.model_copy(deep=True)
+        bad.feature_feasibility[0].mapping_ids = ["MAP-999"]
+        with self.assertRaises(MappingValidationError) as rejected:
+            DataDesignRenderer.mapping(bad, fields, owners)
+        repair = MappingRepair.from_validation(bad, rejected.exception, catalog, owners)
+        provider = AsyncMock()
+        provider.generate.return_value = _agent_result(
+            MappingAssessment(
+                feature_feasibility=draft.feature_feasibility[:2],
+                unresolved_questions=[],
+            ),
+            "a",
+        )
+        result = await generate_mapping(
+            provider,
+            request,
+            owners,
+            None,
+            lambda candidate: DataDesignRenderer.mapping(candidate, fields, owners),
+            request.sources,
+            repair=repair,
+        )
+        provider.generate.assert_awaited_once()
+        sent = provider.generate.await_args.args[0]
+        self.assertIs(sent.response_schema, MappingAssessment)
+        self.assertNotIn("REQ-003", sent.sources[0].content)
+        self.assertIn("REQ-002", sent.sources[0].content)
+        self.assertNotIn("field_3", sent.sources[1].content)
+        self.assertNotIn("MAP-003", sent.messages[-1].text)
+        self.assertEqual(result.output, draft)
 
     async def test_large_draft_expands_local_citations_and_explicit_mapping_sets(self):
         sample = mapping_result().output
@@ -713,6 +927,194 @@ class MappingBatchTests(unittest.IsolatedAsyncioTestCase):
             )
         review.assert_awaited_once()
         plan.assert_not_awaited()
+
+    async def test_small_catalog_overlaps_mapping_once_and_checks_the_published_inputs(
+        self,
+    ):
+        for change in (
+            None,
+            "catalog",
+            "requirements",
+            "decision",
+            "provider_error",
+            "rejection",
+            "interrupted",
+            "limited",
+            "one_slot",
+        ):
+            with self.subTest(change=change):
+                await self._exercise_mapping_handoff(change)
+
+    async def _exercise_mapping_handoff(self, change):
+        catalog = data_sources_result().output
+        catalog.unresolved_questions = []
+        store = catalog.sources[0]
+        quote = "The application stores contact permission."
+        baseline = AISource(
+            uuid4(), "req.md", "requirement_baseline", "text/markdown", quote
+        )
+        store.origin = "application_created"
+        store.creation_authority = quote
+        store.source_references = [str(baseline.artifact_id)]
+        store.fields.extend(
+            store.fields[0].model_copy(update={"name": f"field_{i}"}) for i in range(17)
+        )
+        candidate = mapping_result().output
+        candidate.unmapped_fields = [
+            UnmappedSourceField(
+                source_id=store.source_id, source_field=f.name, reason="Unneeded"
+            )
+            for f in store.fields[1:]
+        ]
+        context = AISource(uuid4(), "ctx", "context_package", "text/markdown", quote)
+        items = tuple(
+            EvidenceItem(s.artifact_id, uuid4(), "hash", s) for s in (context, baseline)
+        )
+        evidence = DataDesignEvidence(
+            uuid4(),
+            ArtifactClassification.INTERNAL,
+            "test",
+            items,
+            None,
+            (),
+            None,
+            output_artifact_id=uuid4(),
+        )
+        storage = MemoryArtifactStorage()
+        started = asyncio.Event()
+        release = asyncio.Event()
+        calls = []
+        reviews = []
+        cancelled = asyncio.Event()
+
+        async def write(request):
+            if request.response_schema is DataSourceCatalog:
+                return _agent_result(catalog, "source")
+            self.assertIs(request.response_schema, CompactMappingDesign)
+            calls.append(preparation_scope.get())
+            if preparation_scope.get():
+                started.set()
+                try:
+                    await release.wait()
+                except asyncio.CancelledError:
+                    cancelled.set()
+                    raise
+                if change == "provider_error":
+                    raise ProviderUnavailableError("provider_unavailable")
+            binding = candidate.mappings[0]
+            wire = candidate.model_dump()
+            wire["mappings"] = [
+                dict(
+                    source=f"{binding.source_id}.{binding.source_field}",
+                    target=f"{binding.target_entity_id}.{binding.target_field}",
+                    transform=binding.transformation,
+                    nulls=binding.null_handling,
+                    status=binding.status,
+                    owners=binding.requirement_ids,
+                    citations=binding.source_references,
+                )
+            ]
+            return _agent_result(CompactMappingDesign.model_validate(wire), "mapping")
+
+        provider = SimpleNamespace(generate=write, concurrency_limit=8)
+
+        async def review(provider, request, draft, **kwargs):
+            reviews.append(type(draft))
+            if isinstance(draft, DataSourceCatalog):
+                if change not in ("limited", "one_slot"):
+                    await asyncio.wait_for(started.wait(), timeout=1)
+                if change == "rejection":
+                    raise RuntimeError("Review stopped")
+            return _agent_result(draft, "review")
+
+        async def run(spec, evidence):
+            return await DataDesignGenerationService._draft(
+                provider,
+                _design_request(spec, evidence, (), None),
+                evidence,
+                spec,
+                {"REQ-001"},
+                (),
+                None,
+                None,
+                storage=storage,
+            )
+
+        pending = PendingPreparations()
+        if change == "one_slot":
+            provider.concurrency_limit = 1
+        with (
+            patch.object(
+                agent_run_config,
+                "AIAE_AGENT_TOKEN_LIMIT",
+                100 if change == "limited" else None,
+            ),
+            pending_preparations.set(pending),
+            patch("core.v1.services.data_design.generation.review_artifact", review),
+        ):
+            try:
+                if change == "rejection":
+                    with self.assertRaisesRegex(RuntimeError, "Review stopped"):
+                        await run(SOURCES_SPEC, evidence)
+                    self.assertTrue(cancelled.is_set())
+                    self.assertIsNone(pending.mapping)
+                    return
+                _, rendered = await run(SOURCES_SPEC, evidence)
+                if change in ("limited", "one_slot"):
+                    self.assertIsNone(pending.mapping)
+                    self.assertFalse(calls)
+                    return
+                self.assertFalse(pending.mapping[1].done())
+                if change == "interrupted":
+                    await WorkflowObservations().drain(pending, completed=False)
+                    self.assertTrue(cancelled.is_set())
+                    self.assertIsNone(pending.mapping)
+                    return
+                text = rendered.structured_json + ("\n" if change == "catalog" else "")
+                source = AISource(
+                    evidence.output_artifact_id,
+                    SOURCES_SPEC.filename,
+                    SOURCES_SPEC.kind,
+                    "application/json",
+                    text,
+                )
+                obj = uuid4()
+                checksum = hashlib.sha256(text.encode()).hexdigest()
+                source = await index_source(
+                    storage, evidence.system_version_id, source, obj, checksum
+                )
+                if change == "requirements":
+                    items = (
+                        items[0],
+                        replace(
+                            items[1],
+                            source=replace(baseline, content=quote + " Changed"),
+                        ),
+                    )
+                approved = replace(
+                    evidence,
+                    output_artifact_id=None,
+                    inputs=(
+                        EvidenceItem(source.artifact_id, obj, checksum, source),
+                        *items,
+                    ),
+                    decision_messages=(AIMessage("user", "Changed"),)
+                    if change == "decision"
+                    else (),
+                )
+                release.set()
+                result, _ = await run(MAPPING_SPEC, approved)
+                self.assertEqual(result.output, candidate)
+                self.assertEqual(reviews, [DataSourceCatalog, MappingFeasibilityDesign])
+                self.assertEqual(
+                    calls,
+                    ["prepare_data_mapping", None]
+                    if change
+                    else ["prepare_data_mapping"],
+                )
+                self.assertIsNone(pending.mapping)
+            finally:
+                await pending.drain(completed=False)
 
     async def test_provisional_plan_reuse_requires_exact_catalog_and_requirements(self):
         self.enterContext(

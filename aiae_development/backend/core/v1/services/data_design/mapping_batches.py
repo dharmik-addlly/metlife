@@ -8,6 +8,7 @@ import asyncio
 import hashlib
 import json
 import logging
+import re
 from collections import Counter
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, replace
@@ -34,6 +35,7 @@ from core.v1.services.agents.runtime.contracts import (
     AIRequest,
     AIResult,
     AISource,
+    reported_total,
     request_digest,
 )
 from core.v1.services.agents.runtime.evidence_scope import SUPPLEMENTAL_DOCUMENTS
@@ -45,6 +47,7 @@ from core.v1.services.data_design.evidence import (
     compact_mapping_sources,
     pack_rows,
 )
+from core.v1.services.data_design.group_receipts import GroupReceipt
 from core.v1.services.data_design.mapping_repair import (
     MappingRepair,
     TargetFieldsPatch,
@@ -67,10 +70,7 @@ from core.v1.services.data_design.schemas import (
     TargetField,
     UnmappedSourceField,
 )
-from core.v1.services.requirements.baseline_contract import (
-    compact_scenario_rows,
-    pack_review_scenarios,
-)
+from core.v1.services.requirements.baseline_contract import pack_review_scenarios
 from core.v1.storage.artifact_storage import ArtifactStorage
 from core.v1.storage.json_cache import read_json, save_json
 from utils.v1.constant import DEFAULT_MAX_ARTIFACT_SIZE_BYTES
@@ -429,6 +429,22 @@ class MappingAssessment(StructuredOutput):
     feature_feasibility: list[FeatureFeasibility] = Field(min_length=1)
     unresolved_questions: list[str]
 
+    def validate_owners(self, requested: set[str]) -> None:
+        """Preserve valid neighboring rows when one owner is missing or repeated."""
+        supplied = Counter(row.requirement_id for row in self.feature_feasibility)
+        missing = requested - supplied.keys()
+        extra = supplied.keys() - requested
+        repeated = {owner for owner, count in supplied.items() if count > 1}
+        if missing or extra or repeated:
+            raise MappingValidationError(
+                "Return feasibility exactly for the requested requirement IDs. "
+                f"Missing {sorted(missing)}, unexpected {sorted(extra)}, "
+                f"repeated {sorted(repeated)}.",
+                section="feasibility",
+                requirements=requested if extra else missing | repeated,
+                rules={"assessment_coverage"},
+            )
+
 
 class CompactBinding(IndexedBinding):
     """Share qualified endpoints and shorten repeated decision keys on the wire."""
@@ -449,7 +465,9 @@ class CompactMappingDesign(MappingPlan):
     feature_feasibility: list[FeatureFeasibility] = Field(min_length=1)
     unresolved_questions: list[str]
 
-    def design(self, citations: dict[str, str]) -> MappingFeasibilityDesign:
+    def design(
+        self, citations: dict[str, str], *, defer_invalid_selection: bool = False
+    ) -> MappingFeasibilityDesign:
         """Expand the writer's decisions into the usual full review contract."""
         for row in self.mappings:
             if any(
@@ -471,30 +489,47 @@ class CompactMappingDesign(MappingPlan):
             mappings=bindings.mappings,
             unmapped_fields=bindings.unmapped_fields,
             feature_feasibility=_expand_mapping_sets(
-                self.feature_feasibility, bindings.mappings
+                self.feature_feasibility,
+                bindings.mappings,
+                defer_invalid_selection=defer_invalid_selection,
             ),
             unresolved_questions=self.unresolved_questions,
         )
 
 
 def _expand_mapping_sets(
-    rows: list[FeatureFeasibility], mappings: list[FieldMapping]
+    rows: list[FeatureFeasibility],
+    mappings: list[FieldMapping],
+    *,
+    defer_invalid_selection: bool = False,
 ) -> list[FeatureFeasibility]:
-    """Expand an explicit ALL selection only to mappings naming that requirement."""
+    """Resolve only explicit, owned mapping references and preserve their order."""
+    by_owner: dict[str, list[str]] = {}
+    for mapping in mappings:
+        for owner in set(mapping.requirement_ids):
+            by_owner.setdefault(owner, []).append(mapping.mapping_id)
     expanded = []
     for row in rows:
-        if "ALL" in row.mapping_ids:
-            ids = [
-                m.mapping_id
-                for m in mappings
-                if row.requirement_id in m.requirement_ids
-            ]
-            if row.mapping_ids != ["ALL"] or not ids:
+        owned = by_owner.get(row.requirement_id, [])
+        ids = []
+        for key in row.mapping_ids:
+            if match := re.fullmatch(r"MAP-([0-9]{1,3})", key):
+                canonical = f"MAP-{int(match[1]):03}"
+                if canonical in owned:
+                    key = canonical
+            if key not in ids:
+                ids.append(key)
+        if "ALL" in ids:
+            if ids == ["ALL"] and owned:
+                ids = owned
+            elif not defer_invalid_selection:
                 raise MappingValidationError(
                     f"{row.requirement_id}: use ALL alone for a nonempty mapping set.",
                     section="feasibility",
                     requirements={row.requirement_id},
+                    rules={"invalid_all_selection"},
                 )
+        if ids != row.mapping_ids:
             row = row.model_copy(update={"mapping_ids": ids})
         expanded.append(row)
     return expanded
@@ -639,6 +674,12 @@ def _phase_instruction(instruction: str, *, assessment: bool = False) -> str:
         return drafting.rstrip() + suffix
     contract = load_agent_prompt(AgentPromptName.SHARED_EVIDENCE_CONTRACT)
     return f"{contract}\n\n{heading}{rules.partition('## Final audit')[0]}{suffix}"
+
+
+def compact_mapping_eligible(catalog: DataSourceCatalog) -> bool:
+    """A compact draft has no separate plan or field batches to await."""
+    size = sum(len(source.fields) for source in catalog.sources)
+    return _MIN_COMPACT_FIELDS <= size <= _BATCH_SIZE and not can_plan_entities(catalog)
 
 
 def can_plan_entities(catalog: DataSourceCatalog) -> bool:
@@ -1163,6 +1204,8 @@ class _MappingRun:
         check: Callable[[T], R],
         *,
         can_split: bool = False,
+        owners: list[str] | None = None,
+        history: list[dict] | None = None,
         assessment_rows: tuple[list[FieldMapping], list[FeatureFeasibility]]
         | None = None,
         assessment_patch: _AssessmentPatch | None = None,
@@ -1172,6 +1215,11 @@ class _MappingRun:
         provider, storage = self.provider, self.storage
         catalog, requirement_ids = self.catalog, self.requirement_ids
         key = None
+        receipt = (
+            GroupReceipt.for_request(base, provider, owners)
+            if storage and owners and self.repair is None
+            else None
+        )
         if schema in (EntityMappingPlan, QualifiedPlan):
             if storage is not None:
                 cached = await _cached_plan(
@@ -1195,9 +1243,20 @@ class _MappingRun:
                     raise ProviderUnavailableError("provider_output_truncated")
                 if "output" in saved:
                     try:
-                        return check(schema.model_validate(saved["output"]))
+                        reviewed = check(schema.model_validate(saved["output"]))
+                        if receipt:
+                            receipt.note(owners, True, history)
+                        return reviewed
                     except ValidationError, ProviderUnavailableError:
                         pass
+
+        if receipt and (saved_group := await receipt.load(storage)) is not None:
+            try:
+                approved = check(schema.model_validate(saved_group))
+                receipt.note(owners, True, history)
+                return approved
+            except ValidationError, ProviderUnavailableError:
+                pass
 
         async def checkpoint(value: dict) -> None:
             """Save a validated mapping result under its request fingerprint."""
@@ -1249,6 +1308,11 @@ class _MappingRun:
                 approved = check(candidate)
                 if key is not None:
                     await checkpoint({"output": candidate.model_dump(mode="json")})
+                if receipt and not attempt:
+                    await receipt.save(
+                        storage, candidate.model_dump(mode="json"), owners
+                    )
+                    receipt.note(owners, False, history)
                 return approved
             except ProviderUnavailableError as error:
                 if can_split and error.error_code == "provider_output_truncated":
@@ -1399,6 +1463,7 @@ async def generate_mapping(
     repair: MappingRepair | None = None,
     storage: ArtifactStorage | None = None,
     checkpoint_scope: str | None = None,
+    group_history: list[dict] | None = None,
 ) -> AIResult:
     """Repair individual groups before spending an attempt on full quality review."""
     if repair:
@@ -1406,9 +1471,7 @@ async def generate_mapping(
         # representation across the field, binding and feasibility writers.
         request = replace(
             request,
-            sources=tuple(
-                compact_scenario_rows(s, keep_headings=True) for s in request.sources
-            ),
+            sources=tuple(pack_review_scenarios(s) for s in request.sources),
         )
     catalog_source = next(
         s for s in request.sources if s.category == "data_source_catalog"
@@ -1449,7 +1512,9 @@ async def generate_mapping(
             ),
         )
         result = await provider.generate(wire_request)
-        output = result.output.design(citations)
+        # Preserve the valid bindings when a feasibility selection is malformed.
+        # The renderer rejects unresolved ALL markers and scopes the retry.
+        output = result.output.design(citations, defer_invalid_selection=True)
         return replace(
             result,
             output=output,
@@ -1648,6 +1713,12 @@ async def generate_mapping(
                     ),
                     check_group,
                     can_split=can_split,
+                    owners=[
+                        f"{src.source_id}.{field.name}"
+                        for src in group.sources
+                        for field in src.fields
+                    ],
+                    history=group_history,
                 )
             ]
         except ProviderUnavailableError as error:
@@ -1768,16 +1839,7 @@ async def generate_mapping(
         """Combine the validated plan, mappings, and feasibility decisions."""
         if isinstance(assessment, AssessmentRevision):
             assessment = assessment.expand(reusable)
-        supplied = {row.requirement_id for row in assessment.feature_feasibility}
-        if supplied != assessment_ids:
-            missing = assessment_ids - supplied
-            extra = supplied - assessment_ids
-            raise MappingValidationError(
-                "Return feasibility exactly for the requested requirement IDs. "
-                f"Missing {sorted(missing)}, unexpected {sorted(extra)}.",
-                section="feasibility",
-                requirements=assessment_ids if extra else missing,
-            )
+        assessment.validate_owners(assessment_ids)
         feasibility = [*retained_feasibility, *assessment.feature_feasibility]
         if repair is not None and (retained_feasibility or reusable):
             order = {
@@ -1980,6 +2042,10 @@ async def generate_mapping(
 
     def combined_request() -> AIRequest:
         """Keep the full assessment for overlapping or expensive partitions."""
+        if repair and repair.can_slice_assessment(
+            catalog, assessment_ids, requirement_ids
+        ):
+            return assessment_request(assessment_ids)
         prompt = assessment_prompt(assessment_ids)
         if reusable:
             prompt += "\n" + render_prompt(
@@ -2031,9 +2097,11 @@ async def generate_mapping(
         if calls
         else AIResult(design, "saved-draft", request.model, 0, 0, 0, ""),
         output=design,
-        input_token_count=sum(r.input_token_count or 0 for r in calls),
-        output_token_count=sum(r.output_token_count or 0 for r in calls),
-        cached_input_token_count=sum(r.cached_input_token_count or 0 for r in calls),
+        input_token_count=reported_total(r.input_token_count for r in calls),
+        output_token_count=reported_total(r.output_token_count for r in calls),
+        cached_input_token_count=reported_total(
+            r.cached_input_token_count for r in calls
+        ),
         latency_ms=int((perf_counter() - started) * 1000),
         response_hash=hashlib.sha256(design.model_dump_json().encode()).hexdigest(),
     )

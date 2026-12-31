@@ -41,6 +41,7 @@ from model.database.v1 import (
     Approval,
     ApprovalInput,
     Artifact,
+    ArtifactObject,
     AuditEvent,
     Conversation,
     Execution,
@@ -146,6 +147,24 @@ class ContextApprovalService:
             if latest_package_id != package.id:
                 raise ConflictError("Only the newest Context Package can be decided.")
             if request.decision is ContextDecision.APPROVE:
+                query = select(ArtifactObject.checksum_sha256).where(
+                    ArtifactObject.artifact_id == package.id
+                )
+                if approval.subject_hash:
+                    query = query.order_by(
+                        ArtifactObject.created_at.desc(), ArtifactObject.id.desc()
+                    ).limit(1)
+                else:
+                    query = query.distinct().limit(2)
+                versions = list(await session.scalars(query))
+                if len(versions) != 1 or approval.subject_hash not in (
+                    None,
+                    versions[0],
+                ):
+                    raise ConflictError(
+                        "The Context Package differs from its reviewed version."
+                    )
+                approval.subject_hash = versions[0]
                 await ContextApprovalService.require_fresh_evidence(
                     session,
                     system_id,

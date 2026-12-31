@@ -65,6 +65,7 @@ class PrivateDraftWorkerTests(IsolatedAsyncioTestCase):
         from core.v1.services.requirements.generation_service import (
             RequirementsGenerationService,
         )
+        from core.v1.services.telemetry.observations import WorkflowObservations
 
         for approved in (False, True):
             package = SimpleNamespace(
@@ -77,10 +78,14 @@ class PrivateDraftWorkerTests(IsolatedAsyncioTestCase):
             )
             if approved:
                 package.approval.set()
-            journal = SimpleNamespace(
-                rows=[{"kind": "model_request", "input_tokens": 50}, {"kind": "step"}],
-                persist=AsyncMock(),
+            journal = WorkflowObservations()
+            journal.rows.extend(
+                [
+                    {"kind": "model_request", "input_tokens": 50, "background": True},
+                    {"kind": "step"},
+                ]
             )
+            journal.persist = AsyncMock()
             with (
                 patch(
                     "core.v1.services.telemetry.observations.WorkflowObservations",
@@ -104,6 +109,8 @@ class PrivateDraftWorkerTests(IsolatedAsyncioTestCase):
             field = "preparation_cancelled_before_approval"
             self.assertEqual(field in journal.rows[0], not approved)
             self.assertEqual(journal.rows[0]["input_tokens"], 50)
+            self.assertEqual(journal.rows[0]["speculation"], "discarded")
+            self.assertNotIn("speculation", journal.rows[1])
             self.assertNotIn(field, journal.rows[1])
 
     async def test_two_workflow_lanes_share_private_work_without_inheriting_claim(self):

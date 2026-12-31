@@ -7,6 +7,7 @@ tests plus generated developer tests, reporting the actual unittest result as JS
 import importlib.util
 import json
 import os
+import re
 import runpy
 import subprocess
 import sys
@@ -14,6 +15,90 @@ import unittest
 import venv
 from collections.abc import Iterator
 from pathlib import Path
+from time import perf_counter
+from xml.etree.ElementTree import Element, SubElement, tostring
+
+_INVALID_XML = re.compile(
+    r"[^\x09\x0a\x0d\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]"
+)
+
+
+class _JUnitResult(unittest.TextTestResult):
+    """Record one native JUnit case per unittest method that actually ran."""
+
+    def startTest(self, test: unittest.TestCase) -> None:
+        """Mark current counters before setup so subtests stay with their method."""
+        super().startTest(test)
+        self._began = perf_counter()
+        self._succeeded = False
+        self._before = (
+            len(self.failures),
+            len(self.errors),
+            len(self.skipped),
+            len(self.expectedFailures),
+            len(self.unexpectedSuccesses),
+        )
+
+    def addSuccess(self, test: unittest.TestCase) -> None:
+        """Record an explicit positive outcome for this execution."""
+        super().addSuccess(test)
+        self._succeeded = True
+
+    def startTestRun(self) -> None:
+        """Create an independent JUnit inventory for this test origin."""
+        super().startTestRun()
+        self.report = Element("testsuite")
+        self.failed_names: set[str] = set()
+        self.unreported = 0
+
+    def stopTest(self, test: unittest.TestCase) -> None:
+        """Include real failures, skips and fixture errors attached to this method."""
+        failed, errors, skipped, expected, unexpected = self._before
+        failures = self.failures[failed:]
+        outcomes = (
+            ("error", self.errors[errors:]),
+            ("failure", failures),
+            (
+                "failure",
+                [
+                    (case, "Unexpected success")
+                    for case in self.unexpectedSuccesses[unexpected:]
+                ],
+            ),
+            ("skipped", self.skipped[skipped:] + self.expectedFailures[expected:]),
+        )
+        name = test.id().rsplit(".", 1)[-1]
+        if not self._succeeded and not any(items for _, items in outcomes):
+            self.unreported += 1
+        else:
+            row = SubElement(
+                self.report,
+                "testcase",
+                {
+                    "name": _INVALID_XML.sub("", name),
+                    "classname": _INVALID_XML.sub("", test.id().rpartition(".")[0]),
+                    "time": f"{perf_counter() - self._began:.6f}",
+                },
+            )
+            for status, items in outcomes:
+                if items:
+                    detail = items[0][1].strip().splitlines()
+                    message = _INVALID_XML.sub("", detail[-1][:500]) if detail else ""
+                    SubElement(row, status, {"message": message})
+                    break
+            if failures:
+                self.failed_names.add(name)
+        super().stopTest(test)
+
+    def xml(self) -> str:
+        """Serialize observed cases and retain genuine class or module setup errors."""
+        self.report.set("tests", str(self.testsRun))
+        self.report.set(
+            "failures", str(len(self.failures) + len(self.unexpectedSuccesses))
+        )
+        self.report.set("errors", str(len(self.errors) + self.unreported))
+        self.report.set("skipped", str(len(self.skipped) + len(self.expectedFailures)))
+        return tostring(self.report, encoding="unicode")
 
 
 def main() -> None:
@@ -79,22 +164,30 @@ def main() -> None:
     suite = load(Path("/verification"), "aiae_verification")
     if not set(wanted).issubset(set(names(suite))):
         raise RuntimeError("Independent acceptance cases were not discovered.")
-    suite.addTests(load(root, "aiae_developer"))
-    result = unittest.TextTestRunner(stream=sys.stdout, verbosity=2).run(suite)
+    runner = unittest.TextTestRunner(
+        stream=sys.stdout, verbosity=2, resultclass=_JUnitResult
+    )
+    acceptance = runner.run(suite)
+    independent_report = acceptance.xml()
+    developer = runner.run(load(root, "aiae_developer"))
+    results = (acceptance, developer)
     summary = {
-        "tests_run": result.testsRun,
-        "failures": len(result.failures),
-        "errors": len(result.errors),
-        "skipped": len(result.skipped),
-        "failed_test_names": [
-            test.id().rsplit(".", 1)[-1]
-            for test, _ in result.failures
-            if test.id().startswith("aiae_verification_")
-        ],
+        "tests_run": sum(r.testsRun for r in results),
+        "failures": sum(len(r.failures) + len(r.unexpectedSuccesses) for r in results),
+        "errors": sum(len(r.errors) + r.unreported for r in results),
+        "skipped": sum(len(r.skipped) + len(r.expectedFailures) for r in results),
+        "failed_test_names": sorted(acceptance.failed_names),
+        "test_reports": {
+            "acceptance/unittest.xml": independent_report,
+            "developer/unittest.xml": developer.xml(),
+        },
     }
     print("\nAIAE_CHECK_RESULT=" + json.dumps(summary), flush=True)
     sys.exit(
-        0 if result.wasSuccessful() and result.testsRun and not result.skipped else 1
+        0
+        if summary["tests_run"]
+        and not any(summary[key] for key in ("failures", "errors", "skipped"))
+        else 1
     )
 
 

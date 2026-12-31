@@ -47,6 +47,24 @@ class ContextSafetyTests(unittest.TestCase):
 
         self.assertEqual(raised.exception.error_code, "source_evidence_too_dense")
 
+    def test_evidence_blockers_retain_their_safe_codes_and_next_action(self) -> None:
+        for code in (
+            "source_evidence_too_dense",
+            "source_evidence_incomplete",
+            "source_evidence_invalid_quote",
+        ):
+            with self.subTest(code=code):
+                failure = ProviderUnavailableError(code)
+                self.assertIn("retry", failure.message.lower())
+                self.assertNotIn("temporarily unavailable", failure.message)
+                self.assertEqual(ExecutionService.safe_error_code(code), code)
+                self.assertEqual(
+                    ProviderUnavailableError(
+                        code, message="2 sources unavailable"
+                    ).message,
+                    "2 sources unavailable",
+                )
+
     def test_escapes_untrusted_markdown_reference(self) -> None:
         rendered = markdown_reference("evidence](https://attacker.example)_*.txt")
 

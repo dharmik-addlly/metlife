@@ -26,6 +26,7 @@ from core.v1.services.data_design.flow_draft import (
     ScenarioLinks,
     StepDetails,
     WriteCorrections,
+    _compact_flow,
     draft_sections,
 )
 from core.v1.services.data_design.flow_outline import CompactFlowOutline
@@ -113,6 +114,22 @@ class FlowDraftRecoveryTests(unittest.IsolatedAsyncioTestCase):
         return await draft_sections(
             self.provider, self.request, set(self.cases), self.storage, "scope"
         )
+
+    def test_compact_eligibility_combines_case_count_and_source_bytes(self):
+        keys = [f"REQ-001-SC-{i:02}" for i in range(1, 65)]
+        source = self.request.sources[0]
+        large = replace(self.request, sources=(replace(source, content="é" * 1024),))
+        with patch.object(gemini_config, "GEMINI_EVIDENCE_CHUNK_BYTES", 2048):
+            self.assertFalse(_compact_flow(large, set(keys[:32])))
+            self.assertTrue(_compact_flow(large, set(keys[:33])))
+            self.assertFalse(_compact_flow(self.request, set(keys[:63])))
+            self.assertTrue(_compact_flow(self.request, set(keys)))
+            cases = set(keys[:43])
+            self.assertFalse(_compact_flow(replace(large, recovery=True), cases))
+            self.assertFalse(
+                _compact_flow(replace(large, revision_binding=("id", "hash")), cases)
+            )
+            self.assertFalse(_compact_flow(large, cases | {"legacy-case"}))
 
     async def test_large_outline_preserves_graph_and_reuses_canonical_checkpoint(self):
         extra = [f"REQ-003-SC-{i:02}" for i in range(1, 31)]
@@ -249,6 +266,11 @@ class FlowDraftRecoveryTests(unittest.IsolatedAsyncioTestCase):
             )
         )
 
+        self.request = replace(
+            self.request,
+            system_instruction=load_agent_prompt(AgentPromptName.DATA_FLOW),
+            thinking_level="high",
+        )
         invalid = StructuredResponseError(
             CompactFlowOutline, "schema", "Invalid references."
         )
@@ -267,6 +289,8 @@ class FlowDraftRecoveryTests(unittest.IsolatedAsyncioTestCase):
             [r.response_schema for r in self.calls],
             [CompactFlowOutline, FlowOutline, FlowPart, FlowPart],
         )
+        self.assertEqual(self.calls[0].thinking_level, "medium")
+        self.assertEqual(self.calls[1].thinking_level, "high")
         self.assertTrue(self.calls[1].recovery)
 
         invalid.retry_stopped = True
@@ -278,7 +302,19 @@ class FlowDraftRecoveryTests(unittest.IsolatedAsyncioTestCase):
     async def test_large_section_resumes_old_checkpoints_and_recovers_only_its_writer(
         self,
     ):
-        extra = [f"REQ-003-SC-{i:02}" for i in range(1, 31)]
+        # The 43-case workflow qualifies by source size. Keep the approved
+        # evidence on the canonical retry even if a compact citation is invalid.
+        source = self.request.sources[0]
+        extra = [f"REQ-003-SC-{i:02}" for i in range(1, 10)]
+        content = (
+            source.content
+            + "## REQ-003 · Delivery\n"
+            + "".join(f"### {case} · Verify delivery\n" for case in extra)
+        )
+        self.request = replace(
+            self.request,
+            sources=(replace(source, content=content + "Evidence. " * 5000),),
+        )
         cases = set(self.cases + extra)
         self.outline = FlowOutline.model_validate(
             dict(
@@ -651,7 +687,7 @@ class FlowDraftRecoveryTests(unittest.IsolatedAsyncioTestCase):
         )
         self.link_cases(1, self.cases[17:-1], "STEP-001")
 
-    async def test_only_architecture_uses_high_effort_for_sectioned_flow(self):
+    async def test_fresh_sectioned_flow_uses_medium_effort_from_the_start(self):
         self.shared_action_gap()
         full_instruction = load_agent_prompt(AgentPromptName.DATA_FLOW)
         self.request = replace(
@@ -673,7 +709,7 @@ class FlowDraftRecoveryTests(unittest.IsolatedAsyncioTestCase):
             load_agent_prompt(AgentPromptName.SHARED_EVIDENCE_CONTRACT),
             planner.system_instruction,
         )
-        self.assertEqual(planner.first_frame_retry.thinking_level, "medium")
+        self.assertIsNone(planner.first_frame_retry)
         for section in (r for r in self.calls if r.response_schema is FlowPart):
             self.assertLess(len(section.system_instruction), len(full_instruction))
             self.assertIn("record_writes", section.system_instruction)
@@ -685,7 +721,7 @@ class FlowDraftRecoveryTests(unittest.IsolatedAsyncioTestCase):
         self.assertCountEqual(
             [(r.response_schema, r.thinking_level) for r in self.calls],
             [
-                (FlowOutline, "high"),
+                (FlowOutline, "medium"),
                 (FlowPart, "medium"),
                 (FlowPart, "medium"),
                 (ScenarioLinks, "medium"),

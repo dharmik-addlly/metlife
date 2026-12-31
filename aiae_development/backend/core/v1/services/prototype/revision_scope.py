@@ -267,12 +267,16 @@ def _paint_signature(tag: str) -> str:
 
 
 class _AppearanceMarkup(_ScreenMarkup):
+    """Compare approved behavior while allowing paint edits on one screen."""
+
     def __init__(self, html: str, screen_id: str) -> None:
+        """Collect bounded tag spans in the selected screen only."""
         self.screen_id = screen_id
         self.paint_tags: list[tuple[int, int, str]] = []
         super().__init__(html)
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        """Collect the selected element and its non-executable descendants."""
         selected = dict(attrs).get("data-screen-id", "")
         if tag not in {"script", "style", "template"} and (
             selected == self.screen_id
@@ -284,6 +288,7 @@ class _AppearanceMarkup(_ScreenMarkup):
         super().handle_starttag(tag, attrs)
 
     def signature(self) -> str | None:
+        """Return unchanged behavior bytes when screen boundaries are unambiguous."""
         if self.screen_id not in self.screens or len(self.screens) != len(self.spans):
             return None
         # Nested screen containers cannot be edited independently.

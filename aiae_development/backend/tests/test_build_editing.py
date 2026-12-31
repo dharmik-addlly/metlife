@@ -85,6 +85,121 @@ class RepairBudgetTests(unittest.IsolatedAsyncioTestCase):
                 [f.content for f in result.files[-2:]], ["value = 2\n"] * 2
             )
 
+    async def test_parallel_feature_retries_only_the_failed_side(self):
+        app = project()
+        app.files.extend(
+            ProjectFile(path=f"{side}/entry.py", content="value = 1\n")
+            for side in ("frontend", "backend")
+        )
+        owner = app.tasks[0].model_copy(update={"task_id": "TASK-099"})
+        allowed = {t.task_id: set(t.requirement_ids) for t in [*app.tasks, owner]}
+        test_file = ProjectFile(path="backend/test_entry.py", content="assert True\n")
+        for problem in (
+            "provider_invalid_response",
+            "provider_output_truncated",
+            "schema",
+            "missing",
+            "anchor",
+            "repeated",
+            "stopped",
+        ):
+            with self.subTest(problem=problem):
+                provider = AsyncMock()
+                validate = AsyncMock()
+                calls = []
+
+                async def generate(request, *, calls=calls, problem=problem):
+                    side = request.prompt_version.split("-")[-1]
+                    if side not in {"frontend", "backend"}:
+                        side = "coordinated"
+                    calls.append(side)
+                    failing = side == "backend" and (
+                        calls.count(side) == 1 or problem == "repeated"
+                    )
+                    if failing and problem.startswith("provider_"):
+                        raise ProviderUnavailableError(problem)
+                    if failing and problem == "stopped":
+                        error = ProviderUnavailableError("provider_output_truncated")
+                        error.retry_stopped = True
+                        raise error
+                    if failing and problem == "schema":
+                        return _agent_result(ProjectRepair(), "feature")
+                    if side == "backend" and not failing and problem == "missing":
+                        self.assertIs(request.response_schema, MissingFeatureFiles)
+                        return _agent_result(
+                            MissingFeatureFiles(new_files=[test_file]), "feature"
+                        )
+                    sides = ["frontend", "backend"] if side == "coordinated" else [side]
+                    paths = [f"{item}/entry.py" for item in sides]
+                    edits = [
+                        FileEdit(
+                            path=path,
+                            old_text="stale"
+                            if failing and problem != "missing"
+                            else "value = 1",
+                            new_text="value = 3"
+                            if side == "coordinated"
+                            else "value = 2",
+                        )
+                        for path in paths
+                    ]
+                    if failing and problem == "missing":
+                        paths.append(test_file.path)
+                    return _agent_result(
+                        FeaturePatch(
+                            edits=edits,
+                            tasks=[owner.model_copy(update={"paths": paths})],
+                        ),
+                        "feature",
+                    )
+
+                provider.generate.side_effect = generate
+                run = repair_project(
+                    provider,
+                    initial_request(build_evidence()),
+                    app,
+                    validate,
+                    selected_cases={"TC-001"},
+                    allowed_tasks=allowed,
+                    parallel_feature=True,
+                )
+                if problem == "stopped":
+                    with self.assertRaises(ProviderUnavailableError):
+                        await run
+                    self.assertCountEqual(calls, ["frontend", "backend"])
+                    validate.assert_not_awaited()
+                    continue
+                result = await run
+                expected = ["frontend", "backend", "backend"]
+                if problem == "repeated":
+                    expected.append("coordinated")
+                self.assertCountEqual(calls, expected)
+                retry = provider.generate.await_args_list[2].args[0]
+                self.assertTrue(retry.recovery)
+                self.assertIn(
+                    "backend/",
+                    retry.messages[-1].text
+                    if problem == "missing"
+                    else retry.messages[-2].text,
+                )
+                validate.assert_awaited_once_with(result)
+                expected_value = (
+                    "value = 3\n" if problem == "repeated" else "value = 2\n"
+                )
+                self.assertEqual(
+                    [
+                        file.content
+                        for file in result.files
+                        if file.path.endswith("/entry.py")
+                    ],
+                    [expected_value] * 2,
+                )
+                if problem == "missing":
+                    self.assertIn(test_file, result.files)
+                self.assertEqual(
+                    [f.content for f in app.files[-2:]], ["value = 1\n"] * 2
+                )
+
     async def test_feature_retry_scopes_project_after_anchor_or_missing_test(self):
         app = project()
         app.files[0].content = "first = 1\nsecond = 1\n"

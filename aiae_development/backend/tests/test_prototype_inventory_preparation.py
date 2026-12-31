@@ -12,11 +12,21 @@ from core.v1.services.prototype.drafting import (
     draft_prototype,
     prepare_screen_inventory,
 )
-from core.v1.services.prototype.schemas import PrototypeApplication, PrototypePlan
+from core.v1.services.prototype.schemas import (
+    PrototypeApplication,
+    PrototypeBrowserCheck,
+    PrototypePlan,
+)
+from core.v1.services.requirements.rendering import RequirementsRenderer
 from tests.agent_stream_fakes import MemoryArtifactStorage
-from tests.agent_stream_results import LifecycleProvider, _agent_result
+from tests.agent_stream_results import (
+    LifecycleProvider,
+    _agent_result,
+    test_cases_result,
+)
 from tests.build_fixture import build_evidence
 from tests.prototype_fixture import application_output, prototype_plan
+from utils.v1.errors import ProviderUnavailableError
 
 
 class PrototypeInventoryPreparationTests(unittest.IsolatedAsyncioTestCase):
@@ -101,6 +111,76 @@ class PrototypeInventoryPreparationTests(unittest.IsolatedAsyncioTestCase):
                     self.assertIn(ArtifactQualityReview, calls)
                 if label == "case version":
                     self.assertEqual(foreground.requests[0], first_request)
+
+    async def test_reload_check_uses_the_linked_requirement_when_case_is_silent(self):
+        cases = test_cases_result().output
+        cases.cases = cases.cases[:1]
+        baseline = RequirementsRenderer.test_cases(
+            cases, {"REQ-001"}, {"REQ-001-SC-01"}
+        ).markdown
+        plan = prototype_plan()
+        plan.coverage.append(
+            plan.coverage[0].model_copy(
+                update={
+                    "requirement_id": "REQ-002",
+                    "disposition": "no_ui",
+                    "screen_ids": [],
+                }
+            )
+        )
+        plan.browser_checks = [
+            PrototypeBrowserCheck(
+                title="Review saved permission",
+                screen_ids=["SCR-001"],
+                test_ids=["TC-001"],
+                steps=[
+                    dict(action="click", selector="#save"),
+                    dict(action="reload", selector="#consent"),
+                    dict(action="text", selector="#consent", value="Confirmed"),
+                ],
+            )
+        ]
+        inputs = tuple(
+            replace(item, source=replace(item.source, content=baseline))
+            if item.source.category == "test_case_baseline"
+            else item
+            for item in self.evidence.additional
+        )
+        for rule, accepted in (
+            ("The saved permission survives a page refresh.", True),
+            ("The session token refreshes automatically.", False),
+            ("The saved permission survives sign-out.", False),
+        ):
+            with self.subTest(rule=rule):
+                source = replace(
+                    self.evidence.source,
+                    content=f"## REQ-001\n- **Data (specified):** {rule}\n"
+                    "## REQ-002\n- **Data (specified):** Page refresh.",
+                )
+                evidence = replace(self.evidence, source=source, additional=inputs)
+
+                async def review(provider, request, check, *args, **kwargs):
+                    if request.response_schema is PrototypePlan:
+                        check(plan)
+                        return plan
+                    return application_output()
+
+                with (
+                    patch("core.v1.services.prototype.drafting.reviewed_draft", review),
+                    patch(
+                        "core.v1.services.prototype.drafting.prepare_prototype_browser"
+                    ),
+                    patch(
+                        "core.v1.services.prototype.drafting.verify_rendered_navigation",
+                        return_value=(),
+                    ),
+                ):
+                    if accepted:
+                        await draft_prototype(AsyncMock(), evidence)
+                    else:
+                        with self.assertRaises(ProviderUnavailableError) as error:
+                            await draft_prototype(AsyncMock(), evidence)
+                        self.assertIn("reload", error.exception.detail)
 
     async def test_approval_joins_the_writer_then_repairs_invalid_inventory(self):
         bad = prototype_plan()

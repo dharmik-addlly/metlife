@@ -7,7 +7,7 @@ approval gate after the worker has verified the approved inputs.
 import asyncio
 import hashlib
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from contextvars import Context, ContextVar
 from dataclasses import dataclass, field, replace
@@ -205,7 +205,9 @@ class PrivateDrafts:
     ) -> AIResult | None:
         """Join an eligible draft once or defer to the regular approval path."""
         item = self.jobs.get(key)
-        if not item or not item.committed:
+        # Only the first approved join owns the milestone queue. A later
+        # claimant must never revoke it or consume its terminal signal.
+        if not item or not item.committed or item.package.approval.is_set():
             return None
         if not item.package.matches(evidence):
             self.discard(key, item)
@@ -426,7 +428,7 @@ class SpareCapacity:
         return not self.private.locked() and not self.shared.locked()
 
     @asynccontextmanager
-    async def immediately(self):
+    async def immediately(self) -> AsyncIterator[None]:
         """Acquire both permits in this event-loop turn or skip the private call."""
         if not self.available():
             raise ProviderUnavailableError("agent_task_limit")
@@ -476,6 +478,7 @@ async def compose_private(
     )
 
     journal = WorkflowObservations()
+    prepared = False
     try:
         async with provider_factory() as provider:
             with (
@@ -498,6 +501,7 @@ async def compose_private(
                     package.milestone,
                 )
                 if not rendered.approval_blocker:
+                    prepared = True
                     return replace(result, prepared_review_key=key if pending else None)
     except asyncio.CancelledError:
         # Attribute known spend to a revoked preview even when a replacement
@@ -508,6 +512,8 @@ async def compose_private(
                     row["preparation_cancelled_before_approval"] = True
         raise
     finally:
+        if not prepared:
+            journal.discard_preparation()
         if journal.rows:
             async with database.session() as session:
                 await journal.persist(

@@ -15,11 +15,14 @@ from core.v1.api.agents.requirements_edit_api import router as requirements_edit
 from core.v1.services.auth import get_current_principal
 from core.v1.services.conversation import ConversationScopeService
 from core.v1.services.lifecycle import (
+    item_impact,
     load_lifecycle_summary,
     load_review_versions,
     load_revision_impact,
     reopen_artifact_for_qa,
 )
+from core.v1.storage.artifact_storage import ArtifactStorage
+from core.v1.storage.dependencies import get_artifact_storage
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.requirements import ArtifactQAReopenRequest
 from utils.v1.connections import get_db
@@ -55,11 +58,23 @@ async def list_review_versions(
 
 @router.get("/{system_id}/lifecycle/impact/{artifact_id}")
 async def read_revision_impact(
-    system_id: UUID, artifact_id: UUID, principal: Principal, session: Session
+    system_id: UUID,
+    artifact_id: UUID,
+    principal: Principal,
+    session: Session,
+    storage: Annotated[ArtifactStorage, Depends(get_artifact_storage)],
+    target: str | None = None,
 ) -> list[dict]:
     """Preview exact downstream approval dependencies before starting a change."""
     scope = await ConversationScopeService.load_visible(session, principal, system_id)
-    return await load_revision_impact(session, system_id, scope.version.id, artifact_id)
+    affected = await load_revision_impact(
+        session, system_id, scope.version.id, artifact_id
+    )
+    if target:
+        return await item_impact(
+            session, storage, system_id, scope.version.id, artifact_id, target, affected
+        )
+    return affected
 
 
 @router.post("/{system_id}/entity-relationship-designs/{artifact_id}/reopen")

@@ -1,9 +1,9 @@
 import { useState } from "react";
 import {
-  CheckBadgeIcon,
-  DocumentIcon,
   SparklesIcon,
 } from "@heroicons/react/24/outline";
+import DeleteDocument from "./DeleteDocument";
+import DocumentContent from "./DocumentContent";
 import Drawer from "../../util/Drawer";
 import { LoaderStatus } from "../../util/Loader";
 import { downloadArtifactContent, useGetFilePreviewQuery } from "../../features/systems/systemsApi";
@@ -11,7 +11,7 @@ import { getErrorMessage } from "../../features/auth/authUtils";
 
 const ICON = { strokeWidth: 1.75 };
 
-export default function FilePreview({ file, onClose, onBack }) {
+export default function FilePreview({ file, onClose, onBack, onDelete }) {
   const [downloading, setDownloading] = useState(false);
   const [downloadError, setDownloadError] = useState("");
   const { currentData: preview, isFetching, error, refetch } = useGetFilePreviewQuery(
@@ -42,38 +42,16 @@ export default function FilePreview({ file, onClose, onBack }) {
 
   return (
     <Drawer
-      width={760}
+      width={860}
       title={file.name}
       description={`${file.sourceType ?? "Project file"} · ${file.type} · ${file.size}`}
       onClose={onClose}
-      header={
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="tag">
-            <DocumentIcon
-              className="h-3.5 w-3.5 shrink-0"
-              aria-hidden="true"
-              {...ICON}
-            />
-            Uploaded input
-          </span>
-          <span className="tag">
-            {file.type} · {file.size}
-          </span>
-          <span className="tag" data-tone="success">
-            <CheckBadgeIcon
-              className="h-3.5 w-3.5 shrink-0"
-              aria-hidden="true"
-              {...ICON}
-            />
-            {file.artifactId ? "Stored document" : "Ingested & verified"}
-          </span>
-        </div>
-      }
       footer={
         <>
           <button type="button" className="btn btn--secondary" onClick={onBack ?? onClose}>
             {onBack ? "Back to files" : "Close"}
           </button>
+          {onDelete && <DeleteDocument file={file} onDeleted={onDelete} showLabel />}
           {file.artifactId && (
             <button type="button" className="btn btn--primary" disabled={downloading} onClick={download}>
               {downloading ? "Downloading…" : "Download original"}
@@ -83,17 +61,15 @@ export default function FilePreview({ file, onClose, onBack }) {
       }
     >
       <div className="space-y-5">
+        {file.removalPending && <p role="status" className="hint">Removal pending. Review the updated Context to finish.</p>}
         {downloadError && <p role="alert" className="text-danger-700">{downloadError}</p>}
         {file.artifactId && <section aria-label="Document preview">
-          <h3 className="mb-3 text-sm font-semibold">Document preview</h3>
           {isFetching && !preview && <LoaderStatus title="Loading preview…" />}
           {error && <p role="alert" className="hint">
             {getErrorMessage(error, "Could not load the preview. You can download the original below.")}
             {error.status !== 400 && <> <button type="button" className="link" onClick={refetch}>Retry</button></>}
           </p>}
-          {preview && (preview.text.trim()
-            ? <pre className="max-w-full whitespace-pre-wrap break-words rounded-ctl border border-line bg-n-25 p-4 font-sans text-sm leading-7 text-ink">{preview.text}</pre>
-            : <p className="hint">This file has no readable text. Download the original to see the document.</p>)}
+          {preview && <DocumentContent preview={preview} type={file.type} />}
         </section>}
         {!file.artifactId && <div className="rounded-ctl border border-ai-200 bg-ai-50 px-4 py-3">
           <p className="flex items-center gap-2 text-[13px] leading-5 font-semibold text-ai-700">
@@ -111,14 +87,6 @@ export default function FilePreview({ file, onClose, onBack }) {
           )}
         </div>}
 
-        <dl className="grid grid-cols-1 gap-x-4 gap-y-3 rounded-ctl border border-line px-4 py-3 sm:grid-cols-3">
-          <Fact label="Source type" value={file.sourceType ?? file.type} />
-          <Fact label="File size" value={file.size} />
-          <Fact label="Ingestion status" value={file.artifactId
-            ? (file.extractionStatus ?? "Stored").replaceAll("_", " ")
-            : "Parsed · Read-only"} />
-        </dl>
-
         {file.preview?.sections?.map((section, index) => (
           <section key={section.title}>
             <h3 className="text-[14px] leading-5 font-semibold text-ink">
@@ -131,16 +99,5 @@ export default function FilePreview({ file, onClose, onBack }) {
         ))}
       </div>
     </Drawer>
-  );
-}
-
-function Fact({ label, value }) {
-  return (
-    <div className="min-w-0">
-      <dt className="eyebrow">{label}</dt>
-      <dd className="mt-1 truncate text-[13px] leading-5 font-semibold text-ink">
-        {value}
-      </dd>
-    </div>
   );
 }

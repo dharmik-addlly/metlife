@@ -18,6 +18,7 @@ from model.api.v1.approval_inbox import ApprovalInbox
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.workspace import (
     BuildAlert,
+    RoleScreensUpdate,
     WorkflowAlert,
     WorkspaceMemberCreateRequest,
     WorkspaceMemberResponse,
@@ -26,6 +27,7 @@ from model.api.v1.workspace import (
 )
 from utils.v1.connections import get_db
 from utils.v1.constant import DEFAULT_PAGE_LIMIT, MAX_PAGE_LIMIT
+from utils.v1.enum import RoleKey
 from utils.v1.request_context import get_request_correlation_id
 
 router = APIRouter()
@@ -46,19 +48,30 @@ async def get_workspace(
     session: Annotated[AsyncSession, Depends(get_db)],
 ) -> APIResponse[WorkspaceResponse]:
     """Return the fixed regional workspace."""
-    workspace = await WorkspaceService.get_current(session, principal)
     return APIResponse(
         success=True,
         message="Workspace loaded.",
-        data=workspace,
-        status_code=status.HTTP_200_OK,
+        data=await WorkspaceService.get_current(session, principal),
+        status_code=200,
     )
 
 
-@router.get(
-    "/members",
-    response_model=APIResponse[Page[WorkspaceMemberResponse]],
-)
+@router.put("/role-access/{role}", response_model=APIResponse[RoleKey])
+async def update_role_screens(
+    role: RoleKey,
+    payload: RoleScreensUpdate,
+    request: Request,
+    principal: Annotated[CurrentPrincipal, Depends(get_current_principal)],
+    session: Annotated[AsyncSession, Depends(get_db)],
+) -> APIResponse[RoleKey]:
+    """Update lifecycle screen visibility for a role in the current workspace."""
+    await WorkspaceService.update_role_screens(
+        session, principal, role, payload, get_request_correlation_id(request)
+    )
+    return APIResponse(success=True, data=role, status_code=200)
+
+
+@router.get("/members", response_model=APIResponse[Page[WorkspaceMemberResponse]])
 async def list_workspace_members(
     principal: Annotated[CurrentPrincipal, Depends(get_current_principal)],
     session: Annotated[AsyncSession, Depends(get_db)],

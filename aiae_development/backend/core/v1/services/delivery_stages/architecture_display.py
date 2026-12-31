@@ -58,6 +58,8 @@ def include_runtime_profile(
         recorded = record_architecture_profile(review, profile)
         review.configured_build_profile_id = profile.id
         review.configured_application_stack = [
-            row for row in recorded.technology_stack if row.layer != "azure"
+            row
+            for row in recorded.technology_stack
+            if row.layer in {"frontend", "backend"}
         ]
     return review

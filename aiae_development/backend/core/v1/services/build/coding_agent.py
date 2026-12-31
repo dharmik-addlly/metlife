@@ -13,7 +13,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from pathlib import Path
 from time import perf_counter
-from uuid import NAMESPACE_URL, uuid5
+from uuid import NAMESPACE_URL, uuid4, uuid5
 
 from pydantic import ValidationError
 
@@ -62,6 +62,8 @@ from core.v1.services.build.editing import (
 from core.v1.services.build.incremental_checks import DeveloperChecks
 from core.v1.services.build.inspection import inspect_batch
 from core.v1.services.build.model_generation import generate_checked
+from core.v1.services.build.native_contract import profile_hash
+from core.v1.services.build.request_scope import POLICY, TurnEvidence, targeted_requests
 from core.v1.services.build.schemas import (
     BuildProject,
     TaskBuildExecution,
@@ -73,6 +75,7 @@ from core.v1.services.build.validation import (
     validate_files,
 )
 from core.v1.services.build.verification_generation import coding_context
+from core.v1.services.delivery_stages.schemas import ArchitectureDesign
 from core.v1.services.planning.schemas import PlanningBundle
 from core.v1.services.planning.validation import requirement_sections
 from core.v1.services.requirements.baseline_contract import (
@@ -353,6 +356,51 @@ _ON_DEMAND_EVIDENCE = {
 }
 
 
+def _task_architecture(design: dict, owners: frozenset[str]) -> dict:
+    """Expose the task's components, both ends of its interfaces and shared controls."""
+    if not owners:
+        return {}
+    try:
+        approved = ArchitectureDesign.model_validate(design)
+    except ValidationError:
+        return {}
+    coverage = [row for row in approved.coverage if row.requirement_id in owners]
+    if (
+        len(coverage) != len(owners)
+        or {row.requirement_id for row in coverage} != owners
+    ):
+        return {}
+    focus = {key for row in coverage for key in row.node_ids}
+    known = {node.node_id for view in approved.views for node in view.nodes}
+    if not focus <= known:
+        return {}
+    views = []
+    for view in approved.views:
+        edges = [
+            edge for edge in view.edges if edge.source in focus or edge.target in focus
+        ]
+        visible = focus | {key for edge in edges for key in (edge.source, edge.target)}
+        nodes = [
+            node.model_dump(exclude={"evidence"}, exclude_none=True)
+            for node in view.nodes
+            if node.node_id in visible
+        ]
+        views.append(
+            {
+                **view.model_dump(exclude={"nodes", "edges"}, exclude_defaults=True),
+                "nodes": nodes,
+                "edges": [
+                    edge.model_dump(exclude={"evidence"}, exclude_none=True)
+                    for edge in edges
+                ],
+            }
+        )
+    return {
+        "task_interfaces": views,
+        "task_coverage": [row.model_dump() for row in coverage],
+    }
+
+
 def _coding_source(
     source: AISource,
     evidence: dict[str, str | dict],
@@ -360,6 +408,7 @@ def _coding_source(
     scoped_task: bool,
     requirements: frozenset[str] = frozenset(),
     existing_app: bool = False,
+    task_id: str | None = None,
 ) -> AISource:
     """Preserve full design evidence behind a stable, request-scoped reference."""
     if source.category == "requirement_baseline":
@@ -396,9 +445,23 @@ def _coding_source(
                 )
             return source
         inline = {}
+        if (
+            task_id
+            and source.category == "implementation_plan"
+            and isinstance(design, dict)
+        ):
+            tasks = (design.get("plan") or {}).get("tasks", [])
+            matches = [
+                task
+                for task in tasks
+                if isinstance(task, dict) and task.get("task_id") == task_id
+            ]
+            if len(matches) == 1:
+                inline["active_task"] = matches[0]
         if source.category == "architecture_design" and isinstance(design, dict):
             inline = {k: v for k, v in design.items() if k not in {"views", "coverage"}}
             design = {k: v for k, v in design.items() if k not in inline}
+            inline.update(_task_architecture(inline | design, requirements))
         if source.category == "html_prototype" and isinstance(design, dict):
             # Screen routes, states and visual guidance remain in every coding turn.
             plan = dict(design["plan"])
@@ -569,12 +632,14 @@ def _coding_request(request: AIRequest, evidence: dict[str, str | dict]) -> AIRe
     scope = next((s for s in request.sources if s.category == "build_task_scope"), None)
     requirements = frozenset()
     existing_app = False
+    current_task = None
     if scope:
         try:
             task = TaskBuildExecution.model_validate_json(scope.content)
         except ValidationError:
             pass
         else:
+            current_task = task.task_id if targeted_requests.get() else None
             if task.mode == "implementation":
                 requirements = frozenset(task.requirement_ids)
                 existing_app = bool(task.completed_task_ids)
@@ -587,6 +652,7 @@ def _coding_request(request: AIRequest, evidence: dict[str, str | dict]) -> AIRe
                 scoped_task=scope is not None,
                 requirements=requirements,
                 existing_app=existing_app,
+                task_id=current_task,
             )
             for source in request.sources
         ),
@@ -659,7 +725,9 @@ def _inspected_lines(recent: list[dict]) -> dict[str, list[list[int]]]:
     return ranges
 
 
-def _pack_coding_plan(request: AIRequest, target: int) -> AIRequest:
+def _pack_coding_plan(
+    request: AIRequest, target: int, evidence: dict[str, str | dict] | None = None
+) -> AIRequest:
     """Share repeated screen and action keys only when the prefix is over budget."""
     if request_payload_bytes(request) <= target:
         return request
@@ -671,6 +739,18 @@ def _pack_coding_plan(request: AIRequest, target: int) -> AIRequest:
             data = json.loads(source.content)
             if isinstance(data, dict) and isinstance(data.get("plan"), dict):
                 data["plan"] = pack_rows(data["plan"])
+                css = data.get("visual_reference_css")
+                if evidence is not None and isinstance(css, str) and len(css) > 4096:
+                    digest = hashlib.sha256(css.encode()).hexdigest()
+                    key = str(uuid5(NAMESPACE_URL, "build-approved-css:" + digest))
+                    evidence[key] = css
+                    data["visual_reference_css"] = {
+                        "sha256": digest,
+                        "source_artifact_id": str(source.artifact_id),
+                        "artifact_id": key,
+                        "length": len(css),
+                        "retrieve_with": "evidence_reads",
+                    }
                 packed = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
                 if len(packed.encode()) < len(source.content.encode()):
                     source = replace(source, content=packed)
@@ -836,6 +916,78 @@ def _turn_message(
             break
         recent.pop(0)
     return AIMessage(role="user", text=text)
+
+
+def _measured_turn(
+    request: AIRequest,
+    context: dict,
+    session: CodingSession,
+    project: BuildProject | None,
+    evidence: dict[str, str | dict],
+    selector: TurnEvidence,
+    *,
+    target: int,
+    prefix: int,
+    projection_delta: int,
+    tokens: int,
+    output: int,
+    history: ToolHistory,
+    restore: bool,
+    show_lines: bool,
+    prepare_started: float,
+) -> AIRequest:
+    """Measure the full candidate and retain content-free metrics for each send."""
+    projected = dict(context)
+    selector.apply(projected, session, project, evidence)
+    same_projection = not projection_delta and projected == context
+
+    def encode(value: dict, fixed_bytes: int) -> tuple[AIRequest, int]:
+        """Allocate history after charging the selected policy's current state."""
+        budget = history_budget(tokens, fixed_bytes, value, output_tokens=output)
+        recent = _recent_tool_results(session, project, budget=budget, history=history)
+        _restore_inspected_pages(recent, session, project, budget, required=restore)
+        value["recent_tool_results"] = recent
+        message = _turn_message(
+            value, prefix_bytes=fixed_bytes, target_bytes=target, show_lines=show_lines
+        )
+        return replace(request, messages=(*request.messages, message)), budget
+
+    proposed, budget = encode(projected, prefix + projection_delta)
+    proposed_bytes = request_payload_bytes(proposed) + projection_delta
+    targeted = targeted_requests.get()
+    if targeted or same_projection:
+        context.update(projected)
+        current, sent_bytes = proposed, proposed_bytes
+    else:
+        current, budget = encode(context, prefix)
+        sent_bytes = request_payload_bytes(current)
+    scope = (
+        "unscoped"
+        if not selector.scope
+        else "target_met"
+        if sent_bytes <= target
+        else "required_evidence_wider"
+    )
+    trace = {
+        "build_policy": POLICY if targeted else "observe",
+        "build_scope": scope,
+        "build_target_bytes": target,
+        "build_projected_bytes": proposed_bytes,
+        "build_request_bytes": sent_bytes,
+        "build_output_reserve_tokens": output,
+        "build_prefix_bytes": prefix,
+        "build_history_bytes": len(
+            json.dumps(
+                context["recent_tool_results"],
+                ensure_ascii=False,
+                separators=(",", ":"),
+            ).encode()
+        ),
+        "build_history_budget_bytes": budget,
+        "build_prepare_ms": int((perf_counter() - prepare_started) * 1000),
+        "build_turn": len(session.observations) + 1,
+    }
+    return replace(current, request_trace=(*request.request_trace, *trace.items()))
 
 
 _NAVIGATION = re.compile(
@@ -1117,41 +1269,49 @@ async def _commit_source(
         await pending
 
 
-async def code_with_tools(
-    provider: AIProvider,
+def _working_prefix(
+    original: AIRequest,
+    evidence: dict[str, str | dict],
+    target: int,
+    recover_edits: bool,
+) -> tuple[AIRequest, int]:
+    """Prepare the chosen prefix and measure the alternate without retaining it."""
+
+    def build(pages: dict[str, str | dict]) -> AIRequest:
+        """Apply the same production projections to a request-local evidence store."""
+        candidate = _coding_request(original, pages)
+        if recover_edits:
+            candidate = replace(
+                candidate,
+                system_instruction=candidate.system_instruction
+                + "\n\n"
+                + render_prompt("build/coding_tools_messages", "recover_edits"),
+            )
+        return _pack_coding_plan(
+            candidate, target, pages if targeted_requests.get() else None
+        )
+
+    current = build(evidence)
+    if targeted_requests.get():
+        return current, 0
+    with targeted_requests.set(True):
+        proposed_bytes = request_payload_bytes(build({}))
+    return current, proposed_bytes - request_payload_bytes(current)
+
+
+def _session_identity(
     request: AIRequest,
-    project: BuildProject | None,
     profile: BuildRuntimeProfile,
     workspace: CodingWorkspace,
-    settings: BuildConfig,
-    journal_path: Path,
-    normalize: Callable[[BuildProject], Awaitable[BuildProject]],
-    validate: Callable[[BuildProject], Awaitable[None]],
-    commit: Callable[[BuildProject, dict | None], Awaitable[None] | None],
-    *,
-    allowed_tasks: dict[str, set[str]],
-    protected_paths: frozenset[str],
-    recover_edits: bool = False,
-    repair_turn_limit: int | None = None,
-    prior_observations: tuple[dict, ...] = (),
-    project_memory: list[TaskKnowledge] | None = None,
-    dependencies: tuple[str, ...] = (),
-) -> BuildProject:
-    """Choose actions dynamically; finish only after real current-source checks."""
-    journal = CodingJournal(journal_path)
-    session = await asyncio.to_thread(journal.load)
-    evidence: dict[str, str | dict] = {}
-    request = _coding_request(request, evidence)
-    if recover_edits:
-        request = replace(
-            request,
-            system_instruction=request.system_instruction
-            + "\n\n"
-            + render_prompt("build/coding_tools_messages", "recover_edits"),
-        )
-    output_tokens = request.max_output_tokens or 2048
-    target_bytes = 3 * (settings.AIAE_BUILD_AGENT_CONTEXT_TOKENS - output_tokens)
-    request = _pack_coding_plan(request, target_bytes)
+    check_inputs_sha256: str | None = None,
+) -> tuple[str, str]:
+    """Bind the epoch and reusable checks to their execution inputs."""
+    executor_sha = executor_identity()
+    if targeted_requests.get():
+        binding = check_inputs_sha256 or uuid4().hex
+        executor_sha = hashlib.sha256(
+            f"{POLICY}:{executor_sha}:{workspace.image_id}:{profile_hash(profile)}:{binding}".encode()
+        ).hexdigest()
     epoch = hashlib.sha256(
         json.dumps(
             {
@@ -1171,11 +1331,51 @@ async def code_with_tools(
                     )
                     for s in request.sources
                 ],
-                "executor": executor_identity(),
+                "executor": executor_sha,
             },
             sort_keys=True,
         ).encode()
     ).hexdigest()
+    return epoch, epoch if targeted_requests.get() else executor_sha
+
+
+async def code_with_tools(
+    provider: AIProvider,
+    request: AIRequest,
+    project: BuildProject | None,
+    profile: BuildRuntimeProfile,
+    workspace: CodingWorkspace,
+    settings: BuildConfig,
+    journal_path: Path,
+    normalize: Callable[[BuildProject], Awaitable[BuildProject]],
+    validate: Callable[[BuildProject], Awaitable[None]],
+    commit: Callable[[BuildProject, dict | None], Awaitable[None] | None],
+    *,
+    allowed_tasks: dict[str, set[str]],
+    protected_paths: frozenset[str],
+    recover_edits: bool = False,
+    check_inputs_sha256: str | None = None,
+    repair_turn_limit: int | None = None,
+    prior_observations: tuple[dict, ...] = (),
+    project_memory: list[TaskKnowledge] | None = None,
+    dependencies: tuple[str, ...] = (),
+) -> BuildProject:
+    """Choose actions dynamically; finish only after real current-source checks."""
+    journal = CodingJournal(journal_path)
+    session = await asyncio.to_thread(journal.load)
+    preparing = perf_counter()
+    evidence: dict[str, str | dict] = {}
+    selector = TurnEvidence(request, dependencies)
+    output_tokens = request.max_output_tokens or 2048
+    target_bytes = max(
+        1, 3 * (settings.AIAE_BUILD_AGENT_CONTEXT_TOKENS - output_tokens)
+    )
+    request, projection_delta = _working_prefix(
+        request, evidence, target_bytes, recover_edits
+    )
+    epoch, executor_sha = _session_identity(
+        request, profile, workspace, check_inputs_sha256
+    )
     if session.pending_write:
         _reconcile_write(session, project)
         await _disk_io(journal.save, session)
@@ -1206,7 +1406,6 @@ async def code_with_tools(
         for i, command in enumerate(profile.commands)
         if command.stage in {"lint", "typecheck"}
     }
-    executor_sha = executor_identity()
     inspection_limit = max(2, min(6, settings.AIAE_BUILD_AGENT_STALL_TURNS // 2))
     scoped = any(source.category == "build_task_scope" for source in request.sources)
     if scoped:
@@ -1222,6 +1421,8 @@ async def code_with_tools(
                     "Reached the repair budget. Check saved edits or patch the source."
                 )
             started = perf_counter()
+            prepare_started = preparing or started
+            preparing = None
             deadline = started + settings.AIAE_BUILD_AGENT_SECONDS
             stalled = progress.stalled
             source_sha = files_hash(project.files) if project else None
@@ -1322,29 +1523,23 @@ async def code_with_tools(
                 context["plan"] = plan_progress(
                     session, project, context["successful_developer_commands"]
                 )
-            budget = history_budget(
-                settings.AIAE_BUILD_AGENT_CONTEXT_TOKENS,
-                prefix_bytes,
+            current = _measured_turn(
+                request,
                 context,
-                output_tokens=output_tokens,
-            )
-            context["recent_tool_results"] = _recent_tool_results(
-                session, project, budget=budget, history=history
-            )
-            _restore_inspected_pages(
-                context["recent_tool_results"],
                 session,
                 project,
-                budget,
-                required=scoped and not remaining,
-            )
-            message = _turn_message(
-                context,
-                prefix_bytes=prefix_bytes,
-                target_bytes=target_bytes,
+                evidence,
+                selector,
+                target=target_bytes,
+                prefix=prefix_bytes,
+                projection_delta=projection_delta,
+                tokens=settings.AIAE_BUILD_AGENT_CONTEXT_TOKENS,
+                output=output_tokens,
+                history=history,
+                restore=bool(scoped and not remaining),
                 show_lines=bool(scoped and (streak or not remaining)),
+                prepare_started=prepare_started,
             )
-            current = replace(request, messages=(*request.messages, message))
             model_started = perf_counter()
             turn = await generate_checked(provider, current, lambda _: None)
             model_latency_ms = int((perf_counter() - model_started) * 1000)

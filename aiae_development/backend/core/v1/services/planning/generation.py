@@ -13,7 +13,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from config.v1.agent_run_config import agent_run_config
 from config.v1.metiq_config import gemini_config
-from core.v1.services.agents.runtime.contracts import AIProvider, AIResult, AISource
+from core.v1.services.agents.runtime.contracts import (
+    AIProvider,
+    AIResult,
+    AISource,
+    reported_total,
+)
 from core.v1.services.agents.runtime.model_work import (
     PendingPreparations,
     defer_preparation,
@@ -21,7 +26,6 @@ from core.v1.services.agents.runtime.model_work import (
     preparation_scope,
 )
 from core.v1.services.agents.runtime.progress import ProgressReporter, report_progress
-from core.v1.services.data_design.evidence import DataDesignEvidence
 from core.v1.services.lifecycle.approved_source_documents import (
     approved_source_documents,
 )
@@ -40,11 +44,7 @@ from core.v1.services.lifecycle.generation_failures import (
 )
 from core.v1.services.lifecycle.persistence import ArtifactPersistence
 from core.v1.services.lifecycle.recovery import saved_deliverable
-from core.v1.services.planning.drafting import (
-    can_prepare_outcomes,
-    draft_implementation_plan,
-    draft_planning_outcomes,
-)
+from core.v1.services.planning.drafting import draft_implementation_plan
 from core.v1.services.planning.rendering import render_tasks
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.auth import CurrentPrincipal
@@ -53,71 +53,6 @@ from utils.v1.enum import ArtifactClassification, RoleKey
 
 PLANNING_INPUTS = deliverable_inputs("implementation_plan")
 logger = logging.getLogger(__name__)
-
-
-def prepare_source_outcomes(
-    provider: AIProvider,
-    evidence: DataDesignEvidence,
-    storage: ArtifactStorage,
-) -> asyncio.Task | None:
-    """Prepare only the independent, reviewed outcome ledger during catalog work."""
-    config = agent_run_config
-    # Planning later reads the original ER-pinned documents. A workbook profile
-    # used by the catalog is a different representation of that evidence.
-    documents = evidence.raw_context
-    if (
-        pending_preparations.get() is None
-        or not config.AIAE_PREPARE_PLANNING_OUTCOMES
-        or evidence.prior is not None
-        or evidence.review_messages
-        or config.AIAE_AGENT_TOKEN_LIMIT is not None
-        or evidence.system_version_id in config.AIAE_SMALL_BUDGET_VERSION_IDS
-        or gemini_config.GEMINI_EVIDENCE_MAX_CONCURRENCY < 4
-        or documents is None
-        or not documents.sources
-        or documents.sources_skipped
-        or any(
-            not isinstance(s.content, str) or not s.content for s in documents.sources
-        )
-        or sum(len(s.content.encode()) for s in documents.sources)
-        > gemini_config.GEMINI_MAX_PREPARED_SOURCE_BYTES
-    ):
-        return None
-    requirement = next(
-        item
-        for item in evidence.inputs
-        if item.source.category == "requirement_baseline"
-    )
-    baseline = str(requirement.source.content)
-    _, heading, tail = baseline.partition("## Open questions\n")
-    if heading and tail.partition("\n## ")[0].strip() != "- None recorded":
-        return None
-    if not can_prepare_outcomes(baseline, 0):
-        return None
-    approved = ApprovedEvidence(
-        system_version_id=evidence.system_version_id,
-        artifact_id=requirement.artifact_id,
-        object_id=requirement.object_id,
-        checksum_sha256=requirement.checksum_sha256,
-        classification=evidence.classification,
-        fingerprint=evidence.fingerprint,
-        source=requirement.source,
-        review_messages=(),
-        prior=None,
-        decision_messages=evidence.decision_messages,
-    )
-
-    async def prepare() -> None:
-        """The owning stage handles failures and rechecks the exact approved inputs."""
-        try:
-            with preparation_scope.set("prepare_planning_outcomes"):
-                await draft_planning_outcomes(
-                    approved, provider, storage, documents.sources, []
-                )
-        except Exception as error:
-            logger.warning("Planning outcomes deferred: %s", type(error).__name__)
-
-    return asyncio.create_task(prepare(), name="prepare_planning_outcomes")
 
 
 async def draft_with_verification(
@@ -195,10 +130,12 @@ async def draft_with_verification(
         return result
     return replace(
         result,
-        input_token_count=sum(r.input_token_count or 0 for r in (result, *usage)),
-        output_token_count=sum(r.output_token_count or 0 for r in (result, *usage)),
-        cached_input_token_count=sum(
-            r.cached_input_token_count or 0 for r in (result, *usage)
+        input_token_count=reported_total(r.input_token_count for r in (result, *usage)),
+        output_token_count=reported_total(
+            r.output_token_count for r in (result, *usage)
+        ),
+        cached_input_token_count=reported_total(
+            r.cached_input_token_count for r in (result, *usage)
         ),
     )
 

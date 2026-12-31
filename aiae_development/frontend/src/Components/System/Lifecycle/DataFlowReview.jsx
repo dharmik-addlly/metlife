@@ -7,6 +7,7 @@ import "./dataFlowReview.css";
 import Dropdown from "../../../util/Dropdown";
 import DiagramWorkspace from "../../../util/DiagramWorkspace";
 import LifecycleActions from "./LifecycleActions";
+import FlowLabelDialog from "./FlowLabelDialog";
 import ReviewFindings from "./ReviewFindings";
 import { needsRecheck } from "./stages";
 
@@ -128,7 +129,7 @@ function FlowControls({ bounds, horizontal, reverse, entry }) {
   </Controls>;
 }
 
-function FlowCanvas({ graph, firstId, workflows, horizontal, reverse }) {
+function FlowCanvas({ graph, firstId, workflows, horizontal, reverse, labels }) {
   const measure = useRef(null);
   const [detail, setDetail] = useState(null);
   const [heights, setHeights] = useState(new Map());
@@ -165,7 +166,7 @@ function FlowCanvas({ graph, firstId, workflows, horizontal, reverse }) {
       || !arrivals.length || arrivals.some(({ source }) => steps.get(source).actor !== step.actor));
     return [step.step_id, {
       step, boundary, horizontal, reverse, start: step.step_id === firstId, onDetails: setDetail,
-      label: flowCardLabel(step, { router, signIn }),
+      label: labels?.[step.step_id] ?? flowCardLabel(step, { router, signIn }),
       actor: showActor ? step.actor : null,
       decision: !boundary && !router && isFlowDecision(step),
       incoming: arrivals.filter(({ label }) => label).map((link) => ({
@@ -228,7 +229,8 @@ function FlowGraph({ nodes, edges, firstId, bounds, horizontal, reverse }) {
     </ReactFlow>;
 }
 
-export default function DataFlowReview({ value, artifact }) {
+export default function DataFlowReview({ value, artifact, systemId, artifactId, editable }) {
+  const [renaming, setRenaming] = useState(false);
   const [direction, setDirection] = useState("vertical");
   const onHold = needsRecheck(artifact);
   const stepsById = new Map(value.steps.map((step) => [step.step_id, step]));
@@ -245,21 +247,25 @@ export default function DataFlowReview({ value, artifact }) {
   const firstId = selected?.to_step_id ?? start?.step_id;
   const visibleSteps = selected?.branches ? workflowSteps(stepsById, selected.branches) : stepsById;
   const graph = layoutFlow(visibleSteps, firstId, { complete, boundaries });
+  const displayWorkflow = entry => {
+    const index = value.workflows?.findIndex(w => w.label === entry.label);
+    return value.display_labels?.[`workflow-${index}`] ?? entry.label;
+  };
   const choices = [
     { id: "complete", label: "Complete flow" },
-    ...workflows.map(({ label }, index) => ({ id: String(index), label })),
+    ...workflows.map((entry, index) => ({ id: String(index), label: displayWorkflow(entry) })),
   ];
 
   return <section className="flex min-h-0 w-full flex-1 flex-col gap-3" aria-label="Application data flow">
     {!graph.nodes.length ? <p className="card p-5 text-sm text-ink-2">This version has no data flow steps.</p> :
       <DiagramWorkspace title="Workflow diagram"
-        toolbarActions={() => <LifecycleActions />}
+        toolbarActions={() => <>{editable && <button type="button" className="btn btn--secondary" onClick={() => setRenaming(true)}>Rename label</button>}<LifecycleActions /></>}
         canvasClassName={onHold ? "flex flex-col overflow-y-auto [&_.flow-canvas]:min-h-[180px]" : "flex overflow-hidden"}
         controls={<>
           {workflows.length > 0 && <div className="flex min-w-0 flex-1 basis-[250px] items-center gap-2 sm:max-w-[390px]">
             <span className="shrink-0 text-xs font-medium text-ink-2">Workflow</span>
             <div className="min-w-0 flex-1"><Dropdown field full ariaLabel="Workflow" selected={workflow}
-              label={selected?.label ?? "Complete flow"} searchable={hasSavedWorkflows} width={420}
+              label={selected ? displayWorkflow(selected) : "Complete flow"} searchable={hasSavedWorkflows} width={420}
               searchPlaceholder="Find a workflow"
               items={choices.map((item) => ({ ...item, wrapLabel: true, onSelect: () => setWorkflow(item.id) }))} /></div>
           </div>}
@@ -274,8 +280,9 @@ export default function DataFlowReview({ value, artifact }) {
         </>}>
         <ReviewFindings artifact={artifact} label="Unresolved data flow issues"
           renderKey={(id) => [id, stepsById.get(id)?.name].filter(Boolean).join(" · ")} />
-        <FlowCanvas key={`${workflow}:${direction}`} graph={graph} firstId={firstId} workflows={workflows} horizontal={horizontal} reverse={reverse} />
+        <FlowCanvas labels={value.display_labels} key={`${workflow}:${direction}`} graph={graph} firstId={firstId} workflows={workflows} horizontal={horizontal} reverse={reverse} />
       </DiagramWorkspace>}
+    {renaming && <FlowLabelDialog value={value} systemId={systemId} artifactId={artifactId} onClose={() => setRenaming(false)} />}
     {graph.missingCount > 0 && <p className="hint">Some connections have no saved destination in this version.</p>}
   </section>;
 }

@@ -12,6 +12,7 @@ from typing import Literal, Self
 
 from pydantic import Field, StrictInt, ValidationError, model_validator
 
+from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.prompts import render_prompt
 from core.v1.services.agents.runtime.contracts import (
     AIMessage,
@@ -19,6 +20,7 @@ from core.v1.services.agents.runtime.contracts import (
     AIRequest,
     AIResult,
     AISource,
+    reported_total,
 )
 from core.v1.services.agents.runtime.schemas import (
     ContextPackageOutput,
@@ -31,6 +33,7 @@ from core.v1.services.agents.runtime.schemas import (
 from core.v1.services.agents.runtime.structured_response import StructuredResponseError
 from core.v1.services.context.package_passages import number_passages
 from core.v1.services.context.provisional_cases import CaseTable, result_tables
+from core.v1.services.context.source_extractors import UNTRUSTED_SOURCE_NOTICE
 from core.v1.services.context.source_inventory import PreparedSource, owning_paths
 from utils.v1.errors import ProviderUnavailableError
 
@@ -222,12 +225,15 @@ async def _repair_grouped_scopes(
     return replace(
         result,
         output=output,
-        input_token_count=(result.input_token_count or 0)
-        + (error.input_token_count or 0),
-        output_token_count=(result.output_token_count or 0)
-        + (error.output_token_count or 0),
-        cached_input_token_count=(result.cached_input_token_count or 0)
-        + (error.cached_input_token_count or 0),
+        input_token_count=reported_total(
+            (result.input_token_count, error.input_token_count)
+        ),
+        output_token_count=reported_total(
+            (result.output_token_count, error.output_token_count)
+        ),
+        cached_input_token_count=reported_total(
+            (result.cached_input_token_count, error.cached_input_token_count)
+        ),
     )
 
 
@@ -378,8 +384,11 @@ async def generate_draft(
         and "Worksheet: " in source.content
         for source in request.sources
     )
-    grouped = (
-        not request.recovery and sum(len(s.content) for s in request.sources) > 12_000
+    size = sum(len(s.content) for s in request.sources)
+    # A workbook repeats its evidence IDs across rows even in a small project.
+    # Keep the original schema for short notes and for recovery.
+    grouped = not request.recovery and (
+        workbook or size > 12_000 or (len(request.sources) > 1 and size >= 4_000)
     )
     if not grouped and not workbook:
         return await provider.generate(request)
@@ -395,6 +404,11 @@ async def generate_draft(
             "grouped_draft",
             source_keys=json.dumps(keys),
         )
+        if len(ids) == 1 and not request.messages:
+            instruction += (
+                "\nFor supported facts from the sole source, use source_references=[] "
+                "and the host will attach S1. Keep explicit permission citations."
+            )
         schema = WorkbookDraft if workbook else PackageDraft
         if starters is not None:
             schema = ProvisionalDraft
@@ -409,8 +423,30 @@ async def generate_draft(
             "indexed_result_tables",
             worksheets=json.dumps([name for _, name in tables], ensure_ascii=False),
         )
+    # Only an entirely indexed extraction can use routine reasoning. Mixed
+    # documents, user decisions, and ambiguous tables require synthesis.
+    routine = (
+        grouped
+        and not request.messages
+        and len(request.sources) == 1
+        and len(tables) == 1
+        and request.sources[0].content.count("Worksheet: ") == 1
+        and not request.revision_binding
+        and request.thinking_level == "medium"
+        and gemini_config.GEMINI_THINKING_LEVEL == "low"
+        and gemini_config.GEMINI_REVIEW_THINKING_LEVEL != "high"
+        and all(
+            not line.strip()
+            or line.startswith(("Row ", "Worksheet: "))
+            or line.strip() in {"BEGIN SOURCE DATA", "END SOURCE DATA"}
+            for line in request.sources[0]
+            .content.removeprefix(UNTRUSTED_SOURCE_NOTICE)
+            .splitlines()
+        )
+    )
     draft_request = replace(
         request,
+        thinking_level="low" if routine else request.thinking_level,
         sources=sources,
         response_schema=schema,
         system_instruction=instruction,
@@ -445,7 +481,24 @@ async def generate_draft(
                         for ref in row.source_references
                     ]
         else:
-            output = result.output.expand(keys, passages)
+            grouped_output = result.output
+            # Only a sole original source can supply an omitted reference.
+            if len(ids) == 1 and not request.messages:
+                grouped_output = grouped_output.model_copy(deep=True)
+                for section in grouped_output.sections:
+                    for block in section.blocks:
+                        if (
+                            not block.source_references
+                            and block.classification == "supported"
+                        ):
+                            block.source_references = ["S1"]
+            output = grouped_output.expand(keys, passages)
+            if any(
+                row.classification == "supported" and not row.source_references
+                for section in output.sections
+                for row in section.statements
+            ):
+                raise ValueError("A supported claim requires a source.")
         if isinstance(
             result.output, (ProvisionalDraft, WorkbookDraft, WorkbookRecovery)
         ):

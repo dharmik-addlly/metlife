@@ -41,3 +41,16 @@ test("only a milestone for the tracked run wakes live decision feedback", { time
   assert.equal(connectedRun("project"), "approval");
   setStreamHealth("project", "approval", source, false);
 });
+
+test("a replacement stream wakes the displaced run even before the old stream closes", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const first = {}, next = {}, controller = new AbortController();
+  t.after(() => { controller.abort(); setStreamHealth("project", "second", next, false); });
+  setStreamHealth("project", "first", first, true);
+  let woke = false;
+  const pending = waitForRun(controller.signal, "first", true).then(() => { woke = true; });
+  setStreamHealth("project", "second", next, true);
+  await Promise.resolve();
+  assert.equal(woke, true);
+  await pending;
+});

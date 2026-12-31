@@ -19,7 +19,7 @@ from core.v1.services.build.validation import build_decision_id, source_contract
 from core.v1.services.lifecycle.evidence_service import PriorOwnerReply
 from tests.agent_stream_results import _agent_result
 from tests.build_fixture import build_evidence
-from utils.v1.errors import ConflictError
+from utils.v1.errors import BuildDecisionRequired, ConflictError
 
 
 class BuildReadinessTests(unittest.IsolatedAsyncioTestCase):
@@ -128,6 +128,43 @@ class BuildReadinessTests(unittest.IsolatedAsyncioTestCase):
                 result.decisions[0].implementation_choice, "Use a test account."
             )
             self.assertIsNone(result.decisions[0].owner_reply_id)
+
+    async def test_prior_completed_task_hold_only_blocks_a_dependent_revision(self):
+        evidence = build_evidence(
+            requirements={f"REQ-{n:03}": f"Feature {n}" for n in range(1, 4)}
+        )
+        plan, _ = source_contract(evidence)
+        first, independent, dependent = plan.plan.tasks
+        dependent.depends_on = [first.task_id]
+        note = "Choose the approval owner"
+        first.open_decisions = [note]
+        value = ReadinessAssessment(
+            decisions=[
+                dict(
+                    decision_id=build_decision_id(note),
+                    disposition="blocking",
+                    rationale=note,
+                    source_artifact_id=str(evidence.source.artifact_id),
+                    source_quote="Feature 1",
+                )
+            ]
+        )
+        with patch(
+            "core.v1.services.build.readiness._assess_catalog", return_value=value
+        ):
+            args = None, initial_request(evidence), evidence, Path(".")
+            scope = dict(
+                notes={note},
+                approved_plan=plan,
+                completed_task_ids=(
+                    first.task_id,
+                    independent.task_id,
+                    dependent.task_id,
+                ),
+            )
+            self.assertIsNone(await assess_readiness(*args, task=independent, **scope))
+            with self.assertRaises(BuildDecisionRequired):
+                await assess_readiness(*args, task=dependent, **scope)
 
     async def test_shared_review_is_reused_and_later_task_blocker_stays_scoped(self):
         evidence = build_evidence(

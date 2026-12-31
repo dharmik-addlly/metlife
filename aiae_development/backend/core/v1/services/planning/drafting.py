@@ -10,11 +10,14 @@ import json
 import re
 from collections.abc import Callable
 from dataclasses import replace
+from functools import partial
+from math import ceil
 from time import perf_counter
 from uuid import NAMESPACE_URL, uuid5
 
 from pydantic import Field, ValidationError
 
+from config.v1.agent_run_config import agent_run_config
 from config.v1.build_config import BuildConfig
 from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.prompts import (
@@ -30,10 +33,12 @@ from core.v1.services.agents.runtime.contracts import (
     AIRequest,
     AIResult,
     AISource,
+    reported_total,
     request_digest,
     single_revision_target,
 )
 from core.v1.services.agents.runtime.draft_groups import read_draft, save_draft
+from core.v1.services.agents.runtime.evidence_scope import bind_evidence_selection
 from core.v1.services.agents.runtime.progress import ProgressReporter, report_progress
 from core.v1.services.agents.runtime.quality_review import (
     COVERAGE_ID,
@@ -59,7 +64,11 @@ from core.v1.services.planning.schemas import (
     TestPrerequisite,
     TestPrerequisites,
 )
-from core.v1.services.planning.task_reviews import finish_review, group_review_jobs
+from core.v1.services.planning.task_reviews import (
+    finish_review,
+    group_review_jobs,
+    review_capacity,
+)
 from core.v1.services.planning.test_dependencies import (
     AUDIT_BATCH_SIZE,
     TEST_PLACEMENT_FEEDBACK,
@@ -93,6 +102,7 @@ from core.v1.services.requirements.case_baseline import (
     deferred_tests,
     execution_controls,
 )
+from core.v1.services.requirements.story_revision import rendered_stories
 from core.v1.storage.artifact_storage import ArtifactStorage
 from utils.v1.errors import ProviderUnavailableError
 
@@ -303,7 +313,7 @@ def _placement_review_subset(
     covered = set()
     for row in review.coverage:
         match = COVERAGE_ID.match(row.evidence)
-        if not match or match[1] not in subjects:
+        if not match or match[1] not in subjects or match[1] in covered:
             return subjects
         covered.add(match[1])
         if row.status != "covered":
@@ -360,9 +370,10 @@ def _planning_fixtures(
         dataset = SyntheticDataset.model_validate_json(source.content)
     except ValidationError:
         return sources, ()
-    if dataset.origin != "generated" or any(
-        not isinstance(item, CaseFixture) for item in dataset.scenario_coverage
-    ):
+    uploaded = dataset.origin == "uploaded"
+    if uploaded and not re.fullmatch(r"[0-9a-f]{64}", dataset.source_sha256 or ""):
+        return sources, ()
+    if any(not isinstance(item, CaseFixture) for item in dataset.scenario_coverage):
         return sources, ()
     if len({t.entity_id for t in dataset.tables}) != len(dataset.tables) or any(
         len(set(t.columns)) != len(t.columns)
@@ -399,7 +410,7 @@ def _planning_fixtures(
         ]
         executable = dataset.model_copy(update={"scenario_coverage": assignments})
     try:
-        validate_fixture_coverage(executable, active)
+        validate_fixture_coverage(executable, active, uploaded=uploaded)
     except ProviderUnavailableError as error:
         content = error.detail
         return sources, (
@@ -433,6 +444,44 @@ def can_prepare_outcomes(baseline: str, cases: int) -> bool:
     if not requirements or _fixture_sensitive_budget(requirements, cases):
         return False
     return cases > AUDIT_BATCH_SIZE or requirements > LIGHT_REVIEW_REQUIREMENT_LIMIT
+
+
+def _approved_scenario_outcomes(
+    evidence: ApprovedEvidence,
+) -> PlanningObligations | None:
+    """Seed the independent outcome review with settled, round-tripped requirements."""
+    stories = rendered_stories(str(evidence.source.content), evidence)
+    if stories is None or stories.open_questions or stories.assumptions:
+        return None
+    criteria = []
+    for story in stories.requirements:
+        if (
+            story.priority == "decision_required"
+            or any(row.status != "specified" for row in story.implementation_details)
+            or any(
+                row.coverage_status != "specified" for row in story.acceptance_scenarios
+            )
+        ):
+            return None
+        clauses = [(story.description, story.description)]
+        clauses.extend((row.detail, row.detail) for row in story.implementation_details)
+        clauses.extend((item, "Dependency: " + item) for item in story.dependencies)
+        clauses.extend((item, "Exclude: " + item) for item in story.exclusions)
+        for case in story.acceptance_scenarios:
+            outcome = (
+                f"{case.scenario_id} · Given {case.given} "
+                f"When {case.when} Then {case.then}"
+            )
+            clauses.append((case.then, outcome))
+        criteria.extend(
+            TaskCriterion(
+                requirement_id=story.requirement_id,
+                source_quote=quote,
+                acceptance_criteria=[outcome],
+            )
+            for quote, outcome in clauses
+        )
+    return PlanningObligations(criteria=criteria)
 
 
 async def draft_planning_outcomes(
@@ -484,6 +533,7 @@ async def draft_planning_outcomes(
         progress,
         storage,
         stage="planning",
+        initial_candidate=_approved_scenario_outcomes(evidence),
         max_attempts=5,
         coverage_subjects=_ledger_review_subjects,
         light_first_review=small,
@@ -526,6 +576,56 @@ async def prepare_planning_tasks(
         preparation_usage=usage,
         prepared_outcomes=outcomes,
     )
+
+
+def _prior_bundle(
+    evidence: ApprovedEvidence, inputs: list[PlanningInput]
+) -> PlanningBundle | None:
+    """Use a predecessor only on the exact input manifest that produced it."""
+    prior = evidence.prior
+    if prior is None or evidence.revalidate_prior:
+        return None
+    raw = prior.source.content
+    checksum = hashlib.sha256(raw.encode() if isinstance(raw, str) else raw).hexdigest()
+    if checksum != prior.checksum_sha256:
+        return None
+    try:
+        bundle = PlanningBundle.model_validate_json(raw)
+    except ValidationError:
+        return None
+    return bundle if bundle.inputs == inputs else None
+
+
+def _prior_audit(
+    bundle: PlanningBundle | None,
+    obligations: PlanningObligations,
+    requirement_text: str,
+    test_text: str,
+    prompt_version: str,
+) -> tuple[TaskPlan | None, list[TestPrerequisite]]:
+    """Seed comparison only. The final plan still gets a new independent review."""
+    if (
+        bundle is None
+        or bundle.prompt_version != prompt_version
+        or bundle.obligations != obligations.criteria
+        or not bundle.test_dependencies
+    ):
+        return None, []
+    plan = bundle.plan
+    audit = TestPrerequisites(cases=bundle.test_dependencies)
+    try:
+        validate_task_plan(
+            plan,
+            set(requirement_sections(requirement_text)),
+            set(case_sections(test_text)),
+            requirement_text=requirement_text,
+            obligations=obligations.criteria,
+        )
+        validate_prerequisites(audit, plan, test_text, require_outcome_quote=True)
+        validate_test_placement(plan, audit.cases, allow_unmapped=True)
+    except ProviderUnavailableError, ValueError:
+        return None, []
+    return plan, audit.cases
 
 
 async def _draft_tasks(
@@ -599,25 +699,16 @@ async def _draft_tasks(
         )
         for item in (evidence, *evidence.additional)
     ]
+    prior_bundle = _prior_bundle(evidence, inputs)
     selected_task = single_revision_target(evidence.review_messages)
-    if selected_task and evidence.prior and not evidence.revalidate_prior:
-        try:
-            prior_bundle = PlanningBundle.model_validate_json(
-                evidence.prior.source.content
-            )
-        except ValidationError:
-            selected_task = None
-        else:
-            if prior_bundle.inputs != inputs or selected_task not in {
-                t.task_id for t in prior_bundle.plan.tasks
-            }:
-                selected_task = None
-    else:
+    if not prior_bundle or selected_task not in {
+        task.task_id for task in prior_bundle.plan.tasks
+    }:
         selected_task = None
 
     def task_request(ledger: str) -> AIRequest:
         """Bind the task draft to the outcome ledger and acceptance environment."""
-        return AIRequest(
+        writer = AIRequest(
             model=gemini_config.GEMINI_MODEL,
             system_instruction=(
                 load_agent_prompt(AgentPromptName.IMPLEMENTATION_PLAN)
@@ -654,6 +745,21 @@ async def _draft_tasks(
             thinking_level=gemini_config.GEMINI_THINKING_LEVEL,
         )
 
+        governed = (
+            evidence.source,
+            *(item.source for item in evidence.additional),
+            *((evidence.prior.source,) if evidence.prior else ()),
+            *source_documents,
+        )
+        return bind_evidence_selection(
+            writer,
+            governed,
+            targets=requirement_ids,
+            reason="stage_projection",
+            decisions=evidence.decision_messages,
+            version=evidence.system_version_id,
+        )
+
     def provisional_key(candidate: AIRequest) -> str | None:
         """Bind private work to the screen contract, full fixture hash and inputs."""
         if (
@@ -680,13 +786,15 @@ async def _draft_tasks(
         )
         return f"prototype-cache/{key}.tasks.json"
 
-    parallel = (
-        preparation_usage is None
-        and len(test_ids) >= 64
-        and evidence.prior is None
+    split_reviews = (
+        len(test_ids) > 2 * AUDIT_BATCH_SIZE
         and not fixture_checks
-        and gemini_config.GEMINI_EVIDENCE_MAX_CONCURRENCY >= 2
+        and agent_run_config.AIAE_AGENT_TOKEN_LIMIT is None
+        and evidence.system_version_id
+        not in agent_run_config.AIAE_SMALL_BUDGET_VERSION_IDS
+        and review_capacity(provider) >= 2
     )
+    parallel = split_reviews and preparation_usage is None and evidence.prior is None
     speculation: asyncio.Task | None = None
     frozen = {}
 
@@ -701,13 +809,13 @@ async def _draft_tasks(
                 # Recheck a rejected graph only after its ledger is approved.
                 return None
         return await provider.generate(
-            _first_implementation_pass(candidate, source_documents)
+            _first_implementation_pass(candidate, source_documents, sources)
         )
 
     def speculate(value: PlanningObligations) -> None:
         """Start one unpublished draft after exact citation checks, before review."""
         nonlocal speculation, frozen
-        if speculation is None:
+        if speculation is None and review_capacity(provider) >= 2:
             frozen = _outcomes(value)
             pending = task_request(_ledger_text(frozen))
             speculation = asyncio.create_task(draft_or_resume(pending))
@@ -747,6 +855,13 @@ async def _draft_tasks(
         )
         outcomes = _outcomes(obligations)
         request = task_request(_ledger_text(outcomes))
+        if speculation is not None and not speculation.done() and frozen != outcomes:
+            # A changed ledger makes the outstanding prompt obsolete. Reuse
+            # completed drafts via the scoped repair below, but never wait for
+            # an obsolete writer when the approved request is already ready.
+            speculation.cancel()
+            await asyncio.gather(speculation, return_exceptions=True)
+            speculation = None
         if speculation is not None and (result := await speculation) is not None:
             if result.provider != "saved-draft":
                 usage.append(result)
@@ -766,17 +881,19 @@ async def _draft_tasks(
         step="tasks",
         message="Deriving requirement-linked implementation tasks",
     )
-    test_dependencies: list[TestPrerequisite] = []
+    audited_plan, test_dependencies = _prior_audit(
+        prior_bundle if not fixture_checks else None,
+        obligations,
+        str(evidence.source.content),
+        test_text,
+        request.prompt_version,
+    )
     repaired_audit: TestPrerequisites | None = None
-    audited_plan: TaskPlan | None = None
     attempted_controls: set[str] = set()
     placement_review = None
     task_reviews = []
     reviewed_tasks = None
     group_context = replace(request, sources=approved)
-    split_reviews = (
-        len(test_ids) >= 64 and gemini_config.GEMINI_EVIDENCE_MAX_CONCURRENCY >= 2
-    )
 
     draft_key = provisional_key(request)
 
@@ -831,7 +948,7 @@ async def _draft_tasks(
         )
 
     async def validate_plan(
-        value: TaskPlan, *, checkpoint: TaskPlan | None = None
+        value: TaskPlan, *, checkpoint: TaskPlan | None = None, cache_only: bool = False
     ) -> None:
         """Check executable prerequisites before accepting candidate test links."""
         nonlocal test_dependencies, repaired_audit, audited_plan
@@ -892,7 +1009,16 @@ async def _draft_tasks(
                 case_ids=scope,
                 light_first_pass=small and len(value.tasks) <= 8,
             )
-            if split_reviews and preparation_usage is None and len(value.tasks) >= 4:
+            # A scoped audit can also split when its evidence fits the budget.
+            audit_slots = ceil(len(scope or test_ids) / AUDIT_BATCH_SIZE)
+            review_slots = review_capacity(provider) - audit_slots
+            if (
+                split_reviews
+                and preparation_usage is None
+                and not cache_only
+                and len(value.tasks) >= 4
+                and review_slots > 0
+            ):
                 reviewed_tasks = value.model_copy(deep=True)
                 jobs = group_review_jobs(
                     provider,
@@ -903,7 +1029,7 @@ async def _draft_tasks(
                     storage,
                 )
                 patch, task_reviews = await gather_ordered(
-                    [audit, run_independent(jobs)]
+                    [audit, run_independent(jobs, limit=review_slots)]
                 )
             else:
                 patch = await audit
@@ -943,7 +1069,6 @@ async def _draft_tasks(
         connected = connect_test_prerequisites(value, audited.cases, set(holds))
         repaired = repair_test_placement(value, audited.cases, optional_holds=holds)
         validate_test_placement(value, audited.cases, allow_unmapped=True)
-        require_testable_delivery_units(value, audited.cases, set(holds))
         if connected or repaired:
             report_progress(
                 progress,
@@ -967,6 +1092,10 @@ async def _draft_tasks(
                     ),
                 )
             )
+
+        # A missing control may supply the very test that proves this boundary.
+        # Check the remaining delivery gaps after its targeted repair.
+        require_testable_delivery_units(value, audited.cases, set(holds))
 
     async def repair_prerequisites(value: TaskPlan, error: QualityReviewError) -> bool:
         """Repair prerequisite tasks without replacing unrelated implementation work."""
@@ -1050,7 +1179,11 @@ async def _draft_tasks(
         for task in current.tasks:
             task.test_ids = []
         pending = []
-        if reviewed_tasks != current:
+        if (
+            reviewed_tasks != current
+            or not task_reviews
+            or not outcomes.keys() <= subjects.keys()
+        ):
             task_reviews, reviewed_tasks = [], None
         if len(current.tasks) >= 4 and reviewed_tasks is None:
             # Placement can change dependencies or blockers. Refresh group
@@ -1061,7 +1194,14 @@ async def _draft_tasks(
             # A scoped correction cannot stand in for all task obligations.
             if outcomes.keys() <= subjects.keys():
                 reviewed_tasks = current
-        await finish_review(task_reviews, shared, subjects, usage, pending=pending)
+        await finish_review(
+            task_reviews,
+            shared,
+            subjects,
+            usage,
+            pending=pending,
+            capacity=max(1, review_capacity(provider)),
+        )
 
     if draft_key and storage is not None and first_plan is None:
         saved = await read_draft(storage, draft_key, request)
@@ -1074,7 +1214,7 @@ async def _draft_tasks(
         if preparation_usage is not None:
             if first_plan is None:
                 draft = await provider.generate(
-                    _first_implementation_pass(request, source_documents)
+                    _first_implementation_pass(request, source_documents, sources)
                 )
                 usage.append(draft)
                 first_plan = TaskPlan.model_validate(draft.output)
@@ -1100,6 +1240,7 @@ async def _draft_tasks(
         progress,
         storage,
         stage="planning",
+        planning_inputs=sources,
         review_messages=evidence.review_messages,
         initial_candidate=first_plan,
         max_attempts=5,
@@ -1120,7 +1261,10 @@ async def _draft_tasks(
                 *control_messages,
             ),
             sources=(
-                *approved,
+                *(
+                    fixture if fixture and s.category == "planning_fixture_index" else s
+                    for s in approved
+                ),
                 *source_documents,
                 *fixture_checks,
                 *((evidence.prior.source,) if evidence.prior else ()),
@@ -1130,6 +1274,7 @@ async def _draft_tasks(
         repair_review_evidence=repair_prerequisites,
         review_subset=review_subset,
         review_plan=review_plan if split_reviews else None,
+        cache_check=partial(validate_plan, cache_only=True) if split_reviews else None,
     )
     bundle = PlanningBundle(
         prompt_version=request.prompt_version,
@@ -1142,9 +1287,11 @@ async def _draft_tasks(
         output=bundle,
         provider=usage[0].provider if usage else "reviewed-cache",
         model=request.model,
-        input_token_count=sum(i.input_token_count or 0 for i in usage),
-        output_token_count=sum(i.output_token_count or 0 for i in usage),
-        cached_input_token_count=sum(i.cached_input_token_count or 0 for i in usage),
+        input_token_count=reported_total(i.input_token_count for i in usage),
+        output_token_count=reported_total(i.output_token_count for i in usage),
+        cached_input_token_count=reported_total(
+            i.cached_input_token_count for i in usage
+        ),
         latency_ms=round((perf_counter() - started) * 1000),
         response_hash=hashlib.sha256(bundle.model_dump_json().encode()).hexdigest(),
     )

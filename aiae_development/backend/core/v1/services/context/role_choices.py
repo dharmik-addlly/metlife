@@ -13,6 +13,7 @@ from utils.v1.enum import QuestionAnswerMode
 
 
 def _cells(line: str, separator: str) -> list[str]:
+    """Split a source table row while preserving quoted CSV field boundaries."""
     if separator == ",":
         try:
             return [c.strip() for c in next(csv.reader([line], strict=True))]

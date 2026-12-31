@@ -34,6 +34,7 @@ from core.v1.services.agents.runtime.contracts import (
     AIResult,
     AISource,
 )
+from core.v1.services.agents.runtime.evidence_scope import source_context_selection
 from core.v1.services.agents.runtime.memory import CATEGORIES, summarize, terms
 from core.v1.services.agents.runtime.progress import ProgressReporter
 from core.v1.services.agents.runtime.schemas import (
@@ -46,6 +47,8 @@ from core.v1.services.context.artifact_comparison import (
     ARTIFACTS,
     compare_saved,
     comparison_request,
+    locate_plan_task,
+    task_lookup,
 )
 from core.v1.services.context.chat_changes import (
     bind_proposal_selection,
@@ -55,6 +58,7 @@ from core.v1.services.context.chat_changes import (
     queue_chat_change,
     record_related_changes,
     requirement_rename,
+    standalone_rename,
 )
 from core.v1.services.context.input_fingerprint import InputFingerprint
 from core.v1.services.context.large_source_evidence import LargeSourceEvidence
@@ -83,7 +87,17 @@ from core.v1.services.conversation.review_reply import (
     is_attached_review_turn,
     review_revision_target,
 )
-from core.v1.services.conversation.scope_service import ConversationScopeService
+from core.v1.services.conversation.scope_service import (
+    ConversationScope,
+    ConversationScopeService,
+)
+from core.v1.services.data_design.display_labels import (
+    FlowLabelEdit,
+    caption_names,
+    caption_request,
+    flow_for_display,
+    rename_flow_label,
+)
 from core.v1.services.lifecycle.evidence_queries import (
     deliverable_stage,
     display_titles,
@@ -91,9 +105,9 @@ from core.v1.services.lifecycle.evidence_queries import (
     latest_artifact_objects,
     required_roles,
 )
+from core.v1.services.lifecycle.evidence_query import SavedQuerySource, indexed_query
 from core.v1.services.lifecycle.evidence_service import ArtifactEvidenceService
 from core.v1.services.lifecycle.execution_service import (
-    ExecutionHandle,
     ExecutionService,
 )
 from core.v1.services.lifecycle.review_answers import list_review_answers
@@ -119,6 +133,7 @@ from model.database.v1 import (
     AuditEvent,
     Conversation,
     Message,
+    SystemVersion,
     WorkItem,
 )
 from utils.v1.constant import (
@@ -307,6 +322,95 @@ def _review_request(
     return provider_request
 
 
+async def _display_rename(
+    session: AsyncSession,
+    principal: CurrentPrincipal,
+    system_id: UUID,
+    storage: ArtifactStorage,
+    text: str,
+    titles: dict[str, str],
+    flow_id: UUID | None,
+) -> tuple[tuple[str, str, str] | None, FlowLabelEdit | None]:
+    """Resolve a standalone caption edit against the authorized artifacts."""
+    caption_edit = None
+    rename = requirement_rename(text, titles)
+    if (
+        not rename
+        and flow_id
+        and (caption := caption_request(text) or standalone_rename(text))
+    ):
+        graph = await flow_for_display(session, principal, system_id, flow_id, storage)
+        matches = [
+            (key, name)
+            for key, name in caption_names(graph).items()
+            if caption[0].casefold() in (key.casefold(), name.casefold())
+        ]
+        if len(matches) == 1 and len(caption[1]) <= 160 and caption[1].isprintable():
+            key, expected = matches[0]
+            caption_edit = FlowLabelEdit(key=key, expected=expected, label=caption[1])
+    return rename, caption_edit
+
+
+async def _apply_display_edit(
+    session: AsyncSession,
+    principal: CurrentPrincipal,
+    system_id: UUID,
+    storage: ArtifactStorage,
+    correlation_id: UUID,
+    locked_scope: ConversationScope,
+    deliverables: dict[str, UUID],
+    rename: tuple[str, str, str] | None,
+    flow_id: UUID | None,
+    caption_edit: FlowLabelEdit | None,
+) -> tuple[str, UUID | None]:
+    """Apply a display change under the edit lock and return its chat response."""
+    response_body = ""
+    changed_caption = None
+    if caption_edit:
+        try:
+            async with session.begin_nested():
+                await rename_flow_label(
+                    session,
+                    principal,
+                    system_id,
+                    flow_id,
+                    caption_edit,
+                    correlation_id,
+                    storage,
+                    commit=False,
+                )
+            changed_caption = flow_id
+            response_body = f"Renamed the diagram label to “{caption_edit.label}”."
+        except DomainError as error:
+            response_body = error.message
+    if rename:
+        key, old_title, new_title = rename
+        try:
+            async with session.begin_nested():
+                require_section_editor(locked_scope, principal, "requirement_baseline")
+                artifact = await session.get(
+                    Artifact, deliverables["requirement_baseline"]
+                )
+                if not await rename_requirement(
+                    session,
+                    principal,
+                    artifact,
+                    key,
+                    old_title,
+                    new_title,
+                    correlation_id,
+                ):
+                    raise ConflictError(
+                        "Resolve the review in Business requirements first."
+                    )
+            response_body = (
+                f"Renamed {key} to “{new_title}”. No downstream updates needed."
+            )
+        except DomainError as error:
+            response_body = f"I couldn’t rename {key}. {error.message}"
+    return response_body, changed_caption
+
+
 class ContextChatService:
     """Generate advisory chat responses grounded in current Context evidence."""
 
@@ -368,50 +472,23 @@ class ContextChatService:
             raise ConflictError(
                 "Open the current version before requesting this change."
             )
-        review_turn = is_attached_review_turn(human_turn.body)
-        review_body = discussion_body(human_turn.body) if review_turn else None
-        replies = []
-        review_evidence = None
-        bound_kind = None
-        if review_intent:
-            replies = explicit_replies(
-                human_turn.body, suggestion=review_intent == "suggest"
-            )
-            if not replies or not is_project_conversation(conversation.view_key):
-                raise ConflictError(
-                    "Provide a complete response for each selected review question."
-                )
-            if len(replies) > 1:
-                review_turn = True
-                review_body = human_turn.body
-                if not review_artifact_id and (
-                    REVIEW_HEADER.match(replies[0])["version_type"]
-                    != "working draft based on version"
-                ):
-                    raise ConflictError("Open the latest version of these questions.")
-            if review_artifact_id is not None:
-                bound_kind = (
-                    project_conversation_section(conversation.view_key)
-                    or review_section_kind
-                )
-                if (
-                    not bound_kind
-                    or dict(grounding.deliverables).get(bound_kind)
-                    != review_artifact_id
-                ):
-                    raise ConflictError(
-                        "Open the latest version of this review question."
-                    )
-                review_evidence = await _verified_review_evidence(
-                    session,
-                    storage,
-                    system_id,
-                    conversation.system_version_id,
-                    bound_kind,
-                    review_artifact_id,
-                    replies,
-                    review_intent,
-                )
+        (
+            review_turn,
+            review_body,
+            replies,
+            review_evidence,
+            bound_kind,
+        ) = await _bound_chat_review(
+            session,
+            storage,
+            system_id,
+            conversation,
+            human_turn,
+            grounding,
+            review_intent,
+            review_section_kind,
+            review_artifact_id,
+        )
         explicit_save = review_intent == "answer"
         assess_answer = bool(
             explicit_save
@@ -459,6 +536,22 @@ class ContextChatService:
             if is_project_conversation(conversation.view_key) and not review_turn
             else None
         )
+        plan_id = dict(grounding.deliverables).get("implementation_plan")
+        task_id = (
+            task_lookup(human_turn.body)
+            if plan_id
+            and not (
+                review_turn or review_intent or change_selection or request.artifact_ids
+            )
+            and compare is None
+            and (review_section_kind or discussion_stage)
+            in {"implementation_plan", "planning"}
+            else None
+        )
+        if task_id and review_artifact_id and review_artifact_id != plan_id:
+            raise ConflictError(
+                "Open the latest Implementation plan to check this task."
+            )
         question_scope = (
             review_artifact_id
             if review_artifact_id
@@ -483,6 +576,8 @@ class ContextChatService:
             and confirms_change(human_turn.body)
         )
         rename = None
+        caption_edit = None
+        flow_id = dict(grounding.deliverables).get("data_flow_design")
         if (
             can_intend_change
             and not review_intent
@@ -490,12 +585,26 @@ class ContextChatService:
             and not request.artifact_ids
             and discussion_stage != "context"
         ):
-            rename = requirement_rename(human_turn.body, grounding.requirement_titles)
+            rename, caption_edit = await _display_rename(
+                session,
+                principal,
+                system_id,
+                storage,
+                human_turn.body,
+                {}
+                if review_section_kind == "data_flow_design"
+                else grounding.requirement_titles,
+                flow_id,
+            )
         local_model = (
-            "local-requirement-rename"
+            "local-diagram-rename"
+            if caption_edit
+            else "local-requirement-rename"
             if rename
             else "local-artifact-comparison"
             if compare is not None
+            else "local-plan-task"
+            if task_id
             else "local-confirmation"
             if confirmation
             else "local-review-answer"
@@ -555,14 +664,29 @@ class ContextChatService:
                 output = GroundedChatOutput(
                     answer=response_body, evidence_basis="conversation"
                 )
+            elif task_id and plan_id:
+                response_body = await locate_plan_task(
+                    session,
+                    storage,
+                    system_id,
+                    conversation.system_version_id,
+                    plan_id,
+                    task_id,
+                )
+                output = GroundedChatOutput(
+                    answer=response_body, evidence_basis="conversation"
+                )
             elif confirmation:
                 output = GroundedChatOutput(
                     answer="Which change should I make?", evidence_basis="conversation"
                 )
                 response_body = output.answer
-            elif rename:
+            elif rename or caption_edit:
                 output = GroundedChatOutput(
-                    answer="Rename requirement.", evidence_basis="formal_records"
+                    answer="Rename diagram label."
+                    if caption_edit
+                    else "Rename requirement.",
+                    evidence_basis="formal_records",
                 )
                 response_body = output.answer
             elif local_model == "local-review-answer":
@@ -571,12 +695,16 @@ class ContextChatService:
                 )
                 response_body = output.answer
             else:
+                indexed_chat = await _indexed_chat_enabled(
+                    session, system_id, conversation.system_version_id
+                )
                 prepared_sources = await LargeSourceEvidence.prepare(
                     source_context,
                     provider,
                     storage,
                     purpose="context_chat",
                     focus=human_turn.body,
+                    narrow_api=indexed_chat,
                     progress=progress,
                     progress_stage="context_chat",
                     session=session,
@@ -606,6 +734,7 @@ class ContextChatService:
                         review_artifact_id=question_scope,
                         review_evidence=review_evidence,
                         requirement_titles=grounding.requirement_titles,
+                        indexed_chat=indexed_chat,
                     )
                     if questions and question_scope:
                         saved = await list_review_answers(
@@ -675,7 +804,7 @@ class ContextChatService:
                 if isinstance(exc, ProviderUnavailableError)
                 else "provider_unavailable"
             )
-            await ContextChatService._fail_execution(
+            await ExecutionService.fail(
                 session,
                 handle,
                 error_code=error_code,
@@ -943,33 +1072,20 @@ class ContextChatService:
                     prepared_sources,
                     grounding,
                 )
-            if rename:
-                key, old_title, new_title = rename
-                try:
-                    async with session.begin_nested():
-                        require_section_editor(
-                            locked_scope, principal, "requirement_baseline"
-                        )
-                        artifact = await session.get(
-                            Artifact, deliverables["requirement_baseline"]
-                        )
-                        if not await rename_requirement(
-                            session,
-                            principal,
-                            artifact,
-                            key,
-                            old_title,
-                            new_title,
-                            correlation_id,
-                        ):
-                            raise ConflictError(
-                                "Resolve the review in Business requirements first."
-                            )
-                    response_body = (
-                        f"Renamed {key} to “{new_title}”. No downstream updates needed."
-                    )
-                except DomainError as error:
-                    response_body = f"I couldn’t rename {key}. {error.message}"
+            changed_caption = None
+            if rename or caption_edit:
+                response_body, changed_caption = await _apply_display_edit(
+                    session,
+                    principal,
+                    system_id,
+                    storage,
+                    correlation_id,
+                    locked_scope,
+                    deliverables,
+                    rename,
+                    flow_id,
+                    caption_edit,
+                )
             if (
                 is_project_conversation(locked_conversation.view_key)
                 and should_apply
@@ -1075,12 +1191,15 @@ class ContextChatService:
             )
             await session.flush()
             response = MessageResponse.model_validate(message).model_copy(
-                update={"artifact_ids": []}
+                update={
+                    "artifact_ids": [],
+                    "updated_display_artifact_id": changed_caption,
+                }
             )
             await ExecutionService.commit_result(session, handle, message.id)
             return response
         except ConflictError:
-            await ContextChatService._fail_execution(
+            await ExecutionService.fail(
                 session,
                 handle,
                 error_code="stale_input",
@@ -1090,7 +1209,7 @@ class ContextChatService:
             )
             raise
         except BaseException:
-            await ContextChatService._fail_execution(
+            await ExecutionService.fail(
                 session,
                 handle,
                 error_code="persistence_failed",
@@ -1304,7 +1423,7 @@ class ContextChatService:
                 AIMessage(role="user", text=grounding.project_record.body),
                 *messages,
             )
-        return AIRequest(
+        request = AIRequest(
             system_instruction=instruction,
             messages=messages,
             sources=source_context.sources,
@@ -1313,6 +1432,8 @@ class ContextChatService:
             prompt_version=gemini_config.GEMINI_CONTEXT_CHAT_PROMPT_VERSION,
             thinking_level=gemini_config.GEMINI_ROUTING_THINKING_LEVEL,
         )
+
+        return source_context_selection(request, source_context)
 
     @staticmethod
     def _chat_output(
@@ -1391,6 +1512,8 @@ class ContextChatService:
         for reference in references:
             normalized = reference.strip().strip("[]").casefold()
             for source in source_context.sources:
+                if isinstance(source, SavedQuerySource) and not source.locations:
+                    continue
                 canonical = f"{source.display_name} | {source.artifact_id}"
                 accepted = {
                     source.display_name.casefold(),
@@ -1441,24 +1564,6 @@ class ContextChatService:
             sequence_no=message.sequence_no,
             body=f"Current Understanding\n{message.body}",
             sender_type=MessageSenderType.AGENT,
-        )
-
-    @staticmethod
-    async def _fail_execution(
-        session: AsyncSession,
-        handle: ExecutionHandle,
-        *,
-        error_code: str,
-        result_summary: str,
-    ) -> None:
-        """Persist execution failure even when the request is cancelled."""
-        await asyncio.shield(
-            ExecutionService.fail(
-                session,
-                handle,
-                error_code=error_code,
-                result_summary=result_summary,
-            )
         )
 
     @staticmethod
@@ -1722,6 +1827,62 @@ class _ReviewEvidence:
         return replace(source, content=self.excerpt(raw, budget), cacheable=False)
 
 
+async def _bound_chat_review(
+    session: AsyncSession,
+    storage: ArtifactStorage,
+    system_id: UUID,
+    conversation: Conversation,
+    human_turn: Message,
+    grounding: _ChatGrounding,
+    review_intent: str | None,
+    review_section_kind: str | None,
+    review_artifact_id: UUID | None,
+) -> tuple[bool, str | None, list[str], _ReviewEvidence | None, str | None]:
+    """Resolve form replies against the visible conversation and approved version."""
+    review_turn = is_attached_review_turn(human_turn.body)
+    review_body = discussion_body(human_turn.body) if review_turn else None
+    replies = []
+    review_evidence = None
+    bound_kind = None
+    if review_intent:
+        replies = explicit_replies(
+            human_turn.body, suggestion=review_intent == "suggest"
+        )
+        if not replies or not is_project_conversation(conversation.view_key):
+            raise ConflictError(
+                "Provide a complete response for each selected review question."
+            )
+        if len(replies) > 1:
+            review_turn = True
+            review_body = human_turn.body
+            if not review_artifact_id and (
+                REVIEW_HEADER.match(replies[0])["version_type"]
+                != "working draft based on version"
+            ):
+                raise ConflictError("Open the latest version of these questions.")
+        if review_artifact_id is not None:
+            bound_kind = (
+                project_conversation_section(conversation.view_key)
+                or review_section_kind
+            )
+            if (
+                not bound_kind
+                or dict(grounding.deliverables).get(bound_kind) != review_artifact_id
+            ):
+                raise ConflictError("Open the latest version of this review question.")
+            review_evidence = await _verified_review_evidence(
+                session,
+                storage,
+                system_id,
+                conversation.system_version_id,
+                bound_kind,
+                review_artifact_id,
+                replies,
+                review_intent,
+            )
+    return review_turn, review_body, replies, review_evidence, bound_kind
+
+
 async def _verified_review_evidence(
     session: AsyncSession,
     storage: ArtifactStorage,
@@ -1786,6 +1947,8 @@ def _fit_chat_sources(
     budget: int,
 ) -> tuple[AISource, ...]:
     """Reclaim only bytes actually needed by an eligible, verified saved excerpt."""
+    from core.v1.services.lifecycle.api_contract import ContractSource
+
     sources = [*uploads, *saved]
     excess = sum(map(_chat_source_bytes, sources)) - budget
     if excess <= 0:
@@ -1793,7 +1956,7 @@ def _fit_chat_sources(
     overhead = len(label_untrusted_text("").encode())
     for i in sorted(range(len(uploads)), key=lambda i: -_chat_source_bytes(uploads[i])):
         source = uploads[i]
-        if not isinstance(source.content, str):
+        if not isinstance(source.content, str) or isinstance(source, ContractSource):
             continue
         raw = source.content.encode()
         limit = max(1000, len(raw) - excess - overhead)
@@ -1832,6 +1995,24 @@ def _priority_artifact(
     return best
 
 
+async def _indexed_chat_enabled(
+    session: AsyncSession, system_id: UUID, version_id: UUID
+) -> bool:
+    """Resolve the exact permitted experiment version without an extra query when
+    disabled.
+    """
+    if not gemini_config.GEMINI_SCOPED_RETRIEVAL:
+        return False
+    version_no = await session.scalar(
+        select(SystemVersion.version_no).where(
+            SystemVersion.system_id == system_id, SystemVersion.id == version_id
+        )
+    )
+    return version_no is not None and gemini_config.scoped_retrieval(
+        system_id, version_no, "context_chat"
+    )
+
+
 async def _lifecycle_sources(
     session: AsyncSession,
     storage: ArtifactStorage,
@@ -1846,6 +2027,7 @@ async def _lifecycle_sources(
     review_artifact_id: UUID | None = None,
     review_evidence: _ReviewEvidence | None = None,
     requirement_titles: dict[str, str] | None = None,
+    indexed_chat: bool | None = None,
 ) -> tuple[tuple[AISource, ...], tuple[ReviewQuestion, ...]]:
     """Use bounded excerpts from the saved lifecycle outputs for this version."""
     deliverables = tuple(
@@ -1868,6 +2050,9 @@ async def _lifecycle_sources(
         # The target gets first claim. Only the minimum useful excerpt can
         # displace upload text, and only after the artifact passes verification.
         priority = min(22_000, max(available, min(4_000, budget)))
+    if indexed_chat is None:
+        indexed_chat = await _indexed_chat_enabled(session, system_id, version_id)
+    scoped = indexed_chat and not review_evidence
     snapshots = []
     requested = [
         (kind, key)
@@ -1909,6 +2094,30 @@ async def _lifecycle_sources(
             questions = saved_questions(artifact.kind, artifact.artifact_revision, raw)
         if limit < 1000:
             return None, questions
+        if scoped:
+            source = AISource(
+                artifact.id,
+                artifact.original_filename or artifact.kind,
+                artifact.kind,
+                "application/json"
+                if artifact.file_extension == ".json"
+                else "text/markdown",
+                raw.decode(),
+            )
+            saved = await indexed_query(
+                storage,
+                version_id,
+                source,
+                stored.id,
+                stored.checksum_sha256,
+                query,
+                limit,
+            )
+            if artifact.kind == "requirement_baseline" and requirement_titles:
+                saved = replace(
+                    saved, content=display_titles(saved.content, requirement_titles)
+                )
+            return saved, questions
         if artifact.kind == "requirement_baseline" and requirement_titles:
             raw = display_titles(raw.decode("utf-8"), requirement_titles).encode()
         return AISource(

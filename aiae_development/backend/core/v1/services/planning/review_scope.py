@@ -4,13 +4,15 @@ The independent reviewer always receives the complete candidate and evidence.
 Only a complete prior set of verdicts can justify omitting unchanged rows.
 """
 
+import json
 import re
-from collections import defaultdict
-from dataclasses import dataclass
+from collections import Counter, defaultdict
+from dataclasses import dataclass, replace
 
 from core.v1.services.agents.runtime.contracts import AISource
 from core.v1.services.agents.runtime.quality_review import COVERAGE_ID
 from core.v1.services.agents.runtime.quality_review_models import ArtifactQualityReview
+from core.v1.services.context.package_revision import saved_package
 from core.v1.services.planning.schemas import TaskPlan
 from core.v1.services.planning.validation import requirement_sections
 
@@ -20,6 +22,64 @@ _OWNER = re.compile(
 )
 _REFERENCE = re.compile(r"\b(?:TASK|REQ|TC|SCR|OBL)-\d+\b", re.IGNORECASE)
 _LOCAL = {"description", "acceptance_criteria", "source_criteria", "ui_intent"}
+
+
+def _planning_quote_ids(stories: str, ledger: str | bytes) -> dict[str, str]:
+    """Index single-owner quotes with one exact source and one ledger outcome."""
+    rows = json.loads(ledger)
+    counts = Counter(row["source_quote"] for row in rows)
+    sections = requirement_sections(stories)
+    return {
+        quote: next(iter(row["outcomes"]))
+        for row in rows
+        if counts[quote := row["source_quote"]] == 1
+        and len(row["outcomes"]) == 1
+        and quote in sections.get(row["requirement_id"], "")
+    }
+
+
+def link_planning_rules(sources: tuple[AISource, ...]) -> tuple[AISource, ...]:
+    """Link exact ledger quotes while keeping each rule's section and citations."""
+    packages = [item for item in sources if item.category == "context_package"]
+    ledgers = [item for item in sources if item.category == "planning_obligations"]
+    baselines = [item for item in sources if item.category == "requirement_baseline"]
+    if len(packages) != 1 or len(ledgers) != 1 or len(baselines) != 1:
+        return sources
+    source = packages[0]
+    if not isinstance(source.content, str) or not isinstance(baselines[0].content, str):
+        return sources
+    try:
+        package = saved_package(source.content)
+        quotes = _planning_quote_ids(baselines[0].content, ledgers[0].content)
+    except ValueError, TypeError, KeyError, StopIteration:
+        return sources
+    if not package:
+        return sources
+    body, separator, register = source.content.partition("\n## Source register\n")
+    supported = iter(
+        row.text
+        for section in package.sections
+        for row in section.statements
+        if row.classification == "supported"
+    )
+    lines = []
+    prefix = "- **Supported:** "
+    for line in body.splitlines(keepends=True):
+        if line.startswith(prefix):
+            quote = next(supported, "")
+            ref = quotes.get(quote)
+            if (
+                isinstance(ref, str)
+                and re.fullmatch(r"OBL-\d+", ref)
+                and line.startswith(prefix + quote + " [")
+            ):
+                line = prefix + ref + line[len(prefix) + len(quote) :]
+        lines.append(line)
+    shortened = "".join(lines) + separator + register
+    if len(shortened) >= len(source.content):
+        return sources
+    linked = replace(source, content=shortened, cacheable=False, evidence_index=None)
+    return tuple(linked if item is source else item for item in sources)
 
 
 @dataclass(frozen=True)

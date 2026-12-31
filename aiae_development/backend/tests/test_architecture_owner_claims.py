@@ -4,19 +4,26 @@ import hashlib
 import json
 import unittest
 from dataclasses import replace
+from functools import partial
 from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
+from core.v1.services.agents.prompts import render_prompt
 from core.v1.services.agents.runtime.contracts import AIMessage
 from core.v1.services.agents.runtime.quality_review import ArtifactQualityReview
 from core.v1.services.delivery_stages.architecture_review import (
     ArchitectureClaimHistory,
+    architecture_check_summary,
     review_architecture_claims,
 )
-from core.v1.services.delivery_stages.service import architecture_review_subjects
+from core.v1.services.delivery_stages.service import (
+    _architecture_questions,
+    architecture_review_subjects,
+)
 from core.v1.services.lifecycle.evidence_service import ApprovedEvidence, PriorEvidence
 from tests.agent_stream_fakes import MemoryArtifactStorage
 from tests.agent_stream_results import LifecycleProvider, _agent_result
+from tests.delivery_stage_results import architecture
 from tests.test_architecture_review import large_design, request, source
 from utils.v1.enum import ArtifactClassification
 
@@ -117,9 +124,23 @@ class ArchitectureOwnerClaimTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_bound_edit_rechecks_component_neighbors_and_both_global_checks(self):
         draft, evidence = self.owner_edit()
-        await self.review(draft, evidence)
+        history = await self.review(draft, evidence)
+        changed = {"ARCH-AI-NODE-012", "ARCH-AI-NODE-013", "ARCH-AI-EDGE-012"}
+        self.assertEqual(self.batches, [changed])
+        await history.save(self.storage, draft, draft)
+        digest = hashlib.sha256(draft.model_dump_json().encode()).hexdigest()
+        groups = await architecture_check_summary(
+            self.storage, evidence.system_version_id, evidence.fingerprint, digest
+        )
         self.assertEqual(
-            self.batches, [{"ARCH-AI-NODE-012", "ARCH-AI-NODE-013", "ARCH-AI-EDGE-012"}]
+            set(next(g["items"] for g in groups if not g["reused"])), changed
+        )
+        self.assertTrue(next(g["items"] for g in groups if g["reused"]))
+        self.assertEqual(
+            await architecture_check_summary(
+                self.storage, evidence.system_version_id, "other-fingerprint", digest
+            ),
+            [],
         )
 
     async def test_question_checklist_is_scoped_to_the_whole_design(self):
@@ -131,6 +152,118 @@ class ArchitectureOwnerClaimTests(unittest.IsolatedAsyncioTestCase):
         )
         permission_request = self.permissions.await_args.args[1]
         self.assertEqual(permission_request.messages, evidence.generation_messages)
+
+    async def test_resolved_control_reuses_only_unaffected_small_design_claims(self):
+        base = architecture()
+        question = "REQ-001: require confirmation before saving?"
+        base.unresolved_inputs = [question]
+        base.views[1].nodes[0].evidence = ["REQ-002"]
+        base.coverage.append(
+            base.coverage[0].model_copy(
+                update={"requirement_id": "REQ-002", "node_ids": ["no-ai"]}
+            )
+        )
+        subjects = architecture_review_subjects(base)
+        review = AsyncMock(return_value=_agent_result({}, "whole design"))
+
+        async def run(draft, evidence):
+            keys, notes = _architecture_questions(evidence)
+            history = ArchitectureClaimHistory(evidence, question_messages=notes)
+            prior = (evidence.prior.source,) if evidence.prior else ()
+            req = replace(
+                request(self.baseline, *prior),
+                messages=(*evidence.generation_messages, *notes),
+            )
+            await history.review_small(
+                self.storage,
+                req,
+                self.provider,
+                "same policy",
+                draft,
+                subjects,
+                partial(
+                    review,
+                    req,
+                    draft,
+                    required_coverage_ids={"REQ-001", "REQ-002"} | keys,
+                    coverage_subjects=subjects,
+                ),
+            )
+            return history
+
+        history = await run(base, self.evidence)
+        await history.save(self.storage, base, base)
+        raw = base.model_dump_json()
+        prior = replace(source("prior_architecture_design"), content=raw)
+        evidence = replace(
+            self.evidence,
+            prior=PriorEvidence(
+                prior.artifact_id,
+                uuid4(),
+                hashlib.sha256(raw.encode()).hexdigest(),
+                self.evidence.classification,
+                prior,
+            ),
+            decision_messages=(
+                AIMessage(
+                    "user",
+                    "Confirm before saving.",
+                    decision_records=(("answer", question, "Confirm before saving."),),
+                ),
+            ),
+            architecture_answer_ids=frozenset({"answer"}),
+        )
+        revised = base.model_copy(deep=True)
+        revised.unresolved_inputs.clear()
+        revised.views[0].controls[0] = "Verify JWT and confirm before saving."
+        revised.decisions.append("REQ-001 requires confirmation.")
+        history = await run(revised, evidence)
+        self.assertEqual(history.inherited, {"ARCH-AI-NODE-001"})
+        call = review.await_args
+        self.assertEqual(
+            set(call.kwargs["coverage_subjects"]), subjects.keys() - history.inherited
+        )
+        self.assertEqual(
+            call.kwargs["required_coverage_ids"],
+            {"REQ-001", "REQ-002", "ARCH-QUESTION-001"},
+        )
+        self.assertEqual(call.args[0].messages[0], evidence.decision_messages[0])
+        self.assertEqual(call.args[0].sources, (self.baseline, prior))
+        self.assertEqual(call.args[1], revised)
+
+        attached = AIMessage(
+            "user",
+            render_prompt(
+                "shared/evidence_service_messages",
+                "review_comment",
+                id="answer",
+                body=(
+                    f"Question 1 · Architecture version 1\n{question}"
+                    "\n\nDiscussion:\nConfirm before saving."
+                ),
+            ),
+        )
+        with_comment = replace(evidence, review_messages=(attached,))
+        self.assertEqual(
+            (await run(revised, with_comment)).inherited, history.inherited
+        )
+        for invalid in (
+            replace(
+                with_comment,
+                review_messages=(
+                    replace(attached, text=attached.text + " And export records."),
+                ),
+            ),
+            replace(evidence, checksum_sha256="new-input"),
+            replace(evidence, architecture_answer_ids=frozenset({"unrelated"})),
+            replace(evidence, review_messages=(AIMessage("user", "Other work"),)),
+        ):
+            self.assertFalse((await run(revised, invalid)).inherited)
+        revised.views[0].controls[0] += " Apply REQ-002 too."
+        self.assertFalse((await run(revised, evidence)).inherited)
+        revised.views[0].controls[0] = "Verify JWT and confirm before saving."
+        revised.views[1].assumptions.append("Different operating environment")
+        self.assertFalse((await run(revised, evidence)).inherited)
 
     async def test_changed_evidence_decisions_or_shared_design_require_all_claims(self):
         draft, evidence = self.owner_edit()

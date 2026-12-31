@@ -17,6 +17,15 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from core.v1.services.agents.runtime.concurrency import run_independent
 from core.v1.services.agents.runtime.contracts import AISource
+from core.v1.services.lifecycle.dependency_graph import (
+    REFERENCE,
+    DependencyImpact,
+    DependencyLink,
+    design_dependencies,
+    downstream,
+    markdown_edges,
+    permission_links,
+)
 from core.v1.storage.artifact_storage import ArtifactStorage
 from core.v1.storage.json_cache import read_json, save_json
 from utils.v1.errors import DomainError
@@ -27,9 +36,6 @@ if TYPE_CHECKING:
 
 _LIMIT = 5_000_000
 _HEADING = re.compile(r"(?m)^## (?:((?:REQ|TC)-\d+) · )?")
-_REFERENCE = re.compile(
-    r"\b(?:REQ-\d+(?:-SC-\d+)?|TC-\d+|STEP-\d+|ENT-\d+|MAP-\d+|SRC-\d+|SCR-\d+|TASK-\d+)\b"
-)
 _STORY = re.compile(r"\bREQ-\d{3,}\b")
 _LOCAL = re.compile(r"(?m)^- \*\*Type:\*\* (functional|business)$")
 
@@ -58,6 +64,9 @@ class EvidenceIndex(BaseModel):
     sections: tuple[Section, ...] = ()
     references: dict[str, tuple[str, ...]]
     scenario_counts: dict[str, int] = Field(default_factory=dict)
+    owners: tuple[str, ...] = ()
+    links: tuple[DependencyLink, ...] = ()
+    uncertain: bool = False
 
     def matches(self, text: str) -> bool:
         """A caller may have projected or edited a copy of this source."""
@@ -107,6 +116,13 @@ class ProjectReferences:
         """Return candidate row positions. The consumer checks the typed owner."""
         return self.by_kind[kind].positions(group, keys)
 
+    def impact(self, changed: set[str]) -> DependencyImpact:
+        """Resolve the full chain of consumers within this authorized collection."""
+        owners = {owner for index in self.by_kind.values() for owner in index.owners}
+        links = [edge for index in self.by_kind.values() for edge in index.links]
+        uncertain = any(index.uncertain for index in self.by_kind.values())
+        return downstream(owners, links, changed, uncertain=uncertain)
+
 
 def _digest(value: object) -> str:
     """Hash the canonical JSON representation of a cache key or payload."""
@@ -128,6 +144,9 @@ def _build(
     references: dict[str, list[str]] = {}
     sections = []
     counts: dict[str, int] = {}
+    owners = set()
+    links = []
+    uncertain = False
 
     def record(location: str, values: set[str]) -> None:
         """Associate each identifier with its source location once per row."""
@@ -135,12 +154,22 @@ def _build(
             references.setdefault(value, []).append(location)
 
     if kind in {"requirement_baseline", "test_case_baseline", "context_package"}:
+        if kind == "context_package":
+            owners, links, uncertain = permission_links(text)
         headings = list(_HEADING.finditer(text))
         for i, heading in enumerate(headings):
             start = heading.start()
             end = headings[i + 1].start() if i + 1 < len(headings) else len(text)
             body = text[start:end]
-            refs = _REFERENCE.findall(body)
+            refs = REFERENCE.findall(body)
+            if owner := heading[1]:
+                uncertain |= owner in owners
+                owners.add(owner)
+                children = set(re.findall(r"(?m)^### (REQ-\d+-SC-\d+)\b", body))
+                owners.update(children)
+                links.extend(markdown_edges(owner, body, str(start)))
+            elif re.search(r"(?mi)^- \*\*(?:Open item|Conflict):\*\*", body):
+                uncertain = True
             record(str(start), set(refs))
             for ref in refs:
                 if "-SC-" in ref:
@@ -156,6 +185,9 @@ def _build(
             )
     else:
         document = json.loads(text)
+        json_links, json_owners, uncertain = design_dependencies(document)
+        links.extend(json_links)
+        owners.update(json_owners)
 
         # Index records by their JSON pointer. Shared metadata is retained
         # separately from the rows so a reference never grants authorization.
@@ -168,7 +200,7 @@ def _build(
                 for i, child in enumerate(value):
                     visit(child, f"{path}/{i}")
             elif isinstance(value, str):
-                refs = set(_REFERENCE.findall(value))
+                refs = set(REFERENCE.findall(value))
                 # An acceptance scenario is also owned by its parent requirement.
                 if path.endswith("/scenario_id") and re.fullmatch(
                     r"REQ-\d+-SC-\d+", value
@@ -187,6 +219,9 @@ def _build(
         sections=tuple(sections),
         references={key: tuple(paths) for key, paths in references.items()},
         scenario_counts=counts,
+        owners=tuple(sorted(owners)),
+        links=tuple(links),
+        uncertain=uncertain,
     )
 
 
@@ -249,7 +284,7 @@ async def index_source(
             source.category,
         ]
     )
-    key = f"evidence/{version}/project-index-v1/{identity}.json"
+    key = f"evidence/{version}/project-index-v2/{identity}.json"
     text = source.content
     if hashlib.sha256(text.encode()).hexdigest() != checksum:
         return source

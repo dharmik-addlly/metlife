@@ -1,5 +1,6 @@
 """Retain actionable review failures without exposing raw provider responses."""
 
+import asyncio
 import json
 import unittest
 from dataclasses import replace
@@ -16,7 +17,7 @@ from core.v1.services.agents.runtime.structured_response import validation_summa
 from core.v1.services.build.runtime_selection import initial_request
 from core.v1.services.build.structured_generation import generate_checked
 from core.v1.services.lifecycle.execution_service import ExecutionHandle
-from core.v1.services.lifecycle.generation_failures import fail_provider
+from core.v1.services.lifecycle.generation_failures import fail_provider, fail_staging
 from core.v1.services.requirements.baseline_contract import (
     StoryDependencyError,
     require_acyclic_story_dependencies,
@@ -28,6 +29,28 @@ from utils.v1.errors import ProviderUnavailableError
 
 
 class GenerationFailureTests(unittest.IsolatedAsyncioTestCase):
+    async def test_cancelled_failure_record_does_not_outlive_its_session(self):
+        entered, release = asyncio.Event(), asyncio.Event()
+        session = AsyncMock()
+
+        async def writing(*args):
+            entered.set()
+            await release.wait()
+
+        session.execute.side_effect = writing
+        task = asyncio.create_task(fail_staging(session, SimpleNamespace(id=uuid4())))
+        try:
+            await asyncio.wait_for(entered.wait(), 2)
+            for _ in range(2):
+                task.cancel()
+                await asyncio.sleep(0)
+                self.assertFalse(task.done())
+        finally:
+            release.set()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+        session.commit.assert_awaited_once()
+
     def test_evidence_pause_exposes_only_consistent_requirement_coordinates(self):
         finding = SimpleNamespace(
             item_key="REQ-005",

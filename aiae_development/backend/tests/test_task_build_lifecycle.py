@@ -162,8 +162,8 @@ class TaskBuildLifecycleTests(GitHubDeliveryCase):
 
         original_contract = source_contract
 
-        def independent_plan(*args):
-            plan, cases = original_contract(*args)
+        def independent_plan(*args, active_task_ids=None):
+            plan, cases = original_contract(*args, active_task_ids=active_task_ids)
             task = plan.plan.tasks[0]
             sibling = task.model_copy(update={"task_id": "TASK-002", "depends_on": []})
             dependent = task.model_copy(
@@ -560,3 +560,17 @@ class TaskBuildLifecycleTests(GitHubDeliveryCase):
                     pack.namelist(),
                 )
                 self.assertIn("uat-sheet.csv", pack.namelist())
+            with (
+                patch(
+                    "core.v1.services.build.handover.delivery_status",
+                    return_value={**receipt, "merge_sha": "0" * 40},
+                ),
+                self.assertRaisesRegex(ConflictError, "differs from the tested commit"),
+            ):
+                await handover_zip(
+                    self.session,
+                    self.principal,
+                    self.sid,
+                    UUID(revised_id),
+                    self.storage,
+                )

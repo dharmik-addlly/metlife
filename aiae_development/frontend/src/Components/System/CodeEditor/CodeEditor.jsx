@@ -1,58 +1,33 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Editor from "@monaco-editor/react";
 import ReadOnlyDiff from "./ReadOnlyDiff";
+import { GitComparisonControls, GitComparisonSummary } from "./GitComparison";
+import { useGitReview } from "./useGitReview";
 import { diffLines } from "diff";
 import {
-  ArrowUturnLeftIcon,
   ChevronDoubleDownIcon,
   ChevronDoubleUpIcon,
   ChevronRightIcon,
-  CheckIcon,
   CodeBracketSquareIcon,
-  DocumentPlusIcon,
   FolderIcon,
   FolderOpenIcon,
-  FolderPlusIcon,
   MagnifyingGlassIcon,
   MagnifyingGlassMinusIcon,
   MagnifyingGlassPlusIcon,
-  PencilSquareIcon,
-  PlusIcon,
-  TrashIcon,
   XMarkIcon,
   ArrowLeftIcon,
 } from "@heroicons/react/24/outline";
 import Collapse from "../../../util/Collapse";
-import Dialog from "../../../util/Dialog";
 import {
   applyMonacoTheme,
   languageFor,
   watchAppTheme,
 } from "./monaco";
-import {
-  EDITOR_KEY,
-  contentFor,
-  createFile,
-  createFolder,
-  deleteFile,
-  editorProgress,
-  hasEdit,
-  isDirty,
-  moveFolder,
-  removeFile,
-  removeFolder,
-  restoreFile,
-  revertContent,
-  saveContent,
-  setContent,
-  setPath,
-} from "./editorStore";
 
 const ICON = { strokeWidth: 1.75 };
-const READ_ONLY_STORE = { files: {}, folders: [], paths: {}, deleted: {}, newFiles: [] };
 
-/** Code size, in pixels. Zooming steps it; it is remembered while the app is open. */
+/** Keep the review zoom while the app is open. */
 const DEFAULT_SIZE = 13;
 const MIN_SIZE = 9;
 const MAX_SIZE = 28;
@@ -94,24 +69,22 @@ function FileGlyph({ name }) {
   );
 }
 
-/** Git-style marker: A for a new file, M for one that was already there. */
 const STATUS = {
   A: { label: "Added", className: "text-success-700" },
   M: { label: "Modified", className: "text-warning-700" },
   D: { label: "Deleted", className: "text-danger-700" },
+  R: { label: "Renamed", className: "text-ai-700" },
+  C: { label: "Copied", className: "text-ai-700" },
 };
 
-/** The changed files as folders and files, the way an explorer shows them. */
-function buildTree(files, extraFolders = []) {
+function buildTree(files) {
   const root = { type: "dir", name: "", path: "", children: [] };
 
-  /* A folder is made the same way whichever holds it, so the tree walks the
-     path a piece at a time. */
-  const folderAt = (parts) => {
+  files.forEach((file) => {
     let node = root;
     let path = "";
 
-    parts.forEach((part) => {
+    file.dir.split("/").filter(Boolean).forEach((part) => {
       path += `${part}/`;
       let next = node.children.find(
         (child) => child.type === "dir" && child.name === part,
@@ -125,19 +98,7 @@ function buildTree(files, extraFolders = []) {
       node = next;
     });
 
-    return node;
-  };
-
-  files.forEach((file) => {
-    const node = folderAt(file.dir.split("/").filter(Boolean));
-
     node.children.push({ type: "file", file });
-  });
-
-  /* Folders the reviewer made with nothing in them yet still belong in the
-     tree. */
-  extraFolders.forEach((dir) => {
-    folderAt(dir.split("/").filter(Boolean));
   });
 
   // A folder that holds only another folder reads as one: web/sales.
@@ -225,23 +186,9 @@ function TreeRows({
   depth,
   expanded,
   onToggle,
-  onCreateIn,
-  onNewFolderIn,
-  onMove,
-  onRename,
-  onRenameFolder,
-  onDelete,
-  onDeleteFolder,
-  dragging,
-  onDragStart,
-  onDragEnd,
-  dropPath,
-  onDropPath,
   activeId,
   onOpen,
-  store,
   query,
-  readOnly = false,
 }) {
   return node.children.map((child) => {
     const guides = Array.from({ length: depth }, (_, level) => (
@@ -255,126 +202,39 @@ function TreeRows({
 
     if (child.type === "dir") {
       const open = expanded.has(child.path);
-      const over = dropPath === child.path;
 
       return (
         <li key={child.path} role="none">
-          <div
-            className={`group relative flex items-center rounded-[3px] ${over ? "bg-blue-50 ring-1 ring-blue-200" : ""
-              }`}
-            draggable={!readOnly}
-            onDragStart={(event) => {
-              event.dataTransfer.setData(
-                "text/plain",
-                `folder:${child.path}`,
-              );
-              event.dataTransfer.effectAllowed = "move";
-              onDragStart(`folder:${child.path}`);
-            }}
-            onDragEnd={onDragEnd}
-            onDragOver={(event) => {
-              if (!dragging) return;
-              /* A folder cannot be dropped inside itself. */
-              if (dragging === `folder:${child.path}`) return;
-              event.preventDefault();
-              event.dataTransfer.dropEffect = "move";
-              onDropPath(child.path);
-            }}
-            onDragLeave={() => {
-              if (dropPath === child.path) onDropPath(null);
-            }}
-            onDrop={(event) => {
-              event.preventDefault();
-              const id = event.dataTransfer.getData("text/plain");
-
-              if (id && !readOnly) onMove(id, child.path);
-              onDropPath(null);
-            }}
+          <button
+            type="button"
+            role="treeitem"
+            aria-expanded={open}
+            onClick={() => onToggle(child.path)}
+            className="relative flex h-7 w-full items-center gap-1.5 pr-2 text-left text-[13px] leading-5 font-medium text-ink-2 transition-colors duration-150 hover:bg-n-50 hover:text-ink"
+            style={{ paddingLeft: 8 + depth * INDENT }}
           >
-            <button
-              type="button"
-              role="treeitem"
-              aria-expanded={open}
-              onClick={() => onToggle(child.path)}
-              className="relative flex h-7 w-full items-center gap-1.5 pr-[74px] text-left text-[13px] leading-5 font-medium text-ink-2 transition-colors duration-150 hover:bg-n-50 hover:text-ink"
-              style={{ paddingLeft: 8 + depth * INDENT }}
-            >
-              {guides}
-              <ChevronRightIcon
-                className={`h-3 w-3 shrink-0 text-ink-3 transition-transform duration-200 ${open ? "rotate-90" : ""
-                  }`}
+            {guides}
+            <ChevronRightIcon
+              className={`h-3 w-3 shrink-0 text-ink-3 transition-transform duration-200 ${open ? "rotate-90" : ""
+                }`}
+              aria-hidden="true"
+              strokeWidth={2.25}
+            />
+            {open ? (
+              <FolderOpenIcon
+                className="h-4 w-4 shrink-0 text-primary"
                 aria-hidden="true"
-                strokeWidth={2.25}
+                {...ICON}
               />
-              {open ? (
-                <FolderOpenIcon
-                  className="h-4 w-4 shrink-0 text-primary"
-                  aria-hidden="true"
-                  {...ICON}
-                />
-              ) : (
-                <FolderIcon
-                  className="h-4 w-4 shrink-0 text-ink-3"
-                  aria-hidden="true"
-                  {...ICON}
-                />
-              )}
-              <span className="min-w-0 flex-1 truncate">{child.name}</span>
-            </button>
-
-            {/* A file or a folder can be added inside this one without
-                opening it, and the folder itself can be renamed or removed. */}
-            <span style={readOnly ? { display: "none" } : undefined} className="absolute right-1 flex items-center gap-0.5 opacity-0 transition-opacity duration-150 focus-within:opacity-100 group-hover:opacity-100">
-              <button
-                type="button"
-                onClick={() => onCreateIn(child.path)}
-                className="grid h-4 w-4 place-items-center rounded-xs text-ink-3 hover:bg-n-100 hover:text-ink"
-                aria-label={`New file in ${child.name}`}
-                title={`New file in ${child.name}`}
-              >
-                <DocumentPlusIcon
-                  className="h-3.5 w-3.5"
-                  aria-hidden="true"
-                  {...ICON}
-                />
-              </button>
-              <button
-                type="button"
-                onClick={() => onNewFolderIn(child.path)}
-                className="grid h-4 w-4 place-items-center rounded-xs text-ink-3 hover:bg-n-100 hover:text-ink"
-                aria-label={`New folder in ${child.name}`}
-                title={`New folder in ${child.name}`}
-              >
-                <FolderPlusIcon
-                  className="h-3.5 w-3.5"
-                  aria-hidden="true"
-                  {...ICON}
-                />
-              </button>
-              <button
-                type="button"
-                onClick={() => onRenameFolder(child)}
-                className="grid h-4 w-4 place-items-center rounded-xs text-ink-3 hover:bg-n-100 hover:text-ink"
-                aria-label={`Rename ${child.name}`}
-                title="Rename folder"
-              >
-                <PencilSquareIcon
-                  className="h-3.5 w-3.5"
-                  aria-hidden="true"
-                  {...ICON}
-                />
-              </button>
-              <button
-                type="button"
-                onClick={() => onDeleteFolder(child)}
-                className="grid h-4 w-4 place-items-center rounded-xs text-ink-3 hover:bg-danger-50 hover:text-danger-700"
-                aria-label={`Delete ${child.name}`}
-                title="Delete folder"
-              >
-                <TrashIcon className="h-3.5 w-3.5" aria-hidden="true" {...ICON} />
-              </button>
-            </span>
-          </div>
+            ) : (
+              <FolderIcon
+                className="h-4 w-4 shrink-0 text-ink-3"
+                aria-hidden="true"
+                {...ICON}
+              />
+            )}
+            <span className="min-w-0 flex-1 truncate">{child.name}</span>
+          </button>
 
           <Collapse open={open}>
             <ul role="group" className="m-0 list-none p-0">
@@ -383,23 +243,9 @@ function TreeRows({
                 depth={depth + 1}
                 expanded={expanded}
                 onToggle={onToggle}
-                onCreateIn={onCreateIn}
-                onNewFolderIn={onNewFolderIn}
-                onMove={onMove}
-                onRename={onRename}
-                onRenameFolder={onRenameFolder}
-                onDelete={onDelete}
-                onDeleteFolder={onDeleteFolder}
-                dragging={dragging}
-                onDragStart={onDragStart}
-                onDragEnd={onDragEnd}
-                dropPath={dropPath}
-                onDropPath={onDropPath}
                 activeId={activeId}
                 onOpen={onOpen}
-                store={store}
                 query={query}
-                readOnly={readOnly}
               />
             </ul>
           </Collapse>
@@ -414,84 +260,37 @@ function TreeRows({
 
     return (
       <li key={file.id} role="none">
-        <div
-          className={`group relative flex items-center rounded-[3px] ${dragging === `file:${file.id}` ? "opacity-50" : ""
-            }`}
-          draggable={!readOnly}
-          onDragStart={(event) => {
-            event.dataTransfer.setData("text/plain", `file:${file.id}`);
-            event.dataTransfer.effectAllowed = "move";
-            onDragStart(`file:${file.id}`);
-          }}
-          onDragEnd={onDragEnd}
+        <button
+          type="button"
+          role="treeitem"
+          aria-selected={active}
+          onClick={() => onOpen(file.id)}
+          className={`relative flex h-7 w-full items-center gap-2 pr-2 text-left text-[13px] leading-5 transition-colors duration-150 ${active
+              ? "bg-blue-50 font-medium text-ink"
+              : "text-ink-2 hover:bg-n-50 hover:text-ink"
+            } ${removed ? "line-through opacity-70" : ""}`}
+          style={{ paddingLeft: 8 + depth * INDENT + 16 }}
         >
-          <button
-            type="button"
-            role="treeitem"
-            aria-selected={active}
-            onClick={() => onOpen(file.id)}
-            className={`relative flex h-7 w-full items-center gap-2 pr-16 text-left text-[13px] leading-5 transition-colors duration-150 ${active
-                ? "bg-blue-50 font-medium text-ink"
-                : "text-ink-2 hover:bg-n-50 hover:text-ink"
-              } ${removed ? "line-through opacity-70" : ""}`}
-            style={{ paddingLeft: 8 + depth * INDENT + 16 }}
-          >
-            {guides}
-            {active && (
-              <span
-                aria-hidden="true"
-                className="absolute inset-y-0 left-0 w-0.5 bg-primary"
-              />
-            )}
-            <FileGlyph name={file.name} />
-            <span className="min-w-0 flex-1 truncate">
-              <Highlight text={file.name} query={query} />
-            </span>
-            {isDirty(file, store) ? (
-              <span
-                aria-label="Unsaved changes"
-                title="Unsaved changes"
-                className="h-1.5 w-1.5 shrink-0 rounded-full bg-warning-500"
-              />
-            ) : hasEdit(file, store) ? (
-              <span
-                aria-label="Edited"
-                title="Edited"
-                className="h-1.5 w-1.5 shrink-0 rounded-full bg-primary"
-              />
-            ) : null}
-            {status && (
-              <span
-                title={status.label}
-                className={`w-3 shrink-0 text-center text-[11px] leading-4 font-semibold ${status.className}`}
-              >
-                {file.status}
-              </span>
-            )}
-          </button>
-
-          {/* Rename and delete, shown when the row is looked at. */}
-          <span style={readOnly ? { display: "none" } : undefined} className="absolute right-1.5 flex items-center gap-0.5 opacity-0 transition-opacity duration-150 focus-within:opacity-100 group-hover:opacity-100">
-            <button
-              type="button"
-              onClick={() => onRename(file)}
-              className="grid h-5 w-5 place-items-center rounded-xs text-ink-3 hover:bg-n-100 hover:text-ink"
-              aria-label={`Rename ${file.name}`}
-              title="Rename"
-            >
-              <PencilSquareIcon className="h-3.5 w-3.5" aria-hidden="true" {...ICON} />
-            </button>
-            <button
-              type="button"
-              onClick={() => onDelete(file)}
-              className="grid h-5 w-5 place-items-center rounded-xs text-ink-3 hover:bg-danger-50 hover:text-danger-700"
-              aria-label={`Delete ${file.name}`}
-              title="Delete"
-            >
-              <TrashIcon className="h-3.5 w-3.5" aria-hidden="true" {...ICON} />
-            </button>
+          {guides}
+          {active && (
+            <span
+              aria-hidden="true"
+              className="absolute inset-y-0 left-0 w-0.5 bg-primary"
+            />
+          )}
+          <FileGlyph name={file.name} />
+          <span className="min-w-0 flex-1 truncate">
+            <Highlight text={file.name} query={query} />
           </span>
-        </div>
+          {status && (
+            <span
+              title={status.label}
+              className={`w-3 shrink-0 text-center text-[11px] leading-4 font-semibold ${status.className}`}
+            >
+              {file.status}
+            </span>
+          )}
+        </button>
       </li>
     );
   });
@@ -505,7 +304,9 @@ function gutterMarks(before, after, monaco) {
   let line = 1;
   let replaced = false;
 
-  diffLines(before ?? "", after ?? "").forEach((part) => {
+  const parts = diffLines(before ?? "", after ?? "", { timeout: 1200 });
+  if (!parts) return marks;
+  parts.forEach((part) => {
     if (part.removed) {
       replaced = true;
       return;
@@ -534,33 +335,94 @@ function gutterMarks(before, after, monaco) {
 
 /* ------------------------------------------------------------------ editor */
 
-/**
- * The code editor.
- *
- * Laid out the way a code editor is: an explorer tree of the changed files on
- * the left, tabs for the files that are open, the path above the code, and a
- * status bar beneath it. Everything around Monaco is styled like the rest of the
- * app and follows the workspace palette and the light/dark switch; the code area
- * is Monaco, given the same neutrals so the two do not look like separate
- * products.
- */
-export default function CodeEditor({ files, activeFileId, onClose, readOnly = false, enableDiff = false }) {
-  const [view, setView] = useState("code");
-  const [sideBySide, setSideBySide] = useState(() => window.innerWidth >= 768);
-  useEffect(() => {
-    if (!enableDiff) return undefined;
-    const resize = () => setSideBySide(window.innerWidth >= 768);
-    window.addEventListener("resize", resize);
-    return () => window.removeEventListener("resize", resize);
-  }, [enableDiff]);
-  const editorState = editorProgress.use(EDITOR_KEY);
-  const store = readOnly ? READ_ONLY_STORE : editorState;
-  const tree = useMemo(
-    () => buildTree(files, readOnly ? [] : store.folders ?? []),
-    [files, store.folders, readOnly],
-  );
+/** Review the saved build source without creating an editable workspace. */
+export default function CodeEditor({ systemId, files, onClose }) {
+  const git = useGitReview(systemId, files.length === 0);
+  // File paths can recur on different branches. Reset the editor model, search,
+  // tabs and scroll positions together when a new immutable snapshot arrives.
+  return <EditorWorkspace key={git.active?.key ?? "saved"} git={git}
+    files={git.active?.files ?? files} onClose={onClose} />;
+}
 
-  const first = activeFileId ?? files[0]?.id;
+function ReviewHeader({ git, onClose, fileCount, view, setView, showExplorer, setShowExplorer }) {
+  const comparison = git.active?.comparison;
+  const branch = git.active?.branch;
+  const revision = branch?.name ?? (comparison ? `${comparison.base} → ${comparison.head}` : git.onReset ? "Saved build" : "GitHub");
+  return (
+    <header className="flex flex-wrap items-center gap-2 border-b border-line bg-surface px-4 py-3 sm:px-5">
+      <button
+        type="button"
+        onClick={onClose}
+        className="btn btn--secondary btn--sm shrink-0"
+      >
+        <ArrowLeftIcon
+          className="h-4 w-4 shrink-0"
+          aria-hidden="true"
+          {...ICON}
+        />
+        Back
+      </button>
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-[14px] leading-5 font-semibold text-ink">
+          Code review
+        </p>
+        <p title={revision} className="truncate text-[12px] leading-4 text-ink-3">
+          {revision} · {fileCount} {fileCount === 1 ? "file" : "files"} · Read only
+        </p>
+      </div>
+      <button type="button" className="btn btn--secondary btn--sm lg:hidden" aria-expanded={showExplorer}
+        onClick={() => setShowExplorer((open) => !open)}>Files</button>
+      {git.connected && !git.shown && <button type="button" className="btn btn--secondary btn--sm"
+        onClick={git.onShow}>Branches</button>}
+      {!branch && fileCount > 0 && <div className="flex shrink-0 rounded-ctl border border-line bg-n-25 p-0.5" aria-label="Code review view">
+        {["code", "diff"].map((mode) => (
+          <button
+            key={mode}
+            type="button"
+            aria-pressed={view === mode}
+            onClick={() => setView(mode)}
+            className={`rounded-xs px-3 py-1.5 text-[12px] font-medium ${view === mode ? "bg-surface text-primary shadow-xs" : "text-ink-2 hover:text-ink"}`}
+          >
+            {mode === "code" ? "Code" : "Diff"}
+          </button>
+        ))}
+      </div>}
+    </header>
+  );
+}
+
+function RepositoryToolbar({ git, view, activeId, onOpen }) {
+  if (!git.connected) return null;
+  const comparison = git.active?.comparison;
+  const branch = git.active?.branch;
+  return (
+    <>
+      {view === "diff" && !comparison && !git.shown && <div className="flex items-center gap-3 border-b border-line px-5 py-2 text-xs text-ink-2">
+        <span>This snapshot uses an empty baseline.</span>
+        <button className="link font-medium" type="button" onClick={git.onShow}>Compare branches</button>
+      </div>}
+      {git.shown && <div className="shrink-0 max-h-[40vh] overflow-y-auto border-b border-line bg-surface">
+        <GitComparisonControls branches={git.branches} base={git.base} head={git.head}
+          onBaseChange={git.onBaseChange} onHeadChange={git.onHeadChange} onBrowse={git.onBrowse}
+          onCompare={git.onCompare} onReset={git.onReset} onRefresh={git.onRefresh}
+          busy={git.busy} error={git.error} comparison={comparison} />
+        {git.active && <GitComparisonSummary comparison={comparison} branch={branch}
+          history={git.history} activeId={activeId} onOpen={onOpen} />}
+      </div>}
+    </>
+  );
+}
+
+function EditorWorkspace({ files, git, onClose }) {
+  const comparison = git.active?.comparison;
+  const branch = git.active?.branch;
+  const [view, setView] = useState(comparison ? "diff" : "code");
+  const [sideBySide, setSideBySide] = useState(() => window.innerWidth >= 1024);
+  const [ignoreWhitespace, setIgnoreWhitespace] = useState(false);
+  const [showExplorer, setShowExplorer] = useState(false);
+
+  const tree = useMemo(() => buildTree(files), [files]);
+  const first = files.find((entry) => !entry.unavailable)?.id ?? files[0]?.id;
   const [tabs, setTabs] = useState(() => (first ? [first] : []));
   const [activeId, setActiveId] = useState(first ?? null);
   const [expanded, setExpanded] = useState(() => new Set(dirPaths(tree)));
@@ -568,29 +430,20 @@ export default function CodeEditor({ files, activeFileId, onClose, readOnly = fa
   const [cursor, setCursor] = useState({ line: 1, column: 1 });
   const [query, setQuery] = useState("");
   const [size, setSize] = useState(lastSize);
-  const [form, setForm] = useState(null);
-  const [formError, setFormError] = useState("");
-  const [dragging, setDragging] = useState(null);
-  const [dropPath, setDropPath] = useState(null);
-  const [deleting, setDeleting] = useState(null);
   const panelRef = useRef(null);
 
   useEffect(() => {
-    if (readOnly) panelRef.current?.querySelector("button")?.focus();
-  }, [readOnly]);
+    panelRef.current?.querySelector("button")?.focus();
+  }, []);
 
   const searchRef = useRef(null);
   const codeRef = useRef(null);
-  const editorRef = useRef(null);
-  const monacoRef = useRef(null);
-  const marksRef = useRef(null);
-  const saveRef = useRef(() => { });
-
-  const file = files.find((entry) => entry.id === activeId) ?? null;
-  const content = file ? readOnly ? file.after : contentFor(file, store) : "";
-  const dirty = !readOnly && file ? isDirty(file, store) : false;
-  const edited = !readOnly && file ? hasEdit(file, store) : false;
-  const unsaved = files.filter((entry) => isDirty(entry, store)).length;
+  const [bindings, setBindings] = useState(null);
+  const editor = bindings?.editor;
+  const viewStates = useRef(new Map());
+  const file = files.find((entry) => entry.id === activeId);
+  const before = file?.before ?? "";
+  const content = file?.status === "D" ? before : file?.after ?? "";
 
   /* The editor's own colours follow the app's tokens, so a palette or
      light/dark change repaints the code with it. */
@@ -655,6 +508,7 @@ export default function CodeEditor({ files, activeFileId, onClose, readOnly = fa
   const open = (id) => {
     setTabs((current) => (current.includes(id) ? current : [...current, id]));
     setActiveId(id);
+    setShowExplorer(false);
   };
 
   const closeTab = (id) => {
@@ -673,208 +527,42 @@ export default function CodeEditor({ files, activeFileId, onClose, readOnly = fa
       return next;
     });
 
-  /* A file the reviewer adds to the build. The path is checked against the
-     files already there, and the new file is opened straight away so they can
-     start writing it. */
-  const startCreate = (dir = "") => {
-    setForm({ mode: "new", path: dir });
-    setFormError("");
-  };
+  // A path can recur across projects. Keep one anonymous Monaco model for this
+  // review and remember only the per-tab positions until the review closes.
+  useLayoutEffect(() => {
+    if (!editor || !activeId || view !== "code") return;
+    const positions = viewStates.current;
+    return () => {
+      const state = editor.saveViewState();
+      if (state) positions.set(activeId, state);
+    };
+  }, [editor, activeId, view]);
 
-  const startRename = (target) => {
-    setForm({ mode: "rename", path: `${target.dir}${target.name}`, file: target });
-    setFormError("");
-  };
-
-  const startNewFolder = (dir = "") => {
-    setForm({ mode: "newFolder", path: dir });
-    setFormError("");
-  };
-
-  const startRenameFolder = (target) => {
-    setForm({ mode: "renameFolder", path: target.path, folder: target });
-    setFormError("");
-  };
-
-  const cancelForm = () => {
-    setForm(null);
-    setFormError("");
-  };
-
-  const submitForm = (event) => {
-    event.preventDefault();
-
-    const path = form.path.trim().replace(/^\/+/, "");
-    const isFolder = form.mode === "newFolder" || form.mode === "renameFolder";
-
-    if (!path) {
-      setFormError(isFolder ? "Give the folder a name." : "Give the file a name.");
-      return;
-    }
-
-    const name = path.split("/").filter(Boolean).pop() ?? "";
-
-    if (!isFolder && !name.includes(".")) {
-      setFormError("Give the file an extension, such as .py or .ts.");
-      return;
-    }
-
-    if (isFolder) {
-      const dir = `${path.replace(/\/+$/, "")}/`;
-      const folders = new Set([...dirPaths(tree), ...(store.folders ?? [])]);
-
-      if (form.mode === "renameFolder") {
-        if (form.folder.path !== dir && folders.has(dir)) {
-          setFormError(`${dir} already exists.`);
-          return;
-        }
-
-        renameFolder(form.folder.path, dir);
-        cancelForm();
-        return;
-      }
-
-      if (folders.has(dir)) {
-        setFormError(`${dir} already exists.`);
-        return;
-      }
-
-      createFolder(dir);
-      setExpanded((current) => new Set([...current, dir]));
-      cancelForm();
-      return;
-    }
-
-    const taken = files.some(
-      (entry) =>
-        entry.id !== form.file?.id && `${entry.dir}${entry.name}` === path,
-    );
-
-    if (taken) {
-      setFormError(`${path} already exists.`);
-      return;
-    }
-
-    if (form.mode === "rename") {
-      setPath(form.file.id, path);
-    } else {
-      const created = createFile(path);
-
-      setExpanded((current) => new Set([...current, created.dir]));
-      open(created.id);
-    }
-
-    cancelForm();
-  };
-
-  /* Everything in a folder, including what is in the folders below it. */
-  const filesUnder = (dir) =>
-    files.filter((entry) => entry.dir.startsWith(dir));
-
-  /* A file or a folder dragged onto another folder moves into it. */
-  const move = (payload, dir) => {
-    if (payload.startsWith("folder:")) {
-      const from = payload.slice("folder:".length);
-
-      /* A folder cannot be dropped inside itself. */
-      if (dir === from || dir.startsWith(from)) return;
-
-      const name = from.replace(/\/$/, "").split("/").pop() ?? "";
-
-      renameFolder(from, `${dir}${name}/`);
-      return;
-    }
-
-    const fileId = payload.replace("file:", "");
-    const target = files.find((entry) => entry.id === fileId);
-    if (!target) return;
-
-    setPath(fileId, `${dir}${target.name}`);
-    setExpanded((current) => new Set([...current, dir]));
-  };
-
-  /* Renaming a folder takes everything in it with it. */
-  const renameFolder = (from, to) => {
-    const source = from.replace(/\/$/, "");
-    const target = to.replace(/\/$/, "");
-
-    filesUnder(source).forEach((entry) => {
-      const rest = `${entry.dir}${entry.name}`.slice(source.length);
-
-      setPath(entry.id, `${target}${rest}`);
-    });
-
-    moveFolder(source, target);
-    setExpanded((current) => new Set([...current, `${target}/`]));
-  };
-
-  /* Taking a folder out takes the files in it with it. */
-  const deleteFolder = (dir) => {
-    filesUnder(dir).forEach((entry) => deleteFile(entry.id));
-    removeFolder(dir);
-  };
-
-  const save = () => {
-    if (file && !readOnly) saveContent(file.id, content);
-  };
-
-  // The keyboard shortcut is registered once, so it reads the latest save here.
   useEffect(() => {
-    saveRef.current = save;
-  });
-
-  const revert = () => {
-    if (!file) return;
-
-    /* A file the reviewer created has nothing to go back to, so it is taken
-       out of the editor instead. */
-    if (file.id.startsWith("new:")) {
-      removeFile(file.id);
-      closeTab(file.id);
-      return;
+    if (editor && activeId && view === "code") {
+      editor.restoreViewState(viewStates.current.get(activeId) ?? null);
     }
-
-    /* A file taken out of the build is put back. */
-    if (file.status === "D") {
-      restoreFile(file.id);
-      return;
-    }
-
-    revertContent(file.id);
-  };
-
-  /* Mark what changed in the gutter, and keep the marks in step with edits. */
-  useEffect(() => {
-    const editor = editorRef.current;
-    const monaco = monacoRef.current;
-    if (!editor || !monaco || !file || view === "diff") return;
-
-    marksRef.current?.clear();
-    marksRef.current = editor.createDecorationsCollection(
-      gutterMarks(file.before, content, monaco),
-    );
-  }, [file, content, view]);
+  }, [editor, activeId, view]);
 
   const mount = (editor, monaco) => {
-    editorRef.current = editor;
-    monacoRef.current = monaco;
-
-    editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () =>
-      saveRef.current(),
-    );
-    editor.onDidChangeCursorPosition((event) =>
-      setCursor({
-        line: event.position.lineNumber,
-        column: event.position.column,
-      }),
-    );
-
-    if (file) {
-      marksRef.current = editor.createDecorationsCollection(
-        gutterMarks(file.before, content, monaco),
-      );
-    }
+    setBindings({ editor, monaco });
+    editor.onDidDispose(() => setBindings(null));
+    const updateCursor = () => {
+      const position = editor.getPosition();
+      if (position) setCursor({ line: position.lineNumber, column: position.column });
+    };
+    editor.onDidChangeCursorPosition(updateCursor);
+    updateCursor();
   };
+
+  useEffect(() => {
+    if (!bindings || !activeId || view !== "code" || branch || file?.status === "D") return;
+    const { editor, monaco } = bindings;
+    const marks = editor.createDecorationsCollection(
+      gutterMarks(before, content, monaco),
+    );
+    return () => marks.clear();
+  }, [bindings, activeId, before, content, view, branch, file?.status]);
 
   const language = file ? languageFor(file.name) : "";
   const crumbs = file ? [...file.dir.split("/").filter(Boolean), file.name] : [];
@@ -884,65 +572,22 @@ export default function CodeEditor({ files, activeFileId, onClose, readOnly = fa
       ref={panelRef}
       role="dialog"
       aria-modal="true"
-      aria-label={readOnly ? "Code review" : "Edit code"}
+      aria-label="Code review"
       className="fixed inset-x-0 top-14 bottom-0 z-[80] flex flex-col bg-page"
     >
-      <header className="flex flex-wrap items-center gap-2 border-b border-line bg-surface px-4 py-3 sm:px-5">
-        <button
-          type="button"
-          onClick={onClose}
-          className="btn btn--secondary btn--sm shrink-0"
-        >
-          <ArrowLeftIcon
-            className="h-4 w-4 shrink-0"
-            aria-hidden="true"
-            {...ICON}
-          />
-          Back
-        </button>
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-[14px] leading-5 font-semibold text-ink">
-            {readOnly ? "Code review" : "Edit code"}
-          </p>
-          <p className="truncate text-[12px] leading-4 text-ink-3">
-            {readOnly ? `${files.length} files · Sample code · Read only` : `${files.length} changed files · changes you save here are shown in the diff`}
-          </p>
-        </div>
-        {enableDiff && <div className="flex shrink-0 rounded-ctl border border-line bg-n-25 p-0.5" aria-label="Code review view">
-          {[{ id: "code", label: "Code" }, { id: "diff", label: "Diff" }].map((option) => <button key={option.id} type="button" aria-pressed={view === option.id} onClick={() => { editorRef.current = null; marksRef.current = null; setView(option.id); }} className={`rounded-xs px-3 py-1.5 text-[12px] font-medium ${view === option.id ? "bg-surface text-primary shadow-xs" : "text-ink-2 hover:text-ink"}`}>{option.label}</button>)}
-        </div>}
-      </header>
-     
+      <ReviewHeader git={git} onClose={onClose} fileCount={files.length} view={view} setView={setView}
+        showExplorer={showExplorer} setShowExplorer={setShowExplorer} />
+      <RepositoryToolbar git={git} view={view} activeId={activeId} onOpen={open} />
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden lg:flex-row">
         {/* Explorer */}
         <aside
           aria-label="Explorer"
-          className="flex max-h-[200px] shrink-0 flex-col border-b border-line bg-n-25 lg:max-h-none lg:w-[300px] lg:border-r lg:border-b-0"
+          className={`${showExplorer ? "flex" : "hidden"} min-h-0 flex-1 flex-col border-b border-line bg-n-25 lg:flex lg:w-[300px] lg:flex-none lg:border-r lg:border-b-0`}
         >
           <div className="flex shrink-0 items-center justify-between gap-2 px-3 pt-3 pb-2">
             <p className="eyebrow">Explorer</p>
 
             <span className="flex items-center gap-0.5">
-              <button
-                type="button"
-                onClick={() => startCreate("")}
-                className="icon-btn h-6 w-6"
-                style={readOnly ? { display: "none" } : undefined}
-                aria-label="New file"
-                title="New file"
-              >
-                <PlusIcon className="h-3.5 w-3.5" aria-hidden="true" {...ICON} />
-              </button>
-              <button
-                type="button"
-                onClick={() => startNewFolder("")}
-                className="icon-btn h-6 w-6"
-                style={readOnly ? { display: "none" } : undefined}
-                aria-label="New folder"
-                title="New folder"
-              >
-                <FolderPlusIcon className="h-3.5 w-3.5" aria-hidden="true" {...ICON} />
-              </button>
               <button
                 type="button"
                 onClick={() => setExpanded(new Set(dirPaths(tree)))}
@@ -982,7 +627,7 @@ export default function CodeEditor({ files, activeFileId, onClose, readOnly = fa
                     event.preventDefault();
                     open(matches[0].id);
                   } else if (event.key === "Escape" && query) {
-                    // Clears the search; with nothing typed, Escape closes as usual.
+                    // Clear the search before letting Escape close the review.
                     event.stopPropagation();
                     setQuery("");
                   }
@@ -1012,108 +657,9 @@ export default function CodeEditor({ files, activeFileId, onClose, readOnly = fa
             </label>
           </div>
 
-          {/* New file, or a rename */}
-          {form && (
-            <form onSubmit={submitForm} className="shrink-0 px-3 pb-2">
-              <label className="block">
-                <span className="eyebrow">
-                  {form.mode === "rename"
-                    ? "Rename file"
-                    : form.mode === "renameFolder"
-                      ? "Rename folder"
-                      : form.mode === "newFolder"
-                        ? "New folder"
-                        : "New file"}
-                </span>
-                <input
-                  autoFocus
-                  type="text"
-                  value={form.path}
-                  onChange={(event) => {
-                    setForm({ ...form, path: event.target.value });
-                    setFormError("");
-                  }}
-                  onKeyDown={(event) => {
-                    if (event.key === "Escape") {
-                      event.stopPropagation();
-                      cancelForm();
-                    }
-                  }}
-                  placeholder={
-                    form.mode === "newFolder"
-                      ? form.path
-                        ? `${form.path}folder`
-                        : "src/module"
-                      : form.mode === "renameFolder"
-                        ? "src/module"
-                        : form.path
-                          ? `${form.path}file.py`
-                          : "src/module/file.py"
-                  }
-                  autoComplete="off"
-                  spellCheck={false}
-                  className="mt-1 h-8 w-full rounded-ctl border border-line-input bg-surface px-2 text-[13px] leading-5 text-ink outline-none placeholder:text-ink-3 focus:border-blue-500 focus:ring-[3px] focus:ring-blue-100"
-                />
-              </label>
-
-              {formError && (
-                <p className="mt-1 text-[11px] leading-4 text-warning-700">
-                  {formError}
-                </p>
-              )}
-
-              <div className="mt-2 flex items-center gap-1.5">
-                <button type="submit" className="btn btn--sm btn--primary">
-                  {form.mode === "newFolder" ? (
-                    <FolderPlusIcon
-                      className="h-3.5 w-3.5 shrink-0"
-                      aria-hidden="true"
-                      {...ICON}
-                    />
-                  ) : form.mode === "rename" ||
-                    form.mode === "renameFolder" ? (
-                    <CheckIcon
-                      className="h-3.5 w-3.5 shrink-0"
-                      aria-hidden="true"
-                      {...ICON}
-                    />
-                  ) : (
-                    <DocumentPlusIcon
-                      className="h-3.5 w-3.5 shrink-0"
-                      aria-hidden="true"
-                      {...ICON}
-                    />
-                  )}
-                  {form.mode === "rename" || form.mode === "renameFolder"
-                    ? "Rename"
-                    : form.mode === "newFolder"
-                      ? "Create folder"
-                      : "Create file"}
-                </button>
-                <button
-                  type="button"
-                  onClick={cancelForm}
-                  className="btn btn--sm btn--secondary"
-                >
-                  Cancel
-                </button>
-              </div>
-
-              <p className="mt-1.5 text-[11px] leading-4 text-ink-3">
-                {form.mode === "rename"
-                  ? "Give the whole path, and the file moves with it."
-                  : form.mode === "renameFolder"
-                    ? "Give the whole path, and everything in the folder moves with it."
-                    : form.mode === "newFolder"
-                      ? "The folder is created from the repository root, empty until a file goes in it."
-                      : "The path is created from the repository root and shows in the diff as a new file."}
-              </p>
-            </form>
-          )}
-
           <ul
             role="tree"
-            aria-label="Changed files"
+            aria-label="Source files"
             className="m-0 min-h-0 flex-1 list-none overflow-y-auto overscroll-contain p-0 pb-2"
           >
             {matches.length === 0 ? (
@@ -1126,51 +672,29 @@ export default function CodeEditor({ files, activeFileId, onClose, readOnly = fa
                 depth={0}
                 expanded={visibleDirs}
                 onToggle={toggleDir}
-                onCreateIn={startCreate}
-                onNewFolderIn={startNewFolder}
-                onMove={move}
-                onRename={startRename}
-                onRenameFolder={startRenameFolder}
-                onDelete={(target) => setDeleting({ kind: "file", file: target })}
-                onDeleteFolder={(target) =>
-                  setDeleting({
-                    kind: "folder",
-                    folder: target,
-                    count: filesUnder(target.path).length,
-                  })
-                }
-                dragging={dragging}
-                onDragStart={setDragging}
-                onDragEnd={() => {
-                  setDragging(null);
-                  setDropPath(null);
-                }}
-                dropPath={dropPath}
-                onDropPath={setDropPath}
                 activeId={activeId}
                 onOpen={open}
-                store={store}
                 query={tokens[0] ?? ""}
-                readOnly={readOnly}
               />
             )}
           </ul>
 
           <p className="shrink-0 border-t border-line px-3 py-2 text-[11px] leading-4 text-ink-3">
-            {tokens.length > 0
-              ? `${matches.length} of ${files.length} files · `
-              : `${files.length} changed files · `}
-            <span className="font-semibold text-success-700">
-              {matches.filter((entry) => entry.status === "A").length} A
-            </span>{" "}
-            <span className="font-semibold text-warning-700">
-              {matches.filter((entry) => entry.status === "M").length} M
-            </span>
+            {tokens.length > 0 && `${matches.length} of `}
+            {files.length} {files.length === 1 ? "file" : "files"}
+            {Object.entries(STATUS).map(([status, { className, label }]) => {
+              const count = matches.filter((entry) => entry.status === status).length;
+              return count ? (
+                <span key={status} className={`ml-2 font-semibold ${className}`} title={label}>
+                  {count} {status}
+                </span>
+              ) : null;
+            })}
           </p>
         </aside>
 
         {/* Editor */}
-        <div className="flex min-h-[320px] min-w-0 flex-1 flex-col bg-surface">
+        <div className={`${showExplorer ? "hidden" : "flex"} min-h-0 min-w-0 flex-1 flex-col bg-surface lg:flex`}>
           <div
             role="tablist"
             aria-label="Open files"
@@ -1180,7 +704,6 @@ export default function CodeEditor({ files, activeFileId, onClose, readOnly = fa
               const entry = files.find((item) => item.id === id);
               if (!entry) return null;
               const current = id === activeId;
-              const unsavedTab = isDirty(entry, store);
 
               return (
                 <div
@@ -1207,26 +730,12 @@ export default function CodeEditor({ files, activeFileId, onClose, readOnly = fa
                     aria-label={`Close ${entry.name}`}
                     className="mr-2 grid h-5 w-5 place-items-center rounded-xs text-ink-3 transition-colors duration-150 hover:bg-n-100 hover:text-ink"
                   >
-                    {unsavedTab ? (
-                      <>
-                        <span
-                          aria-hidden="true"
-                          className="h-2 w-2 rounded-full bg-warning-500 group-hover:hidden"
-                        />
-                        <XMarkIcon
-                          className="hidden h-3.5 w-3.5 group-hover:block"
-                          aria-hidden="true"
-                          strokeWidth={2}
-                        />
-                      </>
-                    ) : (
-                      <XMarkIcon
-                        className={`h-3.5 w-3.5 transition-opacity duration-150 ${current ? "" : "opacity-0 group-hover:opacity-100"
-                          }`}
-                        aria-hidden="true"
-                        strokeWidth={2}
-                      />
-                    )}
+                    <XMarkIcon
+                      className={`h-3.5 w-3.5 transition-opacity duration-150 ${current ? "" : "opacity-0 group-hover:opacity-100"
+                        }`}
+                      aria-hidden="true"
+                      strokeWidth={2}
+                    />
                   </button>
                 </div>
               );
@@ -1237,9 +746,11 @@ export default function CodeEditor({ files, activeFileId, onClose, readOnly = fa
             <>
               <div className="flex shrink-0 items-center justify-between gap-3 border-b border-line px-3 py-1.5">
                 <nav
+                  title={file.previousPath ? `${file.previousPath} → ${file.id}` : file.id}
                   aria-label="File path"
                   className="flex min-w-0 items-center gap-1 text-[12px] leading-4 text-ink-3"
                 >
+                  {file.previousPath && <span className="max-w-40 truncate">{file.previousPath} →</span>}
                   {crumbs.map((part, index) => (
                     <span key={`${part}-${index}`} className="flex min-w-0 items-center gap-1">
                       {index > 0 && (
@@ -1260,9 +771,9 @@ export default function CodeEditor({ files, activeFileId, onClose, readOnly = fa
                 </nav>
 
                 <div className="flex shrink-0 items-center gap-2">
-                  {!(enableDiff && view === "diff") && <button
+                  {view === "code" && <button
                     type="button"
-                    onClick={() => editorRef.current?.getAction("actions.find")?.run()}
+                    onClick={() => editor?.getAction("actions.find")?.run()}
                     className="icon-btn h-7 w-7"
                     aria-label="Find in this file"
                     title="Find in this file (Ctrl F)"
@@ -1270,6 +781,15 @@ export default function CodeEditor({ files, activeFileId, onClose, readOnly = fa
                     <MagnifyingGlassIcon className="h-4 w-4" aria-hidden="true" {...ICON} />
                   </button>}
 
+                  {view === "diff" && <button type="button" className="btn btn--secondary btn--sm"
+                    onClick={() => setSideBySide((value) => !value)}
+                    aria-label={sideBySide ? "Show unified diff" : "Show split diff"}>
+                    {sideBySide ? "Unified" : "Split"}
+                  </button>}
+                  {view === "diff" && <button type="button" className="btn btn--secondary btn--sm max-sm:hidden"
+                    aria-pressed={ignoreWhitespace} onClick={() => setIgnoreWhitespace((value) => !value)}>
+                    Ignore whitespace
+                  </button>}
                   <span
                     role="group"
                     aria-label="Zoom"
@@ -1309,26 +829,28 @@ export default function CodeEditor({ files, activeFileId, onClose, readOnly = fa
                   {STATUS[file.status] && (
                     <span
                       className="tag shrink-0 max-md:hidden"
-                      data-tone={file.status === "A" ? "success" : "warning"}
+                      data-tone={{ A: "success", M: "warning", D: "danger", R: "warning", C: "success" }[file.status]}
                     >
-                      {file.status === "A" ? "New file" : "Modified"}
+                      {STATUS[file.status].label}
                     </span>
                   )}
                 </div>
               </div>
 
               <div ref={codeRef} className="min-h-0 flex-1">
-                {enableDiff && view === "diff" ? <ReadOnlyDiff
-                  before={file.before ?? ""}
-                  after={file.status === "D" ? "" : content ?? ""}
+                {file.unavailable ? <p className="p-5 text-sm text-ink-2" role="status">{file.unavailable}</p>
+                : view === "diff" ? <ReadOnlyDiff
+                  key={file.id}
+                  ignoreWhitespace={ignoreWhitespace}
+                  before={before}
+                  after={file.status === "D" ? "" : content}
                   size={size}
                   split={sideBySide}
                 /> : <Editor
                   height="100%"
-                  path={`${readOnly ? "build-source/" : ""}${file.dir}${file.name}`}
+                  saveViewState={false}
                   language={language}
                   value={content}
-                  onChange={readOnly ? undefined : (value) => setContent(file.id, value ?? "")}
                   onMount={mount}
                   theme={editorTheme}
                   loading={
@@ -1342,7 +864,7 @@ export default function CodeEditor({ files, activeFileId, onClose, readOnly = fa
                     </span>
                   }
                   options={{
-                    readOnly,
+                    readOnly: true,
                     fontSize: size,
                     lineHeight: Math.round(size * 1.6),
                     fontFamily: MONO,
@@ -1388,22 +910,10 @@ export default function CodeEditor({ files, activeFileId, onClose, readOnly = fa
 
                 <span className="ml-auto first-letter:uppercase">{language}</span>
 
-                {dirty ? (
-                  <span className="flex items-center gap-1.5 font-medium text-warning-700">
-                    <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-warning-500" />
-                    Unsaved changes
-                  </span>
-                ) : edited ? (
-                  <span className="flex items-center gap-1.5 font-medium text-success-700">
-                    <CheckIcon className="h-3 w-3" aria-hidden="true" strokeWidth={2.5} />
-                    Saved
-                  </span>
-                ) : (
-                  <span className="flex items-center gap-1.5 text-ai-700">
-                    <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-ai-500" />
-                    {readOnly ? view === "diff" ? "Before / after" : "Read only" : "Written by AIAE"}
-                  </span>
-                )}
+                <span className="flex items-center gap-1.5 text-ai-700">
+                  <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-ai-500" />
+                  {view === "diff" ? comparison ? "Merge base / head" : "Empty baseline / saved file" : file.status === "D" ? "Before deletion" : "Read only"}
+                </span>
               </div>
             </>
           ) : (
@@ -1418,122 +928,13 @@ export default function CodeEditor({ files, activeFileId, onClose, readOnly = fa
                   No file open
                 </p>
                 <p className="type-subtitle mt-1 text-ink-3">
-                  {files.length ? `Pick a file from the explorer to ${readOnly ? "review" : "read or edit"} it.` : "No code is available for this task yet."}
+                  {files.length ? "Pick a file from the explorer to review it." : comparison ? "No files changed between these branches." : "Select a branch to browse its files or compare two branches."}
                 </p>
               </div>
             </div>
           )}
         </div>
       </div>
-
-      {deleting && (
-        <Dialog
-          title={
-            deleting.kind === "folder"
-              ? `Delete ${deleting.folder.name}?`
-              : `Delete ${deleting.file.name}?`
-          }
-          description={
-            deleting.kind === "folder"
-              ? `The folder and the ${deleting.count} file${deleting.count === 1 ? "" : "s"
-              } in it are taken out of this review.`
-              : deleting.file.id.startsWith("new:")
-                ? "The file you created is taken out of the editor."
-                : "The file is marked as deleted and the diff shows it as removed."
-          }
-          onClose={() => setDeleting(null)}
-          footer={
-            <>
-              <button
-                type="button"
-                onClick={() => setDeleting(null)}
-                className="btn btn--ghost"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  if (deleting.kind === "folder") {
-                    deleteFolder(deleting.folder.path);
-                  } else {
-                    deleteFile(deleting.file.id);
-                    closeTab(deleting.file.id);
-                  }
-
-                  setDeleting(null);
-                }}
-                className="btn btn--primary"
-              >
-                <TrashIcon
-                  className="h-4 w-4 shrink-0"
-                  aria-hidden="true"
-                  {...ICON}
-                />
-                {deleting.kind === "folder" ? "Delete folder" : "Delete file"}
-              </button>
-            </>
-          }
-        >
-          <p className="type-subtitle">
-            {deleting.kind === "folder"
-              ? `${deleting.folder.path} is taken out of this review.`
-              : `${deleting.file.dir
-                ? `${deleting.file.dir}${deleting.file.name}`
-                : deleting.file.name
-              } is taken out of this review. You can put it back from the file it was removed from.`}
-          </p>
-        </Dialog>
-      )}
-       {!readOnly && <footer className="flex flex-wrap items-center gap-2 border-t border-line bg-surface px-4 py-2.5 sm:px-5">
-        <>
-          <p className="mr-auto flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 text-[12px] leading-5 text-ink-3 max-md:hidden">
-            {[
-              ["Ctrl S", "Save"],
-              ["Ctrl P", "Find a file"],
-              ["Ctrl F", "Find in file"],
-              ["Ctrl + / −", "Zoom"],
-            ].map(([keys, label]) => (
-              <span key={label} className="flex items-center gap-1.5">
-                <kbd className="kbd border-line-input bg-n-50 px-1.5 leading-5 text-ink-2">
-                  {keys}
-                </kbd>
-                {label}
-              </span>
-            ))}
-            {unsaved > 0 && (
-              <span className="font-medium text-warning-700">
-                {unsaved} {unsaved === 1 ? "file has" : "files have"} unsaved
-                changes
-              </span>
-            )}
-          </p>
-
-          <button
-            type="button"
-            onClick={revert}
-            disabled={!file || (!edited && !dirty)}
-            className="btn btn--ghost"
-          >
-            <ArrowUturnLeftIcon
-              className="h-4 w-4 shrink-0"
-              aria-hidden="true"
-              {...ICON}
-            />
-            {file?.id.startsWith("new:") ? "Remove file" : "Revert"}
-          </button>
-
-          <button
-            type="button"
-            onClick={save}
-            disabled={!dirty}
-            className="btn btn--primary"
-          >
-            <CheckIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
-            Save changes
-          </button>
-        </>
-      </footer>}
     </div>,
     document.body,
   );

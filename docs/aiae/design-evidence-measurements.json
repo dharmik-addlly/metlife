@@ -1,0 +1,124 @@
+{
+  "pairs": 21,
+  "design": {
+    "sources": {
+      "first_writers": [
+        "DataSourceCatalog"
+      ],
+      "full": {
+        "verify_ms": {
+          "p50": 2.635,
+          "p95": 2.855
+        },
+        "source_bytes": 236558
+      },
+      "focused": {
+        "verify_ms": {
+          "p50": 2.663,
+          "p95": 2.873
+        },
+        "source_bytes": 223709
+      },
+      "approved_passed": true,
+      "invalid_reference_rejected": true
+    },
+    "mapping": {
+      "first_writers": [
+        "CompactMappingDesign"
+      ],
+      "full": {
+        "verify_ms": {
+          "p50": 1.291,
+          "p95": 1.481
+        },
+        "source_bytes": 266872
+      },
+      "focused": {
+        "verify_ms": {
+          "p50": 1.296,
+          "p95": 1.395
+        },
+        "source_bytes": 239828
+      },
+      "approved_passed": true,
+      "invalid_reference_rejected": true
+    },
+    "flow": {
+      "first_writers": [
+        "CompactFlowOutline"
+      ],
+      "full": {
+        "verify_ms": {
+          "p50": 8.849,
+          "p95": 12.799
+        },
+        "source_bytes": 343661
+      },
+      "focused": {
+        "verify_ms": {
+          "p50": 8.427,
+          "p95": 12.665
+        },
+        "source_bytes": 274341
+      },
+      "approved_passed": true,
+      "invalid_reference_rejected": true,
+      "requirement_scope_replay": {
+        "groups": 11,
+        "scenarios": 126,
+        "local_ms": {
+          "individual": {
+            "p50": 57.112,
+            "p95": 71.549
+          },
+          "batched": {
+            "p50": 9.018,
+            "p95": 10.407
+          }
+        }
+      }
+    },
+    "model": {
+      "first_writers": [
+        "ModelDecisions"
+      ],
+      "full": {
+        "verify_ms": {
+          "p50": 3.513,
+          "p95": 4.561
+        },
+        "source_bytes": 617995
+      },
+      "focused": {
+        "verify_ms": {
+          "p50": 3.765,
+          "p95": 4.988
+        },
+        "source_bytes": 385305
+      },
+      "approved_passed": true,
+      "invalid_reference_rejected": true
+    },
+    "architecture": {
+      "first_writers": [
+        "ArchitectureDesign"
+      ],
+      "full": {
+        "verify_ms": {
+          "p50": 5.616,
+          "p95": 6.804
+        },
+        "source_bytes": 636108
+      },
+      "focused": {
+        "verify_ms": {
+          "p50": 5.828,
+          "p95": 7.107
+        },
+        "source_bytes": 394834
+      },
+      "approved_passed": true,
+      "invalid_reference_rejected": true
+    }
+  }
+}

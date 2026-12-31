@@ -1,4 +1,4 @@
-import { countedLifecycleModules, lifecycleModules } from "../../../util/Common.js";
+import { lifecycleModules } from "../../../util/Common.js";
 import { buildTaskPercent } from "../Build/buildPresentation.js";
 import { backendStages, isApproved, lifecycleViews, moduleBackendStages } from "./stages.js";
 
@@ -39,7 +39,7 @@ export function lifecycleProgress(state, progress) {
 // Boards show progress only through the first unfinished stage.
 export function reachedProgress(percentages) {
   const reached = new Set();
-  for (const { id } of countedLifecycleModules) {
+  for (const { id } of lifecycleModules) {
     reached.add(id);
     if ((percentages[id] ?? 0) < 100) break;
   }

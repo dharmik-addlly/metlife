@@ -26,10 +26,11 @@ class BuildActivityTests(unittest.IsolatedAsyncioTestCase):
         newer_status=None,
         retry=False,
         executions=(),
+        requirements=None,
     ):
         source = next(
             row.source
-            for row in build_evidence().additional
+            for row in build_evidence(requirements=requirements).additional
             if row.source.category == "implementation_plan"
         )
         plan = PlanningBundle.model_validate_json(source.content)
@@ -414,6 +415,18 @@ class BuildActivityTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(task["status"], "in_progress")
         self.assertEqual(task["artifact_id"], current)
         self.assertEqual(task["last_merged_artifact_id"], previous)
+
+    async def test_latest_snapshot_uses_completion_order_across_plan_tasks(self):
+        earlier, latest = uuid4(), uuid4()
+        result = await self.failure_activity(
+            "Revising the first task",
+            event_type="workflow_progress",
+            status="running",
+            requirements={"REQ-001": "Save a task.", "REQ-002": "List tasks."},
+            executions=[("TASK-002", earlier, True), ("TASK-001", latest, False)],
+        )
+        self.assertEqual(result["tasks"][-1]["artifact_id"], earlier)
+        self.assertEqual(result["latest_snapshot_id"], latest)
 
     async def test_decision_pause_retains_task_and_reason(self):
         result = await self.failure_activity(

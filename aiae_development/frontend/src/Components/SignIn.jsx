@@ -33,52 +33,32 @@ const phases = [
   {
     title: "Context & Requirements",
     icon: DocumentTextIcon,
-    checkpoint: "Context package approval",
+    checkpoint: "Scope sign-off",
     description: "Upload business documents and answer questions about the work. AIAE links the evidence to requirements your team can review.",
-    artifact: "REQ-014 · Context package",
-    state: "Scope review",
-    example: "Check a customer’s opt-out before sending a scheduled follow-up email.",
-    evidence: "Business requirements document",
   },
   {
     title: "Data & Solution Design",
     icon: CircleStackIcon,
     checkpoint: "Design approval",
     description: "Review where information comes from, how it moves through the application, and which systems the application needs to connect to.",
-    artifact: "MAP-006 · Lead records",
-    state: "Design review",
-    example: "Map a lead’s owner and contact preference to the fields used by the follow-up workflow.",
-    evidence: "Approved data sources",
   },
   {
     title: "Test Cases & Prototype",
     icon: ShieldCheckIcon,
-    checkpoint: "Prototype approval",
+    checkpoint: "QA validation",
     description: "Walk through the proposed screens using synthetic data. Review the test cases alongside the behavior the screens are meant to support.",
-    artifact: "TC-012 · Contact preference",
-    state: "Prototype review",
-    example: "Verify that an adviser can see a lead’s contact preference before scheduling a follow-up.",
-    evidence: "Approved requirements",
   },
   {
     title: "Implementation & Build",
     icon: WrenchScrewdriverIcon,
-    checkpoint: "Build review",
+    checkpoint: "Code & security gate",
     description: "Follow the approved implementation plan as AIAE builds the application and runs the checks tied to each change.",
-    artifact: "TASK-008 · Schedule follow-up",
-    state: "Build checks",
-    example: "Build the scheduling flow and verify that it respects the lead’s recorded contact preference.",
-    evidence: "Implementation plan",
   },
   {
     title: "Testing & Handover",
     icon: FlagIcon,
-    checkpoint: "Handover approval",
+    checkpoint: "UAT & release",
     description: "Review final regression results and download the tested source, evidence, and materials for business acceptance testing.",
-    artifact: "QA-004 · Acceptance evidence",
-    state: "Handover review",
-    example: "Trace the follow-up journey to the requirement, the executed test, and the delivered source.",
-    evidence: "Final regression results",
   },
 ];
 
@@ -129,7 +109,7 @@ function Workflow() {
     >
       <div className="signin-workbar">
         <h3 id="signin-workflow-title">
-          AIAE delivery lifecycle
+          Delivery lifecycle
           <span aria-label={`Stage ${index + 1} of ${phases.length}`}>
             {phaseNumber(index)} / {String(phases.length).padStart(2, "0")}
           </span>
@@ -151,40 +131,22 @@ function Workflow() {
         {playing && <span key={index} />}
       </div>
       <ol className="signin-phases" aria-label="Lifecycle stages">
-        {phases.map(({ title, icon: Icon }, i) => (
-          <li key={title} data-visited={i < index}>
+        {phases.map(({ title, checkpoint, description }, i) => (
+          <li key={title} className={i === index ? "signin-current" : undefined}>
             <button
               type="button"
-              aria-pressed={i === index}
-              aria-controls="signin-stage-details"
+              aria-expanded={i === index}
+              aria-controls={`signin-stage-${i}`}
               onClick={() => select(i)}
             >
-              <Icon aria-hidden="true" />
-              <span><small aria-hidden="true">{phaseNumber(i)}</small>{title}</span>
+              <small aria-hidden="true">{phaseNumber(i)}</small>
+              <span>{title}</span>
+              <span className="signin-checkpoint">{checkpoint}</span>
             </button>
-            {i < phases.length - 1 && <span className="signin-connector" aria-hidden="true"><ArrowRightIcon /></span>}
+            <p id={`signin-stage-${i}`} hidden={i !== index}>{description}</p>
           </li>
         ))}
       </ol>
-      <div id="signin-stage-details" className="signin-panels" aria-live={playing ? "off" : "polite"}>
-        {phases.map((phase, i) => (
-          <div className="signin-detail" key={phase.title} aria-hidden={i !== index}>
-            <div className="signin-detail-copy">
-              <h4>{phase.title}</h4>
-              <span className="signin-checkpoint">{phase.checkpoint}</span>
-              <p>{phase.description}</p>
-            </div>
-            <div className="signin-evidence">
-              <div className="signin-evidence-head">
-                <strong>{phase.artifact}</strong>
-                <span>{phase.state}</span>
-              </div>
-              <p>{phase.example}</p>
-              <div className="signin-evidence-foot"><span>{phase.evidence}</span><span>Example</span></div>
-            </div>
-          </div>
-        ))}
-      </div>
     </section>
   );
 }
@@ -379,6 +341,10 @@ function SignIn() {
           <h2 id="signin-story-title">Application delivery workspace</h2>
           <p className="signin-intro">Turn business requirements into a reviewable, tested application candidate, with human approval at every stage.</p>
           <Workflow />
+          <div className="signin-story-foot">
+            <span>Human approval is recorded at every stage before a candidate advances.</span>
+            <span>v2.4 · Workspace</span>
+          </div>
         </section>
       </main>
       <footer className="signin-footer">

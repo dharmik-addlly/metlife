@@ -48,6 +48,37 @@ from tests.test_build_resilience import check
 
 
 class BuildCheckpointRecoveryTests(unittest.TestCase):
+    def test_restored_assessment_rechecks_a_changed_project_or_verifier(self):
+        original, suite = project(), verification()
+        receipt = check().model_copy(
+            update={
+                "project_sha256": files_hash(original.files),
+                "verification_sha256": files_hash(suite.files),
+            }
+        )
+        base = BuildCheckpoint(
+            workspace_key="c" * 32,
+            phase="assessment",
+            project=original,
+            verification=suite,
+            checks=[receipt],
+        )
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "current.json"
+            save_snapshot(path, base)
+            self.assertEqual(recover_checkpoint(path, None), base)
+            for name in ("project", "verification"):
+                with self.subTest(changed=name):
+                    altered = base.model_copy(deep=True)
+                    getattr(altered, name).files[0].content += "\n# Edited after check"
+                    save_snapshot(path, altered)
+                    resumed = recover_checkpoint(path, None)
+                    self.assertEqual(resumed.phase, "checks")
+                    self.assertTrue(resumed.requires_fresh_check)
+                    self.assertEqual(resumed.checks, [])
+                    self.assertEqual(resumed.project, altered.project)
+                    self.assertEqual(resumed.verification, altered.verification)
+
     def test_only_changed_correction_reviewer_resumes_pending_native_receipt(self):
         request = initial_request(build_evidence())
         source, suite, runtime = project(), verification(), build_test_profile()

@@ -52,6 +52,17 @@ class VerifierGroupsTests(unittest.IsolatedAsyncioTestCase):
         self.finished = set()
         self.calls = []
 
+    def test_shared_pytest_state_and_order_use_one_native_sequence(self):
+        self.assertFalse(profile_runner._requires_shared_runner(self.suite))
+        for marker in [
+            "@pytest.fixture(scope='module')",
+            "@pytest.mark.order(2)",
+            "@pytest.mark.dependency(depends=['first'])",
+        ]:
+            with self.subTest(marker=marker):
+                self.suite.files[0].content = marker + "\ndef test_shared(): pass"
+                self.assertTrue(profile_runner._requires_shared_runner(self.suite))
+
     async def run_container(self, command, name, timeout, **kwargs):
         if command[-1] == "checks":
             return (

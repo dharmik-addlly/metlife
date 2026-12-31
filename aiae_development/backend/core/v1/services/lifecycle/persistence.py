@@ -5,6 +5,7 @@ approval inputs in one transaction. It checks the expected lifecycle version and
 cleans up staged storage if the database operation fails.
 """
 
+import json
 import logging
 from collections.abc import Awaitable, Callable
 from uuid import UUID, uuid4
@@ -191,7 +192,11 @@ class ArtifactPersistence:
                 handle,
                 result,
                 checkpoint_id=message.id,
-                result_summary=result_summary
+                result_summary=(
+                    json.dumps({"test_coverage": rendered.test_coverage})
+                    if rendered.test_coverage
+                    else result_summary
+                )
                 or f"{artifact_kind.replace('_', ' ').title()} created.",
             )
             execution = await session.get(Execution, handle.id)

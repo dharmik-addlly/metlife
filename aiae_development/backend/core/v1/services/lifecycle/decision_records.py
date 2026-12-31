@@ -26,6 +26,7 @@ from model.database.v1 import (
 )
 from utils.v1.enum import (
     ApprovalStatus,
+    ArtifactStorageStatus,
     AssignmentStatus,
     ContextDecision,
     ConversationStatus,
@@ -68,7 +69,13 @@ def dependent_artifact_ids(
         .where(
             Approval.system_id == system_id,
             Approval.system_version_id == version_id,
-            ApprovalInput.input_role != "context_refresh_base",
+            ApprovalInput.input_role.not_in(
+                (
+                    "context_refresh_base",
+                    "context_replaced_source",
+                    "context_removed_source",
+                )
+            ),
         )
     )
     if replacement_id is not None:
@@ -289,16 +296,18 @@ async def require_fresh(
     artifact: Artifact,
     approval: Approval,
     conversation_id: UUID,
-) -> None:
-    """Require fresh before allowing the operation to continue."""
+) -> tuple[ArtifactObject, dict[str, ArtifactObject]]:
+    """Return the reviewed object and the inputs used to verify its fingerprint."""
     artifact_object = await session.scalar(
         select(ArtifactObject)
+        .execution_options(populate_existing=True)
         .where(ArtifactObject.artifact_id == artifact.id)
         .order_by(ArtifactObject.created_at.desc(), ArtifactObject.id.desc())
         .limit(1)
     )
     if (
         artifact_object is None
+        or artifact_object.storage_status != ArtifactStorageStatus.AVAILABLE
         or artifact_object.checksum_sha256 != approval.subject_hash
     ):
         raise ConflictError("The baseline evidence has changed.")
@@ -307,7 +316,7 @@ async def require_fresh(
         if artifact.kind == "requirement_baseline"
         else "requirement_baseline"
     )
-    current = await ArtifactEvidenceService.current_fingerprint(
+    current, inputs = await ArtifactEvidenceService.current_inputs(
         session,
         artifact.system_id,
         artifact.introduced_in_version_id,
@@ -317,6 +326,7 @@ async def require_fresh(
     )
     if current != approval.input_fingerprint:
         raise ConflictError("The baseline inputs have changed.")
+    return artifact_object, inputs
 
 
 async def set_item_status(

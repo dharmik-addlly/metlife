@@ -8,20 +8,58 @@ import re
 from collections.abc import Collection
 from uuid import UUID
 
-from sqlalchemy import Select, select
+from sqlalchemy import Select, func, select
 from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql.expression import Exists
 
 from core.v1.storage.artifact_storage import StoredArtifactObject
-from model.database.v1 import Approval, Artifact, ArtifactObject, Message, WorkItem
+from model.database.v1 import (
+    Approval,
+    ApprovalInput,
+    Artifact,
+    ArtifactObject,
+    Message,
+    WorkItem,
+)
 from utils.v1.enum import (
     ApprovalStatus,
+    ArtifactStorageStatus,
     LifecycleStage,
     MessageKind,
     MessageSenderType,
 )
 from utils.v1.errors import ConflictError
 from utils.v1.review_gates import required_roles as required_roles
+
+RETIRED_SOURCE_ROLES = ("context_replaced_source", "context_removed_source")
+
+
+def retired_source(roles: tuple[str, ...], status: ApprovalStatus) -> Exists:
+    """Match decisions about this exact source in its original project version."""
+    return (
+        select(ApprovalInput.id)
+        .join(Approval, Approval.id == ApprovalInput.approval_id)
+        .where(
+            ApprovalInput.artifact_id == Artifact.id,
+            Approval.system_id == Artifact.system_id,
+            Approval.system_version_id == Artifact.introduced_in_version_id,
+            ApprovalInput.input_role.in_(roles),
+            Approval.status == status,
+            *(
+                (Approval.superseded_by_id.is_(None), Approval.invalidated_at.is_(None))
+                if status == ApprovalStatus.PENDING
+                else ()
+            ),
+        )
+        .correlate(Artifact)
+        .exists()
+    )
+
+
+def superseded_source() -> Exists:
+    """Exclude retired documents from future default source sets."""
+    return retired_source(RETIRED_SOURCE_ROLES, ApprovalStatus.APPROVED)
 
 
 async def requirement_titles(
@@ -118,7 +156,13 @@ async def approved_input(
         label = artifact_kind.replace("_", " ")
         raise ConflictError(f"No {label} is available.")
     artifact, artifact_object = row
-    await require_approved_artifacts(session, system_id, version_id, [artifact])
+    await require_approved_artifacts(
+        session,
+        system_id,
+        version_id,
+        [artifact],
+        hashes={artifact.id: artifact_object.checksum_sha256},
+    )
     return artifact, artifact_object
 
 
@@ -130,17 +174,38 @@ async def approved_inputs(
         return []
     if len(kinds) == 1:
         return [await approved_input(session, system_id, version_id, kinds[0])]
+    by_kind, _ = await approved_snapshot(session, system_id, version_id, kinds)
+    return [by_kind[kind] for kind in kinds]
+
+
+async def approved_snapshot(
+    session: AsyncSession, system_id: UUID, version_id: UUID, kinds: tuple[str, ...]
+) -> tuple[dict[str, tuple[Artifact, ArtifactObject]], dict[UUID, Approval]]:
+    """Return current objects and the sign-offs that verified those exact bytes."""
     # Match approved_input's tie break: choose the artifact before its newest object.
+    regression = "build_candidate" in kinds
     by_kind = await latest_artifact_objects(
-        session, system_id, version_id, kinds, artifact_first=True
+        session, system_id, version_id, kinds, artifact_first=True, refresh=regression
     )
     for kind in kinds:
         if kind not in by_kind:
             raise ConflictError(f"No {kind.replace('_', ' ')} is available.")
-    await require_approved_artifacts(
-        session, system_id, version_id, [a for a, _ in by_kind.values()]
+        if (
+            regression
+            and by_kind[kind][1].storage_status != ArtifactStorageStatus.AVAILABLE
+        ):
+            raise ConflictError(
+                f"The approved {kind.replace('_', ' ')} is unavailable."
+            )
+    approvals = await require_approved_artifacts(
+        session,
+        system_id,
+        version_id,
+        [a for a, _ in by_kind.values()],
+        hashes={a.id: obj.checksum_sha256 for a, obj in by_kind.values()},
+        refresh=regression,
     )
-    return [by_kind[kind] for kind in kinds]
+    return by_kind, approvals
 
 
 async def require_approved_artifacts(
@@ -148,6 +213,9 @@ async def require_approved_artifacts(
     system_id: UUID,
     version_id: UUID,
     artifacts: list[Artifact],
+    *,
+    hashes: dict[UUID, str] | None = None,
+    refresh: bool = False,
 ) -> dict[UUID, Approval]:
     """Require one eligible sign-off on every completed review gate."""
     if not artifacts:
@@ -155,18 +223,38 @@ async def require_approved_artifacts(
     eligible = {artifact.id: required_roles(artifact.kind) for artifact in artifacts}
     approved = {}
     incomplete = set()
-    for approval in await session.scalars(
-        select(Approval).where(
+    # A legacy signature identifies the reviewed bytes only if every stored
+    # copy agrees. COALESCE evaluates the correlated query only for legacy rows.
+    bound_hash = Approval.subject_hash
+    if hashes is not None:
+        first = func.min(ArtifactObject.checksum_sha256)
+        legacy_hash = (
+            select(first)
+            .where(ArtifactObject.artifact_id == Approval.subject_id)
+            .having(first == func.max(ArtifactObject.checksum_sha256))
+            .correlate(Approval)
+            .scalar_subquery()
+        )
+        bound_hash = func.coalesce(Approval.subject_hash, legacy_hash)
+    rows = await session.execute(
+        select(Approval, bound_hash)
+        .execution_options(populate_existing=refresh)
+        .where(
             Approval.system_id == system_id,
             Approval.system_version_id == version_id,
             Approval.subject_id.in_(eligible),
             Approval.invalidated_at.is_(None),
             Approval.superseded_by_id.is_(None),
         )
-    ):
+    )
+    for approval, reviewed_hash in rows:
         artifact_id = approval.subject_id
         if approval.required_role_key in eligible[artifact_id]:
             if approval.status == ApprovalStatus.APPROVED:
+                if hashes is not None and reviewed_hash != hashes[artifact_id]:
+                    raise ConflictError(
+                        "The approved input differs from the reviewed artifact."
+                    )
                 approved.setdefault(artifact_id, approval)
             else:
                 incomplete.add(artifact_id)
@@ -182,6 +270,7 @@ async def latest_artifact_objects(
     kinds: Collection[str],
     *,
     artifact_first: bool = False,
+    refresh: bool = False,
 ) -> dict[str, tuple[Artifact, ArtifactObject]]:
     """Select the latest object per kind in one project-version snapshot."""
     if not kinds:
@@ -189,6 +278,7 @@ async def latest_artifact_objects(
     rows = await session.execute(
         select(Artifact, ArtifactObject)
         .ext(distinct_on(Artifact.kind))
+        .execution_options(populate_existing=refresh)
         .join(ArtifactObject, ArtifactObject.artifact_id == Artifact.id)
         .where(
             Artifact.system_id == system_id,

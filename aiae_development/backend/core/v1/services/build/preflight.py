@@ -79,6 +79,8 @@ async def prepare_build(
     storage: ArtifactStorage,
     usage: list[AIResult],
     progress: ProgressReporter | None = None,
+    *,
+    task_execution: bool = False,
 ) -> ApprovedEvidence:
     """Audit only verified fixture gaps before scheduling any implementation work."""
     evidence = await prepare_named_records(evidence, provider, storage, usage, progress)
@@ -89,8 +91,9 @@ async def prepare_build(
     # Avoid loading the prototype and validating all cases twice on the happy path.
     if not any(c.status == "unmapped" for c in plan.test_dependencies):
         return evidence
+    scope = set() if task_execution else None
     try:
-        source_contract(evidence, open_build_decisions(evidence))
+        source_contract(evidence, open_build_decisions(evidence), active_task_ids=scope)
     except UnmappedTests as error:
         conflict = error
     else:
@@ -144,7 +147,7 @@ async def prepare_build(
     prepared = replace(
         evidence, execution_plan=replace(original, content=plan.model_dump_json())
     )
-    source_contract(prepared, open_build_decisions(prepared))
+    source_contract(prepared, open_build_decisions(prepared), active_task_ids=scope)
     report_progress(
         progress,
         stage="build",

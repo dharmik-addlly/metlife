@@ -7,7 +7,7 @@ documents, submitted answers, or the approved Markdown artifact.
 import hashlib
 import json
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import suppress
 from dataclasses import replace
@@ -16,6 +16,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
+from config.v1.metiq_config import GeminiConfig, gemini_config
+from core.v1.services.agents.prompts import render_prompt
 from core.v1.services.agents.runtime.contracts import source_identity
 from core.v1.services.agents.runtime.quality_review_models import ArtifactQualityReview
 from core.v1.services.agents.runtime.schemas import (
@@ -117,6 +119,22 @@ class OwnerReview(BaseModel):
     feedback_id: UUID
     changed_paths: list[str]
     removed: list[tuple[str, str, str]]
+    review_message_sha256: str | None = None
+
+    def bind_message(self, grounding: Sequence[GroundingRecord]) -> OwnerReview:
+        """Bind the exact downstream review message to the audited change."""
+        note = next((item for item in grounding if item.id == self.feedback_id), None)
+        if not note or note.answered_question:
+            return self
+        text = render_prompt(
+            "shared/evidence_service_messages",
+            "review_comment",
+            id=str(note.id),
+            body=note.body,
+        )
+        return self.model_copy(
+            update={"review_message_sha256": hashlib.sha256(text.encode()).hexdigest()}
+        )
 
 
 class ContextRecord(ClarificationRecord):
@@ -174,9 +192,33 @@ def stable_rule_ids(
         return {}
 
 
+def bind_extraction_contract(
+    context: SourceContext, config: GeminiConfig
+) -> SourceContext:
+    """Include applicable parser and OCR policies in reusable document identities."""
+    from core.v1.services.context.pdf_evidence import ocr_contract
+
+    filenames = [s.display_name.casefold() for s in context.sources]
+    versions = []
+    if any(name.endswith(".pdf") for name in filenames) or any(
+        s.media_type == "application/pdf" for s in context.sources
+    ):
+        versions.append("all-pdf-pages:" + ocr_contract(config))
+    if any(name.endswith(".docx") for name in filenames):
+        versions.append("docx-heading-levels-v2")
+    if any(name.endswith(".xlsx") for name in filenames):
+        versions.append("xlsx-formats-v1")
+    contract = _digest(versions) if versions else None
+    return (
+        replace(context, extraction_contract=contract)
+        if contract != context.extraction_contract
+        else context
+    )
+
+
 def _selection(context: SourceContext) -> str:
     """Bind the complete selected metadata before deferred documents are read."""
-    return _digest(
+    base = _digest(
         str(context.system_version_id),
         context.state_hash,
         str(context.classification),
@@ -197,6 +239,11 @@ def _selection(context: SourceContext) -> str:
             for s in context.sources
         ],
     )
+    bound = (
+        context.extraction_contract
+        or bind_extraction_contract(context, gemini_config).extraction_contract
+    )
+    return _digest(base, bound) if bound else base
 
 
 def context_fingerprint(context: SourceContext) -> str:
@@ -266,6 +313,44 @@ async def _read[T: BaseModel](
     return None
 
 
+class ExtractedDocument(BaseModel):
+    """Verbatim decoded file text and optional observed spreadsheet metadata."""
+
+    key: str
+    text: str
+    samples: list[TableObservation] | None = None
+
+
+def extracted_document_key(
+    artifact_id: UUID, object_id: UUID, checksum: str, filename: str, pdf_text: bool
+) -> str:
+    """Key extraction reuse to the verified object and current extraction contract."""
+    identity = _digest(str(object_id), checksum, filename, pdf_text)
+    if filename.lower().endswith(".xlsx"):
+        identity = _digest(identity, "xlsx-formats-v1")
+    if pdf_text:
+        identity = _digest(identity, "pdf-all-pages-v2")
+    if filename.lower().endswith(".docx"):
+        identity = _digest(identity, "docx-heading-levels-v2")
+    return f"evidence/{artifact_id}/decoded-v1/{identity}.json"
+
+
+async def load_extraction(
+    storage: ArtifactStorage, key: str
+) -> ExtractedDocument | None:
+    """Read a verified extracted document or fall back to processing the source."""
+    saved = await _read(storage, key, ExtractedDocument)
+    return saved if saved and saved.key == key else None
+
+
+async def save_extraction(
+    storage: ArtifactStorage, key: str, record: ExtractedDocument
+) -> None:
+    """Persist verified extraction results for other stages and subsequent refreshes."""
+    with suppress(DomainError, OSError, RuntimeError):
+        await _put(storage, key, record)
+
+
 async def save_clarification_record(
     storage: ArtifactStorage,
     sources: SourceContext,
@@ -313,7 +398,12 @@ async def save_clarification_record(
 
 def _clarification_key(sources: SourceContext) -> str:
     """Find the extraction using only verified source metadata."""
-    return f"{_PREFIX}/clarification/{_selection(sources)}.json"
+    bucket = (
+        "clarification-xlsx-formats-v1"
+        if any(x.extension == ".xlsx" for x in sources.object_identities)
+        else "clarification"
+    )
+    return f"{_PREFIX}/{bucket}/{_selection(sources)}.json"
 
 
 async def reuse_complete_documents(
@@ -511,7 +601,7 @@ async def save_context_record(
                 )
             ),
             review=review,
-            owner_review=owner_review,
+            owner_review=owner_review.bind_message(grounding) if owner_review else None,
         )
         await _put(storage, _record_key(artifact_id), record)
 
@@ -537,11 +627,94 @@ async def read_context_record(
     return None
 
 
+def replacement_anchors(
+    record: ContextRecord,
+    base: ContextPackageOutput,
+    sources: SourceContext,
+    replaced: UUID,
+    answers: Sequence[Message],
+) -> ContextPackageOutput | None:
+    """Focus a replacement draft on sections with changed or newly unbound rules.
+
+    Rebind an unchanged quote only when its old and new locations are both
+    unique. The subsequent independent audit still sees all current evidence.
+    """
+    old = str(replaced)
+    current = {
+        str(item.artifact_id): str(item.object_id) for item in sources.object_identities
+    }
+    added = current.keys() - record.objects.keys()
+    if (
+        sources.sources_skipped
+        or record.objects.keys() - current.keys() != {old}
+        or len(added) != 1
+        or any(
+            current[k] != record.objects[k]
+            for k in current.keys() & record.objects.keys()
+        )
+        or {(d.id, d.answer, d.uncertain) for d in record.decisions}
+        != {(str(a.id), a.body, bool(a.answer_not_sure)) for a in answers}
+        or any(
+            rule.permission or rule.classification != "supported"
+            for rule in record.rules
+        )
+    ):
+        return None
+    new = next(iter(added))
+    active = next((s for s in sources.sources if str(s.artifact_id) == new), None)
+    if (
+        active is None
+        or isinstance(active, PreparedSource)
+        or not isinstance(active.content, str)
+    ):
+        return None
+    counts = Counter(
+        line.strip() for line in active.content.splitlines() if line.strip()
+    )
+    links = {(p.id, p.text.strip()) for p in record.passages if p.source_id == old}
+    unchanged = {
+        (rule.heading, rule.text)
+        for rule in record.rules
+        if rule.source_references == [old]
+        and counts[rule.text] == 1
+        and len(rule.passage_ids) == 1
+        and (rule.passage_ids[0], rule.text) in links
+    }
+    affected = set()
+    for section in base.sections:
+        for row in section.statements:
+            if old not in row.source_references:
+                continue
+            if (section.heading, row.text) in unchanged:
+                row.source_references = [new]
+            else:
+                affected.add(section.heading)
+    # Additional rules from the new source can be appended to any heading.
+    # An unknown or cross-cutting decision still gets the ordinary full draft.
+    return base.model_copy(
+        update={
+            "sections": [
+                section
+                if section.heading in affected
+                else section.model_copy(update={"statements": []})
+                for section in base.sections
+            ]
+        }
+    )
+
+
 async def revision_record(
     storage: ArtifactStorage, artifact_id: UUID, markdown: str, sources: SourceContext
 ) -> ContextRecord | None:
     """Read prior evidence only for the same artifact, objects and prepared sources."""
     record = await read_context_record(storage, artifact_id, markdown)
+    return matching_record(record, sources)
+
+
+def matching_record(
+    record: ContextRecord | None, sources: SourceContext
+) -> ContextRecord | None:
+    """Reuse a semantic verdict only for the exact original inputs."""
     if record and record.fingerprint == context_fingerprint(sources):
         with suppress(InvalidInventoryEvidence):
             validate_inventory(sources.sources, record.inventory)

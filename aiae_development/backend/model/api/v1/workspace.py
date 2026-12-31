@@ -5,6 +5,7 @@ results into versioned API responses.
 """
 
 from datetime import datetime
+from enum import StrEnum
 from uuid import UUID
 
 from pydantic import (
@@ -41,6 +42,35 @@ class WorkflowAlert(BuildAlert):
     path: str
 
 
+class LifecycleScreen(StrEnum):
+    """Stable screen routes shared with the lifecycle navigation."""
+
+    INPUTS = "context/inputs"
+    CLARIFICATION = "context/clarification"
+    CONTEXT = "context/package"
+    REQUIREMENTS = "requirements/review"
+    SOURCES = "data/sources"
+    MAPPING = "data/mapping"
+    FLOW = "data/flow"
+    MODEL = "data/model"
+    ARCHITECTURE = "design/architecture"
+    CASES = "cases/cases"
+    PROTOTYPE = "interactive-prototype/prototype"
+    SYNTHETIC = "synthetic-data/data"
+    PLAN = "plan/plan"
+    BUILD = "build/tasks"
+    TESTING = "test/final"
+    HANDOVER = "test/handover"
+
+
+class RoleScreensUpdate(StrictRequest):
+    """Replace a role's visible screens if the prior selection matches."""
+
+    workspace_id: UUID
+    expected: set[LifecycleScreen] = Field(max_length=len(LifecycleScreen))
+    screens: set[LifecycleScreen] = Field(max_length=len(LifecycleScreen))
+
+
 class WorkspaceResponse(BaseModel):
     """Describe the API response returned for workspace response."""
 
@@ -50,6 +80,7 @@ class WorkspaceResponse(BaseModel):
     environment: str
     status: WorkspaceStatus
     current_user_role: RoleKey
+    role_screens: dict[RoleKey, list[LifecycleScreen]] = Field(default_factory=dict)
 
 
 class WorkspaceMemberCreateRequest(StrictRequest):

@@ -45,6 +45,76 @@ class GitHubRepositoryResponse(BaseModel):
     archived: bool
 
 
+class GitHubBranch(BaseModel):
+    """Represent a current branch head and its canonical GitHub page."""
+
+    name: str
+    sha: str
+    html_url: str
+
+
+class GitHubBranches(BaseModel):
+    """Identify the repository default and the project's development base."""
+
+    branches: list[GitHubBranch]
+    default_branch: str | None
+    development_branch: str | None
+
+
+class GitHubSourceFile(BaseModel):
+    """Expose only the verified path and source text needed by Code Review."""
+
+    path: str
+    content: str
+
+
+class GitHubBranchSource(BaseModel):
+    """Bind the reviewable text files to an immutable branch head."""
+
+    sha: str
+    files: list[GitHubSourceFile]
+    skipped_count: int
+
+
+class GitHubComparisonCommit(BaseModel):
+    """Return the public review details of one commit without author email."""
+
+    sha: str
+    message: str
+    author: str
+    date: datetime
+
+
+class GitHubCommitHistory(BaseModel):
+    """List recent commits reachable from the selected branch head."""
+
+    commits: list[GitHubComparisonCommit]
+
+
+class GitHubComparisonFile(BaseModel):
+    """Describe a change and the corresponding verified merge-base and head text."""
+
+    path: str
+    previous_path: str | None = None
+    status: str
+    additions: int = Field(ge=0, strict=True)
+    deletions: int = Field(ge=0, strict=True)
+    before: str | None = None
+    after: str | None = None
+    unavailable_reason: str | None = None
+
+
+class GitHubComparison(BaseModel):
+    """Describe a three-dot comparison between two verified branch heads."""
+
+    ahead_by: int = Field(ge=0, strict=True)
+    behind_by: int = Field(ge=0, strict=True)
+    commits: list[GitHubComparisonCommit]
+    files: list[GitHubComparisonFile]
+    merge_base_sha: str
+    html_url: str
+
+
 class GitHubBindRequest(BaseModel):
     """Select one verified repository and the agreed development-only base branch."""
 

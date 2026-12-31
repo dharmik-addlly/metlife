@@ -213,6 +213,20 @@ class ProviderUnavailableError(DomainError):
         default_message = {
             "provider_invalid_response": "The AI response could not be validated.",
             "provider_invalid_request": PROVIDER_REQUEST_REJECTED,
+            "source_evidence_incomplete": (
+                "A selected source could not be read or verified. "
+                "Check the files in Inputs, replace any unreadable file, then retry."
+            ),
+            "source_evidence_invalid_quote": (
+                "A quoted passage could not be verified against its source. "
+                "Retry verification. If it fails again, "
+                "check the original passage in Inputs."
+            ),
+            "source_evidence_too_dense": (
+                "The selected evidence exceeds the review limit. "
+                "Narrow the selection to the required documents, or ask an "
+                "administrator to increase the limit, then retry."
+            ),
         }.get(error_code, "AI provider is temporarily unavailable.")
         super().__init__(message or default_message)
 

@@ -27,11 +27,13 @@ from core.v1.services.agents.runtime.contracts import (
     AIRequest,
     AIResult,
     AISource,
+    reported_total,
     request_digest,
     single_revision_target,
     source_identity,
 )
 from core.v1.services.agents.runtime.draft_groups import read_draft, save_draft
+from core.v1.services.agents.runtime.evidence_scope import bind_evidence_selection
 from core.v1.services.agents.runtime.progress import ProgressReporter, report_progress
 from core.v1.services.agents.runtime.quality_review import QualityReviewError
 from core.v1.services.data_design.complexity import simple_application_design
@@ -39,7 +41,10 @@ from core.v1.services.data_design.evidence import compact_flow_sources
 from core.v1.services.lifecycle.evidence_service import ApprovedEvidence
 from core.v1.services.planning.schemas import PlanningBundle, TaskPlan
 from core.v1.services.planning.validation import requirement_sections
-from core.v1.services.prototype.application_revision import assignment_hint
+from core.v1.services.prototype.application_revision import (
+    assignment_hint,
+    generate_plan_revision,
+)
 from core.v1.services.prototype.browser_review import (
     precheck_failed_journeys,
     prepare_prototype_browser,
@@ -53,7 +58,10 @@ from core.v1.services.prototype.check_repair import (
     check_revision_request,
     plan_check_targets,
 )
-from core.v1.services.prototype.controls import refresh_decision_control
+from core.v1.services.prototype.controls import (
+    application_instruction,
+    refresh_decision_control,
+)
 from core.v1.services.prototype.draft_cache import (
     _first_implementation_pass,
     _first_prototype_request,
@@ -68,6 +76,11 @@ from core.v1.services.prototype.revision_scope import (
     validate_appearance,
     validate_markup_scope,
     validate_plan_scope,
+)
+from core.v1.services.prototype.role_actions import (
+    RoleAction,
+    check_role_actions,
+    role_actions,
 )
 from core.v1.services.prototype.schemas import (
     PrototypeApplication,
@@ -85,6 +98,12 @@ from core.v1.services.prototype.validation import (
     validate_navigation,
     validate_plan,
 )
+from core.v1.services.requirements.baseline_contract import (
+    case_on_hold,
+    case_sections,
+    saved_cases,
+)
+from core.v1.services.requirements.case_baseline import has_browser_reload
 from core.v1.storage.artifact_storage import ArtifactStorage
 from utils.v1.constant import DEFAULT_MAX_ARTIFACT_SIZE_BYTES
 
@@ -152,6 +171,8 @@ def _check_fresh_entry(plan: PrototypePlan) -> None:
 def _inventory_request(
     evidence: ApprovedEvidence,
     source_documents: tuple[AISource, ...],
+    *,
+    actions: tuple[RoleAction, ...] = (),
 ) -> tuple[AIRequest, set[str], TaskPlan | None, bool]:
     """Build the same inventory inputs for the first writer and independent review."""
     sources = (
@@ -207,6 +228,23 @@ def _inventory_request(
                 if tasks
                 else ()
             ),
+            *(
+                (
+                    AIMessage(
+                        "user",
+                        render_prompt(
+                            "interactive_prototype/drafting_messages",
+                            "bind_role_actions",
+                            actions="\n".join(
+                                f"{a.step} · {a.role} · {a.name} · {a.evidence}"
+                                for a in actions
+                            ),
+                        ),
+                    ),
+                )
+                if actions
+                else ()
+            ),
             *evidence.generation_messages,
         ),
         sources=sources,
@@ -219,7 +257,15 @@ def _inventory_request(
         evidence.prior or tasks or evidence.review_messages
     ) and simple_application_design(request, requirement_ids)
     sources = compact_flow_sources(sources, include_flow=True, include_er=True)
-    return replace(request, sources=sources), requirement_ids, tasks, simple
+    writer = bind_evidence_selection(
+        replace(request, sources=sources),
+        request.sources,
+        targets=requirement_ids,
+        reason="stage_projection",
+        decisions=evidence.decision_messages,
+        version=evidence.system_version_id,
+    )
+    return writer, requirement_ids, tasks, simple
 
 
 def _inventory_key(
@@ -258,7 +304,8 @@ async def prepare_screen_inventory(
         )
     ):
         return
-    request, _, _, _ = _inventory_request(evidence, source_documents)
+    actions = role_actions(tuple(item.source for item in evidence.additional))
+    request, _, _, _ = _inventory_request(evidence, source_documents, actions=actions)
     if source_documents:
         request = _first_implementation_pass(request, source_documents)
     request = _first_prototype_request(request)
@@ -278,8 +325,13 @@ async def draft_prototype(
     on_inventory: Callable[[PrototypePlan], None] | None = None,
 ) -> AIResult:
     """Return a reviewed prototype bound to the exact approved input identities."""
+    actions = (
+        role_actions(tuple(item.source for item in evidence.additional))
+        if evidence.prior is None
+        else ()
+    )
     request, requirement_ids, tasks, simple = _inventory_request(
-        evidence, source_documents
+        evidence, source_documents, actions=actions
     )
     sources = request.sources
     usage: list[AIResult] = []
@@ -342,6 +394,22 @@ async def draft_prototype(
             # deliverable as the patch base, never as proof of current coverage.
             prior_application = prior_bundle.application
             previous_plan = prior_bundle.plan
+            # Earlier prototypes predate action references. Preserve bindings on
+            # subsequent revisions without retrofitting an unrelated screen edit.
+            bound = {
+                step
+                for screen in previous_plan.screens
+                for interaction in screen.interactions
+                for step in interaction.flow_step_ids
+            }
+            if bound:
+                actions = tuple(
+                    action
+                    for action in role_actions(
+                        tuple(item.source for item in evidence.additional)
+                    )
+                    if action.step in bound
+                )
             selected = single_revision_target(
                 evidence.review_messages, mode="appearance_only"
             )
@@ -423,6 +491,40 @@ async def draft_prototype(
         (i for i in evidence.additional if i.source.category == "test_case_baseline"),
         None,
     )
+
+    baseline = str(cases.source.content) if cases else ""
+    approved_cases = set(case_sections(baseline))
+    parsed_cases = saved_cases(baseline)
+    reload_cases = {
+        key
+        for key, case in parsed_cases.items()
+        if not case_on_hold(case)
+        and any(
+            re.search(
+                r"^(?:reload|refresh) (?:the |this |current )?(?:browser|page|tab)\b",
+                step,
+                re.I,
+            )
+            for step in case.steps
+        )
+    }
+
+    reload_evidence = {
+        key
+        for key, body in case_sections(baseline).items()
+        if re.search(r"\b(?:reload(?:ing|s|ed)?|refresh(?:ing|es|ed)?)\b", body, re.I)
+    }
+    # An approved implementation rule can require a reload even when its
+    # linked test describes only another part of the same journey.
+    reload_requirements = {
+        key
+        for key, section in requirement_sections(evidence.source.content).items()
+        if any(
+            has_browser_reload(line)
+            for line in section.splitlines()
+            if line.startswith("- **") and "(specified):**" in line
+        )
+    }
 
     async def prepared_inventory(writer: AIRequest) -> AIResult | None:
         """Join the matching private writer and recheck its exact input identity."""
@@ -512,55 +614,84 @@ async def draft_prototype(
 
     def check_inventory(value: PrototypePlan) -> None:
         """Derive task links, then verify model-owned inventory and coverage."""
-        nonlocal browser
         bind_screen_coverage(value)
         bind_criterion_tasks(value, tasks)
         if evidence.prior is None and not evidence.review_messages:
             bind_shared_navigation(value)
         validate_plan(value, requirement_ids, tasks)
+        screen_rules = {s.screen_id: set(s.requirement_ids) for s in value.screens}
+        for check in value.browser_checks:
+            checked_rules = set().union(
+                *(screen_rules[key] for key in check.screen_ids)
+            )
+            if parsed_cases and previous_plan is None:
+                if not check.screen_ids:
+                    invalid(
+                        f"{check.title} must name the screens its controls exercise."
+                    )
+                if not check.test_ids and not check.design_reason:
+                    invalid(f"{check.title} needs a case ID or design-only reason.")
+                for key in check.test_ids:
+                    if key in parsed_cases and not checked_rules.intersection(
+                        parsed_cases[key].requirement_ids
+                    ):
+                        invalid(f"{key} and its screens must share a requirement.")
+            unknown = set(check.test_ids) - approved_cases
+            if unknown:
+                invalid(
+                    f"{check.title} references unknown test cases: "
+                    + ", ".join(sorted(unknown))
+                    + "."
+                )
+            if any(step.action == "reload" for step in check.steps) and not any(
+                key in reload_evidence
+                or (
+                    key in parsed_cases
+                    and checked_rules.intersection(
+                        parsed_cases[key].requirement_ids, reload_requirements
+                    )
+                )
+                for key in check.test_ids
+            ):
+                invalid(
+                    f"{check.title} needs an approved browser reload or refresh "
+                    "in a linked test or its owning screen requirement."
+                )
+        if cases and value.screens and previous_plan is None:
+            verified_reload = {
+                key
+                for check in value.browser_checks
+                if any(step.action == "reload" for step in check.steps)
+                for key in check.test_ids
+            }
+            if missing := reload_cases - verified_reload:
+                invalid(
+                    "Add an actual browser reload and assert the approved result for "
+                    + ", ".join(sorted(missing))
+                    + "."
+                )
+        check_role_actions(value, actions)
         if previous_plan is None:
             _check_fresh_entry(value)
         if previous_plan is not None and affected is not None:
             validate_plan_scope(previous_plan, value, affected)
         # Image preparation is independent of the candidate. Share it across
         # inventory revisions, but only start it after local validation passes.
-        if browser is None and (value.browser_checks or _planned_entry(value)):
-            browser = asyncio.create_task(prepare_prototype_browser())
+        if value.browser_checks or _planned_entry(value):
+            start_browser()
 
-    try:
-        plan = await generate(
-            request,
-            check_inventory,
-            render_prompt(
-                "interactive_prototype/drafting_messages", "inventory_review"
-            ),
-            initial_candidate=previous_plan,
-            covered_requirements=requirement_ids,
-        )
-        assert isinstance(plan, PrototypePlan)
-        if on_inventory and plan.screens and plan.journeys:
-            on_inventory(plan.model_copy(deep=True))
+    def start_browser() -> asyncio.Task[str]:
+        """Share one browser image across prechecks, navigation and repairs."""
+        nonlocal browser
+        browser = browser or asyncio.create_task(prepare_prototype_browser())
+        return browser
+
+    async def draft_application(
+        plan: PrototypePlan,
+    ) -> tuple[PrototypePlan, PrototypeApplication]:
+        """Draft HTML while the browser starts and join it at the first probe."""
+        nonlocal scope, recheck_notes
         planned_entry = _planned_entry(plan)
-        browser_image = None
-        if plan.browser_checks or planned_entry:
-            browser_image = (
-                await browser
-                if browser is not None
-                else await prepare_prototype_browser()
-            )
-    finally:
-        # A rejected or superseded inventory must leave no work behind.
-        if browser is not None:
-            browser.cancel()
-            await asyncio.gather(browser, return_exceptions=True)
-    report_progress(
-        progress,
-        stage="prototype",
-        step="application",
-        message=f"Building one connected application with {len(plan.screens)} screens",
-    )
-    application = None
-    if plan.screens:
         # Prompt copy only. A missing default reconstructs the same typed plan.
         plan_json = plan.model_dump_json(exclude_defaults=True)
         journeys = [(journey.actor, journey.screen_ids) for journey in plan.journeys]
@@ -582,14 +713,14 @@ async def draft_prototype(
 
         async def precheck(value: PrototypeApplication, finding: str) -> None:
             """Replay failed journeys before running the full browser checks."""
-            if browser_image and checks:
+            if checks:
                 await precheck_failed_journeys(
-                    value.html, checks, finding, browser_image
+                    value.html, checks, finding, await start_browser()
                 )
 
         async def check_application(value: PrototypeApplication) -> None:
             """Validate generated markup against the approved prototype plan."""
-            nonlocal browser_evidence, browser_image, warned_assignment
+            nonlocal browser_evidence, warned_assignment
             browser_evidence = ()
             if appearance_target and prior_application is not None:
                 validate_appearance(
@@ -614,8 +745,6 @@ async def draft_prototype(
             entry_transitions = (
                 list(pairwise(journeys[0][1][:3])) if demo_login else planned_entry
             )
-            if entry_transitions and not browser_image:
-                browser_image = await prepare_prototype_browser()
             if transitions or entry_transitions or checks or appearance_target:
                 key = hashlib.sha256(value.html.encode()).digest()
                 if key not in verified_navigation:
@@ -631,7 +760,7 @@ async def draft_prototype(
                             transitions,
                             entry_transitions=entry_transitions,
                             journeys=journeys,
-                            browser_image=browser_image,
+                            browser_image=await start_browser(),
                             **({"checks": checks} if checks else {}),
                             **({"shared_transitions": shared} if shared else {}),
                             **(
@@ -662,7 +791,18 @@ async def draft_prototype(
                         ),
                         "additional_transitions": transitions,
                         **(
-                            {"business_checks": [item["title"] for item in checks]}
+                            {
+                                "business_checks": [item["title"] for item in checks],
+                                "case_links": [
+                                    {
+                                        k: item[k]
+                                        for k in ("title", "test_ids", "screen_ids")
+                                        if k in item
+                                    }
+                                    for item in checks
+                                    if item.get("test_ids") or item.get("screen_ids")
+                                ],
+                            }
                             if checks
                             else {}
                         ),
@@ -690,8 +830,9 @@ async def draft_prototype(
                     screens,
                     protected,
                     sign_in=entry_transitions[0] if entry_transitions else None,
+                    checks=checks,
                     journeys=journeys,
-                    browser_image=browser_image,
+                    browser_image=await start_browser(),
                     **browser_cache,
                 )
 
@@ -712,8 +853,8 @@ async def draft_prototype(
             return await generate(
                 replace(
                     request,
-                    system_instruction=load_agent_prompt(
-                        AgentPromptName.PROTOTYPE_APPLICATION
+                    system_instruction=application_instruction(
+                        plan, base.html if base else ""
                     ),
                     response_schema=PrototypeApplication,
                     owner_patch_target=appearance_target,
@@ -777,7 +918,7 @@ async def draft_prototype(
             scope = request_digest(edit, provider, original_scope=scope)
             key = f"prototype-cache/{scope}.checks.json"
             saved = await read_draft(storage, key, edit) if storage else None
-            result = saved or await provider.generate(edit)
+            result = saved or await generate_plan_revision(provider, edit, plan)
             usage.append(result)
             revised = apply_check_revision(plan, result.output, gap.targets)
             check_inventory(revised)
@@ -814,6 +955,36 @@ async def draft_prototype(
             )
             application = await build_application(gap.application)
         assert isinstance(application, PrototypeApplication)
+        return plan, application
+
+    try:
+        plan = await generate(
+            request,
+            check_inventory,
+            render_prompt(
+                "interactive_prototype/drafting_messages", "inventory_review"
+            ),
+            initial_candidate=previous_plan,
+            covered_requirements=requirement_ids,
+        )
+        assert isinstance(plan, PrototypePlan)
+        if on_inventory and plan.screens and plan.journeys:
+            on_inventory(plan.model_copy(deep=True))
+        report_progress(
+            progress,
+            stage="prototype",
+            step="application",
+            message=(
+                f"Building one connected application with {len(plan.screens)} screens"
+            ),
+        )
+        application = None
+        if plan.screens:
+            plan, application = await draft_application(plan)
+    finally:
+        if browser is not None:
+            browser.cancel()
+            await asyncio.gather(browser, return_exceptions=True)
     bundle = PrototypeBundle(
         prompt_version=request.prompt_version,
         inputs=[
@@ -829,10 +1000,10 @@ async def draft_prototype(
         output=bundle,
         provider=usage[0].provider if usage else "reviewed-cache",
         model=request.model,
-        input_token_count=sum(item.input_token_count or 0 for item in usage),
-        output_token_count=sum(item.output_token_count or 0 for item in usage),
-        cached_input_token_count=sum(
-            item.cached_input_token_count or 0 for item in usage
+        input_token_count=reported_total(item.input_token_count for item in usage),
+        output_token_count=reported_total(item.output_token_count for item in usage),
+        cached_input_token_count=reported_total(
+            item.cached_input_token_count for item in usage
         ),
         latency_ms=sum(item.latency_ms for item in usage),
         response_hash=hashlib.sha256(bundle.model_dump_json().encode()).hexdigest(),

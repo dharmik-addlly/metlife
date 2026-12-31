@@ -51,6 +51,11 @@ class PrototypeInteraction(PrototypeModel):
     label: str = Field(min_length=1)
     behavior: str = Field(min_length=1)
     target_screen_id: str | None = None
+    flow_step_ids: list[str] = Field(
+        default_factory=list,
+        exclude_if=lambda value: not value,
+        description="Approved role actions implemented by this control.",
+    )
     shared_navigation: bool = Field(
         default=False,
         exclude_if=lambda value: not value,
@@ -148,6 +153,7 @@ class PrototypeBrowserStep(PrototypeModel):
         "visible",
         "value",
         "idle_seconds",
+        "reload",
     ]
     selector: str = Field(min_length=1, max_length=160)
     value: str | None = Field(default=None, max_length=300)
@@ -186,6 +192,25 @@ class PrototypeBrowserCheck(PrototypeModel):
     )
     steps: list[PrototypeBrowserStep] = Field(
         min_length=2, description="2 to 24 actions and assertions including setup."
+    )
+
+    test_ids: list[str] = Field(
+        default_factory=list,
+        exclude_if=lambda value: not value,
+        description="Approved test cases exercised by this browser journey.",
+    )
+    screen_ids: list[str] = Field(
+        default_factory=list,
+        exclude_if=lambda value: not value,
+        description="Screen IDs exercised by this browser journey.",
+    )
+
+    design_reason: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=240,
+        exclude_if=lambda value: value is None,
+        description="Approved UI rule exercised by a design-only check.",
     )
 
     def limit_issues(self) -> list[str]:
@@ -248,6 +273,12 @@ class PrototypePlan(PrototypeModel):
             issues.extend(f"{prefix} {issue}." for issue in check.limit_issues())
             if key in titles:
                 issues.append(f"{prefix} needs a unique title.")
+            if len(check.test_ids) != len(set(check.test_ids)) or len(
+                check.screen_ids
+            ) != len(set(check.screen_ids)):
+                issues.append(f"{prefix} repeats a test or screen ID.")
+            if set(check.screen_ids) - {s.screen_id for s in self.screens}:
+                issues.append(f"{prefix} references an unknown screen ID.")
             titles.add(key)
             first = sequences.setdefault(signature, index)
             if first != index:

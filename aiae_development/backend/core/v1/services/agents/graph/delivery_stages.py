@@ -94,6 +94,7 @@ def decision_gate(
             artifact_kind=SPECS[stage].kind,
             gate_key=stage,
             by_policy=by_policy,
+            storage=context.storage,
         )
         context.results.set(stage + "_decision", response)
         return {

@@ -1,7 +1,8 @@
 import { reviewChatTurn, suggestedReviewAnswer } from "../src/Components/System/Lifecycle/reviewNoteAnswers.js";
 import { reviewNoteContext } from "../src/Components/System/Lifecycle/requirementNotes.js";
 import { reviewNoteGroups, supportsReviewNotes } from "../src/Components/System/Lifecycle/reviewNotes.js";
-import { reviewStatus, reviewSubmission, stageReview } from "../src/Components/System/Lifecycle/stageReviewState.js";
+import { isStageFailure } from "../src/Components/System/Lifecycle/stages.js";
+import { approvalBlocker, architectureApprovalResolution, ARCHITECTURE_QUESTIONS_BLOCKER, reviewStatus, reviewSubmission, stageReview } from "../src/Components/System/Lifecycle/stageReviewState.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { applyReviewAnswers, composeReviewReply, reviewCounts } from "../src/Components/System/Lifecycle/reviewNoteAnswers.js";
@@ -9,6 +10,37 @@ import { applyReviewAnswers, composeReviewReply, reviewCounts } from "../src/Com
 const groups = [{ title: "Open questions", notes: [{ label: "Question 1", text: "Who approves it?" }] }];
 const record = { id: "answer", conversation_id: "thread", stage_key: "requirements", created_at: "2026-12-09T08:00:00Z",
   body: "Question 3 · Field mapping version 2\nWho approves it?\n\nResponse:\nThe Data Owner." };
+
+test("Approval requires the current project, revision, and complete review content", () => {
+  const artifact = { artifact_id: "a", revision: 1 };
+  const document = { artifactId: "a", kind: "requirement_baseline", systemId: "project",
+    data: "## REQ-001 · Assign an owner" };
+  const input = { artifact, kind: document.kind, systemId: "project", document };
+  assert.equal(approvalBlocker(input), null);
+  assert.match(approvalBlocker({ ...input, loading: true }), /loading/);
+  for (const stale of [{ systemId: "other" }, { artifactId: "old" }, { kind: "test_case_baseline" }]) {
+    assert.match(approvalBlocker({ ...input, document: { ...document, ...stale } }), /current version/);
+  }
+  assert.match(approvalBlocker({ ...input, document: { ...document, error: "Offline" } }), /Retry/);
+  assert.match(approvalBlocker({ ...input, document: { ...document, data: "# Empty requirements" } }), /complete/);
+  assert.match(approvalBlocker({ ...input, artifact: { ...artifact, review_incomplete: true } }), /recheck/);
+});
+
+test("Architecture only holds approval for real questions and only offers recheck after saved answers", () => {
+  const artifact = { artifact_id: "a", revision: 2 };
+  const kind = "architecture_design";
+  const data = { views: [{ nodes: [{ node_id: "web" }] }], unresolved_inputs: [" ", "None recorded"] };
+  const document = { artifactId: "a", kind, systemId: "project", data };
+  const input = { artifact, kind, systemId: "project", document };
+  assert.equal(approvalBlocker(input), null);
+  data.unresolved_inputs.push(" Who approves it? ", "Who approves it?");
+  assert.equal(approvalBlocker(input), ARCHITECTURE_QUESTIONS_BLOCKER);
+  for (const state of [{ loading: true }, { error: true }, { answers: [] }]) {
+    assert.equal(architectureApprovalResolution({ ...input, ...state }).canRecheck, false);
+  }
+  assert.equal(architectureApprovalResolution({ ...input, answers: [record] }).canRecheck, true);
+  assert.equal(approvalBlocker(input), ARCHITECTURE_QUESTIONS_BLOCKER);
+});
 
 test("Architecture holds approval until the published revision has resolved its questions", () => {
   const artifact = { artifact_id: "a", conversation_id: "t", requires_architecture_answers: true,
@@ -131,4 +163,21 @@ test("copies the proposed decision without owner reminders or reasoning", () => 
   assert.equal(suggestedReviewAnswer(reply + " This is a suggestion for the owner to confirm, as it protects privacy.", question), decision);
   const condition = " Only apply this when the account is active.";
   assert.equal(suggestedReviewAnswer(reply + condition, question), decision + condition);
+});
+
+test("a pending test coverage hold permits revision and blocks approval", () => {
+  const artifact = { artifact_id: "cases", conversation_id: "thread", test_approval_blocker: "Resolve blocked scenarios.",
+    approvals: [{ status: "pending", role: "technical_owner" }] };
+  const view = { kind: "test_case_baseline", action: "test_cases", stage: "test_cases" };
+  const input = { artifact, view, state: { current_stage: view.stage, artifacts: {} },
+    system: { currentUserRoles: ["technical_owner"] }, user: { user_id: "owner" } };
+  const held = stageReview(input);
+  const failed = { status: "failed", action: "decide_test_cases", conversation_id: "thread", message: held.testBlocker };
+  assert.equal(isStageFailure(failed, null, held.testBlocker, "thread"), false);
+  assert.equal(isStageFailure({ ...failed, action: "retry_current_step", message: "The workflow has no failed agent step to retry." }, null, held.testBlocker, "thread"), false);
+  assert.equal(isStageFailure({ ...failed, message: "Revision failed." }, null, held.testBlocker, "thread"), true);
+  assert.equal(held.canApprove, false);
+  assert.equal(held.canDecide, true);
+  assert.equal(reviewStatus(held, {}).label, "Required test coverage is blocked");
+  assert.equal(stageReview({ ...input, artifact: { ...artifact, test_approval_blocker: null } }).canApprove, true);
 });

@@ -1,7 +1,7 @@
 import { canApproveReview, canReview, namedReviewerIds } from "../../../features/context/reviewAuthority.js";
 import { mapSystemMember, roleLabel } from "../../../features/systems/systemMappers.js";
 import { isApproved, needsRecheck, prerequisiteStep, retryStageCommand } from "./stages.js";
-import { reviewNoteGroups } from "./reviewNotes.js";
+import { architectureQuestions, reviewNoteGroups } from "./reviewNotes.js";
 import { applyReviewAnswers, reviewCounts } from "./reviewNoteAnswers.js";
 
 // A recheck is a decision on the exact pending revision. The service supplies
@@ -17,7 +17,7 @@ export const ARCHITECTURE_QUESTIONS_BLOCKER = "Resolve the outstanding architect
 
 export function architectureApprovalResolution({ artifact, document, answers, loading, error }) {
   const groups = reviewNoteGroups(document?.data, "architecture_design");
-  if (!groups.some((group) => group.notes.length)) return null;
+  if (!groups[0]?.notes.length) return null;
   if (loading) return { canRecheck: false, message: "Checking saved answers before the Architecture recheck." };
   if (error || !Array.isArray(answers)) return { canRecheck: false,
     message: "Could not verify saved answers. Open Review in conversation and retry the answer check." };
@@ -34,6 +34,7 @@ export function approvalBlocker({ artifact, kind, systemId, document, loading })
   if (needsRecheck(artifact)) return "Complete the draft review and recheck it before approval.";
   if (artifact.requires_er_answers) return "Submit the saved ER answers for independent review before approval.";
   if (artifact.requires_architecture_answers) return ARCHITECTURE_QUESTIONS_BLOCKER;
+  if (kind === "test_case_baseline" && artifact.test_approval_blocker) return artifact.test_approval_blocker;
   if (loading) return "Wait for this version to finish loading before approval.";
   if (document?.error) return "Load this version successfully before approval. Use Retry loading in the review page.";
   if (!document || document.artifactId !== artifact.artifact_id || document.systemId !== systemId || document.kind !== kind) {
@@ -73,7 +74,8 @@ function contentApprovalBlocker(kind, value) {
         (populated(value.entities) || nonblank(value.design_rationale));
       break;
     case "architecture_design":
-      if (populated(value.unresolved_inputs)) return ARCHITECTURE_QUESTIONS_BLOCKER;
+      if (value.unresolved_inputs != null && !Array.isArray(value.unresolved_inputs)) break;
+      if (architectureQuestions(value.unresolved_inputs).length) return ARCHITECTURE_QUESTIONS_BLOCKER;
       ready = populated(value.views) && value.views.every((view) => populated(view?.nodes) ||
         (Array.isArray(view?.nodes) && nonblank(view.not_applicable?.reason) && populated(view.not_applicable?.evidence)));
       break;
@@ -116,7 +118,8 @@ export function stageReview({ artifact, state, view, system, user, historical })
   if (needsApproval && view.kind === "entity_relationship_design" && artifact.requires_er_answers) answerStage = "ER";
   if (needsApproval && view.kind === "architecture_design" && artifact.requires_architecture_answers) answerStage = "Architecture";
   const answerArtifactId = answerStage ? artifact.artifact_id : null;
-  const onHold = needsRecheck(artifact) || Boolean(answerArtifactId);
+  const testBlocker = needsApproval && view.kind === "test_case_baseline" ? artifact.test_approval_blocker : null;
+  const onHold = needsRecheck(artifact) || Boolean(answerArtifactId || testBlocker);
   const prerequisite = needsApproval && !changes && prerequisiteStep(state, view.stage);
   const reviewIsCurrent = Boolean(needsApproval && state.current_stage === view.stage && artifact.conversation_id);
   const assigned = (item) => canReview(item, user?.user_id, system.currentUserRoles);
@@ -128,7 +131,7 @@ export function stageReview({ artifact, state, view, system, user, historical })
   return {
     approved: isApproved(artifact),
     reviewWaived: approvals.some((item) => item.review_waived),
-    pending, decisions, hasPriorApproval, changes, reviewIsCurrent, onHold, answerArtifactId, answerStage, prerequisite,
+    pending, decisions, hasPriorApproval, changes, reviewIsCurrent, onHold, testBlocker, answerArtifactId, answerStage, prerequisite,
     canDecide: reviewIsCurrent && eligible.some(assigned),
     recheckComment: canRecheck ? recheckComments[view.kind] : null,
     canApprove: reviewIsCurrent && !onHold && eligible.some((item) => canApproveReview(item, user, system.currentUserRoles)),
@@ -171,6 +174,7 @@ export function reviewStatus(review, { historical, isBuild, isApplicationTesting
   }
   if (review.changes) return { status: "changes-requested", label: "Changes requested" };
   if (historical) return { status: "draft", label: "Previous draft" };
+  if (review.testBlocker) return { status: "needs-attention", label: "Required test coverage is blocked" };
   if (review.answerArtifactId) return { status: "needs-attention", label: submission ? "Answers ready for review" : `${review.answerStage} answers required` };
   if (review.onHold) return { status: "needs-attention", label: "Approval on hold" };
   if ((isBuild || isApplicationTesting) && !review.pending.length && !review.decisions.length) {

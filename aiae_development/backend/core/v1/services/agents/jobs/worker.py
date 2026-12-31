@@ -65,6 +65,7 @@ from core.v1.services.context.early_draft import (
     compose_early,
     early_drafts,
 )
+from core.v1.services.system.version_lock_service import SystemVersionLockService
 from core.v1.services.telemetry.observations import workflow_slots
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.agent_run import DurableAgentRequest
@@ -212,9 +213,12 @@ class AgentRunWorker(AgentRunWorkerState):
         if run is None:
             return False
         run_id = run.id
+        sponsor = contract_workers.get()
+        completed = retry = False
         with current_claim.set((run.id, self._worker_id, run.attempt_count)):
             try:
                 await self._run_owned(run)
+                completed = True
             except asyncio.CancelledError:
                 # _run_owned has already drained the execution and heartbeat.
                 # A crash still uses the ordinary lease expiry for recovery.
@@ -229,7 +233,13 @@ class AgentRunWorker(AgentRunWorkerState):
             except AgentRunLeaseLost:
                 logger.info("Released lost agent run lease: run_id=%s", run_id)
             except Exception as error:
-                await self._fail(run_id, error)
+                # Only a committed stage retry can retain the same preparation.
+                retry = bool(await self._fail(run_id, error))
+            finally:
+                if sponsor:
+                    await sponsor.finish_synthetic(
+                        run_id, completed=completed, retry=retry
+                    )
         return True
 
     async def _run_owned(self, run: AgentRun) -> None:
@@ -350,16 +360,24 @@ class AgentRunWorker(AgentRunWorkerState):
             )
         )
         if (
-            run.action == "refresh_context"
+            run.conversation_id is None
+            or run.action in {"refresh_context", "retry_current_step"}
             or build_replay
             or recovery_checkpoint_id
             or reclaim_handoff
             or reclaim_generation
         ):
-            version_id = await session.scalar(
-                select(System.working_version_id).where(System.id == run.system_id)
+            working = select(System.working_version_id).where(
+                System.id == run.system_id
             )
-            if version_id != run.system_version_id:
+            if run.conversation_id is None:
+                # New threads resolve the current version. Pin the submitted
+                # version through thread creation using the normal save lock order.
+                await SystemVersionLockService.lock_exact(
+                    session, run.system_id, run.system_version_id
+                )
+                working = working.with_for_update()
+            if await session.scalar(working) != run.system_version_id:
                 raise ConflictError(
                     "This change belongs to an earlier project version."
                 )
@@ -508,7 +526,16 @@ class AgentRunWorker(AgentRunWorkerState):
                     configure_provider=configure_provider,
                 )
                 if sponsor
-                else None
+                else None,
+                start_synthetic=partial(
+                    sponsor.start_synthetic,
+                    run.id,
+                    run.system_id,
+                    run.correlation_id,
+                    configure_provider=configure_provider,
+                )
+                if sponsor and provider is not None
+                else None,
             )
             with (
                 pending_preparations.set(pending),

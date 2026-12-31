@@ -13,40 +13,50 @@ from pathlib import PurePath
 from uuid import UUID, uuid4
 
 from fastapi import UploadFile
-from sqlalchemy import and_, exists, func, select
+from sqlalchemy import String, and_, exists, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 from sqlalchemy.sql.selectable import ScalarSelect
 from starlette.concurrency import run_in_threadpool
 
-from core.v1.services.context.source_extractors import (
-    SourceExtractionError,
-    extract_source,
+from core.v1.services.context.source_extractors import SourceExtractionError
+from core.v1.services.lifecycle.evidence_queries import (
+    artifact_for_stored_object,
+    retired_source,
+    superseded_source,
 )
-from core.v1.services.lifecycle.evidence_queries import artifact_for_stored_object
+from core.v1.services.source.preview import extract_preview
 from core.v1.services.system.version_lock_service import SystemVersionLockService
-from core.v1.storage.artifact_storage import ArtifactStorage
+from core.v1.storage.artifact_storage import ArtifactStorage, StoredArtifactObject
 from model.api.v1 import Page
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.source import (
     ArtifactObjectResponse,
+    ArtifactPreview,
     ArtifactResponse,
+    DocumentRemovalResponse,
     SourceCategoryResponse,
 )
 from model.database.v1 import (
     AccessAssignment,
+    AgentRun,
     Approval,
+    ApprovalInput,
     Artifact,
     ArtifactObject,
     AuditEvent,
     Conversation,
+    Execution,
     Message,
     SourceCategory,
     System,
     SystemVersion,
 )
+from utils.v1.async_cleanup import finish_before_cancel
 from utils.v1.constant import (
     DEFAULT_MAX_ARTIFACT_SIZE_BYTES,
+    EVENT_ARTIFACT_REMOVAL_REQUESTED,
+    EVENT_ARTIFACT_REMOVED,
     EVENT_ARTIFACT_SCAN_PASSED,
     EVENT_ARTIFACT_UPLOADED,
 )
@@ -58,13 +68,14 @@ from utils.v1.enum import (
     ArtifactStorageStatus,
     AssignmentStatus,
     ConversationStatus,
+    LifecycleStage,
     MessageSenderType,
-    RoleKey,
     SystemStatus,
 )
 from utils.v1.errors import (
     AuthorizationError,
     BadRequestError,
+    ConflictError,
     NotFoundError,
 )
 from utils.v1.guardrails import (
@@ -98,35 +109,40 @@ class ArtifactService:
         file: UploadFile,
         source_category_key: str,
         system_version_id: UUID | None,
-        classification: ArtifactClassification,
+        classification: ArtifactClassification | None,
         correlation_id: UUID,
         storage: ArtifactStorage,
         *,
         origin_message_id: UUID | None = None,
+        replaces_artifact_id: UUID | None = None,
         document_guardrail: DocumentGuardrail | None = None,
     ) -> ArtifactResponse:
         """Validate and store the uploaded artifact."""
         stored_object = None
         response = None
         try:
-            system, roles = await ArtifactService._upload_scope(
-                session,
-                principal,
-                system_id,
-            )
-            if not can_edit_section(
-                system, principal.user_id, roles, "context_package"
-            ):
-                raise AuthorizationError(
-                    "Only an assigned Context reviewer may upload project documents."
-                )
-
+            system = await ArtifactService._upload_scope(session, principal, system_id)
             category, version = await ArtifactService._category_and_version(
                 session,
                 system,
                 source_category_key,
                 system_version_id,
             )
+            if classification is None:
+                if replaces_artifact_id is None:
+                    classification = ArtifactClassification.INTERNAL
+                else:
+                    previous_class = await session.scalar(
+                        select(Artifact.classification).where(
+                            Artifact.id == replaces_artifact_id,
+                            Artifact.system_id == system.id,
+                            Artifact.introduced_in_version_id == version.id,
+                            Artifact.kind == "source_document",
+                        )
+                    )
+                    if previous_class is None:
+                        raise NotFoundError("The source to replace is unavailable.")
+                    classification = ArtifactClassification(previous_class)
             await ArtifactService._validate_origin_message(
                 session,
                 system.id,
@@ -161,6 +177,25 @@ class ArtifactService:
                 system.id,
                 version.id,
             )
+            # Guardrail inspection and object storage may outlive the original
+            # selection. Lock version, project and then the attachment thread.
+            system = await ArtifactService._upload_scope(
+                session, principal, system_id, lock=True
+            )
+            if system_version_id is None and version.id != system.working_version_id:
+                raise ConflictError("The working version changed. Reopen the project.")
+            category = await session.scalar(
+                select(SourceCategory)
+                .where(
+                    SourceCategory.id == category.id,
+                    SourceCategory.category_key == source_category_key,
+                    SourceCategory.active.is_(True),
+                )
+                .with_for_update(read=True)
+                .execution_options(populate_existing=True)
+            )
+            if category is None or extension not in category.allowed_extensions:
+                raise BadRequestError("The upload category changed. Select it again.")
             await ArtifactService._validate_origin_message(
                 session,
                 system.id,
@@ -223,7 +258,7 @@ class ArtifactService:
             session.add_all([artifact, artifact_object, audit, scan_audit])
             await session.flush()
             refresh_run_id = None
-            await session.refresh(system, with_for_update=True)
+            active_context = None
             if version.id == system.working_version_id:
                 active_context = await session.scalar(
                     select(Approval.id)
@@ -241,18 +276,31 @@ class ArtifactService:
                     from core.v1.services.agents.jobs.service import AgentRunService
                     from model.api.v1.context import RefreshContextAction
 
+                    refresh_action = RefreshContextAction(
+                        action="refresh_context",
+                        source_artifact_id=artifact.id,
+                        replaces_artifact_id=replaces_artifact_id,
+                    )
+                    if replaces_artifact_id is not None:
+                        from core.v1.services.context.refresh import prepare_refresh
+
+                        await prepare_refresh(
+                            session, principal, system_id, refresh_action
+                        )
                     refresh_run = await AgentRunService.submit(
                         session,
                         principal,
                         system_id,
-                        RefreshContextAction(
-                            action="refresh_context", source_artifact_id=artifact.id
-                        ),
+                        refresh_action,
                         correlation_id,
                         idempotency_key=f"context-upload-{artifact.id}",
                         commit=False,
                     )
                     refresh_run_id = refresh_run.id
+            if replaces_artifact_id is not None and active_context is None:
+                raise BadRequestError(
+                    "Replace a source after its Context Package is approved."
+                )
             response = ArtifactService._response(
                 artifact,
                 category,
@@ -261,37 +309,229 @@ class ArtifactService:
             await session.commit()
             return response
         except BaseException as error:
-            rolled_back = False
-            try:
-                await session.rollback()
-                rolled_back = True
-            except Exception:
-                logger.exception("Artifact transaction rollback failed.")
-            if stored_object is not None:
-                if response is not None:
-                    if not rolled_back:
-                        raise
-                    try:
-                        owner = await artifact_for_stored_object(session, stored_object)
-                    except Exception:
-                        logger.exception(
-                            "Could not verify the upload commit; retaining its bytes."
-                        )
-                        raise error from None
-                    if owner is not None:
-                        if owner == response.id and isinstance(error, Exception):
-                            return response
-                        raise
-                try:
-                    await storage.delete(stored_object.object_key)
-                except Exception:
-                    logger.exception(
-                        "Artifact object cleanup failed: %s",
-                        stored_object.object_key,
-                    )
+            owner = await finish_before_cancel(
+                ArtifactService._reconcile_upload(
+                    session,
+                    storage,
+                    stored_object,
+                    commit_attempted=response is not None,
+                )
+            )
+            if (
+                response is not None
+                and owner == response.id
+                and isinstance(error, Exception)
+            ):
+                return response
             raise
         finally:
             await file.close()
+
+    @staticmethod
+    async def _reconcile_upload(
+        session: AsyncSession,
+        storage: ArtifactStorage,
+        stored_object: StoredArtifactObject | None,
+        *,
+        commit_attempted: bool,
+    ) -> UUID | None:
+        """Discard unowned bytes only after resolving an interrupted commit."""
+        try:
+            await session.rollback()
+        except Exception:
+            logger.exception("Artifact transaction rollback failed.")
+            if commit_attempted:
+                return None
+        if stored_object is None:
+            return None
+        if commit_attempted:
+            try:
+                owner = await artifact_for_stored_object(session, stored_object)
+            except Exception:
+                logger.exception(
+                    "Could not verify the upload commit; retaining its bytes."
+                )
+                return None
+            if owner is not None:
+                return owner
+        try:
+            await storage.delete(stored_object.object_key)
+        except Exception:
+            logger.exception(
+                "Artifact object cleanup failed: %s", stored_object.object_key
+            )
+        return None
+
+    @staticmethod
+    async def remove(
+        session: AsyncSession,
+        principal: CurrentPrincipal,
+        system_id: UUID,
+        artifact_id: UUID,
+        correlation_id: UUID,
+    ) -> DocumentRemovalResponse:
+        """Retire unused documents or request removal of approved evidence."""
+        try:
+            system = await ArtifactService._upload_scope(session, principal, system_id)
+            version_id = system.working_version_id
+            await SystemVersionLockService.lock_exact(session, system_id, version_id)
+            system = await ArtifactService._upload_scope(
+                session, principal, system_id, lock=True
+            )
+            if (
+                system.working_version_id != version_id
+                or system.status != SystemStatus.ACTIVE
+            ):
+                raise ConflictError(
+                    "The project changed. Reopen it before removing a file."
+                )
+            artifact = await session.scalar(
+                select(Artifact)
+                .where(
+                    Artifact.system_id == system_id,
+                    Artifact.id == artifact_id,
+                    Artifact.introduced_in_version_id == version_id,
+                    Artifact.kind == "source_document",
+                    Artifact.ingestion_method == "upload",
+                    ~superseded_source(),
+                )
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+            if artifact is None:
+                raise NotFoundError(
+                    "Document not found in the current project version."
+                )
+            if artifact.origin_message_id is not None:
+                raise ConflictError("This document is attached to a conversation.")
+            if await session.scalar(
+                select(Artifact.id).where(
+                    Artifact.id == artifact.id, ArtifactService._removal_pending()
+                )
+            ):
+                raise ConflictError("This document already has a pending removal.")
+            run_id = await ArtifactService._remove_source(
+                session, principal, system, artifact, correlation_id
+            )
+            session.add(
+                AuditEvent(
+                    workspace_id=principal.workspace_id,
+                    system_id=system_id,
+                    user_id=principal.user_id,
+                    event_type=(
+                        EVENT_ARTIFACT_REMOVAL_REQUESTED
+                        if run_id
+                        else EVENT_ARTIFACT_REMOVED
+                    ),
+                    subject_type="artifact",
+                    subject_id=artifact_id,
+                    correlation_id=correlation_id,
+                )
+            )
+            await session.commit()
+            return DocumentRemovalResponse(
+                artifact_id=artifact_id, context_refresh_run_id=run_id
+            )
+        except BaseException:
+            await session.rollback()
+            raise
+
+    @staticmethod
+    async def _remove_source(
+        session: AsyncSession,
+        principal: CurrentPrincipal,
+        system: System,
+        artifact: Artifact,
+        correlation_id: UUID,
+    ) -> UUID | None:
+        """Preserve governed objects and freeze evidence before drafting."""
+        active_run = await session.scalar(
+            select(AgentRun.id)
+            .where(
+                AgentRun.system_id == system.id,
+                AgentRun.system_version_id == system.working_version_id,
+                AgentRun.status.in_(("queued", "running")),
+                AgentRun.action != "chat",
+            )
+            .limit(1)
+        )
+        if active_run:
+            raise ConflictError(
+                "Wait for the current update to finish before removing a document."
+            )
+        if system.current_stage not in {LifecycleStage.INTAKE, LifecycleStage.CONTEXT}:
+            from core.v1.services.agents.jobs.service import AgentRunService
+            from core.v1.services.context.refresh import prepare_refresh
+            from model.api.v1.context import RefreshContextAction
+
+            request = RefreshContextAction(
+                action="refresh_context", removes_artifact_id=artifact.id
+            )
+            refresh = await prepare_refresh(
+                session, principal, system.id, request, allow_unused_removal=True
+            )
+            if not refresh.unchanged:
+                run = await AgentRunService.submit(
+                    session, principal, system.id, request, correlation_id, commit=False
+                )
+                return run.id
+            pinned = await session.scalar(
+                select(ApprovalInput.id)
+                .join(Approval, Approval.id == ApprovalInput.approval_id)
+                .where(
+                    ApprovalInput.artifact_id == artifact.id,
+                    Approval.invalidated_at.is_(None),
+                    Approval.superseded_by_id.is_(None),
+                    Approval.status.in_(
+                        (ApprovalStatus.PENDING, ApprovalStatus.APPROVED)
+                    ),
+                )
+                .limit(1)
+            )
+            if pinned:
+                raise ConflictError(
+                    "This document is still in use by an active review."
+                )
+            artifact.kind = "removed_source_document"
+            return None
+        used = await session.scalar(
+            select(Execution.id)
+            .where(
+                Execution.system_id == system.id,
+                Execution.system_version_id == system.working_version_id,
+                Execution.run_type.in_(("context_clarification", "context_package")),
+                Execution.status.in_(("running", "succeeded")),
+                Execution.started_at >= artifact.uploaded_at,
+                Execution.source_selection_text.is_(None)
+                | Execution.source_selection_text.contains(str(artifact.id)),
+            )
+            .limit(1)
+        )
+        if used:
+            raise ConflictError(
+                "Finish the current Context review before removing this document."
+            )
+        artifact.kind = "removed_source_document"
+        return None
+
+    @staticmethod
+    def _removal_pending() -> ColumnElement[bool]:
+        """Include queued removals and pending reviews in the list query."""
+        queued = exists(
+            select(AgentRun.id)
+            .where(
+                AgentRun.system_id == Artifact.system_id,
+                AgentRun.system_version_id == Artifact.introduced_in_version_id,
+                AgentRun.status.in_(("queued", "running")),
+                AgentRun.action == "refresh_context",
+                AgentRun.request_payload["removes_artifact_id"].as_string()
+                == Artifact.id.cast(String),
+            )
+            .correlate(Artifact)
+        )
+        return queued | retired_source(
+            ("context_removed_source",), ApprovalStatus.PENDING
+        )
 
     @staticmethod
     async def list_visible(
@@ -302,12 +542,13 @@ class ArtifactService:
         limit: int,
         offset: int,
     ) -> Page[ArtifactResponse]:
-        """Return the visible visible collection."""
+        """Return the visible source collection."""
         visibility = ArtifactService._visibility_condition(principal)
         common_conditions = (
             Artifact.system_id == system_id,
             Artifact.kind == "source_document",
             Artifact.source_category_id.is_not(None),
+            ~retired_source(("context_removed_source",), ApprovalStatus.APPROVED),
             System.workspace_id == principal.workspace_id,
             System.status != SystemStatus.DELETED,
             visibility,
@@ -328,7 +569,13 @@ class ArtifactService:
         )
         latest_object_id = ArtifactService._latest_object_id()
         statement = (
-            select(Artifact, SourceCategory, ArtifactObject)
+            select(
+                Artifact,
+                SourceCategory,
+                ArtifactObject,
+                superseded_source(),
+                ArtifactService._removal_pending(),
+            )
             .join(System, System.id == Artifact.system_id)
             .join(SourceCategory, SourceCategory.id == Artifact.source_category_id)
             .join(ArtifactObject, ArtifactObject.id == latest_object_id)
@@ -380,7 +627,7 @@ class ArtifactService:
         )
         if row is None:
             raise NotFoundError("Artifact not found.")
-        artifact, _category, artifact_object = row
+        artifact, _category, artifact_object, *_ = row
         return ArtifactService._download(storage, artifact, artifact_object)
 
     @staticmethod
@@ -391,13 +638,27 @@ class ArtifactService:
         artifact_id: UUID,
         storage: ArtifactStorage,
     ) -> str:
-        """Extract bounded, inert text from an authorized source document."""
+        """Return the text representation for existing service callers."""
+        preview = await ArtifactService.preview(
+            session, principal, system_id, artifact_id, storage
+        )
+        return preview.text
+
+    @staticmethod
+    async def preview(
+        session: AsyncSession,
+        principal: CurrentPrincipal,
+        system_id: UUID,
+        artifact_id: UUID,
+        storage: ArtifactStorage,
+    ) -> ArtifactPreview:
+        """Extract inert text and optional tables from an authorized document."""
         row = await ArtifactService._visible_artifact_row(
             session, principal, system_id, artifact_id
         )
         if row is None:
             raise NotFoundError("Artifact not found.")
-        artifact, _category, artifact_object = row
+        artifact, _category, artifact_object, *_ = row
         if artifact.kind != "source_document":
             raise BadRequestError("Open this output from its project stage.")
         if artifact.scan_status != ArtifactScanStatus.CLEAN:
@@ -414,18 +675,13 @@ class ArtifactService:
                 )
             data.extend(chunk)
         try:
-            preview = await run_in_threadpool(
-                extract_source,
-                download.filename,
-                bytes(data),
-                max_output_characters=40000,
-                extract_pdf_text=True,
+            return await run_in_threadpool(
+                extract_preview, download.filename, bytes(data)
             )
         except SourceExtractionError as error:
             raise BadRequestError(
                 "A text preview is unavailable. Download the original to open it."
             ) from error
-        return preview if isinstance(preview, str) else ""
 
     @staticmethod
     def _download(
@@ -446,10 +702,16 @@ class ArtifactService:
         principal: CurrentPrincipal,
         system_id: UUID,
         artifact_id: UUID,
-    ) -> tuple[Artifact, SourceCategory | None, ArtifactObject] | None:
+    ) -> tuple[Artifact, SourceCategory | None, ArtifactObject, bool, bool] | None:
         """Load and return the visible artifact row."""
         statement = (
-            select(Artifact, SourceCategory, ArtifactObject)
+            select(
+                Artifact,
+                SourceCategory,
+                ArtifactObject,
+                superseded_source(),
+                ArtifactService._removal_pending(),
+            )
             .join(System, System.id == Artifact.system_id)
             .outerjoin(
                 SourceCategory,
@@ -462,6 +724,8 @@ class ArtifactService:
             .where(
                 Artifact.id == artifact_id,
                 Artifact.system_id == system_id,
+                Artifact.kind != "removed_source_document",
+                ~retired_source(("context_removed_source",), ApprovalStatus.APPROVED),
                 System.workspace_id == principal.workspace_id,
                 System.status != SystemStatus.DELETED,
                 ArtifactService._visibility_condition(principal),
@@ -502,29 +766,36 @@ class ArtifactService:
         session: AsyncSession,
         principal: CurrentPrincipal,
         system_id: UUID,
-    ) -> tuple[System, set[RoleKey]]:
-        """Validate and store the uploaded scope."""
-        statement = (
-            select(System, AccessAssignment.role_key)
-            .outerjoin(
-                AccessAssignment,
-                and_(
-                    AccessAssignment.system_id == System.id,
-                    AccessAssignment.user_id == principal.user_id,
-                    AccessAssignment.status == AssignmentStatus.ACTIVE,
-                ),
-            )
-            .where(
-                System.id == system_id,
-                System.workspace_id == principal.workspace_id,
-                System.status != SystemStatus.DELETED,
-            )
+        *,
+        lock: bool = False,
+    ) -> System:
+        """Recheck project and reviewer authority before publishing an upload."""
+        project = select(System).where(
+            System.id == system_id,
+            System.workspace_id == principal.workspace_id,
+            System.status != SystemStatus.DELETED,
         )
-        rows = (await session.execute(statement)).all()
-        roles = {RoleKey(role) for _, role in rows if role is not None}
-        if not rows or (not principal.is_workspace_admin and not roles):
+        assignments = select(AccessAssignment.role_key).where(
+            AccessAssignment.system_id == system_id,
+            AccessAssignment.user_id == principal.user_id,
+            AccessAssignment.status == AssignmentStatus.ACTIVE,
+        )
+        if lock:
+            project = project.with_for_update()
+            # Read roles after acquiring the project lock. A joined read can
+            # retain the pre-wait assignment snapshot during a reassignment.
+            assignments = assignments.with_for_update(read=True)
+        system = await session.scalar(project.execution_options(populate_existing=True))
+        if system is None:
             raise NotFoundError("System not found.")
-        return rows[0][0], roles
+        roles = set(await session.scalars(assignments))
+        if not principal.is_workspace_admin and not roles:
+            raise NotFoundError("System not found.")
+        if not can_edit_section(system, principal.user_id, roles, "context_package"):
+            raise AuthorizationError(
+                "Only an assigned Context reviewer may manage project documents."
+            )
+        return system
 
     @staticmethod
     async def _category_and_version(
@@ -533,7 +804,7 @@ class ArtifactService:
         source_category_key: str,
         system_version_id: UUID | None,
     ) -> tuple[SourceCategory, SystemVersion]:
-        """Validate and return the category and version for and version."""
+        """Resolve the active category and the selected project version."""
         target_version_id = system_version_id or system.working_version_id
         statement = (
             select(SourceCategory, SystemVersion)
@@ -613,6 +884,8 @@ class ArtifactService:
         artifact: Artifact,
         category: SourceCategory | None,
         artifact_object: ArtifactObject,
+        superseded: bool = False,
+        removal_pending: bool = False,
     ) -> ArtifactResponse:
         """Build the API response for artifact."""
         return ArtifactResponse(
@@ -634,4 +907,7 @@ class ArtifactService:
             classification=artifact.classification,
             uploaded_at=artifact.uploaded_at,
             current_object=ArtifactObjectResponse.model_validate(artifact_object),
+            superseded=superseded,
+            is_attachment=artifact.origin_message_id is not None,
+            removal_pending=removal_pending,
         )

@@ -625,3 +625,65 @@ test("Test cases show drawer summaries and keep the shared filter toolbar compac
     await browser.close();
   }
 });
+
+test("signing out ends a batch before any queued documents can be sent", async () => {
+  const browser = await chromium.launch();
+  const gate = Promise.withResolvers();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    page.setDefaultTimeout(7000);
+    await page.addInitScript(() => {
+      window.uploadsStarted = window.uploadsFinished = 0;
+      const open = XMLHttpRequest.prototype.open;
+      XMLHttpRequest.prototype.open = function (method, url, ...rest) {
+        if (method.toUpperCase() === "POST" && url.endsWith("/artifacts")) {
+          window.uploadsStarted++;
+          this.addEventListener("loadend", () => window.uploadsFinished++, { once: true });
+        }
+        return open.call(this, method, url, ...rest);
+      };
+    });
+    let signedOut = false;
+    await page.route("**/*", async (route) => {
+      const request = route.request();
+      const url = new URL(request.url());
+      if (url.origin !== origin) return route.abort();
+      if (!url.pathname.startsWith("/api/v1/")) {
+        const filename = resolve(dist, url.pathname.startsWith("/assets/") ? "." + url.pathname : "index.html");
+        assert.ok(filename.startsWith(dist + sep));
+        return route.fulfill({ path: filename });
+      }
+      const api = url.pathname.slice("/api/v1".length);
+      const json = value => route.fulfill({ json: value });
+      if (api === "/auth/logout") { signedOut = true; return json({}); }
+      if (api === "/auth/me") return signedOut ? route.fulfill({ status: 401, json: {} })
+        : json({ principal: { user_id: "editor", name: "Editor" } });
+      if (api === "/source-categories") return json([{ category_key: "business_requirements",
+        label: "Business requirements", allowed_extensions: [".txt"], active: true }]);
+      if (api === base) return json({ id, display_name: "Upload test", status: "active", current_stage: "intake",
+        working_version_id: "working", current_user_roles: ["business_owner"], review_gate_roles: { context: ["business_owner"] } });
+      if (api === base + "/lifecycle") return json({ current_stage: "intake", artifacts: {}, runs: [] });
+      if (api === base + "/artifacts" && request.method() === "POST") {
+        await gate.promise;
+        return json({ id: "saved" });
+      }
+      if (api.endsWith("/unread-count")) return json({ unread: 0, needs_action: 0 });
+      return json({ items: [], total: 0 });
+    });
+    await page.goto(origin + base + "/context/inputs");
+    await page.getByLabel("Business requirements (BRD) uploads").locator('input[type="file"]:enabled').setInputFiles(
+      Array.from({ length: 5 }, (_, i) => ({ name: `rule-${i}.txt`, mimeType: "text/plain", buffer: Buffer.from("Test rule") })),
+    );
+    await page.waitForFunction(() => window.uploadsStarted === 3);
+    await page.getByRole("button", { name: "Account", exact: true }).click();
+    await page.getByText("Sign out", { exact: true }).click();
+    await page.getByRole("dialog", { name: "Sign out" }).getByRole("button", { name: "Sign out", exact: true }).click();
+    await page.getByRole("heading", { name: "Sign in to AIAE" }).waitFor();
+    gate.resolve();
+    await page.waitForFunction(() => window.uploadsFinished >= 3);
+    assert.equal(await page.evaluate(() => window.uploadsStarted), 3);
+  } finally {
+    gate.resolve();
+    await browser.close();
+  }
+});

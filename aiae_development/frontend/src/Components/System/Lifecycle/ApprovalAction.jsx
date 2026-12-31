@@ -4,18 +4,19 @@ import { useGetReviewAnswersQuery } from "../../../features/context/contextApi";
 import { approvalBlocker, architectureApprovalResolution, ARCHITECTURE_QUESTIONS_BLOCKER } from "./stageReviewState";
 import useStageDocument from "./useStageDocument";
 
-export default function ApprovalAction({ artifact, kind, systemId, document, loading, fetchDocument = false,
+export default function ApprovalAction({ artifact, kind, systemId, document, loading, reviewAnswers, fetchDocument = false,
   busy, onApprove, onRecheck, recheckAllowed = false, children = "Approve", className = "btn btn--approve" }) {
   const noticeId = useId();
   const fetched = useStageDocument({ systemId, kind, artifactId: artifact.artifact_id, enabled: fetchDocument });
-  const issue = approvalBlocker({ artifact, kind, systemId,
-    document: fetchDocument ? fetched.saved : document, loading: fetchDocument ? fetched.loading : loading });
-  const answers = useGetReviewAnswersQuery({ systemId, artifactId: artifact.artifact_id }, {
-    skip: issue !== ARCHITECTURE_QUESTIONS_BLOCKER, refetchOnMountOrArgChange: true, refetchOnFocus: true,
+  const current = fetchDocument ? fetched.saved : document;
+  const issue = approvalBlocker({ artifact, kind, systemId, document: current, loading: fetchDocument ? fetched.loading : loading });
+  const questionHold = issue === ARCHITECTURE_QUESTIONS_BLOCKER;
+  const fetchedAnswers = useGetReviewAnswersQuery({ systemId, artifactId: artifact.artifact_id }, {
+    skip: !questionHold || Boolean(reviewAnswers), refetchOnMountOrArgChange: true, refetchOnFocus: true,
   });
-  const resolution = issue === ARCHITECTURE_QUESTIONS_BLOCKER ? architectureApprovalResolution({
-    artifact, document: fetchDocument ? fetched.saved : document,
-    answers: answers.currentData, loading: answers.isFetching, error: answers.isError,
+  const answers = reviewAnswers ?? fetchedAnswers;
+  const resolution = questionHold ? architectureApprovalResolution({
+    artifact, document: current, answers: answers.currentData, loading: answers.isFetching, error: answers.isError,
   }) : null;
   const approve = () => {
     if (!busy && !issue) onApprove();

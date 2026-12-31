@@ -84,6 +84,9 @@ possible and preserve the primary journey.
 Check that account switches exercise unsaved drafts, edits survive navigation,
 and destructive actions exercise cancellation and confirmation. Where a session
 timeout is specified, verify idle_seconds advances time and checks expiry.
+For a reload, cite the linked test or the specified implementation rule of
+its owning screen requirement. Verify the saved result on the same record
+after the reload. Keep the approved test IDs for the actions actually exercised.
 Verify unique record selectors, explicit initial state and observable assertions.
 Check that shared destinations are reachable and distinct from record actions.
 Accept any navigation pattern that serves the approved journeys. Do not require
@@ -185,11 +188,7 @@ Use [] when those suffice and null if uncertain.
 The connected preview runs in an opaque-origin, offline sandbox. It must
 preserve simulated session, record and draft state during interaction within
 the document. It cannot use localStorage, sessionStorage, IndexedDB, cookies,
-or a server. Review recovery by exercising the approved simulated transition
-and checking its visible outcomes in memory. A full reload may restore the
-initial fixtures. Do not block the preview for missing cross-reload storage
-or ask for a workaround. Retain required restart and persistence acceptance
-tests for the built application, without claiming that the preview proved them.
+or a server. For a reviewed user-facing reload case, require a visible action, real browser reload, and assertion of the approved outcome on the intended record. Use the isolated preview fixture bridge for fictional values that must survive. Previews without reload checks may reset on reload. Retain backend restart and durable storage checks for the built application.
 
 - A primary journey cannot be completed using visible controls and supplied
   sample data. Trace the control through its handler, guard, state update
@@ -289,4 +288,10 @@ Apply the requested appearance change to {screen} by editing inline style attrib
 on existing elements of its supplied container. Use colors, font styling, borders,
 box shadows or spacing. Preserve text, shared stylesheets, HTML structure,
 non-style attributes, navigation, scripts and all other screens.
+<!-- /prompt -->
+
+<!-- Purpose: Link approved role actions and handoffs to the owning screen. -->
+<!-- prompt: bind_role_actions -->
+Bind each approved role action below to the owning screen's interaction.flow_step_ids. Identify the target record, required inputs and visible result. Cover role handoffs in the affected journeys.
+{actions}
 <!-- /prompt -->

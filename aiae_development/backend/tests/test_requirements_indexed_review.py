@@ -339,6 +339,24 @@ class IndexedRequirementsReviewTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(InvalidReviewResponseError):
                 await self.review(parallel_story_check=True)
 
+    async def test_parallel_coverage_keeps_all_rules_and_conditional_outcomes(self):
+        conditional = self.draft.requirements[-1].acceptance_scenarios[-1]
+        conditional.coverage_status = "decision_required"
+        await self.review(parallel_story_check=True)
+        sent = self.provider.generate.await_args.args[0]
+        projected = json.loads(sent.sources[-1].content)
+        shared = projected.pop("source_references_for_all_requirements")
+        for story in projected["requirements"]:
+            story["source_references"] = shared
+            for detail in story["implementation_details"]:
+                detail.setdefault("status", "specified")
+            for scenario in story["acceptance_scenarios"]:
+                scenario.setdefault("coverage_status", "specified")
+        self.assertEqual(projected, self.draft.model_dump(mode="json"))
+        self.assertLess(
+            len(sent.sources[-1].content), len(self.draft.model_dump_json())
+        )
+
     async def test_detail_alias_restores_the_same_proof_as_the_full_pointer(self):
         match = self.verdict.matches[2]
         self.assertEqual(match.evidence, "REQ-002")

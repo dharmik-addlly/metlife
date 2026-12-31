@@ -10,6 +10,7 @@ from dataclasses import replace
 from functools import partial
 from itertools import batched
 
+from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.prompts import render_prompt
 from core.v1.services.agents.runtime.concurrency import run_independent
 from core.v1.services.agents.runtime.contracts import AIProvider, AIRequest, AIResult
@@ -24,6 +25,13 @@ from core.v1.storage.artifact_storage import ArtifactStorage
 
 GROUP = render_prompt("implementation_plan/drafting_messages", "review_task_group")
 SHARED = render_prompt("implementation_plan/drafting_messages", "review_task_graph")
+
+
+def review_capacity(provider: AIProvider) -> int:
+    """Use the current admission limit, including provider throttling."""
+    configured = gemini_config.GEMINI_EVIDENCE_MAX_CONCURRENCY
+    live = getattr(provider, "concurrency_limit", None)
+    return min(configured, live) if isinstance(live, int) else configured
 
 
 async def _review(
@@ -48,6 +56,8 @@ def group_review_jobs(
     storage: ArtifactStorage | None,
 ) -> list[Callable]:
     """Keep original task indices and all owners for each multi-task outcome."""
+    if plan.open_decisions or any(t.blockers or t.open_decisions for t in plan.tasks):
+        return []
     jobs = []
     positions = {
         key: {int(i) for i in re.findall(r"tasks\[(\d+)\]", path)}
@@ -102,19 +112,24 @@ async def finish_review(
     usage: list[AIResult],
     *,
     pending: list[Callable],
+    capacity: int | None = None,
 ) -> None:
     """Require every group plus the final shared graph and placement check."""
     if not groups and not pending:
         usage.append(await cross_review())
         return
     remaining = {k: v for k, v in subjects.items() if not k.startswith("OBL-")}
-    if remaining:
-        cross_review = partial(cross_review, focus=SHARED, coverage_subjects=remaining)
+    # The complete graph still needs an independent check when all named
+    # subjects are obligations. Do not ask for their verdicts a second time.
+    if subjects:
+        cross_review = partial(
+            cross_review, focus=SHARED, coverage_subjects=remaining or None
+        )
     # Start the graph check first so it shares the same concurrency limit as
     # refreshed groups. A scoped correction with only obligations still needs it.
     if pending:
         shared, *fresh = await run_independent(
-            [partial(_review, cross_review, usage), *pending]
+            [partial(_review, cross_review, usage), *pending], limit=capacity
         )
         groups.extend(fresh)
     else:
@@ -122,6 +137,10 @@ async def finish_review(
     results = [*groups, shared]
     if all(passed for _, passed in results):
         return
+    # Report a failed group in this round, then discard it before a graph-only
+    # retry. The exact review cache can still serve unchanged passing groups.
+    if any(not passed for _, passed in groups):
+        groups.clear()
     reviews = [r for r, _ in results]
     raise QualityReviewError(
         ArtifactQualityReview(

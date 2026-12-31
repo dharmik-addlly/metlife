@@ -11,15 +11,24 @@ from config.v1.build_config import RUNTIME_PROFILES_DIR, BuildConfig
 from core.v1.api.agents.delivery_stage_api import architecture as read_architecture
 from core.v1.services.agents.prompts import AgentPromptName, load_agent_prompt
 from core.v1.services.build.runtime_selection import initial_request, select_runtime
+from core.v1.services.delivery_stages.architecture_display import (
+    include_runtime_profile,
+)
 from core.v1.services.delivery_stages.architecture_profile import (
     acceptance_environment,
+    architecture_environment,
     architecture_profile_id,
     planned_profile,
+    profile_instructions,
     record_architecture_profile,
     workspace_architecture_policy,
 )
 from core.v1.services.delivery_stages.project_dependencies import project_dependencies
-from core.v1.services.delivery_stages.schemas import ArchitectureStackItem
+from core.v1.services.delivery_stages.schemas import (
+    ArchitectureEdge,
+    ArchitectureReview,
+    ArchitectureStackItem,
+)
 from core.v1.services.delivery_stages.validation import validate_architecture
 from tests.build_fixture import build_evidence
 from tests.delivery_stage_results import architecture, azure_architecture
@@ -43,6 +52,11 @@ class ArchitectureProfileTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Azure-specific checks only to applicable Azure services", policy)
         self.assertIn("Azure Kubernetes Service (AKS)", policy)
         self.assertIn("Azure Container Registry (ACR)", policy)
+        self.assertIn("Propose only Azure for production hosting", policy)
+        self.assertIn("explicitly requires a different deployment target", policy)
+        self.assertIn(
+            "A pilot, local test, offline simulation or Build profile", policy
+        )
         author = load_agent_prompt(AgentPromptName.ARCHITECTURE).split(
             "## Workspace deployment and AI preferences"
         )[0]
@@ -58,11 +72,30 @@ class ArchitectureProfileTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("remove live endpoints and trace export from that scope", policy)
         self.assertIn("Keep a separately required production path distinct", policy)
         self.assertIn("application or agent → METIQ adapter → model endpoint", policy)
+        self.assertIn("Propose LangChain as the embedded chat-model adapter", policy)
+        self.assertIn("A deterministic workflow may need orchestration", policy)
+        self.assertIn("only for the delivered application's runtime model use", policy)
+
+    def test_architecture_uses_only_selected_runtime(self):
+        base = load_agent_prompt(AgentPromptName.ARCHITECTURE)
+        python = (
+            base
+            + profile_instructions(self.python)
+            + architecture_environment(self.python)
+        )
+        for rule in ("FastAPI", "React", "LangGraph", "SQLite"):
+            self.assertNotIn(rule, python)
+        self.assertIn("Python standard library", python)
+        self.assertIn("SQLite", architecture_environment(self.react))
+        self.assertIn(
+            "do not establish a hosting override", architecture_environment(self.react)
+        )
+        self.assertIn("propose LangGraph", profile_instructions(self.react))
+        self.assertIn("checkpoint owner", profile_instructions(self.react))
+        self.assertEqual(architecture_environment(None), "")
+        self.assertNotIn("FastAPI", base + profile_instructions(None))
 
     def test_browser_inventory_is_scoped_to_provisioned_profile(self):
-        from core.v1.services.delivery_stages.architecture_profile import (
-            profile_instructions,
-        )
 
         self.assertIn("Chromium", profile_instructions(self.react))
         for profile in (self.react, self.python):
@@ -154,6 +187,24 @@ class ArchitectureProfileTests(unittest.IsolatedAsyncioTestCase):
         saved = record_architecture_profile(draft, self.react)
         self.assertEqual(saved.technology_stack[-1], deployment)
 
+    def test_configured_application_stack_excludes_hosting_services(self):
+        review = ArchitectureReview.model_validate(azure_architecture().model_dump())
+        review.technology_stack.append(
+            ArchitectureStackItem(
+                layer="deployment",
+                name="Existing private platform",
+                purpose="Existing host for the approved integration.",
+                component_ids=["api"],
+            )
+        )
+        original = list(review.technology_stack)
+        display = include_runtime_profile(review, [self.react])
+        self.assertEqual(display.technology_stack, original)
+        self.assertEqual(
+            [item.name for item in display.configured_application_stack],
+            ["Python and FastAPI"],
+        )
+
     def test_profile_keeps_clients_and_workers_distinct_from_the_application(self):
         draft = architecture()
         nodes = draft.views[0].nodes
@@ -189,6 +240,56 @@ class ArchitectureProfileTests(unittest.IsolatedAsyncioTestCase):
             next(node for node in saved.views[0].nodes if node.node_id == "aks"), aks
         )
         validate_architecture(saved, {"REQ-001"}, require_deployment=True)
+
+    def test_proposed_ai_components_survive_without_inventing_build_packages(self):
+        draft = azure_architecture()
+        view = draft.views[1]
+        view.title = "AI workflow"
+        view.nodes[0].node_id = "draft"
+        view.nodes[0].label = "Draft response"
+        view.nodes[0].responsibility = "Prepare a response for human approval."
+        view.nodes[0].technology = "LangGraph with proposed LangChain adapter"
+        view.nodes[0].status = "proposed"
+        view.nodes.append(
+            view.nodes[0].model_copy(
+                update={
+                    "node_id": "gateway",
+                    "label": "METIQ",
+                    "technology": "AI gateway",
+                    "responsibility": "Forward model requests.",
+                }
+            )
+        )
+        view.edges.append(
+            ArchitectureEdge(
+                source="draft",
+                target="gateway",
+                label="Submit draft request",
+                protocol="HTTPS",
+                status="proposed",
+                evidence=["REQ-001"],
+            )
+        )
+        draft.technology_stack.extend(
+            ArchitectureStackItem(
+                name=name,
+                layer="backend",
+                purpose="Draft a response for review.",
+                component_ids=[view.nodes[0].node_id],
+            )
+            for name in ("LangGraph", "LangChain")
+        )
+        saved = record_architecture_profile(draft, self.react)
+        self.assertEqual(saved.views[1], view)
+        validate_architecture(saved, {"REQ-001"}, require_deployment=True)
+        self.assertEqual(
+            [row for row in saved.technology_stack if row.layer == "azure"],
+            [row for row in draft.technology_stack if row.layer == "azure"],
+        )
+        names = {row.name for row in saved.technology_stack}
+        self.assertIn("LangGraph", names)
+        self.assertNotIn("LangChain", names)
+        self.assertNotIn("METIQ", names)
 
     def test_workflow_libraries_require_selection_and_verified_provisioning(self):
         draft = architecture()

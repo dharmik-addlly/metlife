@@ -20,7 +20,6 @@ from core.v1.services.data_design.generation import (
     _design_request,
     _DesignInputs,
     _DesignUsage,
-    _prepare_model,
 )
 from core.v1.services.data_design.specs import FLOW_SPEC, MODEL_SPEC
 from tests.agent_stream_fakes import MemoryArtifactStorage
@@ -89,22 +88,27 @@ class ModelPreparationTests(unittest.IsolatedAsyncioTestCase):
         await asyncio.wait_for(self.generated.wait(), 2)
         return flow_result()
 
-    async def prepare(self, review, *, resumed=False):
+    async def prepare(self, review, *, resumed=False, attempt=0):
+        async def schedule(*args, on_spare_slot=None, **kwargs):
+            if on_spare_slot:
+                on_spare_slot()
+            return await review(*args, **kwargs)
+
         with (
-            patch.object(gemini_config, "GEMINI_EVIDENCE_MAX_CONCURRENCY", 4),
+            patch.object(gemini_config, "GEMINI_EVIDENCE_MAX_CONCURRENCY", 8),
             patch(
                 "core.v1.services.data_design.generation.review_flow",
-                side_effect=review,
+                side_effect=schedule,
             ),
         ):
             await self.inputs.review(
                 self.provider,
                 self.flow,
-                attempt=0,
-                recovery=False,
+                attempt=attempt,
+                recovery=attempt > 0,
                 repair=None,
                 model_repair=None,
-                retrying_flow=False,
+                retrying_flow=attempt > 0,
                 resumed=resumed,
                 validation_error=None,
                 progress=None,
@@ -197,8 +201,12 @@ class ModelPreparationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.calls), 2)
 
     async def test_repeated_preparation_reuses_only_a_verified_matching_draft(self):
+        async def complete_review(*args, **kwargs):
+            await asyncio.sleep(0)
+            return flow_result()
+
         async def prepare():
-            await _prepare_model(self.provider, self.inputs, self.flow, self.storage)
+            await self.prepare(complete_review)
 
         await prepare()
         await prepare()
@@ -214,15 +222,40 @@ class ModelPreparationTests(unittest.IsolatedAsyncioTestCase):
         await prepare()
         self.assertEqual(len(self.calls), 3)
 
-    async def test_large_flow_keeps_review_slots_free_until_the_graph_is_settled(self):
-        self.inputs.scenario_ids = {f"REQ-001-SC-{i:02}" for i in range(1, 119)}
+    async def test_corrected_flow_reuses_only_the_accepted_graph(self):
+        self.inputs.scenario_ids = {f"REQ-001-SC-{i:02}" for i in range(1, 44)}
+        self.flow.scenario_paths = [
+            self.flow.scenario_paths[0].model_copy(update={"scenario_id": key})
+            for key in sorted(self.inputs.scenario_ids)
+        ]
 
-        async def reject(*_args, **_kwargs):
-            await asyncio.sleep(0)
+        async def reject(*args, **kwargs):
+            await self.review()
             raise ProviderUnavailableError("provider_invalid_response")
 
         with self.assertRaises(ProviderUnavailableError):
             await self.prepare(reject)
+        self.assertEqual(len(self.calls), 1)
+        self.assertFalse(self.storage.values)
+        self.generated.clear()
+        self.flow.steps[0].description += " Corrected rule."
+        await self.prepare(self.review, attempt=1)
+        self.assertEqual((await self.model()).provider, "saved-draft")
+        self.assertEqual(len(self.calls), 2)
+
+    async def test_no_preparation_under_budget_or_low_capacity(self):
+        async def cached(*args, **kwargs):
+            await asyncio.sleep(0)
+            return flow_result()
+
+        self.concurrency_limit = 3
+        await self.prepare(cached)
+        self.concurrency_limit = 8
+        with patch(
+            "core.v1.services.data_design.generation.agent_run_config.AIAE_AGENT_TOKEN_LIMIT",
+            1000,
+        ):
+            await self.prepare(cached)
         self.assertFalse(self.calls)
         self.assertFalse(self.storage.values)
 

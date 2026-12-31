@@ -354,11 +354,12 @@ acceptance contract. Build can resume an interrupted review or reuse a checked
 contract when the inputs match. Executable test batches require the approved
 plan. Set `AIAE_PREPARE_BUILD_CONTRACT=false` to disable this preparation.
 
-Set `AIAE_BUILD_PARALLEL_FEATURES=true` to try parallel React and FastAPI
-feature patches on a tested application with a frozen API contract. Each
-writer owns one directory. The worker checks the combined source and falls
-back to a single patch for incompatible edits. This option defaults to off
-because two prompts can increase token use.
+Build can draft React and FastAPI feature patches in parallel on a tested
+application with a frozen API contract and at least two available model
+slots. Each writer owns one directory. The worker checks the combined source
+and falls back to a single patch for incompatible edits. Set
+`AIAE_BUILD_PARALLEL_FEATURES=false` to use a single writer and limit repeated
+prompt input.
 
 Prototype completion or failure stops outstanding prototype preparation. A later attempt
 can resume from a frozen catalog, completed case groups or a reviewed draft.

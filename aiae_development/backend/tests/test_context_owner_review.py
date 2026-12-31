@@ -1,5 +1,6 @@
 """Exercise owner revision review with the published record and real proof caches."""
 
+import json
 from dataclasses import replace
 from unittest import IsolatedAsyncioTestCase
 from unittest.mock import AsyncMock
@@ -12,19 +13,31 @@ from core.v1.services.agents.runtime.schemas import (
     ContextPackageSectionOutput,
     ContextPackageStatementOutput,
     ContextPermission,
+    SourceInventoryItem,
 )
 from core.v1.services.context.context_evidence import GroundingRecord
 from core.v1.services.context.context_package_service import (
     ContextPackageService,
+    _audit_owner_revision,
     _ContextUsage,
 )
-from core.v1.services.context.context_records import save_context_record
+from core.v1.services.context.context_records import (
+    read_context_record,
+    save_context_record,
+)
+from core.v1.services.context.package_review import (
+    ContextChange,
+    unchanged_inventory_proofs,
+)
 from core.v1.services.context.package_revision import (
     PackageRevision,
     StatementEdit,
     saved_package,
 )
-from core.v1.services.context.permission_evidence import PermissionReview
+from core.v1.services.context.permission_evidence import (
+    PermissionEvidence,
+    PermissionReview,
+)
 from core.v1.services.context.source_context_builder import SourceContext
 from tests.agent_stream_fakes import MemoryArtifactStorage
 from tests.agent_stream_results import _agent_result
@@ -201,6 +214,196 @@ class OwnerReviewTests(IsolatedAsyncioTestCase):
         self.assertIn(self.new, markdown)
         self.assertIn(self.permission.as_text(), markdown)
         return markdown
+
+    async def test_inventory_revision_rechecks_dependent_cases_and_changed_access(self):
+        rules = [
+            "R-01: Members may read their own records.",
+            "R-02: Members may export one record.",
+            "TC-01: Verify R-02 on a single record.",
+            "TC-02: Verify TC-01 after reopening the page.",
+            "TC-03: Check the read permission under R-01.",
+        ]
+        self.source = replace(self.source, content="\n".join(rules))
+        self.sources = replace(self.sources, sources=(self.source,))
+        ref = str(self.source.artifact_id)
+        before = ContextPackageOutput(
+            sections=[
+                dict(
+                    heading="Rules",
+                    statements=[
+                        *(self.row(text) for text in rules),
+                        self.row(
+                            "Permission",
+                            permission=self.permission.model_copy(
+                                update={"rule_id": "R-01"}
+                            ),
+                        ),
+                        self.row(
+                            "Permission",
+                            permission=ContextPermission(
+                                role="Member",
+                                action="export",
+                                scope="one record",
+                                rule_id="R-02",
+                            ),
+                        ),
+                    ],
+                )
+            ],
+            source_inventory=[
+                SourceInventoryItem(
+                    identifier=text.split(":")[0],
+                    quote=text,
+                    source_reference=ref,
+                    kind="case" if text.startswith("TC") else "need",
+                )
+                for text in rules
+            ],
+        )
+        rows = before.sections[0].statements
+
+        def proof(index, key):
+            return dict(
+                evidence=key,
+                candidate_location=f"/sections/0/statements/{index}/text",
+                candidate_quote=rows[index].text,
+                status="covered",
+                explanation="Verified.",
+            )
+
+        previous = ArtifactQualityReview(
+            coverage=[
+                *(proof(i, text.split(":")[0]) for i, text in enumerate(rules)),
+                *(
+                    proof(
+                        i + 5,
+                        f"GRANT{i + 1} "
+                        + json.dumps([dict(reference=ref, quote=rules[i])]),
+                    )
+                    for i in range(2)
+                ),
+            ],
+            findings=[],
+            decision_checks=[],
+        )
+        note = replace(self.note, body="Limit export to one approved record.")
+        after = before.model_copy(deep=True)
+        edited = after.sections[0].statements
+        edited[1].text = "R-02: Members may export one approved record."
+        edited[1].source_references.append(str(note.id))
+        edited[6] = self.row(
+            "Permission",
+            permission=ContextPermission(
+                role="Member",
+                action="export",
+                scope="one approved record",
+                rule_id="R-02",
+            ),
+        )
+        edited[6].source_references.append(str(note.id))
+        retained = unchanged_inventory_proofs(before, after, previous, note.body)
+        self.assertEqual(set(retained), {"R-01", "TC-03"})
+        self.assertFalse(
+            unchanged_inventory_proofs(
+                before,
+                after,
+                previous.model_copy(update={"coverage": previous.coverage[1:]}),
+                note.body,
+            )
+        )
+        self.assertFalse(
+            unchanged_inventory_proofs(before, after, previous, "Also revise R-01.")
+        )
+        request = ContextPackageService._provider_request(
+            self.sources, (), (note,), note.id
+        )
+        change = ContextChange.between(before, after)
+        evidence = PermissionEvidence(self.sources, (), (note,))
+        md = ContextPackageService._render_markdown(
+            _agent_result(before, "old"), self.sources, ()
+        )
+        await save_context_record(
+            self.storage,
+            self.artifact,
+            md,
+            self.sources,
+            (),
+            (),
+            before.source_inventory,
+            previous,
+        )
+        record = await read_context_record(self.storage, self.artifact, md)
+
+        async def review(sent):
+            if sent.response_schema is PermissionReview:
+                data = json.loads(sent.sources[-1].content)
+                grants = data["sections"][0]["statements"]
+                self.assertEqual(grants[0]["previous_grant_id"], "GRANT1")
+                self.assertEqual(grants[1]["grant_id"], "GRANT2")
+                return _agent_result(
+                    PermissionReview(
+                        decisions=[
+                            dict(
+                                grant_id="GRANT2",
+                                status="supported",
+                                authority=edited[6].permission,
+                                evidence=[
+                                    dict(reference=ref, quote=rules[1]),
+                                    dict(reference=str(note.id), quote=note.body),
+                                ],
+                                reason="The owner narrowed the export scope.",
+                            )
+                        ]
+                    ),
+                    "access",
+                )
+            self.assertIn("TC-03", sent.system_instruction)
+            self.assertIn("TC-02", sent.sources[-1].content)
+            refs = {}
+            for message in sent.messages:
+                if "Candidate field references: " in message.text:
+                    refs = {
+                        path: key
+                        for key, path in json.loads(
+                            message.text.split("Candidate field references: ")[-1]
+                        ).items()
+                    }
+            matches = [
+                dict(evidence=key, ref=refs[f"/sections/0/statements/{i}/text"])
+                for i, key in [
+                    (1, "R-02"),
+                    (2, "TC-01"),
+                    (3, "TC-02"),
+                    (6, "CONTEXT-CHANGE"),
+                ]
+            ]
+            return _agent_result(
+                sent.response_schema(matches=matches, gaps=[], decision_checks=[]),
+                "coverage",
+            )
+
+        provider = AsyncMock()
+        provider.generate.side_effect = review
+        result = await _audit_owner_revision(
+            provider,
+            request,
+            evidence,
+            note.id,
+            before,
+            after,
+            change,
+            record,
+            MemoryArtifactStorage(),
+        )
+        self.assertEqual(provider.generate.await_count, 2)
+        change.require_proof(result.output)
+        self.assertEqual(len(result.output.coverage), 8)
+        self.assertEqual(
+            sum(row.evidence.startswith("GRANT") for row in result.output.coverage), 2
+        )
+        self.assertTrue(
+            all(check in result.output.coverage for check in retained.values())
+        )
 
     async def test_unchanged_grants_and_full_coverage_are_reused_only_once(self):
         self.markdown = await self.revise()

@@ -14,6 +14,7 @@ from config.v1.build_config import BuildConfig
 from config.v1.github_config import GitHubConfig
 from core.v1.services.agents.claim import require_session_claim
 from core.v1.services.conversation.scope_service import ConversationScopeService
+from core.v1.services.lifecycle.case_plan_hold import case_approval_blocked
 from core.v1.services.lifecycle.decision_records import (
     POLICY_REVIEW_EVENT,
     actor_approval,
@@ -31,6 +32,7 @@ from core.v1.services.lifecycle.deliverable import (
     PENDING_TEST_DECISIONS,
 )
 from core.v1.services.lifecycle.evidence_queries import (
+    RETIRED_SOURCE_ROLES,
     approved_input,
     deliverable_stage,
     latest_artifact_object,
@@ -55,6 +57,7 @@ from model.database.v1 import (
     Artifact,
     AuditEvent,
     Conversation,
+    Execution,
     System,
 )
 from model.database.v1.github import GitHubConnection
@@ -196,8 +199,45 @@ async def _refresh_source_selection(
     catalog = await latest_artifact_object(
         session, system_id, version_id, "data_source_catalog"
     )
+    history = (
+        await session.execute(
+            select(ApprovalInput.input_role, ApprovalInput.artifact_id)
+            .join(Approval, ApprovalInput.approval_id == Approval.id)
+            .where(
+                Approval.system_id == system_id,
+                Approval.system_version_id == version_id,
+                Approval.status == ApprovalStatus.APPROVED,
+                ApprovalInput.input_role.in_(
+                    ("context_refresh_upload", *RETIRED_SOURCE_ROLES)
+                ),
+            )
+            .order_by(Approval.decided_at, ApprovalInput.id)
+        )
+    ).all()
+    retired = {
+        artifact_id for role, artifact_id in history if role in RETIRED_SOURCE_ROLES
+    }
     if catalog is None:
-        return None
+        if not retired:
+            return None
+        from core.v1.services.lifecycle.execution_service import ExecutionService
+
+        current, _ = await approved_input(
+            session, system_id, version_id, "context_package"
+        )
+        selection = await session.scalar(
+            select(Execution.source_selection_text)
+            .where(
+                Execution.system_id == system_id,
+                Execution.system_version_id == version_id,
+                Execution.output_artifact_id == current.id,
+                Execution.status == "succeeded",
+                Execution.run_type == "context_package",
+            )
+            .order_by(Execution.completed_at.desc(), Execution.id.desc())
+            .limit(1)
+        )
+        return ExecutionService.decode_source_selection(selection)
     selected = await DataDesignEvidenceService.selected_source_ids(
         session, system_id, version_id, catalog[0].id
     )
@@ -225,18 +265,13 @@ async def _refresh_source_selection(
                 )
             ).selected_artifact_ids
         )
-    uploaded = await session.scalars(
-        select(ApprovalInput.artifact_id)
-        .join(Approval, ApprovalInput.approval_id == Approval.id)
-        .where(
-            Approval.system_id == system_id,
-            Approval.system_version_id == version_id,
-            Approval.status == ApprovalStatus.APPROVED,
-            ApprovalInput.input_role == "context_refresh_upload",
-        )
-        .order_by(Approval.decided_at, ApprovalInput.id)
+    uploaded = [
+        artifact_id for role, artifact_id in history if role == "context_refresh_upload"
+    ]
+    return (
+        list(dict.fromkeys(i for i in [*selected, *uploaded] if i not in retired))
+        or None
     )
-    return list(dict.fromkeys([*selected, *uploaded])) or None
 
 
 class ArtifactDecisionService:
@@ -315,10 +350,15 @@ class ArtifactDecisionService:
             ):
                 raise ConflictError("This baseline requires revision.")
             if request.decision is ContextDecision.APPROVE:
+                if any(
+                    item.scope_text == PENDING_TEST_DECISIONS for item in approvals
+                ) and await case_approval_blocked(
+                    session, system_id, artifact.id, storage
+                ):
+                    raise ConflictError(PENDING_TEST_DECISIONS)
                 for item in approvals:
                     if item.scope_text in {
                         PENDING_ARCHITECTURE_DECISIONS,
-                        PENDING_TEST_DECISIONS,
                         REQUIREMENTS_REVIEW_PENDING,
                     }:
                         raise ConflictError(item.scope_text)
@@ -331,7 +371,27 @@ class ArtifactDecisionService:
                 approval, assignment = await actor_approval(
                     session, principal.user_id, system_id, approvals, request.decision
                 )
-            await require_fresh(session, artifact, approval, conversation_id)
+            subject, inputs = await require_fresh(
+                session, artifact, approval, conversation_id
+            )
+            if (
+                artifact_kind == "final_test_report"
+                and request.decision is ContextDecision.APPROVE
+            ):
+                from core.v1.services.build.handover import require_qa_ready
+
+                await require_qa_ready(system_id, storage, inputs, subject)
+            if (
+                artifact_kind == "synthetic_dataset"
+                and request.decision is ContextDecision.APPROVE
+            ):
+                from core.v1.services.delivery_stages.upload import (
+                    require_uploaded_coverage,
+                )
+
+                await require_uploaded_coverage(
+                    session, system_id, version_id, artifact, storage
+                )
             if (
                 artifact_kind == "implementation_plan"
                 and request.decision is ContextDecision.APPROVE

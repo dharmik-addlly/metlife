@@ -11,7 +11,6 @@ const limits = new Map([
   ["Components/Layout/SystemLayout.jsx:SystemLayoutContent", 212],
   ["Components/NotificationBell.jsx:NotificationBell", 57],
   ["Components/System/Build/LiveBuildTasks.jsx:LiveBuildTasks", 64],
-  ["Components/System/CodeEditor/CodeEditor.jsx:CodeEditor", 82],
   ["Components/System/Context/ClarificationQuestions.jsx:ClarificationQuestionsContent", 135],
   ["Components/System/ConversationPanel.jsx:ConversationPanel", 182],
   ["Components/System/ConversationPanel.jsx:ChatChangeStatus", 95],

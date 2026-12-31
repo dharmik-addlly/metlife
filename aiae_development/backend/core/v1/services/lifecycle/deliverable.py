@@ -36,3 +36,4 @@ class RenderedDeliverable:
     message_body: str
     work_items: tuple[WorkItemDraft, ...]
     approval_blocker: str | None = None
+    test_coverage: dict | None = None

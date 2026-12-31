@@ -2,6 +2,7 @@
 
 import asyncio
 from dataclasses import replace
+from types import SimpleNamespace
 from unittest import IsolatedAsyncioTestCase
 from unittest.mock import AsyncMock, patch
 from uuid import uuid4
@@ -16,10 +17,20 @@ from core.v1.services.agents.runtime.preparation import (
     take_prepared_requirements,
 )
 from core.v1.services.agents.runtime.progress import report_progress
+from core.v1.services.agents.runtime.quality_review_models import ArtifactQualityReview
+from core.v1.services.context.context_approval_service import ContextApprovalService
+from core.v1.services.context.context_evidence import GroundingRecord
+from core.v1.services.context.context_records import (
+    OwnerReview,
+    read_context_record,
+    save_context_record,
+)
+from core.v1.services.context.source_context_builder import SourceContext
+from core.v1.services.lifecycle.evidence_service import review_note
 from core.v1.services.requirements import generation_service as gen
 from tests.agent_stream_fakes import MemoryArtifactStorage
 from tests.agent_stream_results import requirements_result
-from utils.v1.enum import ArtifactClassification
+from utils.v1.enum import ArtifactClassification, MessageSenderType
 
 
 class PrivateRequirementsTests(IsolatedAsyncioTestCase):
@@ -55,6 +66,170 @@ class PrivateRequirementsTests(IsolatedAsyncioTestCase):
         return await take_prepared_requirements(
             self.key[0], self.key[2], evidence, "requirement_baseline"
         )
+
+    async def owner_edit(self, *, proof="Show the warning.", cited=True):
+        self.storage = MemoryArtifactStorage()
+        note = GroundingRecord(
+            uuid4(),
+            1,
+            "Warn staff about overlapping appointments.",
+            MessageSenderType.USER,
+        )
+        citation = f"[Conversation note | {note.id}]"
+        reference = citation if cited else f"[Rules | {uuid4()}]"
+        self.text = (
+            "# Context Package\n\n## Scope\n\n"
+            f"- **Supported:** Show the warning. {reference}\n"
+            f"\n## Source register\n\n- Project note: {citation}"
+        )
+        path = "/sections/0/statements/0/text"
+        review = ArtifactQualityReview(
+            coverage=[
+                dict(
+                    evidence="CONTEXT-CHANGE",
+                    candidate_location=path,
+                    candidate_quote=proof,
+                    explanation="The change is present.",
+                    status="covered",
+                )
+            ],
+            findings=[],
+            decision_checks=[],
+        )
+        sources = SourceContext(
+            self.key[1], "verified", (), (), (), (), self.preview.classification, ()
+        )
+        await save_context_record(
+            self.storage,
+            self.preview.artifact_id,
+            self.text,
+            sources,
+            (),
+            (note,),
+            (),
+            review,
+            owner_review=OwnerReview(
+                feedback_id=note.id, changed_paths=[path], removed=[]
+            ),
+        )
+        evidence = self.start()
+        self.preview.finish(self.text)
+        message = SimpleNamespace(id=note.id, body=note.body, revision_scope=None)
+        self.message = message
+        return replace(
+            evidence,
+            object_id=uuid4(),
+            fingerprint="full-approval",
+            review_messages=(review_note(message, None),),
+        )
+
+    async def test_verified_context_change_joins_private_draft_with_full_approval(self):
+        async def wait_for_approval(package):
+            await package.approval.wait()
+            return self.result
+
+        self.compose.side_effect = wait_for_approval
+        approved = await self.owner_edit()
+        provider = AsyncMock()
+        with (
+            patch.object(
+                gen.ArtifactEvidenceService, "load", AsyncMock(return_value=approved)
+            ),
+            patch.object(gen.ExecutionService, "start", AsyncMock()) as start,
+            patch.object(gen.GeneratedArtifactService, "stage_markdown", AsyncMock()),
+            patch.object(gen.ArtifactPersistence, "persist", AsyncMock()) as persist,
+        ):
+            async with asyncio.timeout(2):
+                await gen.RequirementsGenerationService.generate_requirements(
+                    None,
+                    None,
+                    self.key[0],
+                    self.key[2],
+                    provider,
+                    self.storage,
+                    uuid4(),
+                )
+        self.assertEqual(start.await_args.kwargs["input_hash"], approved.fingerprint)
+        self.assertIs(persist.await_args.args[4], approved)
+        provider.generate.assert_not_awaited()
+        self.assertFalse(self.pool.jobs)
+
+    async def test_verified_change_uses_same_inputs_on_another_worker(self):
+        approved = await self.owner_edit()
+        with private_drafts.set(None):
+            inputs = await gen.initial_requirements_inputs(
+                None, self.storage, self.key[2], approved
+            )
+            self.assertEqual(inputs.review_messages, ())
+            self.assertTrue(self.pool.jobs[self.key].package.matches(inputs))
+        self.assertIsNotNone(await self.take(inputs))
+
+    async def test_legacy_note_needs_original_context_input_fingerprint(self):
+        approved = await self.owner_edit()
+        record = await read_context_record(
+            self.storage, approved.artifact_id, self.text
+        )
+        record.owner_review.review_message_sha256 = None
+        self.message.conversation_id = self.key[2]
+        conversation = SimpleNamespace(
+            system_id=self.key[0], system_version_id=self.key[1]
+        )
+        artifact = SimpleNamespace(
+            system_id=self.key[0], introduced_in_version_id=self.key[1]
+        )
+        session = AsyncMock()
+        session.get.side_effect = [self.message, conversation, artifact] * 2
+        with (
+            patch(
+                "core.v1.services.requirements.generation_service.read_context_record",
+                return_value=record,
+            ),
+            patch.object(
+                ContextApprovalService,
+                "require_fresh_evidence",
+                side_effect=[gen.ConflictError("Input changed"), None],
+            ) as verify,
+        ):
+            for expected in (approved.review_messages, ()):
+                inputs = await gen.initial_requirements_inputs(
+                    session, self.storage, self.key[2], approved
+                )
+                self.assertEqual(inputs.review_messages, expected)
+        self.assertEqual(verify.await_count, 2)
+        self.assertTrue(verify.await_args.kwargs["at_generation"])
+
+    async def test_partial_change_proof_keeps_the_review_comment(self):
+        approved = await self.owner_edit()
+        record = await read_context_record(
+            self.storage, approved.artifact_id, approved.source.content
+        )
+        record.owner_review.changed_paths.append("/sections/0/statements/1/text")
+        content = approved.source.content.replace(
+            "## Source register",
+            "- **Supported:** Show the time.\n\n## Source register",
+        )
+        self.assertFalse(gen._reviewed_change(record, content))
+
+    async def test_unverified_change_keeps_the_review_comment(self):
+        approved = await self.owner_edit()
+        note = approved.review_messages[0]
+        for altered in (
+            replace(
+                approved, review_messages=(replace(note, text=note.text + " More."),)
+            ),
+            replace(
+                approved, review_messages=(note, AIMessage("user", "Another note."))
+            ),
+            replace(approved, prior=object()),
+            replace(approved, checksum_sha256="changed"),
+            await self.owner_edit(proof="An unrelated quote."),
+            await self.owner_edit(cited=False),
+        ):
+            inputs = await gen.initial_requirements_inputs(
+                None, self.storage, self.key[2], altered
+            )
+            self.assertIs(inputs, altered)
+        self.assertIsNone(await self.take(inputs))
 
     async def test_committed_identical_inputs_reuse_once_after_authorized_load(self):
         evidence = self.start()
@@ -123,6 +298,26 @@ class PrivateRequirementsTests(IsolatedAsyncioTestCase):
         ready.set()
         self.assertEqual(await task, self.result)
         self.compose.assert_awaited_once()
+
+    async def test_second_join_cannot_take_or_cancel_an_approved_private_draft(self):
+        release = asyncio.Event()
+
+        async def work(_):
+            await release.wait()
+            return self.result
+
+        self.compose.side_effect = work
+        evidence = self.start()
+        self.preview.finish(self.text)
+        item = self.pool.jobs[self.key]
+        owner = asyncio.create_task(self.pool.take(self.key, evidence, lambda _: None))
+        await item.package.approval.wait()
+        stale = replace(evidence, checksum_sha256="stale")
+        self.assertIsNone(await self.take(stale))
+        self.assertIsNone(await self.take(evidence))
+        release.set()
+        self.assertEqual(await owner, self.result)
+        self.assertIsNone(await self.take(evidence))
 
     async def test_only_matching_approval_gets_current_and_new_milestones(self):
         waiting = asyncio.Event()

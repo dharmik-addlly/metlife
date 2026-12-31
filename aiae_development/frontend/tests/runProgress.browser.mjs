@@ -433,7 +433,10 @@ test("Requirements hand off to review while the previous running snapshot is sti
   }
 });
 
-test("a failed worker event stops the progress panel before lifecycle polling catches up", async () => {
+test("a failed worker event stops the progress panel before lifecycle polling catches up", () => checkFailedWorker(false));
+test("source indexing shows per-file progress and restores an actionable failure after reload", () => checkFailedWorker(true));
+
+async function checkFailedWorker(indexing) {
   const browser = await chromium.launch();
   let releaseMissingStatus;
   const gate = new Promise((resolve) => { releaseMissingStatus = resolve; });
@@ -451,6 +454,13 @@ test("a failed worker event stops the progress panel before lifecycle polling ca
     });
     const run = { id: "synthetic-run", action: "start_synthetic_data", status: "running",
       current_stage: "synthetic_data", message: "Work has started", conversation_id: "synthetic-thread" };
+    const scope = indexing ? { action: "start_context", current_stage: "clarification" } : {};
+    Object.assign(run, scope);
+    const stage = indexing ? "context" : "synthetic_data";
+    const path = indexing ? "context/clarification" : "synthetic-data/data";
+    const code = indexing ? "source_evidence_incomplete" : "provider_invalid_response";
+    const failure = indexing ? "AI provider is temporarily unavailable." : "The AI response could not be validated.";
+    const role = indexing ? "business_owner" : "data_owner";
     let terminalSent = false;
     let terminalRefetches = 0;
     await page.route("**/*", async (route) => {
@@ -464,43 +474,63 @@ test("a failed worker event stops the progress panel before lifecycle polling ca
       const json = (value) => route.fulfill({ json: value });
       const api = pathname.slice("/api/v1".length);
       if (api === "/auth/me") return json({ principal: { id: "reviewer", user_id: "reviewer", is_workspace_admin: true } });
-      if (api === base) return json({ id, display_name: "Progress test", status: "active", current_stage: "synthetic_data", working_version_id: "working", current_user_roles: ["data_owner"], review_gate_roles: { synthetic_data: ["data_owner"] } });
+      if (api === base) return json({ id, display_name: "Progress test", status: "active", current_stage: stage, working_version_id: "working", current_user_roles: [role], review_gate_roles: { [stage]: [role] } });
       if (api === `${base}/lifecycle`) {
         const failed = terminalSent;
         if (failed) { terminalRefetches += 1; await gate; }
-        return json({ current_stage: "synthetic_data", clarification: null, artifacts: {}, runs: [failed ? { ...run, status: "failed", error_code: "provider_invalid_response" } : run] });
+        return json({ current_stage: stage, clarification: null, artifacts: {}, runs: [failed ? { ...run, status: "failed", error_code: code, message: failure } : run] });
       }
       if (api === `${base}/artifacts` || api === "/systems" || api.endsWith("/members")) return json({ items: [], total: 0 });
       return json([]);
     });
 
-    await page.goto(`${origin}${base}/synthetic-data/data`);
-    const panel = page.getByRole("region", { name: "Synthetic test data", exact: true });
+    await page.goto(`${origin}${base}/${path}`);
+    const panel = page.locator("[data-run-progress] > section");
     await panel.getByText("AIAE working", { exact: true }).waitFor();
     await panel.getByRole("button", { name: "Stop", exact: true }).waitFor();
     await page.waitForFunction(() => window.workflowStream);
+    if (indexing) {
+      const update = async (sequence, payload) => page.evaluate(([sequence, payload]) => {
+        window.workflowStream.dispatchEvent(new MessageEvent("workflow_progress", { data: JSON.stringify({ sequence, payload }) }));
+      }, [sequence, payload]);
+      await update(1, { stage: "clarification", step: "indexing_source_sections", message: "Indexed 4 of 12 sections in Rules.pdf", chunks_completed: 4, chunks_total: 12, documents_completed: 36, documents_total: 100 });
+      await panel.getByText("Document 37 of 100", {exact: true}).waitFor();
+      assert.equal(await panel.getByRole("progressbar", {name: "Source sections indexed"}).getAttribute("value"), "4");
+      await update(2, { stage: "clarification", step: "indexing_source_documents", message: "Indexed 100 pages in Rules.pdf", documents_completed: 37, documents_total: 100 });
+      await panel.getByText("37 of 100 documents indexed", {exact: true}).waitFor();
+      assert.equal(await panel.getByRole("listitem").count(), 1);
+    }
     terminalSent = true;
-    await page.evaluate(() => {
-      const send = (type, sequence, message) => window.workflowStream.dispatchEvent(new MessageEvent(type, {
-        data: JSON.stringify({ sequence, payload: { message } }),
+    await page.evaluate(([code, failure, indexing]) => {
+      const send = (type, sequence, payload) => window.workflowStream.dispatchEvent(new MessageEvent(type, {
+        data: JSON.stringify({ sequence, payload }),
       }));
-      send("workflow_progress", 1, "Checking fixture counts");
-      send("workflow_failed", 2, "The AI response could not be validated.");
-    });
+      if (!indexing) send("workflow_progress", 1, {message: "Checking fixture counts"});
+      send("workflow_failed", 3, {error_code: code, message: failure});
+    }, [code, failure, indexing]);
     await panel.getByText("Run stopped", { exact: true }).waitFor();
     assert.equal(await panel.getAttribute("aria-busy"), "false");
     assert.equal(await panel.getByRole("button", { name: "Stop", exact: true }).count(), 0);
-    assert.equal(await panel.getByText("The AI response could not be validated.", { exact: true }).count(), 1);
+    const visibleFailure = indexing ? /selected source could not be read or verified.*Inputs.*retry/ : failure;
+    await panel.getByText(visibleFailure).waitFor();
     assert.equal(await page.evaluate(() => window.workflowStream.closed), true);
     releaseMissingStatus();
     await panel.waitFor({ state: "hidden" });
-    await page.getByRole("button", { name: "Retry", exact: true }).waitFor();
+    if (indexing) {
+      await page.getByRole("button", { name: "Review Inputs", exact: true }).waitFor();
+      await page.reload();
+      await page.getByText(visibleFailure).waitFor();
+      await page.getByRole("button", { name: "Review Inputs", exact: true }).click();
+      await page.waitForURL(`**${base}/context/inputs`);
+    } else {
+      await page.getByRole("button", { name: "Retry", exact: true }).waitFor();
+    }
     assert.ok(terminalRefetches > 0);
   } finally {
     releaseMissingStatus();
     await browser.close();
   }
-});
+}
 
 test("Data Flow approval hands off directly to ER while the worker starts", () => checkDesignHandoff("flow"));
 test("Data Flow opens and refreshes to Complete flow with saved workflows", () => checkDesignHandoff("view"));
@@ -542,6 +572,8 @@ async function checkDesignHandoff(step, findings, incomplete = false) {
     }]));
     if (findings) Object.assign(artifacts.data_flow_design, { review_findings: findings, review_incomplete: incomplete });
     const runs = [];
+    const displayLabels = {};
+    let verificationReads = 0;
     let lifecycleReads = 0;
     let runReads = 0;
     await page.route("**/*", (route) => {
@@ -578,8 +610,19 @@ async function checkDesignHandoff(step, findings, incomplete = false) {
         return json(runs[0]);
       }
       if (api.endsWith("/artifacts/data_mapping_feasibility/content")) return json({ mappings: [], target_entities: [], feature_feasibility: [], unmapped_fields: [] });
-      if (api.endsWith("/artifacts/data_flow_design/content")) return json({
-        start_step_id: "STEP-001",
+      if (api.endsWith("/artifacts/data_flow_design/design-checks")) {
+        verificationReads += 1;
+        return json({ groups: [{ check: "independent_review", reused: true, items: ["REQ-001-SC-11"] }] });
+      }
+      if (api.endsWith("/data-flows/data_flow_design/label")) {
+        const edit = request.postDataJSON();
+        assert.equal(request.method(), "PUT");
+        assert.equal(edit.expected, "Receive the record");
+        displayLabels[edit.key] = edit.label;
+        return json({ key: edit.key, label: edit.label });
+      }
+      if (api.endsWith("/data-flows/data_flow_design/review")) return json({
+        display_labels: displayLabels, start_step_id: "STEP-001",
         steps: [
           { step_id: "STEP-001", name: "Receive the record", kind: "action",
             transitions: [{ to_step_id: "STEP-002", condition: "Record received" }] },
@@ -601,6 +644,11 @@ async function checkDesignHandoff(step, findings, incomplete = false) {
         assert.equal(await workflow.innerText(), "Complete flow");
       };
       await checkComplete();
+      await page.getByRole("button", { name: "Rename label" }).click();
+      await page.getByLabel("Display label").fill("Review incoming record");
+      await page.getByRole("button", { name: "Save label" }).click();
+      await intake.getByText("Review incoming record").waitFor();
+      assert.deepEqual(runs, []);
       await workflow.click();
       await page.getByRole("menuitemradio", { name: "Save record", exact: true }).click();
       await intake.waitFor({ state: "detached" });
@@ -608,6 +656,12 @@ async function checkDesignHandoff(step, findings, incomplete = false) {
       assert.equal(await workflow.innerText(), "Save record");
       await page.reload();
       await checkComplete();
+      assert.equal(verificationReads, 0);
+      await page.getByRole("button", { name: "Version history", exact: true }).click();
+      await page.getByRole("menuitemradio", { name: "View verification details" }).click();
+      await page.getByText("Independent review · Reused").waitFor();
+      await page.getByText("REQ-001-SC-11").waitFor();
+      assert.equal(verificationReads, 1);
       return;
     }
     const approve = page.getByRole("button", { name: "Approve", exact: true });

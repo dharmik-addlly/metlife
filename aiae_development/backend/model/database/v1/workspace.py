@@ -6,7 +6,7 @@ AIAE deployment.
 
 import uuid
 
-from sqlalchemy import Column, Index, String, UniqueConstraint
+from sqlalchemy import JSON, Column, Index, String, UniqueConstraint
 
 from model.database.v1.base import GUID, Base
 
@@ -29,6 +29,7 @@ class Workspace(Base):
     region_code = Column(String(16), nullable=False)
     environment = Column(String(20), nullable=False)
     status = Column(String(20), nullable=False)
+    role_screens = Column(JSON(none_as_null=True), nullable=True)
 
     __table_args__ = (
         UniqueConstraint(

@@ -285,7 +285,9 @@ def _profile(data: bytes, layout: WorkbookLayout) -> dict | None:
             count = 0
             missing = Counter()
             types = []
-            for number, row in enumerate(sheet.values, 1):
+            formats = []
+            for number, cells in enumerate(sheet.iter_rows(), 1):
+                row = [c.value for c in cells]
                 if number < header_row:
                     if any(value is not None for value in row):
                         return None  # A preamble may contain rules; do not discard it.
@@ -295,6 +297,7 @@ def _profile(data: bytes, layout: WorkbookLayout) -> dict | None:
                     if headers is None:
                         return None
                     types = [Counter() for _ in headers]
+                    formats = [set() for _ in headers]
                     continue
                 if not any(value is not None for value in row):
                     continue
@@ -309,6 +312,8 @@ def _profile(data: bytes, layout: WorkbookLayout) -> dict | None:
                         missing[index] += 1
                     else:
                         types[index][_type(value)] += 1
+                        if (code := cells[index].number_format) and code != "General":
+                            formats[index].add(code)
             if headers is None:
                 return None
             profiles.append(
@@ -323,6 +328,11 @@ def _profile(data: bytes, layout: WorkbookLayout) -> dict | None:
                             "nonempty": count - missing[index],
                             "empty": missing[index],
                             "observed_types": dict(types[index]),
+                            **(
+                                {"number_formats": sorted(formats[index])}
+                                if formats[index]
+                                else {}
+                            ),
                         }
                         for index, name in enumerate(headers)
                     ],
@@ -371,6 +381,11 @@ def _from_observations(
                         "nonempty": len(table.data_rows) - c.empty,
                         "empty": c.empty,
                         "observed_types": c.observed_types,
+                        **(
+                            {"number_formats": c.number_formats}
+                            if c.number_formats
+                            else {}
+                        ),
                     }
                     for index, c in enumerate(table.columns, 1)
                 ],
@@ -392,7 +407,7 @@ async def prepare_workbooks(
             _LAYOUT_PROMPT
             + gemini_config.GEMINI_MODEL
             + gemini_config.GEMINI_THINKING_LEVEL
-            + ":profile-v2"
+            + ":profile-v3"
         ).encode()
     ).hexdigest()
     session_lock = asyncio.Lock()

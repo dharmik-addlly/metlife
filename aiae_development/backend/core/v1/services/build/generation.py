@@ -19,6 +19,7 @@ from core.v1.services.build.checkpoint import retire_workspace
 from core.v1.services.build.decisions import build_decision_answers, prior_owner_replies
 from core.v1.services.build.drafting import draft_build
 from core.v1.services.build.preflight import include_preflight_usage, prepare_build
+from core.v1.services.build.request_scope import targeted_requests
 from core.v1.services.build.schemas import BuildBundle
 from core.v1.services.build.structured_generation import BuildProvider
 from core.v1.services.build.task_generation import (
@@ -118,9 +119,19 @@ class BuildGenerationService:
             prompt_version="build-v13-tools",
             correlation_id=correlation_id,
         )
+        token = targeted_requests.set(
+            system_id in getattr(settings, "AIAE_BUILD_TARGETED_REQUEST_SYSTEM_IDS", ())
+        )
         try:
             preflight = BuildProvider(provider, [])
-            prepared = await prepare_build(evidence, preflight, storage, [], progress)
+            prepared = await prepare_build(
+                evidence,
+                preflight,
+                storage,
+                [],
+                progress,
+                task_execution=settings.AIAE_BUILD_TASK_EXECUTION_ENABLED,
+            )
             result = (
                 await draft_task_series(
                     session,
@@ -151,6 +162,8 @@ class BuildGenerationService:
             result = include_preflight_usage(result, preflight)
         except BaseException as error:
             await fail_provider(session, handle, error)
+        finally:
+            targeted_requests.reset(token)
         bundle = result.output
         assert isinstance(bundle, BuildBundle)
         try:

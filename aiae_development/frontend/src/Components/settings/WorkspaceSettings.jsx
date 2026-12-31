@@ -13,16 +13,26 @@ import { useWorkspaceInfo } from "../../features/systems/useSystems";
 const tabs = [
   { id: "people", label: "People & access" },
   { id: "region", label: "About this region" },
-  { id: "roles", label: "Role access" },
 ];
 
 export default function WorkspaceSettings() {
   const [tab, setTab] = useState(tabs[0].id);
   const tabList = useRef(null);
   const workspace = useWorkspaceInfo();
-  const [rolePreviews, setRolePreviews] = useState({});
   const principal = useSelector(selectAuthUser);
   const admin = principal?.is_workspace_admin === true;
+  const visibleTabs = admin ? [...tabs, { id: "roles", label: "Role access" }] : tabs;
+  const selectedTab = tab === "roles" && !admin ? "people" : tab;
+  const onTabKey = (event, index) => {
+    const { key } = event;
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(key)) return;
+    event.preventDefault();
+    const count = visibleTabs.length;
+    const next = key === "Home" ? 0 : key === "End" ? count - 1
+      : (index + (key === "ArrowRight" ? 1 : -1) + count) % count;
+    setTab(visibleTabs[next].id);
+    tabList.current?.children[next]?.focus({ preventScroll: true });
+  };
   const alertsQuery = useGetWorkflowAlertsQuery(principal?.user_id, {
     skip: !admin,
     pollingInterval: 30000,
@@ -38,7 +48,7 @@ export default function WorkspaceSettings() {
     tabList.current
       ?.querySelector('[aria-selected="true"]')
       ?.scrollIntoView({ block: "nearest", inline: "center" });
-  }, [tab]);
+  }, [selectedTab]);
 
   return (
     <div className="mx-auto flex min-h-0 w-full max-w-[1500px] flex-1 flex-col">
@@ -72,8 +82,8 @@ export default function WorkspaceSettings() {
             aria-label="Workspace settings"
             className="flex shrink-0 gap-1 overflow-x-auto border-b border-line [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
           >
-            {tabs.map(({ id, label }) => {
-              const active = tab === id;
+            {visibleTabs.map(({ id, label }, index) => {
+              const active = selectedTab === id;
 
               return (
                 <button
@@ -84,16 +94,8 @@ export default function WorkspaceSettings() {
                   aria-selected={active}
                   aria-controls={`settings-panel-${id}`}
                   tabIndex={active ? 0 : -1}
+                  onKeyDown={(event) => onTabKey(event, index)}
                   onClick={() => setTab(id)}
-                  onKeyDown={(event) => {
-                    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
-                    event.preventDefault();
-                    const index = tabs.findIndex((item) => item.id === id);
-                    const next = event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1
-                      : (index + (event.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
-                    setTab(tabs[next].id);
-                    document.getElementById(`settings-tab-${tabs[next].id}`)?.focus({ preventScroll: true });
-                  }}
                   className={`-mb-px shrink-0 border-b-2 px-3 py-3 text-sm whitespace-nowrap transition-colors sm:py-2.5 duration-150 ${
                     active
                       ? "border-primary font-semibold text-ink"
@@ -107,23 +109,20 @@ export default function WorkspaceSettings() {
           </div>
 
           <div
-            id={`settings-panel-${tab}`}
+            id={`settings-panel-${selectedTab}`}
             role="tabpanel"
-            aria-labelledby={`settings-tab-${tab}`}
+            aria-labelledby={`settings-tab-${selectedTab}`}
             tabIndex={-1}
             data-lifecycle-scroll
             className="mt-4 min-h-0 flex-1 overflow-y-auto"
           >
-            {tab === "people" && (
+            {selectedTab === "people" && (
               <WorkspacePeople />
             )}
-            {tab === "region" && (
+            {selectedTab === "region" && (
               <AboutRegion />
             )}
-            {tab === "roles" && admin && (
-              <WorkspaceRoleAccess key={workspace.workspaceKey} preview={rolePreviews[workspace.workspaceKey]}
-                onPreviewChange={(next) => setRolePreviews((current) => ({ ...current, [workspace.workspaceKey]: next }))} />
-            )}
+            {selectedTab === "roles" && <WorkspaceRoleAccess key={workspace.workspaceKey} workspace={workspace} />}
           </div>
         </section>
       </article>

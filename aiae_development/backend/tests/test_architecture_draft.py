@@ -13,15 +13,20 @@ from core.v1.services.agents.prompts import AgentPromptName, load_agent_prompt
 from core.v1.services.agents.runtime.contracts import AIMessage, AIRequest, AISource
 from core.v1.services.data_design.evidence import pack_rows
 from core.v1.services.delivery_stages.architecture_draft import (
+    ArchitectureDraft,
     InfrastructureDraft,
+    ProductionBindings,
+    ServiceUse,
     ViewDraft,
     _size,
     assemble_views,
     draft_architecture,
     view_requests,
 )
+from core.v1.services.delivery_stages.azure_deployment import SERVICES
 from core.v1.services.delivery_stages.schemas import (
     ArchitectureDesign,
+    ArchitectureEvidence,
     ArchitectureRevision,
 )
 from core.v1.services.delivery_stages.service import architecture_review_subjects
@@ -29,7 +34,7 @@ from core.v1.services.delivery_stages.validation import validate_architecture
 from core.v1.services.prototype.draft_cache import _generate_candidate, reviewed_draft
 from tests.agent_stream_fakes import MemoryArtifactStorage
 from tests.agent_stream_results import _agent_result
-from tests.delivery_stage_results import azure_architecture
+from tests.delivery_stage_results import architecture, azure_architecture
 from utils.v1.errors import ProviderUnavailableError
 
 
@@ -158,10 +163,10 @@ class ArchitectureDraftTests(IsolatedAsyncioTestCase):
                 "Mask names.",
             ):
                 self.assertIn(term, joined)
-            self.assertNotIn("Approved path.", joined)
+            self.assertIn("Approved path.", joined)
         self.assertIn("Verify scope.", requests[1].sources[2].content)
         self.assertIn("relationships", requests[0].sources[4].content)
-        self.assertNotIn("relationships", requests[1].sources[4].content)
+        self.assertIn("relationships", requests[1].sources[4].content)
 
     def test_ambiguous_or_costlier_splits_keep_the_original_draft(self):
         req = self.request
@@ -209,7 +214,7 @@ class ArchitectureDraftTests(IsolatedAsyncioTestCase):
         await draft_architecture(provider, None, self.required, original)
         sent = provider.generate.await_args.args[0]
         self.assertEqual(sent.sources[1:], original.sources[1:])
-        self.assertNotIn("Approved path.", sent.sources[0].content)
+        self.assertIn("Approved path.", sent.sources[0].content)
         self.assertIn("Keep this offline condition.", sent.sources[0].content)
         self.assertIn("No exports.", sent.sources[0].content)
         self.assertIn("Approved path.", original.sources[0].content)
@@ -438,6 +443,139 @@ class ArchitectureDraftTests(IsolatedAsyncioTestCase):
         package = next(i for i in result.technology_stack if i.layer == "backend")
         self.assertEqual(package.component_ids, ["api", "no-ai"])
 
+    async def test_compact_production_bindings_keep_exact_citations_and_consumers(self):
+        design = architecture()
+        evidence = ArchitectureEvidence(
+            reference_id="brief", quote="Authorize requests"
+        )
+        design.views[0].nodes[0].evidence.append(evidence)
+        design = ArchitectureDraft(
+            **design.model_dump(),
+            production={"workloads": ["api"], "ingress": [], "telemetry": ["api"]},
+        )
+        baseline, context, flow, *rest = self.request.sources
+        graph = json.loads(flow.content)
+        paths = graph["evidence"]["scenario_paths"]
+        paths["columns"].append("result_step_ids")
+        paths["rows"][0].append(["STEP-001"])
+        request = replace(
+            self.request,
+            thinking_level="low",
+            sources=(
+                baseline,
+                context,
+                replace(flow, content=json.dumps(graph)),
+                *rest,
+            ),
+        )
+        provider = AsyncMock()
+        provider.generate.return_value = _agent_result(design, "draft")
+        result = await draft_architecture(provider, None, self.required, request)
+        provider.generate.assert_awaited_once()
+        self.assertIs(
+            provider.generate.await_args.args[0].response_schema, ArchitectureDraft
+        )
+
+        output = result.output
+        self.assertNotIn("production", output.model_dump())
+        validate_architecture(
+            output,
+            self.required,
+            {"brief": "Authorize requests"},
+            require_deployment=True,
+        )
+        self.assertEqual(len(design.views[0].nodes), 2)
+        self.assertEqual(output.coverage, design.coverage)
+        self.assertEqual(output.views[1], design.views[1])
+        nodes = output.views[0].nodes[2:]
+        edges = output.views[0].edges[1:]
+        self.assertEqual({n.label for n in nodes}, set(SERVICES.values()))
+        self.assertTrue(
+            all(
+                n.status == "proposed" and evidence in n.evidence
+                for n in [*nodes, *edges]
+            )
+        )
+        self.assertEqual(
+            {(e.source, e.target) for e in edges},
+            {
+                ("azure-aks", "api"),
+                ("azure-acr", "azure-aks"),
+                ("azure-vnet", "azure-aks"),
+                ("api", "azure-monitor"),
+            },
+        )
+        design.production.ingress = ["api"]
+        shared = design.assemble()
+        validate_architecture(
+            shared,
+            self.required,
+            {"brief": "Authorize requests"},
+            require_deployment=True,
+        )
+        links = {(e.source, e.target): e for e in shared.views[0].edges}
+        self.assertEqual(links["azure-aks", "api"].protocol, "Kubernetes")
+        self.assertEqual(links["api", "azure-vnet"].label, "Route HTTPS traffic")
+        self.assertEqual(
+            links["api", "azure-monitor"].label,
+            "Collect workload health, logs and metrics.",
+        )
+        for invalid in ("unknown", "no-ai"):
+            design.production.workloads[:] = [invalid]
+            design.production.telemetry[:] = [invalid]
+            provider.generate.reset_mock()
+            provider.generate.side_effect = [
+                _agent_result(design, "partial"),
+                _agent_result(
+                    ProductionBindings(
+                        workloads=["api"], ingress=["api"], telemetry=["api"]
+                    ),
+                    "bindings",
+                ),
+            ]
+            result = await draft_architecture(provider, None, self.required, request)
+            self.assertEqual(provider.generate.await_count, 2)
+            repair = provider.generate.await_args.args[0]
+            self.assertIs(repair.response_schema, ProductionBindings)
+            self.assertEqual(repair.sources, ())
+            self.assertEqual(result.output_token_count, 16)
+            self.assertEqual(result.output, shared)
+        provider.generate.reset_mock()
+        provider.generate.side_effect = [
+            _agent_result(design, "partial"),
+            _agent_result(design.production, "invalid"),
+            _agent_result(azure_architecture(), "complete"),
+        ]
+        result = await draft_architecture(provider, None, self.required, request)
+        self.assertEqual(provider.generate.await_count, 3)
+        self.assertEqual(provider.generate.await_args.args[0], request)
+        self.assertEqual(result.output_token_count, 24)
+        self.assertEqual(result.output, azure_architecture())
+
+    def test_split_writer_rejects_mixed_overrides_and_unbound_telemetry(self):
+        infra = self.parts[InfrastructureDraft]
+        infra.view = architecture().views[0]
+        infra.services = [
+            ServiceUse(node_id=key, layer="azure", consumers=consumers)
+            for key, consumers in (
+                ("azure-aks", ["api"]),
+                ("azure-vnet", []),
+                ("azure-monitor", ["api"]),
+            )
+        ]
+        ai = self.parts[ViewDraft]
+        design = assemble_views(infra, ai, self.required)
+        validate_architecture(design, self.required, require_deployment=True)
+        infra.services[-1].consumers = ["db"]
+        with self.assertRaises(ValueError):
+            assemble_views(infra, ai, self.required)
+        infra.services[-1].consumers = ["api"]
+        infra.deployment_override = ArchitectureEvidence(
+            reference_id="brief", quote="Restrict hosting"
+        )
+        with self.assertRaises(ValueError):
+            assemble_views(infra, ai, self.required)
+
     async def test_ambiguous_components_fall_back_once_and_count_all_usage(self):
         self.parts[ViewDraft].view.nodes[0].node_id = "api"
         self.parts[ArchitectureDesign] = azure_architecture()
@@ -495,9 +633,15 @@ class ArchitectureDraftTests(IsolatedAsyncioTestCase):
         paths["rows"][0].append(["STEP-001"])
         flow = replace(flow, content=json.dumps(graph))
         self.parts[ViewDraft].view.nodes[0].node_id = "api"
-        self.parts[ArchitectureDesign] = azure_architecture()
+        self.parts[ArchitectureDesign] = architecture()
+        self.parts[ArchitectureDesign].deployment_override = ArchitectureEvidence(
+            reference_id=str(context.artifact_id), quote=context.content
+        )
+        self.parts[ArchitectureDraft] = ArchitectureDraft(
+            **self.parts[ArchitectureDesign].model_dump(), production=None
+        )
 
-        for mapping_detail, expected_calls in (("", 1), ("field mapping " * 6000, 3)):
+        for mapping_detail, expected_calls in (("", 1), ("field mapping " * 6000, 1)):
             with self.subTest(expected_calls=expected_calls):
                 data = json.loads(mapping.content)
                 data["evidence"]["mappings"] = [mapping_detail]
@@ -521,7 +665,7 @@ class ArchitectureDraftTests(IsolatedAsyncioTestCase):
                 self.assertEqual(result.output, self.parts[ArchitectureDesign])
                 self.assertEqual(provider.generate.await_count, expected_calls)
                 sent = provider.generate.await_args.args[0]
-                self.assertIs(sent.response_schema, ArchitectureDesign)
-                self.assertNotIn("Approved path.", sent.sources[0].content)
+                self.assertIs(sent.response_schema, ArchitectureDraft)
+                self.assertIn("Approved path.", sent.sources[0].content)
                 self.assertIn("Keep this offline condition.", sent.sources[0].content)
                 self.assertEqual(sent.sources[1:], request.sources[1:])

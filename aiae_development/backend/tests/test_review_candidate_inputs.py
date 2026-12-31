@@ -2,12 +2,14 @@
 
 from sqlalchemy import select
 
+from core.v1.api.agents.agent_run_api import router as agent_run_router
 from core.v1.services.lifecycle.deliverable import PENDING_TEST_DECISIONS
 from core.v1.services.lifecycle.evidence_queries import (
     deliverable_inputs,
     deliverable_stage,
 )
 from core.v1.services.lifecycle.evidence_service import ArtifactEvidenceService
+from core.v1.services.lifecycle.summary import load_lifecycle_summary
 from model.database.v1 import AccessAssignment, Approval, Conversation
 from tests.prototype_fixture import PrototypeLifecycleCase
 from tests.requirements_lifecycle_fixture import RequirementsLifecycleCase
@@ -19,6 +21,7 @@ class ReviewCandidateInputTests(RequirementsLifecycleCase):
     add_input = PrototypeLifecycleCase.add_input
 
     async def test_only_the_reviewed_candidate_can_supply_a_pending_input(self):
+        self.app.include_router(agent_run_router, prefix="/systems")
         existing = set(
             await self.session.scalars(
                 select(AccessAssignment.role_key).where(
@@ -89,6 +92,27 @@ class ReviewCandidateInputTests(RequirementsLifecycleCase):
                             *args, **preview_args
                         )
                     )
+                    state = await load_lifecycle_summary(
+                        self.session,
+                        self.system.id,
+                        self.system.working_version_id,
+                        "test_cases",
+                    )
+                    self.assertEqual(
+                        state["artifacts"][candidate_kind]["test_approval_blocker"],
+                        PENDING_TEST_DECISIONS,
+                    )
+                    response = await self.client.post(
+                        f"/systems/{self.system.id}/agent-runs",
+                        json={
+                            "action": "decide_test_cases",
+                            "conversation_id": str(self.conversation.id),
+                            "artifact_id": str(artifact.id),
+                            "decision": "approve",
+                        },
+                    )
+                    self.assertEqual(response.status_code, 409, response.text)
+                    self.assertIn(PENDING_TEST_DECISIONS, response.text)
                     gates[0].scope_text = previous_scope
                 for gate in gates:
                     gate.authority_assignment_id = await self.session.scalar(

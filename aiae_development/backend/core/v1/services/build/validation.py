@@ -157,9 +157,15 @@ def actionable_plan_decisions(
     }
 
 
+class TaskInputBlocked(ConflictError):
+    """An approved task or its prototype coverage blocks this task's implementation."""
+
+
 def source_contract(
     evidence: ApprovedEvidence,
     resolved_decisions: set[str] = frozenset(),
+    *,
+    active_task_ids: set[str] | None = None,
 ) -> tuple[PlanningBundle, set[str]]:
     """Require the exact same approved baseline in the plan and prototype."""
     rows = (evidence, *evidence.additional)
@@ -190,10 +196,23 @@ def source_contract(
         )
     except ValueError as error:
         raise ConflictError(str(error)) from error
-    if any(not task_is_runnable(t) for t in plan.plan.tasks) or any(
-        c.disposition == "blocked" for c in prototype.plan.coverage
+    scoped_tasks = [
+        t
+        for t in plan.plan.tasks
+        if active_task_ids is None or t.task_id in active_task_ids
+    ]
+    scoped_requirements = {key for t in scoped_tasks for key in t.requirement_ids}
+    owners = {key for t in plan.plan.tasks for key in t.requirement_ids}
+    if any(not task_is_runnable(t) for t in scoped_tasks) or any(
+        c.disposition == "blocked"
+        and (
+            active_task_ids is None
+            or c.requirement_id in scoped_requirements
+            or c.requirement_id not in owners
+        )
+        for c in prototype.plan.coverage
     ):
-        raise ConflictError("Resolve approved-plan/prototype blockers before Build.")
+        raise TaskInputBlocked("Resolve approved-plan/prototype blockers before Build.")
     require_named_fixtures(baseline, str(sources["synthetic_dataset"]))
     require_test_owners(plan, baseline)
     if actionable_plan_decisions(plan, prototype, baseline) - resolved_decisions:

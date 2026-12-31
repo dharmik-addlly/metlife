@@ -45,9 +45,10 @@ export function SourceSelection({ system, files, loading, initialIds, historical
   const [selection, setSelection] = useState(null);
   const [queue, setQueue] = useState({ count: 0, uploading: false });
   const reportQueue = useCallback((count, uploading) => setQueue({ count, uploading }), []);
-  const ready = files.filter((file) => file.guardrail === "passed");
+  const currentFiles = historical ? files : files.filter((file) => !file.superseded);
+  const ready = currentFiles.filter((file) => file.guardrail === "passed");
   const chosen = selection ?? initialIds ?? ready.map((file) => file.id);
-  const shown = historical && initialIds ? files.filter((file) => initialIds.includes(file.id)) : files;
+  const shown = historical && initialIds ? files.filter((file) => initialIds.includes(file.id)) : currentFiles;
   const selectedIds = ready.filter((file) => chosen.includes(file.id)).map((file) => file.id);
   const waitingForFiles = selection?.some((id) => !files.some((file) => file.id === id));
   const includeUploaded = (file) => {
@@ -372,6 +373,12 @@ export function FinalTestReview({ value }) {
           <StatusIndicator status={value.passed ? "passed" : "needs-attention"}
             label={value.passed ? "Passed" : "Needs attention"} />
         </header>
+        {value.unexpected_tests?.length > 0 && <div className="border-t border-line px-4 py-3" role="alert">
+          <p className="font-semibold text-danger-700">QA approval is blocked by results outside the approved suite.</p>
+          <ul className="mt-1 list-disc pl-5 font-mono text-sm text-ink-2">
+            {value.unexpected_tests.map((name) => <li key={name}>{name}</li>)}
+          </ul>
+        </div>}
         <dl className="grid grid-cols-3 divide-x divide-line border-t border-line" aria-label="Test result totals">
           {totals.map(([count, label, Icon, tone]) => <div key={label} className="flex flex-col items-start gap-1 px-3 py-3 sm:flex-row sm:items-center sm:gap-3 sm:px-4">
             <Icon className={`h-4 w-4 shrink-0 ${tone}`} aria-hidden="true" />

@@ -207,6 +207,66 @@ def scope_flow_baseline(baseline: str, keys: set[str]) -> str:
     return scope_flow_baselines(baseline, [keys])[0]
 
 
+_FLOW_RULE_ID = re.compile(r"\bREQ-\d+(?:-SC-\d+)?\b")
+
+
+def _flow_dependencies(
+    sections: list[tuple[str | None, str]],
+) -> tuple[dict[str, set[str]], dict[str, set[str]], set[str]] | None:
+    """Index each link under its owner and reject ambiguous identities."""
+    dependencies: dict[str, set[str]] = {}
+    children: dict[str, set[str]] = {}
+    shared: set[str] = set()
+    for owner, text in sections:
+        if owner is None:
+            if FLOW_SCENARIO_SECTIONS.search(text):
+                return None
+            shared.update(_FLOW_RULE_ID.findall(text))
+            continue
+        if owner in dependencies:
+            return None
+        body = FLOW_SCENARIO_SECTIONS.sub("", text)
+        dependencies[owner] = set(_FLOW_RULE_ID.findall(body)) - {owner}
+        children[owner] = set()
+        if re.search(r"(?m)^- \*\*Type:\*\* (?!functional$|business$)\S", body):
+            shared.add(owner)
+        for case in FLOW_SCENARIO_SECTIONS.finditer(text):
+            key = case[1]
+            if key in dependencies or key.partition("-SC-")[0] != owner:
+                return None
+            children[owner].add(key)
+            dependencies[key] = set(_FLOW_RULE_ID.findall(case[0])) - {key, owner}
+    return dependencies, children, shared
+
+
+def _flow_evidence_ids(
+    keys: set[str],
+    shared: set[str],
+    dependencies: dict[str, set[str]],
+    children: dict[str, set[str]],
+) -> set[str] | None:
+    """Follow dependencies transitively and retain all cases of a linked story."""
+    if not keys or keys - dependencies.keys():
+        return None
+    pending = list(keys | shared)
+    for owner in shared:
+        pending.extend(children.get(owner, ()))
+    visible = set()
+    while pending:
+        key = pending.pop()
+        if key in visible:
+            continue
+        if key not in dependencies:
+            return None
+        visible.add(key)
+        if "-SC-" in key:
+            pending.append(key.partition("-SC-")[0])
+        for link in dependencies[key]:
+            pending.append(link)
+            pending.extend(children.get(link, ()))
+    return visible
+
+
 def scope_flow_baselines(baseline: str, groups: list[set[str]]) -> list[str]:
     """Index approved stories once across batches and preserve shared sections."""
     if not groups:
@@ -215,13 +275,22 @@ def scope_flow_baselines(baseline: str, groups: list[set[str]]) -> list[str]:
     for section in re.split(r"(?m)(?=^## )", baseline):
         match = re.match(r"## (REQ-\d+)\b", section)
         sections.append((match[1] if match else None, section))
+    index = _flow_dependencies(sections)
+    if index is None:
+        return [baseline] * len(groups)
+    dependencies, children, shared = index
     result = []
     for keys in groups:
-        owners = {key.partition("-SC-")[0] for key in keys}
-        scoped = "".join(s for owner, s in sections if owner is None or owner in owners)
+        visible = _flow_evidence_ids(keys, shared, dependencies, children)
+        if visible is None:
+            result.append(baseline)
+            continue
+        scoped = "".join(
+            s for owner, s in sections if owner is None or owner in visible
+        )
         result.append(
             FLOW_SCENARIO_SECTIONS.sub(
-                lambda m, keys=keys: m[0] if m[1] in keys else "", scoped
+                lambda m, keep=visible: m[0] if m[1] in keep else "", scoped
             )
         )
     return result
@@ -1130,6 +1199,7 @@ class DataDesignEvidenceService:
                 for kind, (artifact, _) in rows.items()
                 if kind != "data_source_catalog"
             ],
+            hashes={a.id: obj.checksum_sha256 for a, obj in rows.values()},
         )
         for kind, (artifact, _) in rows.items():
             if kind == "data_source_catalog":

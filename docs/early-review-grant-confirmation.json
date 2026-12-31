@@ -1,0 +1,95 @@
+{
+  "seed": "early-review-v1",
+  "model": "gemini-4-hydrogen",
+  "method": "Matched immutable synthetic candidates. Fixed case order with alternating arm order. Expected decisions and route names withheld from reviewer. Context uses production coverage/access audits. Requirements uses the production plan preflight and a full evidence review of fixed stories, excluding writing and graph orchestration.",
+  "runs": [
+    {
+      "case": "context-clean",
+      "route": "baseline",
+      "expected": "pass",
+      "verdict": "pass",
+      "seconds": 9.194,
+      "calls": [
+        {
+          "schema": "ArtifactQualityReview",
+          "model": "gemini-4-hydrogen",
+          "coverage": [
+            {
+              "evidence": "policy.txt: Clerk may view all trays.",
+              "candidate_location": "R9ad3a5962b-1",
+              "status": "covered",
+              "explanation": "Permission statement accurately captures the actor, action, scope, and source reference."
+            }
+          ],
+          "input_tokens": 3159,
+          "output_tokens": 74,
+          "seconds": 9.19,
+          "http_sends": 1
+        },
+        {
+          "schema": "PermissionReview",
+          "model": "gemini-4-hydrogen",
+          "input_tokens": 2453,
+          "output_tokens": 62,
+          "seconds": 4.933,
+          "http_sends": 1
+        }
+      ],
+      "evidenced_defects": {}
+    },
+    {
+      "case": "context-clean",
+      "route": "consolidated",
+      "expected": "pass",
+      "verdict": "pass",
+      "seconds": 13.523,
+      "calls": [
+        {
+          "schema": "ArtifactQualityReview",
+          "model": "gemini-4-hydrogen",
+          "coverage": [
+            {
+              "evidence": "DIRECT-GRANT-1 policy.txt: Clerk may view all trays.",
+              "candidate_location": "R9ad3a5962b-1",
+              "status": "covered",
+              "explanation": "Matched: role Clerk, operation view, and scope all trays accurately reflect the source policy."
+            }
+          ],
+          "input_tokens": 3313,
+          "output_tokens": 119,
+          "seconds": 13.512,
+          "http_sends": 1
+        }
+      ],
+      "evidenced_defects": {}
+    }
+  ],
+  "scores": {
+    "baseline": {
+      "samples": 1,
+      "incorrect_passes": 0,
+      "incorrect_rejections": 0,
+      "inconclusive": 0,
+      "seeded_defects": 0,
+      "missed_seeded_defects": 0,
+      "http_sends": 2,
+      "input_tokens": 5612,
+      "output_tokens": 136,
+      "median_seconds": 9.194,
+      "p95_seconds_nearest_rank": 9.194
+    },
+    "consolidated": {
+      "samples": 1,
+      "incorrect_passes": 0,
+      "incorrect_rejections": 0,
+      "inconclusive": 0,
+      "seeded_defects": 0,
+      "missed_seeded_defects": 0,
+      "http_sends": 1,
+      "input_tokens": 3313,
+      "output_tokens": 119,
+      "median_seconds": 13.523,
+      "p95_seconds_nearest_rank": 13.523
+    }
+  }
+}

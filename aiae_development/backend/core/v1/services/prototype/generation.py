@@ -17,13 +17,20 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from config.v1.agent_run_config import agent_run_config
 from config.v1.metiq_config import gemini_config
-from core.v1.services.agents.runtime.contracts import AIProvider, AIResult, AISource
+from core.v1.services.agents.runtime.contracts import (
+    AIProvider,
+    AIResult,
+    AISource,
+    reported_total,
+    source_identity,
+)
 from core.v1.services.agents.runtime.decision_evidence import (
     question_key,
     substantive_answer,
 )
 from core.v1.services.agents.runtime.model_work import (
     defer_preparation,
+    pending_preparations,
     preparation_scope,
 )
 from core.v1.services.agents.runtime.progress import ProgressReporter, report_progress
@@ -119,6 +126,12 @@ async def _draft_in_parallel(
     planning_calls: list[AIResult] = []
     inventory: PrototypePlan | None = None
     deferred: set[str] = set()
+    synthetic: asyncio.Task | None = None
+    pending = pending_preparations.get()
+    capacity = gemini_config.GEMINI_EVIDENCE_MAX_CONCURRENCY
+    live_limit = getattr(provider, "concurrency_limit", None)
+    if isinstance(live_limit, int):
+        capacity = min(capacity, live_limit)
 
     async def prepare(
         step: str, label: str, draft: Callable[..., Awaitable[object]]
@@ -216,7 +229,7 @@ async def _draft_in_parallel(
             )
         )
 
-    count = _settled_case_count(evidence)
+    count = _settled_case_count(evidence) if capacity >= 2 else 0
     try:
         # Both packages import the prototype module. Resolve them at runtime.
         if count and agent_run_config.AIAE_PREPARE_SYNTHETIC_DATA:
@@ -227,16 +240,62 @@ async def _draft_in_parallel(
                 if source_context is not None
                 else draft_dataset
             )
-            tasks.append(
-                asyncio.create_task(
-                    prepare("prepare_synthetic_data", "test data", prepare_dataset),
-                    name="prepare_synthetic_data",
+            if pending and pending.start_synthetic:
+                identity = (
+                    type(provider),
+                    type(getattr(provider, "provider", provider)),
+                    getattr(provider, "route_identity", None),
+                    gemini_config.GEMINI_MODEL,
+                    gemini_config.GEMINI_REVIEW_MODEL,
+                    evidence.system_version_id,
+                    evidence.fingerprint,
+                    tuple(
+                        (
+                            row.artifact_id,
+                            row.object_id,
+                            row.checksum_sha256,
+                            row.classification,
+                            source_identity(row.source),
+                            row.source.work_scope(),
+                        )
+                        for row in (evidence, *evidence.additional)
+                    ),
+                    evidence.generation_messages,
+                    tuple(
+                        (source_identity(source), source.work_scope())
+                        for source in documents
+                    ),
+                    source_context.state_hash if source_context else None,
+                    source_context.object_identities if source_context else (),
                 )
-            )
+
+                async def compose(client: AIProvider) -> object:
+                    """Use a private journal instead of the claim's progress stream."""
+                    return await prepare_dataset(
+                        evidence, client, storage, documents, []
+                    )
+
+                synthetic = await pending.start_synthetic(
+                    identity, evidence.system_version_id, compose, capacity=capacity - 1
+                )
+                if synthetic:
+                    report_progress(
+                        progress,
+                        stage="prototype",
+                        step="prepare_synthetic_data",
+                        message="Preparing test data alongside the prototype",
+                    )
+            elif not pending or "prepare_synthetic_data" not in pending.tasks:
+                tasks.append(
+                    asyncio.create_task(
+                        prepare("prepare_synthetic_data", "test data", prepare_dataset),
+                        name="prepare_synthetic_data",
+                    )
+                )
         if (
             count
             and agent_run_config.AIAE_PREPARE_PLANNING_OUTCOMES
-            and 1 + len(tasks) < gemini_config.GEMINI_EVIDENCE_MAX_CONCURRENCY
+            and 1 + len(tasks) + int(synthetic is not None) < capacity
         ):
             from core.v1.services.planning.drafting import (
                 can_prepare_outcomes,
@@ -254,7 +313,7 @@ async def _draft_in_parallel(
                         name="prepare_planning_outcomes",
                     )
                 )
-        inputs = tuple(tasks)
+        inputs = ((synthetic,) if synthetic else ()) + tuple(tasks)
         result = await draft_prototype(
             provider,
             evidence,
@@ -267,6 +326,21 @@ async def _draft_in_parallel(
         # finish an admitted call and save its checkpoint after preview delivery.
         # Any task draft still needs the exact reviewed screen inventory.
         for task in inputs:
+            if task is synthetic:
+                report_progress(
+                    progress,
+                    stage="prototype",
+                    step="prepare_synthetic_data",
+                    status="completed",
+                    message=(
+                        "Saving preparation in the background"
+                        if not task.done()
+                        else "Preparation of test data deferred"
+                        if task.cancelled() or task.result() is None
+                        else "Finished preparing test data"
+                    ),
+                )
+                continue
             if defer_preparation(task):
                 deferred.add(task.get_name())
                 tasks.remove(task)
@@ -308,10 +382,12 @@ async def _draft_in_parallel(
     # do not add to elapsed time, and the dataset cache hit is charged zero.
     return replace(
         result,
-        input_token_count=sum(r.input_token_count or 0 for r in (result, *usage)),
-        output_token_count=sum(r.output_token_count or 0 for r in (result, *usage)),
-        cached_input_token_count=sum(
-            r.cached_input_token_count or 0 for r in (result, *usage)
+        input_token_count=reported_total(r.input_token_count for r in (result, *usage)),
+        output_token_count=reported_total(
+            r.output_token_count for r in (result, *usage)
+        ),
+        cached_input_token_count=reported_total(
+            r.cached_input_token_count for r in (result, *usage)
         ),
     )
 

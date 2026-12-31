@@ -22,6 +22,7 @@ from core.v1.services.context.large_source_evidence import (
     EvidenceFacts,
     LargeSourceEvidence,
     _section_results,
+    _source_obligations,
 )
 from core.v1.services.context.pdf_evidence import OcrPageOutput, _selected_page_batch
 from core.v1.services.context.source_context_builder import (
@@ -166,6 +167,14 @@ class MarkerEvidenceProvider(EvidenceProvider):
 
 
 class LargeSourceEvidenceTests(unittest.IsolatedAsyncioTestCase):
+    def test_explicit_rules_survive_an_empty_model_inventory(self):
+        prefix = "Row 2: REQ-002: " + "shared condition " * 150
+        text = "\n".join([prefix + "allow", prefix + "deny", "Uses REQ-003 elsewhere."])
+        source = AISource(uuid4(), "rules.txt", "general_document", "text/plain", text)
+        _, inventory, passages = _source_obligations(source, [])
+        self.assertEqual({item.identifier for item in inventory}, {"REQ-002"})
+        self.assertEqual(passages, text.splitlines()[:2])
+
     def setUp(self) -> None:
         self.artifact_id = uuid4()
         self.content = "Consent required. 😀\n" * 5_000

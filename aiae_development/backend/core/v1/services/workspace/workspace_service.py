@@ -1,8 +1,10 @@
-"""Read operations for the fixed regional workspace.
+"""Settings for the fixed regional workspace.
 
 The service returns the regional workspace visible to the current principal. Responses
 expose API models rather than database entities.
 """
+
+from uuid import UUID
 
 from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -11,16 +13,28 @@ from core.v1.services.agents.jobs.build_runs import latest_build_run
 from core.v1.services.lifecycle.review_sections import REVIEW_SECTIONS
 from core.v1.services.telemetry.observations import canonical_stage
 from model.api.v1.auth import CurrentPrincipal
-from model.api.v1.workspace import BuildAlert, WorkflowAlert, WorkspaceResponse
+from model.api.v1.workspace import (
+    BuildAlert,
+    LifecycleScreen,
+    RoleScreensUpdate,
+    WorkflowAlert,
+    WorkspaceResponse,
+)
 from model.database.v1 import (
     AccessAssignment,
     AgentRun,
     AgentRunEvent,
+    AuditEvent,
     System,
     Workspace,
 )
-from utils.v1.enum import RoleKey
-from utils.v1.errors import ENGINEERING_PROVIDER_ERRORS, NotFoundError
+from utils.v1.enum import AssignmentStatus, RoleKey
+from utils.v1.errors import (
+    ENGINEERING_PROVIDER_ERRORS,
+    AuthorizationError,
+    ConflictError,
+    NotFoundError,
+)
 from utils.v1.review_gates import REVIEW_GATE_KINDS
 from utils.v1.section_access import STAGE_GATES
 
@@ -44,7 +58,72 @@ class WorkspaceService:
             environment=workspace.environment,
             status=workspace.status,
             current_user_role=principal.workspace_role,
+            role_screens=workspace.role_screens or {},
         )
+
+    @staticmethod
+    async def update_role_screens(
+        session: AsyncSession,
+        principal: CurrentPrincipal,
+        role: RoleKey,
+        payload: RoleScreensUpdate,
+        correlation_id: UUID,
+    ) -> None:
+        """Serialize concurrent settings edits and audit actual changes."""
+        if (
+            not principal.is_workspace_admin
+            or principal.workspace_role != RoleKey.WORKSPACE_ADMIN
+        ):
+            raise AuthorizationError("Workspace administrator access is required.")
+        if payload.workspace_id != principal.workspace_id:
+            raise ConflictError("The workspace changed. Reopen workspace settings.")
+        workspace = await session.get(
+            Workspace,
+            principal.workspace_id,
+            with_for_update=True,
+            populate_existing=True,
+        )
+        if workspace is None:
+            raise NotFoundError("The configured workspace was not found.")
+        admin = await session.scalar(
+            select(AccessAssignment.id)
+            .where(
+                AccessAssignment.user_id == principal.user_id,
+                AccessAssignment.workspace_id == workspace.id,
+                AccessAssignment.system_id.is_(None),
+                AccessAssignment.status == AssignmentStatus.ACTIVE,
+                AccessAssignment.role_key == RoleKey.WORKSPACE_ADMIN,
+            )
+            .with_for_update()
+        )
+        if admin is None:
+            raise AuthorizationError("Workspace administrator access is required.")
+        selections = dict(workspace.role_screens or {})
+        current = set(selections.get(role, LifecycleScreen))
+        if current != payload.expected:
+            raise ConflictError("This role changed. Reload its screens and try again.")
+        if current != payload.screens:
+            if payload.screens == set(LifecycleScreen):
+                selections.pop(role, None)
+            else:
+                selections[role] = sorted(payload.screens)
+            workspace.role_screens = selections or None
+            session.add(
+                AuditEvent(
+                    workspace_id=workspace.id,
+                    user_id=principal.user_id,
+                    subject_type="workspace",
+                    subject_id=workspace.id,
+                    event_type="workspace.role_screens_updated",
+                    details={
+                        "role": role,
+                        "before": sorted(current),
+                        "after": sorted(payload.screens),
+                    },
+                    correlation_id=correlation_id,
+                )
+            )
+        await session.commit()
 
     @staticmethod
     async def build_alerts(

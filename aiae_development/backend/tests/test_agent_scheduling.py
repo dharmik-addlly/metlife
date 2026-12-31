@@ -245,7 +245,7 @@ class SchedulingTests(unittest.IsolatedAsyncioTestCase):
                 initial_request=lambda _: request,
                 _repository_request=lambda *_: (request, None, None),
                 open_build_decisions=lambda _: [],
-                source_contract=lambda *_: (full_plan, set()),
+                source_contract=lambda *_, active_task_ids: (full_plan, set()),
                 deferred_acceptance_cases=lambda *_: {},
                 assess_readiness=AsyncMock(return_value=None),
                 _readiness_request=lambda *_: request,

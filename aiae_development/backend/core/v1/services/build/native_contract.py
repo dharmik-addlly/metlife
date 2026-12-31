@@ -393,7 +393,9 @@ def acceptance_durations(records: dict[str, str]) -> dict[str, float]:
     return durations
 
 
-def executed_acceptance_names(records: dict[str, str]) -> set[str]:
+def executed_acceptance_names(
+    records: dict[str, str], *, include_skipped: bool = False
+) -> set[str]:
     """Count actual native cases, excluding absent or skipped acceptance checks."""
     names = set()
     for path, raw in records.items():
@@ -403,7 +405,7 @@ def executed_acceptance_names(records: dict[str, str]) -> set[str]:
             names.update(
                 case.get("name", "")
                 for case in fromstring(raw).iter("testcase")
-                if case.find("skipped") is None
+                if include_skipped or case.find("skipped") is None
             )
         except ParseError, DefusedXmlException:
             continue

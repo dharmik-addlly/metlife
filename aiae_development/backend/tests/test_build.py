@@ -169,6 +169,30 @@ class BuildContractTests(unittest.TestCase):
                 replace(evidence, additional=changed), set(task.open_decisions)
             )
 
+    def test_task_runner_defers_only_the_plan_blockers_owned_by_the_selected_task(self):
+        evidence = build_evidence(
+            requirements={"REQ-001": "Approve a lead", "REQ-002": "Export the report"},
+            cases={
+                "TC-001": "REQ-001: Approval succeeds",
+                "TC-002": "REQ-002: Export succeeds",
+            },
+        )
+        plan, _ = source_contract(evidence)
+        first, blocked = plan.plan.tasks
+        blocked.readiness = "blocked"
+        blocked.blockers = ["Owner must resolve the export policy"]
+        row = evidence.additional[-1]
+        revised = replace(evidence, additional=(
+            *evidence.additional[:-1],
+            replace(row, source=replace(row.source, content=plan.model_dump_json())),
+        ))
+        for selected in (set(), {first.task_id}):
+            _, tests = source_contract(revised, active_task_ids=selected)
+            self.assertEqual(tests, {"TC-001", "TC-002"})
+        for selected in (None, {blocked.task_id}):
+            with self.assertRaisesRegex(ConflictError, "blockers"):
+                source_contract(revised, active_task_ids=selected)
+
     def test_session_clock_repair_must_preserve_jwt_validation(self):
         plan, _ = source_contract(build_evidence())
         candidate = project()

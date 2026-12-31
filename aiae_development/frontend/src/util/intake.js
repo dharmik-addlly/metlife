@@ -19,6 +19,7 @@ export const typeOf = (name) => {
 };
 
 export const INTAKE_STATUS = {
+  replaced: { label: "Replaced" },
   accepted: { label: "Accepted", tone: "success" },
   "needs-permission": { label: "Needs permission", tone: "warning" },
   rejected: { label: "Rejected", tone: "danger" },
@@ -60,8 +61,11 @@ export function statusOf(source) {
   if (source.guardrail === "unreadable") return "unreadable";
   if (source.permission === "denied") return "rejected";
   if (source.permission !== "permitted") return "needs-permission";
-  return "accepted";
+  return source.superseded ? "replaced" : "accepted";
 }
 
 /** Only accepted sources are read when AIAE builds context. */
 export const isUsable = (source) => statusOf(source) === "accepted";
+
+/** An earlier answer may still cite an accessible document that was replaced. */
+export const canReadCitation = (source) => ["accepted", "replaced"].includes(statusOf(source));

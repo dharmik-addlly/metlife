@@ -154,6 +154,11 @@ class TestDependencyAuditTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             affected_test_dependencies(self.plan, updated, self.cases), {"TC-001"}
         )
+        linked = "TC-001: Review.\nTC-002: Use TC-001.\n"
+        self.assertEqual(
+            affected_test_dependencies(self.plan, updated, self.cases, baseline=linked),
+            {"TC-001", "TC-002"},
+        )
         updated.tasks[1].description = "Implement different business behavior."
         self.assertIsNone(affected_test_dependencies(self.plan, updated, self.cases))
 
@@ -610,6 +615,102 @@ class TestDependencyAuditTests(unittest.IsolatedAsyncioTestCase):
                         list(sections),
                     )
                     self.assertTrue(all(part.sources[1] == shared for part, _ in parts))
+
+    async def test_medium_audit_packs_exact_evidence_and_limits_duplicate_input(self):
+        """Keep traceable task text and independent owner coverage in both prompts."""
+        rules = "# Requirement Story Baseline\n\n"
+        text = "# Acceptance Test Case Baseline\n\n"
+        criteria = []
+        owner_ids = []
+        for index in range(1, 47):
+            owner = f"REQ-{(index - 1) // 8 + 1:03}"
+            if owner not in owner_ids:
+                owner_ids.append(owner)
+                rules += f"## {owner} · Owner\n- **Type:** functional\n"
+                rules += "### Acceptance scenarios\n"
+            scenario = f"{owner}-SC-{index:02}"
+            given = f"Record {index} exists. " + "The record has a saved state. " * 9
+            when = "Update the value. " * 8
+            then = "The change remains visible. " * 10
+            rules += (
+                f"### {scenario} · Positive · Update\n\n"
+                "- **Coverage status:** specified\n"
+                "- **Coverage rationale:** Verify the persisted value.\n"
+                f"- **Given:** {given}\n- **When:** {when}\n- **Then:** {then}\n"
+            )
+            criteria.append(f"{scenario} · Given {given} When {when} Then {then}")
+            text += (
+                f"## TC-{index:03} · Review\n\n"
+                f"- **Requirements:** {owner}\n- **Scenarios:** {scenario}\n"
+                "- **Category:** positive\n- **Mandatory:** Yes\n"
+                "- **Audience:** technical\n- **Preconditions:**\n"
+                f"- {given}\n- **Steps:**\n1. {when}\n"
+                f"- **Expected result:** {then}\n"
+            )
+        self.plan.tasks[0].requirement_ids = owner_ids
+        self.plan.tasks[0].acceptance_criteria = [*criteria, "Nonmatching literal"]
+        inputs = (
+            AISource(uuid4(), "cases", "test_case_baseline", "text/markdown", text),
+            AISource(uuid4(), "rules", "requirement_baseline", "text/markdown", rules),
+        )
+        request = AIRequest("Plan", (), inputs, type(self.plan), "test", "v1", "medium")
+        received = []
+        ready = asyncio.Event()
+
+        async def generate(current):
+            body, baseline, tasks = (s.content for s in current.sources)
+            received.append(current)
+            self.assertEqual(baseline.count("The record has a saved state."), 46 * 9)
+            outcomes = json.loads(tasks)[0]["acceptance_criteria"]
+            if len(case_sections(body)) <= 23:
+                self.assertEqual(outcomes[0], {"s": "REQ-001-SC-01"})
+            else:
+                self.assertEqual(outcomes[0], criteria[0])
+            self.assertEqual(outcomes[-1], "Nonmatching literal")
+            if len(received) == 2:
+                ready.set()
+            await asyncio.wait_for(ready.wait(), 2)
+            return _agent_result(
+                TestPrerequisites(
+                    cases=[
+                        self.cases[0].model_copy(
+                            update={"test_id": key, "test_quote": "@expected"}
+                        )
+                        for key in case_sections(body)
+                    ]
+                ),
+                "audit",
+            )
+
+        provider = AsyncMock()
+        provider.concurrency_limit = 2
+        provider.generate.side_effect = generate
+        result = await audit_test_dependencies(
+            provider, request, self.plan, [], review_with_plan=True
+        )
+        self.assertEqual(len(received), 2)
+        self.assertEqual([c.test_id for c in result.cases], list(case_sections(text)))
+        self.assertTrue(all(c.test_quote == then.strip() for c in result.cases))
+
+        received.clear()
+        ids = set(list(case_sections(text))[:43])
+        partial = await audit_test_dependencies(
+            provider, request, self.plan, [], review_with_plan=True, case_ids=ids
+        )
+        self.assertEqual(len(received), 2)
+        self.assertEqual({c.test_id for c in partial.cases}, ids)
+        received.clear()
+        await audit_test_dependencies(
+            provider,
+            request,
+            self.plan,
+            [],
+            review_with_plan=True,
+            case_ids=ids,
+            refresh_feedback="Review the assigned cases.",
+        )
+        self.assertEqual(len(received), 1)
+        self.assertEqual(set(case_sections(received[0].sources[0].content)), ids)
 
     async def test_large_plan_audit_limits_repeated_evidence_to_two_batches(self):
         cases = [

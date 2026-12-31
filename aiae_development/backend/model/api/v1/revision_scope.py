@@ -1,7 +1,7 @@
 """An explicit selection on an immutable artifact revision."""
 
 import re
-from typing import Literal
+from typing import Literal, Self
 from uuid import UUID
 
 from pydantic import Field, model_validator
@@ -21,7 +21,8 @@ class RevisionSelection(StrictRequest):
     )
 
     @model_validator(mode="after")
-    def validate_selection(self):
+    def validate_selection(self) -> Self:
+        """Validate the selected item and the requested type of revision."""
         if self.target_id and not self.target_id.isprintable():
             raise ValueError("Select a valid item on the saved revision.")
         if self.revision_mode and not re.fullmatch(r"SCR-\d+", self.target_id or ""):

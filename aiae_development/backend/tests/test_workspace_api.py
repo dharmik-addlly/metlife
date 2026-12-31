@@ -7,6 +7,8 @@ from sqlalchemy import func, select
 
 from core.v1.services.foundation import FoundationSeedService
 from model.api.v1.workspace import (
+    LifecycleScreen,
+    RoleScreensUpdate,
     WorkspaceMemberCreateRequest,
     WorkspaceMemberUpdateRequest,
 )
@@ -345,6 +347,47 @@ class WorkspaceServiceTests(
         await self.session.flush()
         return user, assignment
 
+    async def test_role_visibility_is_scoped_and_rejects_stale_writes(self) -> None:
+        from core.v1.services.workspace import WorkspaceService
+
+        update = RoleScreensUpdate(
+            workspace_id=self.seed.workspace_id,
+            expected=set(LifecycleScreen),
+            screens={LifecycleScreen.CASES},
+        )
+        role = RoleKey.REVIEWER
+        reviewer = self.principal.model_copy(
+            update={"workspace_role": role, "is_workspace_admin": False}
+        )
+        with self.assertRaises(AuthorizationError):
+            await WorkspaceService.update_role_screens(
+                self.session, reviewer, role, update, uuid4()
+            )
+        with self.assertRaises(ConflictError):
+            await WorkspaceService.update_role_screens(
+                self.session,
+                self.principal,
+                role,
+                update.model_copy(update={"workspace_id": uuid4()}),
+                uuid4(),
+            )
+        await WorkspaceService.update_role_screens(
+            self.session, self.principal, role, update, uuid4()
+        )
+        saved = await WorkspaceService.get_current(self.session, reviewer)
+        self.assertEqual(saved.role_screens, {role: [LifecycleScreen.CASES]})
+        with self.assertRaises(ConflictError):
+            await WorkspaceService.update_role_screens(
+                self.session, self.principal, role, update, uuid4()
+            )
+        audit = await self.session.scalar(
+            select(AuditEvent).where(
+                AuditEvent.event_type == "workspace.role_screens_updated",
+                AuditEvent.subject_id == self.seed.workspace_id,
+            )
+        )
+        self.assertEqual(audit.details["after"], ["cases/cases"])
+
 
 class WorkspaceRouteTests(
     FoundationDatabaseTestCase,
@@ -383,6 +426,7 @@ class WorkspaceRouteTests(
             paths,
             {
                 ("/api/v1/workspace", "GET"),
+                ("/api/v1/workspace/role-access/{role}", "PUT"),
                 ("/api/v1/workspace/approvals", "GET"),
                 ("/api/v1/workspace/build-alerts", "GET"),
                 ("/api/v1/workspace/workflow-alerts", "GET"),

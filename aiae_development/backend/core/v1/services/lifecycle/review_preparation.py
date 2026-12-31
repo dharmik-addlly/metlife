@@ -24,10 +24,11 @@ class _CachedDocumentsOnly:
     """Read pinned documents and cached extractions without spending a preview call."""
 
     async def generate(self, request: AIRequest) -> AIResult:
+        """Signal that this private pass needs an uncached source extraction."""
         raise ProviderUnavailableError("source_evidence_incomplete")
 
     async def aclose(self) -> None:
-        pass
+        """Close the cache-only provider without acquiring remote resources."""
 
 
 def prepare_next_review(
@@ -47,6 +48,7 @@ def prepare_next_review(
         return
 
     async def compose(provider: AIProvider, database: DatabaseManager) -> None:
+        """Load the pinned review candidate in a fresh worker session and draft."""
         async with database.session() as session:
             evidence = await ArtifactEvidenceService.review_candidate_inputs(
                 session,

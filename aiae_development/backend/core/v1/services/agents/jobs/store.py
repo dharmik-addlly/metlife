@@ -63,9 +63,9 @@ class AgentRunStore:
     ) -> AgentRun:
         """Load a run after enforcing the standard system visibility rule."""
         run = await session.scalar(
-            select(AgentRun).where(
-                AgentRun.id == run_id, AgentRun.system_id == system_id
-            )
+            select(AgentRun)
+            .where(AgentRun.id == run_id, AgentRun.system_id == system_id)
+            .execution_options(populate_existing=True)
         )
         if run is None:
             raise NotFoundError("Agent run not found.")

@@ -32,13 +32,20 @@ from core.v1.services.agents.runtime.contracts import (
     AIRequest,
     AIResult,
     AISource,
+    reported_total,
     request_digest,
     single_revision_target,
 )
-from core.v1.services.agents.runtime.evidence_scope import compact_context_citations
-from core.v1.services.agents.runtime.preparation import take_prepared_requirements
+from core.v1.services.agents.runtime.evidence_scope import (
+    bind_evidence_selection,
+    compact_context_citations,
+)
+from core.v1.services.agents.runtime.preparation import (
+    take_prepared_requirements,
+)
 from core.v1.services.agents.runtime.progress import ProgressReporter, report_progress
 from core.v1.services.agents.runtime.quality_review import (
+    COVERAGE_ID,
     InvalidReviewResponseError,
     QualityReviewError,
     _group_item_findings,
@@ -54,7 +61,7 @@ from core.v1.services.agents.runtime.schemas import (
     TestCaseBaselineOutput,
     TestCaseRevisionOutput,
 )
-from core.v1.services.context.context_records import read_context_record
+from core.v1.services.context.context_records import ContextRecord, read_context_record
 from core.v1.services.context.package_revision import saved_package
 from core.v1.services.context.source_context_builder import SourceContext
 from core.v1.services.lifecycle.approved_source_documents import (
@@ -91,8 +98,6 @@ from core.v1.services.lifecycle.review_draft import (
 )
 from core.v1.services.requirements.baseline_contract import (
     CaseInstructionReview,
-    approved_optional_scenarios,
-    case_on_hold,
     context_has_no_open_items,
     enforce_case_policy,
     highest_case_number,
@@ -108,6 +113,7 @@ from core.v1.services.requirements.baseline_contract import (
     scenario_heading_ids,
 )
 from core.v1.services.requirements.case_baseline import case_sections
+from core.v1.services.requirements.case_coverage import assess_test_coverage
 from core.v1.services.requirements.case_revision import (
     case_review_binding,
     prior_cases_verified,
@@ -125,6 +131,8 @@ from core.v1.services.requirements.story_coverage import (
     verify_worksheet_review,
 )
 from core.v1.services.requirements.story_generation import (
+    EarlyCaseReviews,
+    case_patch_feedback,
     case_review_focus,
     case_review_level,
     case_review_scope,
@@ -156,7 +164,7 @@ from core.v1.storage.artifact_storage import ArtifactStorage
 from core.v1.storage.json_cache import read_json, save_json
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.requirements import RequirementsArtifactResponse
-from model.database.v1 import Execution, WorkItem
+from model.database.v1 import Artifact, Conversation, Execution, Message, WorkItem
 from utils.v1.constant import DEFAULT_MAX_ARTIFACT_SIZE_BYTES
 from utils.v1.enum import ArtifactClassification
 from utils.v1.errors import ConflictError, ProviderUnavailableError
@@ -322,6 +330,137 @@ def _initial_story_inputs(
         return False
     formal = messages[: -len(notes)]
     return len(formal) > 1 and _fixed_story_inputs(formal)
+
+
+def _reviewed_change(record: ContextRecord, markdown: str) -> bool:
+    """Require a clean audit, an actual edited statement and its exact citation."""
+    owner, review = record.owner_review, record.review
+    if (
+        not owner
+        or not review
+        or review.findings
+        or any(check.status != "covered" for check in review.coverage)
+        or any(check.status != "consistent" for check in review.decision_checks)
+    ):
+        return False
+    reference = f"Conversation note | {owner.feedback_id}"
+    register = markdown.partition("\n## Source register\n")[2].splitlines()
+    if (
+        sum(
+            bool(
+                re.fullmatch(
+                    rf"- Project note: (?:\[source \d+\] )?\[{re.escape(reference)}\]",
+                    line,
+                )
+            )
+            for line in register
+        )
+        != 1
+    ):
+        return False
+    package = saved_package(markdown)
+    if package is None:
+        return False
+    edits = {
+        f"/sections/{i}/statements/{j}/text": statement
+        for i, section in enumerate(package.sections)
+        for j, statement in enumerate(section.statements)
+    }
+    paths = set(owner.changed_paths)
+    if not paths <= edits.keys() or not any(
+        str(owner.feedback_id) in edits[path].source_references for path in paths
+    ):
+        return False
+    verified = {
+        check.candidate_location
+        for check in review.coverage
+        if (match := COVERAGE_ID.match(check.evidence))
+        and match[1] == "CONTEXT-CHANGE"
+        and check.candidate_location in paths
+        and check.candidate_quote
+        and check.candidate_quote in edits[check.candidate_location].text
+    }
+    return verified == paths
+
+
+async def _legacy_note_matches(
+    session: AsyncSession,
+    conversation_id: UUID,
+    evidence: ApprovedEvidence,
+    feedback_id: UUID,
+) -> bool:
+    """Older Context records have only an ID. Recheck the original input digest."""
+    from core.v1.services.context.context_approval_service import ContextApprovalService
+
+    message = await session.get(Message, feedback_id, populate_existing=True)
+    if (
+        not message
+        or message.conversation_id != conversation_id
+        or review_note(message, None) != evidence.review_messages[0]
+    ):
+        return False
+    conversation = await session.get(Conversation, conversation_id)
+    artifact = await session.get(Artifact, evidence.artifact_id)
+    if (
+        not conversation
+        or not artifact
+        or conversation.system_version_id != evidence.system_version_id
+        or artifact.system_id != conversation.system_id
+        or artifact.introduced_in_version_id != evidence.system_version_id
+    ):
+        return False
+    try:
+        await ContextApprovalService.require_fresh_evidence(
+            session, conversation.system_id, conversation, artifact, at_generation=True
+        )
+    except ConflictError:
+        return False
+    return True
+
+
+async def initial_requirements_inputs(
+    session: AsyncSession,
+    storage: ArtifactStorage,
+    conversation_id: UUID,
+    evidence: ApprovedEvidence,
+) -> ApprovedEvidence:
+    """Deduplicate an audited Context edit only in the initial generation view."""
+    source = evidence.source
+    if (
+        evidence.prior is not None
+        or len(evidence.review_messages) != 1
+        or source.category != "context_package"
+        or source.artifact_id != evidence.artifact_id
+        or not isinstance(source.content, str)
+        or hashlib.sha256(source.content.encode()).hexdigest()
+        != evidence.checksum_sha256
+    ):
+        return evidence
+    note = evidence.review_messages[0]
+    if note != AIMessage("user", note.text):
+        return evidence
+    record = await read_context_record(storage, evidence.artifact_id, source.content)
+    if (
+        not record
+        or not record.owner_review
+        or not _reviewed_change(record, source.content)
+    ):
+        return evidence
+    owner = record.owner_review
+    if owner.review_message_sha256 is not None:
+        if (
+            hashlib.sha256(note.text.encode()).hexdigest()
+            != owner.review_message_sha256
+        ):
+            return evidence
+    else:
+        matches = await _legacy_note_matches(
+            session, conversation_id, evidence, owner.feedback_id
+        )
+        await session.commit()
+        if not matches:
+            return evidence
+    return replace(evidence, review_messages=())
 
 
 async def _approved_rule_index(
@@ -534,6 +673,7 @@ def _case_patch_checkpoint(
     scenarios: set[str],
     checklist: set[str],
     guidance: str,
+    owner_feedback: dict[str, list[str]] | None = None,
 ) -> dict:
     """Bind the validated patch scope to the exact draft, inputs and review rules."""
     scope = {
@@ -541,6 +681,8 @@ def _case_patch_checkpoint(
         "checklist": sorted(checklist),
         "guidance": guidance,
     }
+    if owner_feedback:
+        scope["owner_feedback"] = owner_feedback
     return {
         **scope,
         "patch_review_id": request_digest(
@@ -583,8 +725,20 @@ def _resume_case_patch(
     ):
         return scenarios, ""
     checklist = set(ids)
+    feedback = pending.get("owner_feedback")
+    if feedback is not None and (
+        not isinstance(feedback, dict)
+        or feedback.keys() != {key.partition("-SC-")[0] for key in checklist}
+        or any(
+            not isinstance(notes, list)
+            or len(notes) != 2
+            or not all(isinstance(note, str) and note for note in notes)
+            for notes in feedback.values()
+        )
+    ):
+        return scenarios, ""
     expected = _case_patch_checkpoint(
-        request, provider, candidate, scenarios, checklist, guidance
+        request, provider, candidate, scenarios, checklist, guidance, feedback
     )
     if pending["patch_review_id"] != expected["patch_review_id"]:
         return scenarios, ""
@@ -608,6 +762,8 @@ def _case_patch_route(
         ids, guidance = _resume_case_patch(
             request, provider, candidate, scenarios, resumed
         )
+        if guidance:
+            route = replace(route, checkpoint=resumed)
         return route, ids, guidance
     if failure is None or previous is None:
         return route, scenarios, ""
@@ -619,8 +775,13 @@ def _case_patch_route(
         previous_checklist=previous_checklist,
     )
     if guidance:
+        # Keep small patches in one call. Parallel checks pay off once the
+        # affected scenarios exceed the routine review budget.
+        feedback = {}
+        if len(ids) > 16 and not any(m.decision_records for m in request.messages):
+            feedback = case_patch_feedback(previous.output, candidate, failure, ids)
         checkpoint = _case_patch_checkpoint(
-            request, provider, candidate, scenarios, ids, guidance
+            request, provider, candidate, scenarios, ids, guidance, feedback
         )
         route = replace(route, checkpoint=checkpoint)
     return route, ids, guidance
@@ -649,7 +810,86 @@ def _corrected_review_route(
     return route
 
 
+def _baseline_review_route(
+    review_request: AIRequest,
+    provider: AIProvider,
+    candidate: RequirementsBaselineOutput | TestCaseBaselineOutput,
+    evidence: ApprovedEvidence,
+    scenario_ids: set[str] | None,
+    *,
+    first: bool,
+    feedback: bool,
+    resumed: dict | None,
+    prior_case_revision: bool,
+    prior_review: dict,
+    review_failure: QualityReviewError | None,
+    rule_owners: tuple[tuple[int, str], ...],
+    scoped_candidate: AIResult | None,
+    previous_checklist: set[str] | None,
+    owner_base: TestCaseBaselineOutput | None,
+    owner_target: str | None,
+) -> tuple[
+    AIRequest,
+    _ReviewRoute,
+    Literal["low", "medium", "high"] | None,
+    set[str] | None,
+    str,
+]:
+    """Choose the evidence and independent review for this baseline attempt."""
+    case_review = review_request
+    if prior_case_revision:
+        prior_case_source = replace(
+            evidence.prior.source, category="revision_reference"
+        )
+        case_review = replace(
+            review_request,
+            sources=tuple(
+                prior_case_source if s.category == "prior_test_case_baseline" else s
+                for s in review_request.sources
+            ),
+        )
+    route = _initial_review(
+        case_review,
+        provider,
+        candidate,
+        scenario_ids,
+        first=first,
+        feedback=feedback,
+        resumed=resumed,
+    )
+    review_level = route.level
+    route = _corrected_review_route(
+        route, candidate, evidence, review_failure, rule_owners
+    )
+    if prior_review and len(candidate.requirements) > 1:
+        route = replace(
+            route,
+            include_contract=False,
+            story_instruction=story_review_instruction(single=False),
+        )
+    checklist = scenario_ids
+    guidance = ""
+    if isinstance(candidate, TestCaseBaselineOutput) and not prior_case_revision:
+        route, checklist, guidance = _case_patch_route(
+            route,
+            case_review,
+            provider,
+            candidate,
+            scenario_ids or set(),
+            resumed=resumed,
+            previous=scoped_candidate,
+            failure=review_failure,
+            previous_checklist=previous_checklist,
+        )
+    if isinstance(candidate, TestCaseBaselineOutput) and owner_base is not None:
+        checklist, guidance = owner_case_review_scope(
+            owner_base, candidate, owner_target, scenario_ids or set()
+        )
+    return case_review, route, review_level, checklist, guidance
+
+
 def _large_story_set(candidate: RequirementsBaselineOutput) -> bool:
+    """Identify baselines that benefit from bounded scenario review groups."""
     return (
         sum(len(s.acceptance_scenarios) for s in candidate.requirements)
         > _LARGE_SCENARIO_COUNT
@@ -657,6 +897,7 @@ def _large_story_set(candidate: RequirementsBaselineOutput) -> bool:
 
 
 def _story_progress(feedback: dict, *, checking: bool) -> str:
+    """Describe the specific requirement owners currently under repair or review."""
     ids = sorted(key for key in feedback if re.fullmatch(r"REQ-\d{3,6}", key))
     if ids:
         action = "Rechecking" if checking else "Correcting"
@@ -755,10 +996,12 @@ def _held_requirements(
     return ReviewDraft.from_result(
         replace(
             result,
-            input_token_count=sum(row.input_token_count or 0 for row in measured),
-            output_token_count=sum(row.output_token_count or 0 for row in measured),
-            cached_input_token_count=sum(
-                row.cached_input_token_count or 0 for row in measured
+            input_token_count=reported_total(row.input_token_count for row in measured),
+            output_token_count=reported_total(
+                row.output_token_count for row in measured
+            ),
+            cached_input_token_count=reported_total(
+                row.cached_input_token_count for row in measured
             ),
             latency_ms=round((perf_counter() - started) * 1000),
         ),
@@ -1073,19 +1316,14 @@ def _render_baseline(
     )
     if requirement_ids is not None:
         require_business_views(candidate)
-        executable = {
-            key
-            for case in candidate.cases
-            if case.mandatory and not case_on_hold(case)
-            for key in case.scenario_ids
-        }
-        missing = (
-            (scenario_ids or set())
-            - executable
-            - approved_optional_scenarios(str(evidence.source.content))
+        coverage = assess_test_coverage(
+            str(evidence.source.content), scenario_ids or set(), candidate.cases
         )
-        if missing:
-            rendered = replace(rendered, approval_blocker=PENDING_TEST_DECISIONS)
+        rendered = replace(
+            rendered,
+            test_coverage=coverage,
+            approval_blocker=PENDING_TEST_DECISIONS if coverage["blocked"] else None,
+        )
     if evidence.prior is None and requirement_ids is not None and candidate.retirements:
         error = ProviderUnavailableError("provider_invalid_response")
         error.detail = "A first test baseline has no retirements."
@@ -1234,7 +1472,7 @@ def _baseline_request(
     high_water: int = 0,
 ) -> AIRequest:
     """Use the same prompt and evidence for review-time and foreground writers."""
-    return AIRequest(
+    request = AIRequest(
         system_instruction=generation_contract
         + (
             "\n\n"
@@ -1294,6 +1532,12 @@ def _baseline_request(
             else gemini_config.GEMINI_THINKING_LEVEL
         ),
     )
+    return bind_evidence_selection(
+        request,
+        request.sources,
+        decisions=getattr(evidence, "decision_messages", ()),
+        version=evidence.system_version_id,
+    )
 
 
 def _first_case_scope(
@@ -1342,6 +1586,254 @@ async def _approved_case_scope(
             "scenario for each story before test cases can be generated."
         )
     return set(scenarios_by_story), set().union(*scenarios_by_story.values())
+
+
+async def _prior_baseline_review(
+    session: AsyncSession | None,
+    storage: ArtifactStorage,
+    evidence: ApprovedEvidence,
+    spec: GenerationSpec,
+    provider: AIProvider,
+    system_id: UUID,
+    conversation_id: UUID,
+) -> tuple[
+    ApprovedEvidence, set[str], dict, dict | None, tuple[tuple[int, str, int], ...]
+]:
+    """Recover published findings, rule assignments and retired IDs for a revision."""
+    retired: set[str] = set()
+    prior_review = {}
+    held = None
+    held_rules = ()
+    if evidence.prior is not None:
+        if spec.kind == "requirement_baseline":
+            prior_review = review_metadata(
+                await session.scalar(
+                    select(Execution.result_summary).where(
+                        Execution.output_artifact_id == evidence.prior.artifact_id,
+                        Execution.status == "succeeded",
+                    )
+                )
+            )
+        rows = await session.execute(
+            select(WorkItem.item_key, WorkItem.acceptance_criteria).where(
+                WorkItem.system_version_id == evidence.system_version_id,
+                WorkItem.item_type
+                == (
+                    "requirement"
+                    if spec.kind == "requirement_baseline"
+                    else "test_scenario"
+                ),
+            )
+        )
+        retired = historical_ids([(key, criteria) for key, criteria in rows])
+        await session.commit()
+        if prior_review:
+            notes = tuple(
+                m
+                for m in evidence.review_messages
+                if m.text.split("\n", 2)[-1] != RECHECK_REQUIREMENTS
+            )
+            if (
+                not notes
+                and len(evidence.review_messages) == 1
+                and evidence.review_messages[0]
+                == AIMessage("user", evidence.review_messages[0].text)
+                and not prior_review["review_incomplete"]
+            ):
+                held, held_rules, notes = await _published_rejection(
+                    session,
+                    storage,
+                    evidence,
+                    provider,
+                    system_id,
+                    conversation_id,
+                )
+            if not held and (findings := prior_review["review_findings"]):
+                notes += (
+                    AIMessage(
+                        "user",
+                        render_prompt(
+                            "requirements/generation_service_messages",
+                            "verify_these_prior_findings_against_the_current",
+                            exc_detail=json.dumps(findings, ensure_ascii=False),
+                        ),
+                    ),
+                )
+            evidence = replace(evidence, review_messages=notes)
+    return evidence, retired, prior_review, held, held_rules
+
+
+async def _apply_case_policy(
+    provider: AIProvider,
+    result: AIResult,
+    prior_cases: dict,
+    attempt: int,
+    checking_prior: bool,
+    review_request: AIRequest,
+    original_messages: tuple[AIMessage, ...],
+    progress: ProgressReporter | None,
+    storage: ArtifactStorage,
+    chunk_scope: str,
+    evidence: ApprovedEvidence,
+    scenario_ids: set[str] | None,
+) -> tuple[BaseModel, AIResult]:
+    """Validate the case policy and retain the delta against approved cases."""
+    candidate = result.output
+    if prior_cases and isinstance(candidate, TestCaseRevisionOutput):
+        candidate = merge_case_revision(prior_cases, candidate)
+    if isinstance(candidate, TestCaseBaselineOutput) and (
+        attempt > 0 or (prior_cases and not checking_prior)
+    ):
+        # Repair additions before review. Keep the previous comparison
+        # base and save only edits to an approved version.
+        patched = replace(result, output=candidate)
+        result = await ensure_case_instructions(
+            provider,
+            replace(review_request, messages=original_messages),
+            patched,
+            progress,
+            storage=storage,
+            checkpoint_scope=chunk_scope,
+        )
+        candidate = result.output
+    if isinstance(candidate, TestCaseBaselineOutput):
+        validate_policy = partial(
+            enforce_case_policy,
+            approved=str(evidence.source.content),
+            scenarios=scenario_ids or set(),
+        )
+        try:
+            candidate = validate_policy(candidate)
+        except ProviderUnavailableError as exc:
+            # Only deterministic, case-bound failures may enter this repair.
+            # Never spend another writer call on an incomplete baseline or
+            # silently rewrite a saved case outside the requested revision.
+            findings = getattr(exc, "item_reviews", None)
+            cases = {case.case_id: case for case in candidate.cases}
+            if (
+                checking_prior
+                or exc.error_code != "provider_invalid_response"
+                or exc.retry_stopped
+                or not isinstance(findings, dict)
+                or not findings
+                or len(cases) != len(candidate.cases)
+                or not findings.keys() <= cases.keys()
+                or any(
+                    prior_cases.get(key) == cases[key]
+                    or not review.findings
+                    or review.coverage
+                    or review.decision_checks
+                    or any(
+                        item.item_key != key or item.location != key
+                        for item in review.findings
+                    )
+                    for key, review in findings.items()
+                )
+            ):
+                raise
+            report_progress(
+                progress,
+                stage="test_cases",
+                step="refining",
+                message=f"Correcting policy checks in {len(findings)} test cases",
+            )
+            repair_request = replace(review_request, messages=original_messages)
+            result = await repair_baseline(
+                provider,
+                repair_request,
+                replace(result, output=candidate),
+                findings,
+                storage=storage,
+                checkpoint_scope=chunk_scope,
+            )
+            result = await ensure_case_instructions(
+                provider,
+                repair_request,
+                result,
+                progress,
+                storage=storage,
+                checkpoint_scope=chunk_scope,
+            )
+            candidate = validate_policy(result.output)
+        if prior_cases:
+            result = replace(
+                result,
+                output=TestCaseRevisionOutput(
+                    cases=[
+                        case
+                        for case in candidate.cases
+                        if prior_cases.get(case.case_id) != case
+                    ],
+                    retirements=candidate.retirements,
+                ),
+            )
+        else:
+            result = replace(result, output=candidate)
+    return candidate, result
+
+
+def _prior_writer_request(
+    request: AIRequest,
+    evidence: ApprovedEvidence,
+    prior_review: dict,
+    owner_base: TestCaseBaselineOutput | None,
+    owner_target: str | None,
+    previous_cases: str,
+    attempt: int,
+) -> AIRequest:
+    """Provide an exact editable case or the complete hand-formatted held artifact."""
+    writer = request
+    if prior_review:
+        # A hand-formatted held draft cannot be merged as typed
+        # stories. Give the full writer the owner's actual text.
+        writer = replace(
+            request,
+            sources=(
+                *request.sources,
+                replace(evidence.prior.source, category="revision_reference"),
+            ),
+        )
+    if owner_base is not None and attempt == 0:
+        sections = case_sections(previous_cases)
+        writer = replace(
+            request,
+            sources=tuple(
+                replace(source, content=sections[owner_target])
+                if source.category == "prior_test_case_baseline"
+                else source
+                for source in request.sources
+            ),
+        )
+    return writer
+
+
+async def _verified_case_revision(
+    evidence: ApprovedEvidence,
+    provider: AIProvider,
+    requirement_ids: set[str] | None,
+    scenario_ids: set[str] | None,
+    system_id: UUID,
+    review_request: AIRequest,
+    storage: ArtifactStorage,
+    prior_cases: dict,
+    previous_cases: str,
+) -> tuple[str | None, str | None, TestCaseBaselineOutput | None]:
+    """Bind a single-target owner edit to the exact prior test review when available."""
+    case_binding = None
+    owner_base = None
+    owner_target = single_revision_target(evidence.review_messages)
+    if requirement_ids is not None and isinstance(evidence, ApprovedEvidence):
+        case_binding = case_review_binding(
+            review_request, evidence, provider, scenario_ids or set(), system_id
+        )
+        if owner_target in prior_cases and await prior_cases_verified(
+            storage, evidence.prior, case_binding
+        ):
+            owner_base = TestCaseBaselineOutput(
+                cases=list(prior_cases.values()),
+                retirements=saved_case_retirements(previous_cases),
+            )
+    return case_binding, owner_target, owner_base
 
 
 class RequirementsGenerationService:
@@ -1489,28 +1981,40 @@ class RequirementsGenerationService:
             correlation_id=correlation_id,
         )
         try:
+            generation_inputs = (
+                await initial_requirements_inputs(
+                    session, storage, conversation_id, evidence
+                )
+                if spec.kind == "requirement_baseline"
+                else evidence
+            )
             prepared = await take_prepared_requirements(
-                system_id, conversation_id, evidence, spec.kind, progress
+                system_id, conversation_id, generation_inputs, spec.kind, progress
             )
             if prepared is None:
-                (
-                    rendered,
-                    result,
-                    review_key,
-                    pending,
-                ) = await RequirementsGenerationService._compose(
-                    system_id,
-                    conversation_id,
-                    provider,
-                    storage,
-                    correlation_id,
-                    evidence,
-                    spec,
-                    progress,
-                    session=session,
-                    principal=principal,
-                    review_origin=review_origin,
-                )
+                early = EarlyCaseReviews()
+                try:
+                    (
+                        rendered,
+                        result,
+                        review_key,
+                        pending,
+                    ) = await RequirementsGenerationService._compose(
+                        system_id,
+                        conversation_id,
+                        provider,
+                        storage,
+                        correlation_id,
+                        generation_inputs,
+                        spec,
+                        progress,
+                        session=session,
+                        principal=principal,
+                        review_origin=review_origin,
+                        early=early,
+                    )
+                finally:
+                    await early.aclose()
             else:
                 # Revalidate with current approval and decisions before publishing.
                 result = prepared.shared_copy()
@@ -1624,6 +2128,7 @@ class RequirementsGenerationService:
         session: AsyncSession | None = None,
         principal: CurrentPrincipal | None = None,
         review_origin: UUID | None = None,
+        early: EarlyCaseReviews | None = None,
     ) -> tuple[RenderedDeliverable, AIResult, str, dict | None]:
         """Draft, validate and review without creating an execution or publishing."""
         stage = "requirements" if spec.kind == "requirement_baseline" else "test_cases"
@@ -1634,66 +2139,15 @@ class RequirementsGenerationService:
         requirement_ids = None
         scenario_ids = None
         original = None
-        retired: set[str] = set()
-        prior_review = {}
-        held = None
-        held_rules = ()
-        if evidence.prior is not None:
-            if spec.kind == "requirement_baseline":
-                prior_review = review_metadata(
-                    await session.scalar(
-                        select(Execution.result_summary).where(
-                            Execution.output_artifact_id == evidence.prior.artifact_id,
-                            Execution.status == "succeeded",
-                        )
-                    )
-                )
-            rows = await session.execute(
-                select(WorkItem.item_key, WorkItem.acceptance_criteria).where(
-                    WorkItem.system_version_id == evidence.system_version_id,
-                    WorkItem.item_type
-                    == (
-                        "requirement"
-                        if spec.kind == "requirement_baseline"
-                        else "test_scenario"
-                    ),
-                )
-            )
-            retired = historical_ids([(key, criteria) for key, criteria in rows])
-            await session.commit()
-            if prior_review:
-                notes = tuple(
-                    m
-                    for m in evidence.review_messages
-                    if m.text.split("\n", 2)[-1] != RECHECK_REQUIREMENTS
-                )
-                if (
-                    not notes
-                    and len(evidence.review_messages) == 1
-                    and evidence.review_messages[0]
-                    == AIMessage("user", evidence.review_messages[0].text)
-                    and not prior_review["review_incomplete"]
-                ):
-                    held, held_rules, notes = await _published_rejection(
-                        session,
-                        storage,
-                        evidence,
-                        provider,
-                        system_id,
-                        conversation_id,
-                    )
-                if not held and (findings := prior_review["review_findings"]):
-                    notes += (
-                        AIMessage(
-                            "user",
-                            render_prompt(
-                                "requirements/generation_service_messages",
-                                "verify_these_prior_findings_against_the_current",
-                                exc_detail=json.dumps(findings, ensure_ascii=False),
-                            ),
-                        ),
-                    )
-                evidence = replace(evidence, review_messages=notes)
+        (
+            evidence,
+            retired,
+            prior_review,
+            held,
+            held_rules,
+        ) = await _prior_baseline_review(
+            session, storage, evidence, spec, provider, system_id, conversation_id
+        )
         if spec.kind != "requirement_baseline":
             requirement_ids, scenario_ids = await _approved_case_scope(
                 session, evidence
@@ -1758,26 +2212,34 @@ class RequirementsGenerationService:
                 if story_base is None or s.category != "prior_requirement_baseline"
             ),
         )
-        case_binding = None
-        owner_base = None
-        owner_target = single_revision_target(evidence.review_messages)
-        if requirement_ids is not None and isinstance(evidence, ApprovedEvidence):
-            case_binding = case_review_binding(
-                review_request, evidence, provider, scenario_ids or set(), system_id
-            )
-            if owner_target in prior_cases and await prior_cases_verified(
-                storage, evidence.prior, case_binding
-            ):
-                owner_base = TestCaseBaselineOutput(
-                    cases=list(prior_cases.values()),
-                    retirements=saved_case_retirements(previous_cases),
-                )
+        case_binding, owner_target, owner_base = await _verified_case_revision(
+            evidence,
+            provider,
+            requirement_ids,
+            scenario_ids,
+            system_id,
+            review_request,
+            storage,
+            prior_cases,
+            previous_cases,
+        )
         closed_context = requirement_ids is None and context_has_no_open_items(
             (evidence.source,)
         )
         original_messages = request.messages
         generation_started = perf_counter()
         rejected_usage: list[AIResult] = []
+        if (
+            len(scenario_ids or ()) <= 32
+            or len(requirement_ids or ()) < 2
+            or evidence.prior
+            or evidence.review_messages
+            or gemini_config.GEMINI_EVIDENCE_MAX_CONCURRENCY <= 1
+            or agent_run_config.AIAE_AGENT_TOKEN_LIMIT is not None
+            or evidence.system_version_id
+            in agent_run_config.AIAE_SMALL_BUDGET_VERSION_IDS
+        ):
+            early = None
         allow_overlap = (
             requirement_ids is None
             and agent_run_config.AIAE_AGENT_TOKEN_LIMIT is None
@@ -1915,6 +2377,9 @@ class RequirementsGenerationService:
             ),
         )
         for attempt in range(_MAX_GENERATION_ATTEMPTS):
+            if attempt and early is not None:
+                await early.aclose()
+                early = None
             reviewing_stories = False
             detail_targets = None
             followup = attempt == 2 and bool(carried_proofs)
@@ -1991,30 +2456,15 @@ class RequirementsGenerationService:
                         detail,
                     )
                 elif evidence.prior is not None:
-                    writer = request
-                    if prior_review:
-                        # A hand-formatted held draft cannot be merged as typed
-                        # stories. Give the full writer the owner's actual text.
-                        writer = replace(
-                            request,
-                            sources=(
-                                *request.sources,
-                                replace(
-                                    evidence.prior.source, category="revision_reference"
-                                ),
-                            ),
-                        )
-                    if owner_base is not None and attempt == 0:
-                        sections = case_sections(previous_cases)
-                        writer = replace(
-                            request,
-                            sources=tuple(
-                                replace(source, content=sections[owner_target])
-                                if source.category == "prior_test_case_baseline"
-                                else source
-                                for source in request.sources
-                            ),
-                        )
+                    writer = _prior_writer_request(
+                        request,
+                        evidence,
+                        prior_review,
+                        owner_base,
+                        owner_target,
+                        previous_cases,
+                        attempt,
+                    )
                     result = await provider.generate(
                         replace(writer, recovery=attempt > 0)
                     )
@@ -2039,6 +2489,8 @@ class RequirementsGenerationService:
                         progress,
                         storage=storage,
                         checkpoint_scope=chunk_scope,
+                        early=early if attempt == 0 else None,
+                        reviewer=review_request,
                         first_group_scope=_first_case_scope(evidence, original)
                         if attempt == 0
                         else None,
@@ -2053,45 +2505,22 @@ class RequirementsGenerationService:
                         else "Validating test cases and scenario links"
                     ),
                 )
-                candidate = result.output
-                if prior_cases and isinstance(candidate, TestCaseRevisionOutput):
-                    candidate = merge_case_revision(prior_cases, candidate)
-                if isinstance(candidate, TestCaseBaselineOutput) and (
-                    attempt > 0 or (prior_cases and not checking_prior)
-                ):
-                    # Repair additions before review. Keep the previous comparison
-                    # base and save only edits to an approved version.
-                    patched = replace(result, output=candidate)
-                    result = None
-                    result = await ensure_case_instructions(
-                        provider,
-                        replace(review_request, messages=original_messages),
-                        patched,
-                        progress,
-                        storage=storage,
-                        checkpoint_scope=chunk_scope,
-                    )
-                    candidate = result.output
-                if isinstance(candidate, TestCaseBaselineOutput):
-                    candidate = enforce_case_policy(
-                        candidate,
-                        str(evidence.source.content),
-                        scenario_ids or set(),
-                    )
-                    if prior_cases:
-                        result = replace(
-                            result,
-                            output=TestCaseRevisionOutput(
-                                cases=[
-                                    case
-                                    for case in candidate.cases
-                                    if prior_cases.get(case.case_id) != case
-                                ],
-                                retirements=candidate.retirements,
-                            ),
-                        )
-                    else:
-                        result = replace(result, output=candidate)
+                # A failed policy repair must never checkpoint an unverified draft.
+                unverified, result = result, None
+                candidate, result = await _apply_case_policy(
+                    provider,
+                    unverified,
+                    prior_cases,
+                    attempt,
+                    checking_prior,
+                    review_request,
+                    original_messages,
+                    progress,
+                    storage,
+                    chunk_scope,
+                    evidence,
+                    scenario_ids,
+                )
                 if isinstance(candidate, RequirementsBaselineOutput):
                     # Keep the latest complete baseline for cross-story
                     # feedback, including on the first generation.
@@ -2108,63 +2537,26 @@ class RequirementsGenerationService:
                     previous_cases=previous_cases,
                     checking_prior=checking_prior,
                 )
-                case_review = review_request
-                if prior_case_revision:
-                    prior_case_source = replace(
-                        evidence.prior.source, category="revision_reference"
-                    )
-                    case_review = replace(
+                case_review, route, review_level, checklist, guidance = (
+                    _baseline_review_route(
                         review_request,
-                        sources=tuple(
-                            prior_case_source
-                            if s.category == "prior_test_case_baseline"
-                            else s
-                            for s in review_request.sources
-                        ),
-                    )
-                route = _initial_review(
-                    case_review,
-                    provider,
-                    candidate,
-                    scenario_ids,
-                    first=attempt == 0 and evidence.prior is None,
-                    feedback=bool(evidence.review_messages) and not dual_review,
-                    resumed=pending if resumed_output is not None else None,
-                )
-                review_level = route.level
-                route = _corrected_review_route(
-                    route, candidate, evidence, review_failure, rule_owners
-                )
-                if prior_review and len(candidate.requirements) > 1:
-                    route = replace(
-                        route,
-                        include_contract=False,
-                        story_instruction=story_review_instruction(single=False),
-                    )
-                checklist = scenario_ids
-                guidance = ""
-                if (
-                    isinstance(candidate, TestCaseBaselineOutput)
-                    and not prior_case_revision
-                ):
-                    route, checklist, guidance = _case_patch_route(
-                        route,
-                        case_review,
                         provider,
                         candidate,
-                        scenario_ids or set(),
+                        evidence,
+                        scenario_ids,
+                        first=attempt == 0 and evidence.prior is None,
+                        feedback=bool(evidence.review_messages) and not dual_review,
                         resumed=pending if resumed_output is not None else None,
-                        previous=scoped_candidate,
-                        failure=review_failure,
+                        prior_case_revision=prior_case_revision,
+                        prior_review=prior_review,
+                        review_failure=review_failure,
+                        rule_owners=rule_owners,
+                        scoped_candidate=scoped_candidate,
                         previous_checklist=previous_checklist,
+                        owner_base=owner_base,
+                        owner_target=owner_target,
                     )
-                if (
-                    isinstance(candidate, TestCaseBaselineOutput)
-                    and owner_base is not None
-                ):
-                    checklist, guidance = owner_case_review_scope(
-                        owner_base, candidate, owner_target, scenario_ids or set()
-                    )
+                )
                 if saved_output is None:
                     pending = await _save_review(
                         storage,
@@ -2180,6 +2572,17 @@ class RequirementsGenerationService:
                 review_result = _restored_review(pending, resumed_output, review_key)
                 reviewing_stories = isinstance(candidate, RequirementsBaselineOutput)
                 if isinstance(candidate, TestCaseBaselineOutput):
+                    # A scoped reviewer must see every finding assigned to its
+                    # visible rows. Keep the combined review for mixed feedback.
+                    has_prior_feedback = case_review.messages != original_messages
+                    owner_feedback = (route.checkpoint or {}).get("owner_feedback")
+                    if owner_feedback and (
+                        getattr(provider, "concurrency_limit", 8) < 2
+                        or agent_run_config.AIAE_AGENT_TOKEN_LIMIT is not None
+                        or evidence.system_version_id
+                        in agent_run_config.AIAE_SMALL_BUDGET_VERSION_IDS
+                    ):
+                        owner_feedback = None
                     if guidance:
                         review_level = patch_review_level(candidate, checklist)
                         review_rows = {
@@ -2207,19 +2610,35 @@ class RequirementsGenerationService:
                         ),
                     )
                     scoped_patch = review_rows is not None
-                    if not prior_case_revision and (
-                        independent_case_owners(candidate, checklist)
-                        if scoped_patch
-                        else group_case_review(
-                            case_review.sources, candidate, checklist
+                    if (
+                        not prior_case_revision
+                        and (not has_prior_feedback or owner_feedback)
+                        and (
+                            independent_case_owners(candidate, checklist)
+                            if scoped_patch
+                            else group_case_review(
+                                case_review.sources, candidate, checklist
+                            )
                         )
                     ):
                         review_result = await review_case_groups(
                             provider,
-                            replace(case_review, recovery=attempt > 0),
+                            replace(
+                                case_review,
+                                messages=original_messages
+                                if owner_feedback
+                                else case_review.messages,
+                                recovery=attempt > 0,
+                            ),
                             candidate,
                             checklist,
                             storage,
+                            owner_feedback=owner_feedback,
+                            early=early
+                            if attempt == 0
+                            and saved_output is None
+                            and not scoped_patch
+                            else None,
                             scoped_patch=scoped_patch,
                         )
                     else:
@@ -2404,14 +2823,16 @@ class RequirementsGenerationService:
                 usage = [result, review_result, *rejected_usage]
                 result = replace(
                     result,
-                    input_token_count=sum(r.input_token_count or 0 for r in usage),
-                    output_token_count=sum(r.output_token_count or 0 for r in usage),
-                    cached_input_token_count=sum(
-                        r.cached_input_token_count or 0 for r in usage
+                    input_token_count=reported_total(
+                        r.input_token_count for r in usage
                     ),
-                    latency_ms=round((perf_counter() - generation_started) * 1000)
-                    if requirement_ids is None
-                    else result.latency_ms + review_result.latency_ms,
+                    output_token_count=reported_total(
+                        r.output_token_count for r in usage
+                    ),
+                    cached_input_token_count=reported_total(
+                        r.cached_input_token_count for r in usage
+                    ),
+                    latency_ms=round((perf_counter() - generation_started) * 1000),
                 )
                 break
             except ProviderUnavailableError as exc:
@@ -2549,13 +2970,16 @@ class RequirementsGenerationService:
                     scoped_candidate = replace(result, output=candidate)
                 else:
                     scoped_feedback = {}
-                if requirement_ids is None and result is not None:
-                    # Local patches already carry prior drafting usage forward.
-                    # A replacement draft and a rejected review do not.
-                    if review_failure:
-                        rejected_usage.extend(review_failure.usage)
-                    if not scoped_feedback:
-                        rejected_usage.append(result)
+                # Both stages retain writer usage in local repairs. A rejected
+                # review is separate, including successful sibling checks.
+                if review_failure:
+                    rejected_usage.extend(review_failure.usage)
+                if (
+                    requirement_ids is None
+                    and result is not None
+                    and not scoped_feedback
+                ):
+                    rejected_usage.append(result)
                 report_progress(
                     progress,
                     stage=stage,

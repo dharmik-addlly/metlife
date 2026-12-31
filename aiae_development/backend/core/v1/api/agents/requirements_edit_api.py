@@ -18,6 +18,7 @@ from core.v1.services.requirements.test_case_editing import (
     revise_test_case,
 )
 from core.v1.services.requirements.working_draft import (
+    WorkingRequirementEdit,
     queue_working_draft_review,
     read_working_draft,
     stage_requirement,
@@ -90,12 +91,6 @@ async def delete_test_case(
         storage,
         get_request_correlation_id(request),
     )
-
-
-class WorkingRequirementEdit(RequirementEdit):
-    """An edit and the staged item revision the reviewer saw."""
-
-    draft_change_id: UUID | None = None
 
 
 @router.get(_WORKING_DRAFT)

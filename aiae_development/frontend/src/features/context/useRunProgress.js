@@ -3,7 +3,7 @@ import { useEffect, useEffectEvent, useState } from "react";
 import { useDispatch } from "react-redux";
 import axiosClient from "../../app/api/axiosClient";
 import { contextApi } from "./contextApi";
-import { lifecycleEvents, runProgressEvents, runTerminalStatus, updateRunProgress } from "./runProgress";
+import { lifecycleEvents, runProgressEvents, runTerminalStatus, sourceEvidenceFailure, updateRunProgress } from "./runProgress";
 
 const EMPTY_PROGRESS = { steps: [], terminal: null };
 
@@ -58,7 +58,7 @@ export default function useRunProgress(systemId, run) {
       }
       if (!status && !message) return;
       steps = updateRunProgress(steps, nextSequence, payload, event.type);
-      setSnapshot({ systemId, runId, steps, terminal: status ? { status, message } : null });
+      setSnapshot({ systemId, runId, steps, terminal: status ? { status, message: status === "failed" ? sourceEvidenceFailure(payload) || message : message } : null });
       if (status) finish();
     };
     const finish = () => { disposed = true; clearTimeout(refreshTimer); disconnected(); stream.close(); };

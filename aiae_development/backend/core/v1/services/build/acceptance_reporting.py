@@ -18,12 +18,19 @@ from utils.v1.errors import ConflictError
 
 def acceptance_results(bundle: BuildBundle, delivery: dict | None = None) -> list[dict]:
     """Map native executed cases to original TC IDs; absent or skipped is not pass."""
+    return acceptance_evidence(bundle, delivery)[0]
+
+
+def acceptance_evidence(
+    bundle: BuildBundle, delivery: dict | None = None
+) -> tuple[list[dict], set[str]]:
+    """Read native verdicts and the complete acceptance inventory in the same pass."""
     check = bundle.checks[-1]
     reports = defaultdict(list)
     for path, content in check.test_reports.items():
-        if "acceptance" in path:
+        if path.startswith("acceptance/"):
             for node in fromstring(content).iter("testcase"):
-                reports[node.get("name")].append(node)
+                reports[node.get("name", "")].append(node)
     rows = []
     for case in bundle.verification.cases:
         matches = reports.get(case.test_name, ())
@@ -88,7 +95,30 @@ def acceptance_results(bundle: BuildBundle, delivery: dict | None = None) -> lis
         }
         for case in bundle.deferred_cases
     )
-    return rows
+    return rows, set(reports)
+
+
+def regression_cases_passed(
+    bundle: BuildBundle, cases: list[dict], *, merged: bool
+) -> bool:
+    """Require every native result and, on a merged build, each frozen Git check.
+
+    Archive qualification happens after QA. Deferred cases remain visible separately.
+    """
+    expected = {case.test_id: case for case in bundle.verification.cases}
+    if merged:
+        expected.update(
+            (case.test_id, case)
+            for case in bundle.verification.platform_cases
+            if case.capability != "delivery.handover"
+        )
+    observed = {row["test_id"]: row for row in cases}
+    return len(observed) == len(cases) and all(
+        key in observed
+        and observed[key]["automated_result"] == "passed"
+        and set(observed[key]["requirement_ids"]) == set(case.requirement_ids)
+        for key, case in expected.items()
+    )
 
 
 def automated_coverage(bundle: BuildBundle, cases: list[dict]) -> dict:
@@ -134,10 +164,11 @@ def case_csv(
     delivery: dict | None = None,
     *,
     scope: UATScope | None,
+    final_rows: list[dict] | None = None,
 ) -> str:
     """Export business-only UAT or complete automated evidence with original IDs."""
     details = baseline_details(baseline)
-    rows = acceptance_results(bundle, delivery)
+    rows = acceptance_results(bundle, delivery) if final_rows is None else final_rows
     results = {row["test_id"]: row for row in rows}
     if set(details) != set(results) or len(rows) != len(results):
         raise ConflictError("Handover case baseline differs from frozen verification.")

@@ -91,6 +91,12 @@ from core.v1.services.build.prompt_context import (
 )
 from core.v1.services.build.python_layout import normalize_python_layout
 from core.v1.services.build.readiness import assess_readiness, readiness_basis
+from core.v1.services.build.request_scope import (
+    POLICY,
+    check_binding,
+    checkpoint_policy,
+    targeted_requests,
+)
 from core.v1.services.build.runner import DockerBuildRunner, image_identity
 from core.v1.services.build.runtime_seeds import (
     attach_runtime_seeds,
@@ -148,6 +154,7 @@ from core.v1.services.build.validation import (
     validate_suite,
 )
 from core.v1.services.build.verification_generation import (
+    build_capacity,
     draft_verification,
     read_reviewed_suite,
     verification_checkpoint,
@@ -165,6 +172,7 @@ from core.v1.services.build.verification_revision import (
 from core.v1.services.build.verification_strength import (
     assess_verification,
     control_diagnosis,
+    reconcile_developer_example,
     strengthen_developer_test,
 )
 from core.v1.services.lifecycle.evidence_service import ApprovedEvidence
@@ -173,6 +181,7 @@ from core.v1.services.requirements.case_baseline import (
     case_sections,
     post_deployment_cases,
 )
+from core.v1.services.telemetry.observations import record_build_reuse
 from model.api.v1.build_runtime import BuildRuntimeProfile
 from utils.v1.atomic_files import write_bytes_atomic
 from utils.v1.errors import (
@@ -207,6 +216,7 @@ def _recover_build_attempt(
         + load_agent_prompt(AgentPromptName.BUILD_SENSITIVITY)
         + load_agent_prompt(AgentPromptName.BUILD_CODING_TOOLS)
         + str(settings.AIAE_BUILD_AGENT_ENABLED)
+        + (POLICY if targeted_requests.get() else "")
     )
     resume_root = settings.AIAE_BUILD_ROOT / "resume"
 
@@ -584,6 +594,7 @@ async def _run_build_checks(
     if _can_reuse_reviewed_execution(
         state, runner, verification, workspace, active_case_ids
     ):
+        record_build_reuse("native_checks", test_execution=True)
         report(
             "checks", "Reusing the passing native run and reassessing its open review"
         )
@@ -594,6 +605,7 @@ async def _run_build_checks(
         )
         state.native_receipt_origin = None
         if inherited is not None:
+            record_build_reuse("native_checks", test_execution=True)
             report(
                 "checks",
                 "Reusing the measured test results for this source and test suite",
@@ -611,6 +623,7 @@ async def _run_build_checks(
     run_index = max([c.attempt for c in state.checks] + indices, default=-1) + 1
     priority_cases = ()
     fixture_batch = False
+    developer_receipt = None
     prior = state.checks[-1] if state.checks else None
     if (
         runner.profile
@@ -652,11 +665,9 @@ async def _run_build_checks(
         # A suite-only correction after several failures often leaves another
         # assertion open. Finish all failed cases and edited test modules first.
         # Shared helpers and ambiguous failures retain the broader task order.
-        fixture_batch = (
-            len(active) >= 12
-            and len(failed) > 1
-            and len(failed) == len(prior.failed_test_names) == prior.failures
-            and not (prior.errors or prior.timed_out)
+        fixture_repair = (
+            len(failed) == len(prior.failed_test_names) == prior.failures
+            and not (prior.errors or prior.timed_out or prior.skipped)
             and prior.project_sha256 == files_hash(state.project.files)
             and bool(changed_files)
             and len(changed_text) == len(changed_files)
@@ -664,6 +675,16 @@ async def _run_build_checks(
                 any(case.test_name in body for case in active) for body in changed_text
             )
         )
+        fixture_batch = fixture_repair and len(active) >= 12 and len(failed) > 1
+        # Developer evidence depends on unchanged application bytes, not on
+        # the size of the priority batch. The runner still validates the
+        # receipt and executes every selected acceptance case.
+        if fixture_batch or (
+            fixture_repair
+            and len(failed) == 1
+            and any(failed[0] in body for body in changed_text)
+        ):
+            developer_receipt = prior
         if (
             source_review
             and changed_text
@@ -728,7 +749,7 @@ async def _run_build_checks(
     try:
         result = await runner.check(
             *args,
-            **({"developer_receipt": prior} if fixture_batch else {}),
+            **({"developer_receipt": developer_receipt} if developer_receipt else {}),
             **({"case_ids": active_case_ids} if active_case_ids is not None else {}),
             **({"priority_cases": priority_cases} if priority_cases else {}),
             **({"case_durations": case_durations} if case_durations else {}),
@@ -1965,7 +1986,19 @@ def _report_resume(
     elif review_retry:
         report("recovery", "Repairing the saved code review findings")
     elif reusable_check and state.phase == "assessment":
+        record_build_reuse("native_checks", test_execution=True)
         report("recovery", "Reusing the saved checks for the same code and test scope")
+
+
+def _record_checkpoint_check_reuse(state: BuildCheckpoint, resumed: bool) -> None:
+    """Record verified native work retained after validating the restored source."""
+    if (
+        resumed
+        and state.phase == "assessment"
+        and state.checks
+        and state.checks[-1].passed
+    ):
+        record_build_reuse("native_checks", test_execution=True)
 
 
 def _revalidate_source(
@@ -2057,6 +2090,78 @@ def _finish_validator(
     return check
 
 
+def _unchanged_application_failure(
+    state: BuildCheckpoint,
+    verification: VerificationSuite,
+    image_id: str,
+    profile: BuildRuntimeProfile,
+) -> bool:
+    """Avoid another execution of the diagnosed source on the same runner."""
+    if not state.project or not state.checks or not state.diagnoses:
+        return False
+    failed = state.checks[-1]
+    return (
+        state.diagnoses[-1].category == "application"
+        and failed.purpose == "baseline"
+        and failed.exit_code > 0
+        and not failed.timed_out
+        and failed.project_sha256 == files_hash(state.project.files)
+        and failed.verification_sha256 == files_hash(verification.files)
+        and failed.image_id == image_id
+        and failed.executor_sha256 == executor_identity()
+        and failed.runtime_sha256 == profile_hash(profile)
+    )
+
+
+def _repair_generated_example(
+    state: BuildCheckpoint,
+    scope: TaskBuildScope | None,
+    plan: PlanningBundle,
+    request: AIRequest,
+    verification: VerificationSuite,
+    profile: BuildRuntimeProfile,
+    active_case_ids: set[str] | None,
+    protected_paths: frozenset[str],
+    *,
+    enabled: bool,
+    has_feedback: bool,
+    pending_verification: bool,
+) -> bool:
+    """Reconcile a generated test before spending a source repair on the coder."""
+    if (
+        not enabled
+        or has_feedback
+        or pending_verification
+        or not scope
+        or scope.requested_source_change
+        or scope.baseline_files
+        or (scope.previous and scope.previous.repository_baseline)
+        or scope.completed_task_ids
+        or scope.revision_fingerprint
+        or not state.project
+        or not state.checks
+        or not state.diagnoses
+        or not active_case_ids
+    ):
+        return False
+    corrected = reconcile_developer_example(
+        state.project,
+        verification,
+        state.checks[-1],
+        state.diagnoses[-1],
+        request,
+        profile,
+        active_case_ids,
+        protected_paths,
+    )
+    if corrected is None:
+        return False
+    validate_project(corrected, plan, profile)
+    state.project = corrected
+    state.phase = "checks"
+    return True
+
+
 async def _draft_build(
     provider: AIProvider,
     evidence: ApprovedEvidence,
@@ -2106,7 +2211,11 @@ async def _draft_build(
     # Check hard blockers once before assessing notes. Task-owned notes are assessed
     # only for this task's dependency chain by the readiness step.
     notes = open_build_decisions(evidence)
-    plan, case_ids = source_contract(evidence, notes)
+    plan, case_ids = source_contract(
+        evidence,
+        notes,
+        active_task_ids={task_scope.task.task_id} if task_scope else None,
+    )
     request, baseline, deferred = _approved_cases(request, case_ids)
     readiness = await assess_readiness(
         provider,
@@ -2313,6 +2422,7 @@ async def _draft_build(
             ),
         )
     source_scope = {
+        **checkpoint_policy(),
         "version": "approved-source-scope-v1",
         "inputs": [item.model_dump(mode="json") for item in input_manifest(evidence)],
         "task": task_metadata.model_dump(mode="json") if task_metadata else None,
@@ -2625,11 +2735,32 @@ async def _draft_build(
         ):
             report("recovery", "Updating the saved application before testing")
             await _disk_io(save)
+        _record_checkpoint_check_reuse(state, resumed)
         while state.attempt <= settings.AIAE_BUILD_REPAIRS:
             provisional = None
             staged_patch = None
             if state.phase == "coding":
                 inherited_plan = plan
+                if _repair_generated_example(
+                    state,
+                    task_scope,
+                    plan,
+                    request,
+                    verification,
+                    profile,
+                    active_case_ids,
+                    protected_paths,
+                    enabled=bool(settings.AIAE_BUILD_REPAIRS),
+                    has_feedback=bool(evidence.review_messages),
+                    pending_verification=verification_job is not None,
+                ):
+                    report(
+                        "repair",
+                        "Aligned the generated developer test with the approved "
+                        "example. Rechecking the saved application.",
+                    )
+                    await _disk_io(save)
+                    continue
                 feature_patch = bool(missing_operations and not state.checks)
                 if feature_patch:
                     report(
@@ -2685,15 +2816,12 @@ async def _draft_build(
                         BuildProject.model_validate(value), validate_lint=True
                     )
                     validate_project(product, plan, profile)
-                    if (
-                        for_repair
-                        and state.checks
-                        and source_gate_failure(state.checks[-1])
-                    ):
+                    if for_repair and state.checks:
                         reject_repeated_source_failure(
                             files_hash(product.files),
                             state.checks[-1],
                             [*(previous.checks if previous else ()), *state.checks],
+                            active_case_ids=active_case_ids,
                         )
                     if (
                         for_repair
@@ -2720,7 +2848,7 @@ async def _draft_build(
                     review = _pending_review(state, verification, previous)
                     reviewed_base = state.project
                     validate_finish = _finish_validator(
-                        validate,
+                        validate_repair if state.checks else validate,
                         profile,
                         verification,
                         active_case_ids,
@@ -2784,7 +2912,10 @@ async def _draft_build(
                                     and task_scope.task.ui_impact == "screens"
                                     and not source_change
                                     and not evidence.review_messages
-                                    and gemini_config.GEMINI_EVIDENCE_MAX_CONCURRENCY
+                                    and build_capacity(
+                                        provider,
+                                        gemini_config.GEMINI_EVIDENCE_MAX_CONCURRENCY,
+                                    )
                                     >= 2
                                     and coding_api_operations(
                                         checked_suite, selected_cases
@@ -2920,6 +3051,11 @@ async def _draft_build(
                             allowed_tasks=allowed_tasks,
                             protected_paths=protected_paths | {"prototype.html"},
                             recover_edits=bool(edit_errors),
+                            check_inputs_sha256=check_binding(
+                                evidence.system_version_id,
+                                evidence.fingerprint,
+                                verification,
+                            ),
                             project_memory=previous.project_memory if previous else [],
                             dependencies=tuple(task_scope.task.depends_on)
                             if task_scope
@@ -3230,32 +3366,18 @@ async def _draft_build(
                         request, verification, active_case_ids, task_scope
                     )
                     await _disk_io(save)
-                if (
-                    state.checks
-                    and state.diagnoses
-                    and state.diagnoses[-1].category == "application"
+                if _unchanged_application_failure(
+                    state, verification, image_id, profile
                 ):
-                    failed = state.checks[-1]
-                    if (
-                        failed.purpose == "baseline"
-                        and failed.exit_code > 0
-                        and not failed.timed_out
-                        and failed.project_sha256 == files_hash(state.project.files)
-                        and failed.verification_sha256 == files_hash(verification.files)
-                        and failed.image_id == image_id
-                        and failed.executor_sha256 == executor_identity()
-                        and failed.runtime_sha256
-                        == (profile_hash(profile) if profile else None)
-                    ):
-                        blocking_reason = (
-                            "The repair returned the same source and tests "
-                            "as the diagnosed failure."
-                        )
-                        report(
-                            "recovery",
-                            "Retaining the failure evidence for the unchanged code",
-                        )
-                        break
+                    blocking_reason = (
+                        "The repair returned the same source and tests "
+                        "as the diagnosed failure."
+                    )
+                    report(
+                        "recovery",
+                        "Retaining the failure evidence for the unchanged code",
+                    )
+                    break
                 passing_check = None
                 if (
                     not state.checks
@@ -3273,6 +3395,7 @@ async def _draft_build(
                         passing_revision=True,
                     )
                 if passing_check is not None:
+                    record_build_reuse("native_checks", test_execution=True)
                     report(
                         "checks", "Reusing passing checks for the same source and tests"
                     )
@@ -3511,6 +3634,7 @@ async def _draft_build(
                         files_hash(candidate.files),
                         failed_check,
                         [*(previous.checks if previous else ()), *state.checks],
+                        active_case_ids=active_case_ids,
                     )
                     prepared = candidate
 
@@ -3877,8 +4001,8 @@ async def _draft_build(
         output=bundle,
         provider=usage[0].provider if usage else "checkpoint",
         model=request.model,
-        input_token_count=sum(r.input_token_count or 0 for r in usage),
-        output_token_count=sum(r.output_token_count or 0 for r in usage),
+        input_token_count=reported_total(r.input_token_count for r in usage),
+        output_token_count=reported_total(r.output_token_count for r in usage),
         cached_input_token_count=reported_total(
             r.cached_input_token_count for r in usage
         ),

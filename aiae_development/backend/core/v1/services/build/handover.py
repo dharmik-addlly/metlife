@@ -8,10 +8,13 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import logging
 import re
+from collections.abc import Awaitable, Callable
 from functools import partial
 from io import BytesIO
 from pathlib import Path
+from time import perf_counter
 from uuid import UUID
 from weakref import WeakValueDictionary
 
@@ -22,7 +25,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from config.v1.build_config import BuildConfig
-from core.v1.services.agents.runtime.concurrency import gather_ordered, run_independent
+from core.v1.services.agents.runtime.concurrency import run_independent
+from core.v1.services.build import final_evidence
 from core.v1.services.build.acceptance_reporting import (
     acceptance_results as acceptance_results,
 )
@@ -42,8 +46,11 @@ from core.v1.services.build.business_uat import (
 )
 from core.v1.services.build.final_testing import FinalTestReport
 from core.v1.services.build.handover_sources import (
-    read_source_documents,
     source_document_refs,
+)
+from core.v1.services.build.package_manifest import (
+    CachedEntryUnavailable,
+    PackageManifest,
 )
 from core.v1.services.build.reader import BuildReader
 from core.v1.services.build.schemas import BuildBundle, TaskBuildResult
@@ -54,7 +61,11 @@ from core.v1.services.delivery_stages.schemas import (
     CaseFixture,
     SyntheticDataset,
 )
-from core.v1.services.github.delivery import approved_build, delivery_status
+from core.v1.services.github.delivery import delivery_status
+from core.v1.services.lifecycle.evidence_queries import (
+    display_titles,
+    requirement_titles,
+)
 from core.v1.services.lifecycle.evidence_service import ArtifactEvidenceService
 from core.v1.services.prototype.preview import standalone_html
 from core.v1.services.prototype.schemas import PrototypeBundle
@@ -127,61 +138,69 @@ def dataset_workbook(
     return output.getvalue()
 
 
-async def _approved_handover(
-    session: AsyncSession,
-    principal: CurrentPrincipal,
-    system_id: UUID,
-    artifact_id: UUID,
-    storage: ArtifactStorage,
-) -> tuple[BuildBundle, FinalTestReport, tuple[UUID, str]]:
-    """Check current Build and independent QA approval on every package read."""
-    bundle = await approved_build(
-        session, principal, system_id, artifact_id, storage, write=False
-    )
-    from core.v1.services.build.final_evidence import approved_final_report
-    from core.v1.services.conversation.scope_service import ConversationScopeService
+def _cached_workbook(
+    root: Path, content: str, entity_names: dict[str, str]
+) -> bytes | None:
+    """Bind a reusable export to its source and check the bytes before publishing."""
+    identity = hashlib.sha256(
+        json.dumps(["workbook-v2", content, entity_names], sort_keys=True).encode()
+    ).digest()
+    cached = root / "exports" / (identity.hex() + ".bin")
+    try:
+        saved = cached.read_bytes()
+    except FileNotFoundError:
+        pass
+    else:
+        body = saved[32:]
+        if body and hashlib.sha256(identity + body).digest() == saved[:32]:
+            return body
+    workbook = dataset_workbook(content, entity_names)
+    if workbook:
+        write_bytes_atomic(
+            cached, hashlib.sha256(identity + workbook).digest() + workbook
+        )
+    return workbook
 
-    project_scope = await ConversationScopeService.load_visible(
-        session, principal, system_id
-    )
-    final, regression_ref = await approved_final_report(
-        session,
-        system_id,
-        project_scope.system.working_version_id,
-        artifact_id,
-        bundle,
+
+def _package_root(system_id: UUID) -> Path:
+    """Return the project's private directory for approved Handover data."""
+    return BuildConfig().AIAE_BUILD_ROOT / "handover-packages" / str(system_id)
+
+
+async def require_qa_ready(
+    system_id: UUID,
+    storage: ArtifactStorage | None,
+    inputs: dict[str, ArtifactObject],
+    subject: ArtifactObject,
+) -> None:
+    """Check final results and retain verified bytes for preview."""
+    if storage is None:
+        raise ConflictError("QA approval requires the stored regression evidence.")
+    await final_evidence.read_verified_regression(
         storage,
+        inputs,
+        subject,
+        verified_cache=_package_root(system_id) / "approved-inputs",
     )
-    return bundle.model_copy(update={"checks": [final.check]}), final, regression_ref
 
 
 async def _baseline(
-    session: AsyncSession,
     bundle: BuildBundle,
     storage: ArtifactStorage,
-    input_objects: dict[UUID, ArtifactObject] | None = None,
+    input_objects: dict[UUID, ArtifactObject],
+    *,
+    verified_cache: Path,
 ) -> str:
     """Load the exact approved test case baseline included in the handover inputs."""
-    source = next(item for item in bundle.inputs if item.kind == "test_case_baseline")
-    obj = (
-        input_objects.get(source.object_id)
-        if input_objects is not None
-        else await session.scalar(
-            select(ArtifactObject).where(
-                ArtifactObject.id == source.object_id,
-                ArtifactObject.artifact_id == source.artifact_id,
-                ArtifactObject.storage_status == ArtifactStorageStatus.AVAILABLE,
-            )
-        )
+    source = next(
+        (item for item in bundle.inputs if item.kind == "test_case_baseline"), None
     )
-    if (
-        obj is None
-        or obj.artifact_id != source.artifact_id
-        or obj.checksum_sha256 != source.checksum_sha256
-    ):
+    if source is None:
         raise ConflictError("Approved test baseline is unavailable or changed.")
-    content = await ArtifactEvidenceService.read_verified(storage, obj)
-    return content.decode("utf-8") if isinstance(content, bytes) else content
+    content = await ArtifactEvidenceService.read_verified(
+        storage, input_objects[source.object_id], verified_cache=verified_cache
+    )
+    return content.decode("utf-8")
 
 
 async def prepare_handover_uat(
@@ -192,10 +211,20 @@ async def prepare_handover_uat(
     storage: ArtifactStorage,
 ) -> None:
     """Prepare a missing legacy business projection outside the read path."""
-    bundle, _, _ = await _approved_handover(
-        session, principal, system_id, artifact_id, storage
+    evidence = await final_evidence.approved_final_report(
+        session,
+        principal,
+        system_id,
+        artifact_id,
+        storage,
+        verified_cache=_package_root(system_id) / "approved-inputs",
     )
-    content = await _baseline(session, bundle, storage)
+    content = await _baseline(
+        evidence.bundle,
+        storage,
+        evidence.inputs,
+        verified_cache=_package_root(system_id) / "approved-inputs",
+    )
     await session.commit()
     key = hashlib.sha256(content.encode()).hexdigest()
     lock = _UAT_PREPARATION_LOCKS.setdefault(key, asyncio.Lock())
@@ -222,28 +251,90 @@ async def handover_package(
     artifact_id: UUID,
     storage: ArtifactStorage,
 ) -> Path:
-    """Reuse a snapshot only after validating its current authority and lineage."""
-    bundle, final, (regression_id, regression_sha) = await _approved_handover(
-        session, principal, system_id, artifact_id, storage
+    """Build or retrieve the archive after checking current approval and access."""
+
+    async def archive(manifest: PackageManifest) -> Path:
+        """Serialize construction of the ZIP for this exact manifest."""
+        lock = _PACKAGE_LOCKS.setdefault(manifest.path, asyncio.Lock())
+        async with lock:
+            return await manifest.archive(storage)
+
+    return await _read_package(
+        session, principal, system_id, artifact_id, storage, archive
     )
-    delivery = await delivery_status(session, principal, system_id, artifact_id)
-    input_objects = {
-        row.id: row
-        for row in await session.scalars(
-            select(ArtifactObject).where(
-                ArtifactObject.id.in_(item.object_id for item in bundle.inputs),
-                ArtifactObject.storage_status == ArtifactStorageStatus.AVAILABLE,
+
+
+async def handover_entry(
+    session: AsyncSession,
+    principal: CurrentPrincipal,
+    system_id: UUID,
+    artifact_id: UUID,
+    storage: ArtifactStorage,
+    path: str,
+    *,
+    download: bool,
+) -> bytes:
+    """Check the preview size against the current entry, including on recovery."""
+
+    async def read(manifest: PackageManifest) -> bytes:
+        """Fetch only the selected verified entry."""
+        entry = manifest.entries.get(path)
+        if not download and entry is not None and entry["bytes"] > 2_000_000:
+            raise ConflictError(
+                "Download the archive to inspect files larger than 2 MB."
             )
-        )
-    }
-    for item in bundle.inputs:
-        obj = input_objects.get(item.object_id)
-        if (
-            obj is None
-            or obj.artifact_id != item.artifact_id
-            or obj.checksum_sha256 != item.checksum_sha256
-        ):
-            raise ConflictError("A handover input document is unavailable or changed.")
+        return await manifest.read(path, storage)
+
+    return await _read_package(
+        session, principal, system_id, artifact_id, storage, read
+    )
+
+
+async def _read_package[T](
+    session: AsyncSession,
+    principal: CurrentPrincipal,
+    system_id: UUID,
+    artifact_id: UUID,
+    storage: ArtifactStorage,
+    read: Callable[[PackageManifest], Awaitable[T]],
+) -> T:
+    """Retry a damaged generated entry once, after rechecking both approvals."""
+    args = session, principal, system_id, artifact_id, storage
+    manifest = await handover_manifest(*args)
+    try:
+        return await read(manifest)
+    except CachedEntryUnavailable:
+        return await read(await handover_manifest(*args, rebuild=True))
+
+
+async def handover_manifest(
+    session: AsyncSession,
+    principal: CurrentPrincipal,
+    system_id: UUID,
+    artifact_id: UUID,
+    storage: ArtifactStorage,
+    *,
+    rebuild: bool = False,
+) -> PackageManifest:
+    """Reuse a snapshot only after validating its current authority and lineage."""
+    started = perf_counter()
+    evidence = await final_evidence.approved_final_report(
+        session,
+        principal,
+        system_id,
+        artifact_id,
+        storage,
+        verified_cache=_package_root(system_id) / "approved-inputs",
+    )
+    bundle, final, input_objects = evidence.bundle, evidence.report, evidence.inputs
+    delivery = await delivery_status(session, principal, system_id, artifact_id)
+    if final.source_kind == "merged-development" and (
+        not final.merge_sha
+        or delivery.get("status") != "merged"
+        or delivery.get("merge_sha") != final.merge_sha
+        or delivery.get("source_sha256") != final.source_sha256
+    ):
+        raise ConflictError("The delivery receipt differs from the tested commit.")
     sources = await source_document_refs(session, principal, system_id, bundle, storage)
     task_ids = {
         UUID(task.artifact_id)
@@ -266,15 +357,24 @@ async def handover_package(
             task_objects.setdefault(obj.artifact_id, obj)
         if task_objects.keys() != task_ids:
             raise ConflictError("Historical task evidence is unavailable.")
+    baseline = evidence.baseline
+    labels = await requirement_titles(
+        session, baseline.introduced_in_version_id, {baseline.artifact_revision}
+    )
+    titles = labels.get(baseline.artifact_revision, {})
     identity = json.dumps(
         {
-            "version": "handover-package-v2.7",
+            "version": "handover-manifest-v1",
             "operations_guide": hashlib.sha256(
                 AZURE_SETUP_GUIDE.read_bytes()
             ).hexdigest(),
             "system": str(system_id),
+            "requirement_titles": titles,
             "build": str(artifact_id),
-            "regression": (str(regression_id), regression_sha),
+            "regression": (
+                str(evidence.regression.id),
+                evidence.regression.checksum_sha256,
+            ),
             "delivery": delivery,
             "inputs": [item.model_dump(mode="json") for item in bundle.inputs],
             "sources": [
@@ -286,16 +386,45 @@ async def handover_package(
         },
         sort_keys=True,
     )
-    path = (
-        BuildConfig().AIAE_BUILD_ROOT
-        / "handover-packages"
-        / (hashlib.sha256(identity.encode()).hexdigest() + ".zip")
+    path = _package_root(system_id) / (
+        hashlib.sha256(identity.encode()).hexdigest() + ".json"
     )
     await session.commit()
     lock = _PACKAGE_LOCKS.setdefault(path, asyncio.Lock())
+    originals = dict(sources)
+    if len(originals) != len(sources):
+        raise ConflictError("Duplicate source entry in handover.")
+    # Inputs that need no transformation can use their signed size and fingerprint
+    # for the inventory. Fetch their bytes only when that entry or the ZIP is read.
+    defer = set()
+    for item in bundle.inputs:
+        if item.kind not in {
+            "context_package",
+            "data_source_catalog",
+            "data_mapping_feasibility",
+            "data_flow_design",
+            "implementation_plan",
+        }:
+            continue
+        obj = input_objects[item.object_id]
+        media = obj.content_type.partition(";")[0]
+        extension = {"text/markdown": "md", "application/json": "json"}.get(media)
+        if extension is None:
+            continue
+        name = f"documents/{item.kind}.{extension}"
+        if name in originals:
+            raise ConflictError("Duplicate document in handover.")
+        originals[name] = obj
+        defer.add(item.object_id)
     async with lock:
-        if not path.is_file():
-            data = await _assemble_package(
+        manifest = (
+            None
+            if rebuild
+            else await asyncio.to_thread(PackageManifest.load, path, originals)
+        )
+        cached = manifest is not None
+        if manifest is None:
+            files = await _assemble_package(
                 session,
                 principal,
                 system_id,
@@ -305,11 +434,19 @@ async def handover_package(
                 final,
                 delivery,
                 input_objects,
-                sources,
                 task_objects,
+                titles,
+                defer,
             )
-            await asyncio.to_thread(write_bytes_atomic, path, data)
-    return path
+            manifest = await asyncio.to_thread(
+                PackageManifest.publish, path, files, originals
+            )
+        logging.getLogger(__name__).info(
+            "Handover manifest cached=%s elapsed_ms=%d",
+            cached,
+            (perf_counter() - started) * 1000,
+        )
+        return manifest
 
 
 async def _assemble_package(
@@ -322,19 +459,26 @@ async def _assemble_package(
     final: FinalTestReport,
     delivery: dict,
     input_objects: dict[UUID, ArtifactObject],
-    sources: list[tuple[str, ArtifactObject]],
     task_objects: dict[UUID, ArtifactObject],
-) -> bytes:
+    titles: dict[str, str],
+    defer: set[UUID],
+) -> list[tuple[str, str | bytes, bool]]:
     """Package approved inputs, source and test evidence for handover."""
-    content = await _baseline(session, bundle, storage, input_objects)
+    root = _package_root(system_id)
+    verified_cache = root / "approved-inputs"
+    content = await _baseline(
+        bundle, storage, input_objects, verified_cache=verified_cache
+    )
     scope = read_business_uat_scope(content)
     if scope is None:
         raise BusinessUATPreparationRequired()
     source_hash = final.source_sha256
-    cases = acceptance_results(bundle, delivery)
+    cases = final.cases
     passed = sum(row["automated_result"] == "passed" for row in cases)
     summary = {
         "artifact_id": str(artifact_id),
+        "automated_result_source": "final_regression",
+        "development_results_file": "qa/build-evidence.json",
         "final_regression": final.model_dump(mode="json"),
         "source_sha256": source_hash,
         "acceptance_cases": cases,
@@ -374,7 +518,9 @@ async def _assemble_package(
 
         historical = BuildBundle.model_validate_json(
             await ArtifactEvidenceService.read_verified(
-                storage, task_objects[UUID(task.artifact_id)]
+                storage,
+                task_objects[UUID(task.artifact_id)],
+                verified_cache=verified_cache,
             )
         )
         if files_hash(historical.project.files) != task.source_sha256:
@@ -408,12 +554,20 @@ async def _assemble_package(
         [
             input_objects[item.object_id]
             for item in bundle.inputs
-            if item.kind != "test_case_baseline"
+            if item.kind != "test_case_baseline" and item.object_id not in defer
         ],
+        verified_cache=verified_cache,
     )
     pending = iter(documents)
     for item in bundle.inputs:
+        if item.object_id in defer:
+            continue
         text = content if item.kind == "test_case_baseline" else next(pending)
+        if item.kind == "requirement_baseline" and titles:
+            displayed = display_titles(text, titles)
+            if displayed != text:
+                files.append(("evidence/approved-requirement-baseline.md", text, False))
+                text = displayed
         if item.kind == "html_prototype":
             prototype = PrototypeBundle.model_validate_json(text)
             files.append(("prototype/index.html", standalone_html(prototype), False))
@@ -438,25 +592,12 @@ async def _assemble_package(
                 }
             except ValidationError:
                 pass  # Older packages may lack a structured data design.
-    if dataset_content is not None and sources:
-        # Packaging the verified data and reading original inputs share no
-        # mutable state. Append in archive order after both have completed.
-        workbook, originals = await gather_ordered(
-            [
-                asyncio.to_thread(dataset_workbook, dataset_content, entity_names),
-                read_source_documents(storage, sources),
-            ]
+    if dataset_content is not None:
+        workbook = await asyncio.to_thread(
+            _cached_workbook, root, dataset_content, entity_names
         )
-    else:
-        workbook = (
-            await asyncio.to_thread(dataset_workbook, dataset_content, entity_names)
-            if dataset_content is not None
-            else None
-        )
-        originals = await read_source_documents(storage, sources)
-    if workbook:
-        files.append(("dataset/test-data.xlsx", workbook, False))
-    files.extend(originals)
+        if workbook:
+            files.append(("dataset/test-data.xlsx", workbook, False))
     from core.v1.services.telemetry.metrics import workflow_metrics
 
     metrics = await workflow_metrics(system_id, principal, session)
@@ -475,7 +616,7 @@ async def _assemble_package(
             ("uat-sheet.csv", uat_csv(bundle, content, delivery, scope=scope), False),
             (
                 "qa/automated-test-results.csv",
-                case_csv(bundle, content, delivery, scope=None),
+                case_csv(bundle, content, delivery, scope=None, final_rows=cases),
                 False,
             ),
             ("qa/uat-scope.json", scope.model_dump_json(indent=2), False),
@@ -490,7 +631,8 @@ async def _assemble_package(
                 "For interactive prototypes, "
                 "open prototype/index.html in a browser.\n\n"
                 "uat-sheet.csv contains only business user journeys. "
-                "Complete automated results are in qa/automated-test-results.csv. "
+                "Final regression results are in qa/automated-test-results.csv. "
+                "Development checks are in qa/build-evidence.json. "
                 "Business UAT is not executed; "
                 "a business tester must record their own result and sign-off.\n",
                 False,
@@ -500,7 +642,6 @@ async def _assemble_package(
     await session.commit()
     from core.v1.services.build.handover_validation import qualify_handover_entries
 
-    return await asyncio.to_thread(
-        BuildReader._zip,
-        qualify_handover_entries(bundle, content, scope, delivery, files),
+    return qualify_handover_entries(
+        bundle, content, scope, delivery, files, final_rows=cases
     )

@@ -18,6 +18,7 @@ from core.v1.services.agents.prompts import (
     load_agent_prompt,
     render_prompt,
 )
+from core.v1.services.agents.runtime.budget import payload_components
 from core.v1.services.agents.runtime.concurrency import run_independent
 from core.v1.services.agents.runtime.contracts import (
     AIMessage,
@@ -60,8 +61,12 @@ from core.v1.services.data_design.flow_part import (
     ScenarioLink,
 )
 from core.v1.services.data_design.flow_part import StepDetails as StepDetails
-from core.v1.services.data_design.flow_scope import flow_section_evidence
+from core.v1.services.data_design.flow_scope import (
+    compact_section_evidence,
+    flow_section_evidence,
+)
 from core.v1.services.data_design.flow_views import _save, draft_graph, scenario_regions
+from core.v1.services.data_design.group_receipts import GroupReceipt
 from core.v1.services.data_design.model_inventory import MappingInventory
 from core.v1.services.data_design.rendering import (
     DataDesignRenderer,
@@ -869,25 +874,45 @@ def _flow_contract(request: AIRequest, *, outline: bool) -> str:
 
 
 def _outline_request(planner: AIRequest) -> AIRequest:
-    """Keep shared graph planning separate from section writing and review."""
-    planner = replace(planner, system_instruction=_flow_contract(planner, outline=True))
-    if planner.recovery or planner.timeout_seconds is not None:
-        return planner
+    """Use the lighter first pass, keeping the original planner for corrections."""
+    instruction = _flow_contract(planner, outline=True)
+    if (
+        planner.recovery
+        or planner.timeout_seconds is not None
+        or planner.revision_binding
+    ):
+        return replace(planner, system_instruction=instruction)
     sources = compact_outline_sources(planner.sources)
+    if planner.thinking_level == "high" and instruction != planner.system_instruction:
+        # A stalled outline reduces capacity for the entire section-writing wave.
+        # A semantic correction still inherits the original high-effort request.
+        return replace(
+            planner,
+            system_instruction=instruction,
+            sources=sources,
+            thinking_level="medium",
+        )
+    current = replace(planner, system_instruction=instruction)
     level = "medium" if planner.thinking_level == "high" else planner.thinking_level
     if sources == planner.sources and level == planner.thinking_level:
-        return planner
-    return replace(planner, first_frame_retry=FirstFrameRetry(sources, level))
+        return current
+    return replace(current, first_frame_retry=FirstFrameRetry(sources, level))
 
 
 def _compact_flow(request: AIRequest, scenarios: set[str]) -> bool:
     """Limit indexed references to large, fresh workflows with encodable IDs."""
-    return (
-        len(scenarios) >= 64
-        and not request.recovery
-        and not request.revision_binding
-        and all(re.fullmatch(r"REQ-[0-9]{3,}-SC-[0-9]{2,}", key) for key in scenarios)
-    )
+    count = len(scenarios)
+    if count <= 32 or request.recovery or request.revision_binding:
+        return False
+    # A large source set is repeated across section writers even before the
+    # case count alone warrants the compact wire format.
+    if count < 64 and (
+        any(source.category.startswith("prior_") for source in request.sources)
+        or payload_components(request)["source_bytes"]
+        < gemini_config.GEMINI_EVIDENCE_CHUNK_BYTES
+    ):
+        return False
+    return all(re.fullmatch(r"REQ-[0-9]{3,}-SC-[0-9]{2,}", key) for key in scenarios)
 
 
 async def _generate_outline(
@@ -965,6 +990,7 @@ async def draft_sections(
     scope: str | None,
     *,
     originals: tuple[AISource, ...] | None = None,
+    group_history: list[dict] | None = None,
     approved_sources: tuple[AISource, ...] = (),
     inventory: MappingInventory | None = None,
 ) -> AIResult:
@@ -1101,7 +1127,7 @@ async def draft_sections(
         request, thinking_level=gemini_config.GEMINI_DESIGN_THINKING_LEVEL
     )
     evidence_groups = _section_sources(outline, steps, sources)
-    compact_parts = _compact_flow(request, scenarios) and not any(
+    compact_parts = _compact_flow(planner, scenarios) and not any(
         s.category.startswith("prior_") for s in request.sources
     )
 
@@ -1128,6 +1154,7 @@ async def draft_sections(
                 dependencies,
                 references=set(),
             )
+            evidence = compact_section_evidence(evidence)
         prompt = render_prompt(
             "data_design/generation_messages",
             "flow_part",
@@ -1183,6 +1210,12 @@ async def draft_sections(
             part_request,
             system_instruction=_flow_contract(part_request, outline=False),
         )
+        owners = sorted(set(owned) | set(cases))
+        receipt = (
+            GroupReceipt.for_request(part_request, provider, owners)
+            if storage
+            else None
+        )
         part_key = None
         cached = None
         if storage and scope:
@@ -1196,6 +1229,8 @@ async def draft_sections(
                 cached = await read_json(
                     storage, previous_key, DEFAULT_MAX_ARTIFACT_SIZE_BYTES
                 )
+        if receipt and cached is None:
+            cached = await receipt.load(storage)
         for attempt in range(2):
             try:
                 if cached:
@@ -1251,6 +1286,12 @@ async def draft_sections(
                     raise DataDesignValidationError(str(invalid))
                 if part_key and not cached:
                     await _save(storage, part_key, part.model_dump(mode="json"))
+                if receipt and not attempt:
+                    if not cached:
+                        await receipt.save(
+                            storage, part.model_dump(mode="json"), owners
+                        )
+                    receipt.note(owners, bool(cached), group_history)
                 return position, part
             except (ValidationError, ProviderUnavailableError) as error:
                 failure = (

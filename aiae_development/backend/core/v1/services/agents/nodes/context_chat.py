@@ -53,4 +53,9 @@ async def context_chat_agent(
     return {
         "chat_message_id": str(response.id),
         "phase": "chat_completed",
+        **(
+            {"updated_display_artifact_id": str(response.updated_display_artifact_id)}
+            if response.updated_display_artifact_id
+            else {}
+        ),
     }

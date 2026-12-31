@@ -37,7 +37,9 @@ from core.v1.services.agents.runtime.contracts import (
     AISource,
     _schema_contract,
     combine_results,
+    reported_total,
     request_digest,
+    versioned_evidence_request,
 )
 from core.v1.services.agents.runtime.decision_evidence import (
     answered_question_keys,
@@ -986,6 +988,42 @@ def _field_owners(locations: dict[str, object]) -> dict[str, set[str]]:
     return owners
 
 
+def _case_step_quote_path(
+    check: CoverageCheck, locations: dict[str, object], required_ids: set[str]
+) -> str | None:
+    """Recover a stale list index only within its uniquely identified test case."""
+    claimed = re.fullmatch(
+        r"(/cases/\d+)/(steps|preconditions)/\d+", check.candidate_location
+    )
+    subject = COVERAGE_ID.match(check.evidence)
+    if (
+        not claimed
+        or check.candidate_reference
+        or not subject
+        or subject[1] not in required_ids
+    ):
+        return None
+    root, field = claimed.groups()
+    scenario = subject[1]
+    if not re.fullmatch(r"REQ-\d+-SC-\d+", scenario):
+        return None
+    owners = [
+        path
+        for path, value in locations.items()
+        if re.fullmatch(r"/cases/\d+", path)
+        and isinstance(value, dict)
+        and scenario in value.get("scenario_ids", ())
+    ]
+    if owners != [root] or not check.candidate_quote:
+        return None
+    # Only a verbatim, complete entry can move. Keep ambiguous or partial
+    # quotes in the normal row-repair path with their original diagnostic.
+    values = locations.get(f"{root}/{field}")
+    if not isinstance(values, list) or values.count(check.candidate_quote) != 1:
+        return None
+    return f"{root}/{field}/{values.index(check.candidate_quote)}"
+
+
 def _requirement_quote_path(
     check: CoverageCheck, locations: dict[str, object], owners: dict[str, set[str]]
 ) -> str | None:
@@ -1617,6 +1655,8 @@ class _CoverageValidation:
             locations,
             context_statements,
         )
+        if location is None and isinstance(output, TestCaseBaselineOutput):
+            location = _case_step_quote_path(check, locations, required_ids)
         if location is None and repair_review_citations:
             location = _design_quote_pointer(
                 check.candidate_location, check.candidate_quote or "", locations
@@ -2161,6 +2201,8 @@ def _review_candidate(
     require_candidate_quotes: bool,
     story_case_keys: dict[str, str] | None = None,
     story_partition: bool = False,
+    *,
+    compact_story: bool = False,
 ) -> tuple[str, dict[str, object]]:
     """Index complete evidence once unless a restricted view needs its own index."""
     # Context independently reviews each answer in scope. Matching question
@@ -2205,7 +2247,11 @@ def _review_candidate(
     ):
         return _worksheet_candidate(visible, set(story_case_keys.values()))
     if (
-        (story_partition or request.recovery_task == "story-corrections")
+        (
+            story_partition
+            or compact_story
+            or request.recovery_task == "story-corrections"
+        )
         and isinstance(output, RequirementsBaselineOutput)
         and require_candidate_quotes
     ):
@@ -2986,6 +3032,185 @@ def _candidate_review_message(
     )
 
 
+def _indexed_context_request(
+    review_request: AIRequest,
+    indexed_inventory: bool,
+    indexed: bool,
+    line_matches: bool,
+) -> AIRequest:
+    """Select the verified passage schema and its matching review instruction."""
+    if indexed_inventory:
+        review_request = replace(review_request, response_schema=IndexedContextReview)
+    elif indexed:
+        guidance = render_prompt(
+            "context/context_package_service_messages",
+            "passage_review" if line_matches else "indexed_review",
+        )
+        review_request = replace(
+            review_request,
+            response_schema=PassageReview if line_matches else IndexedContextReview,
+            messages=(*review_request.messages, AIMessage(role="user", text=guidance)),
+        )
+    return review_request
+
+
+def _review_record(request: AIRequest, saved: BaseModel) -> dict:
+    """Keep a private inventory receipt with each exact, scoped review result."""
+    verdict = saved.model_dump(mode="json")
+    if selection := request.evidence_selection:
+        return {"verdict": verdict, "dependencies": selection.record()}
+    return verdict
+
+
+async def _read_review_record(
+    storage: ArtifactStorage,
+    request: AIRequest,
+    provider: AIProvider,
+    contract: dict,
+    *,
+    allow_equivalent: bool,
+) -> tuple[str, str | None, set[str], dict | None]:
+    """Find an exact or content-equivalent review within this project version."""
+    key = f"review-cache/{request_digest(request, provider, **contract)}.json"
+    cached = await read_json(storage, key, 5_000_000)
+    selection = request.evidence_selection
+    if selection and cached is not None:
+        if not selection.matches_record(cached.get("dependencies")):
+            # An invalid receipt cannot fall back to its own portable copy.
+            return key, None, set(), None
+        cached = cached.get("verdict")
+    equivalent = (
+        versioned_evidence_request(request)
+        if allow_equivalent and cached is None
+        else None
+    )
+    if equivalent is None:
+        return key, None, set(), cached
+    normalized, prefixes = equivalent
+    if selection:
+        contract = dict(
+            contract,
+            selection_version=selection.version,
+            selection_targets=selection.targets,
+            policy=selection.record()["policy"],
+        )
+    summary_key = request_digest(normalized, provider, **contract)
+    equivalent_key = f"review-cache/by-version/{summary_key}.json"
+    return (
+        key,
+        equivalent_key,
+        prefixes,
+        await read_json(storage, equivalent_key, 5_000_000),
+    )
+
+
+async def _publish_equivalent_review(
+    storage: ArtifactStorage | None,
+    key: str | None,
+    provider_name: str,
+    prefixes: set[str],
+    review: ArtifactQualityReview,
+) -> None:
+    """Transfer passing subject verdicts only when every citation is portable."""
+    if provider_name == "reviewed-cache":
+        from core.v1.services.telemetry.observations import record_review_reuse
+
+        record_review_reuse(equivalent=key is not None)
+        return
+    if storage is None or key is None:
+        return
+    verdict = review.model_dump_json().casefold()
+    if not any(prefix in verdict for prefix in prefixes):
+        with suppress(DomainError, OSError):
+            await save_json(storage, key, review.model_dump(mode="json"))
+
+
+def _compact_revision_review(
+    review_request: AIRequest,
+    retained_inventory: dict[str, CoverageCheck] | None,
+    indexed_inventory: bool,
+    field_refs: dict[str, str],
+) -> AIRequest:
+    """Use existing exact statement references when projection is unnecessary."""
+    if retained_inventory and not indexed_inventory and field_refs:
+        # A reference index already exists even when there are no verbatim
+        # passages to project. Keep every mandatory ID and resolve the quote
+        # from its selected statement rather than asking for a second copy.
+        review_request = replace(
+            review_request,
+            response_schema=IndexedContextReview,
+            messages=(
+                *review_request.messages,
+                AIMessage(
+                    "user",
+                    render_prompt(
+                        "context/context_package_service_messages",
+                        "revision_references",
+                    ),
+                ),
+            ),
+        )
+    return review_request
+
+
+def _use_indexed_inventory(
+    inline_checklist: bool,
+    citation_paths: set[str] | None,
+    inventory: dict[str, str],
+    retained: dict[str, CoverageCheck] | None,
+) -> bool:
+    """Use compact references for a large or partially verified checklist."""
+    return (
+        inline_checklist
+        and citation_paths is None
+        and (len(inventory) >= 16 or bool(retained))
+    )
+
+
+def _exclude_retained_inventory(
+    output: BaseModel,
+    inventory: dict[str, str],
+    required_ids: set[str],
+    retained: dict[str, CoverageCheck] | None,
+) -> None:
+    """Narrow the verdict list only after the complete inventory is checked."""
+    if not retained:
+        return
+    if (
+        not isinstance(output, ContextPackageOutput)
+        or not retained.keys() <= inventory.keys()
+    ):
+        raise InvalidReviewResponseError()
+    required_ids.difference_update(retained)
+
+
+def _restore_retained_inventory(
+    review: ArtifactQualityReview, retained_inventory: dict[str, CoverageCheck] | None
+) -> ArtifactQualityReview:
+    """Merge valid earlier proofs after evaluating all new findings."""
+    if retained_inventory:
+        # A fresh finding always overrides a retained proof. Only attach
+        # earlier rows after the new review has passed all of its checks.
+        confirmed = {
+            match[1]
+            for row in review.coverage
+            if (match := COVERAGE_ID.match(row.evidence))
+        }
+        review = review.model_copy(
+            update={
+                "coverage": [
+                    *review.coverage,
+                    *(
+                        row
+                        for key, row in retained_inventory.items()
+                        if key not in confirmed
+                    ),
+                ]
+            }
+        )
+    return review
+
+
 async def review_artifact(
     provider: AIProvider,
     request: AIRequest,
@@ -3019,6 +3244,7 @@ async def review_artifact(
     citation_paths: set[str] | None = None,
     propose_scenarios: bool = False,
     require_rule_tests: bool = False,
+    retained_inventory: dict[str, CoverageCheck] | None = None,
 ) -> AIResult:
     """Run one complete evidence comparison and identify repairable item findings."""
     started = perf_counter()
@@ -3027,6 +3253,16 @@ async def review_artifact(
         # Inventory is a checklist, never part of the citable package.
         source_items = output.source_inventory
         output = output.model_copy(update={"source_inventory": []})
+    compact_story = (
+        parallel_story_check
+        and require_candidate_quotes
+        and not request.recovery
+        and not (review_rows or field_index or coverage_subjects or evidence_scope)
+        and not include_generation_contract
+        and review_instruction is not None
+        and isinstance(output, RequirementsBaselineOutput)
+        and len(output.requirements) >= 3
+    )
     candidate, locations = _review_candidate(
         request,
         output,
@@ -3035,6 +3271,7 @@ async def review_artifact(
         require_candidate_quotes,
         story_case_keys if story_partition else None,
         story_partition,
+        compact_story=compact_story,
     )
     inventory = (
         source_need_inventory(request.sources, source_inventory=source_items)
@@ -3058,6 +3295,7 @@ async def review_artifact(
         coverage_subjects or ()
     )
     inventory_fields = None
+    _exclude_retained_inventory(output, inventory, required_ids, retained_inventory)
     if inventory and isinstance(output, ContextPackageOutput):
         request, inventory_fields = _context_inventory_references(
             request, output, inventory, required_ids
@@ -3119,10 +3357,8 @@ async def review_artifact(
         and (citation_paths is not None or (bool(inventory) and not request.recovery))
         and not include_generation_contract
     )
-    # Large inventories already have an explicit per-ID coverage gate.
-    # Keep that gate and the normal quote checks with the shorter wire format.
-    indexed_inventory = (
-        inline_checklist and citation_paths is None and len(inventory) >= 16
+    indexed_inventory = _use_indexed_inventory(
+        inline_checklist, citation_paths, inventory, retained_inventory
     )
     review_sources = tuple(
         compact_context_citations(source)
@@ -3187,7 +3423,7 @@ async def review_artifact(
             local_story
             or (
                 len(output.requirements) > 1
-                and (len(candidate) >= 16_000 or story_partition)
+                and (len(candidate) >= 16_000 or story_partition or compact_story)
             )
         )
         and review_instruction is not None
@@ -3316,18 +3552,12 @@ async def review_artifact(
         compact=compact,
         repair_quote_at_claimed_field=repair_quote_at_claimed_field,
     )
-    if indexed_inventory:
-        review_request = replace(review_request, response_schema=IndexedContextReview)
-    elif indexed:
-        guidance = render_prompt(
-            "context/context_package_service_messages",
-            "passage_review" if line_matches else "indexed_review",
-        )
-        review_request = replace(
-            review_request,
-            response_schema=PassageReview if line_matches else IndexedContextReview,
-            messages=(*review_request.messages, AIMessage(role="user", text=guidance)),
-        )
+    review_request = _indexed_context_request(
+        review_request, indexed_inventory, indexed, bool(line_matches)
+    )
+    review_request = _compact_revision_review(
+        review_request, retained_inventory, indexed_inventory, field_refs
+    )
     # Only reduce effort when the projection proves at least 90% of the rows.
     # Keep the configured level for retries and explicit high-effort reviews.
     full_review_request = review_request
@@ -3339,13 +3569,13 @@ async def review_artifact(
     ):
         review_request = replace(review_request, thinking_level="low")
     review_key = ""
+    equivalent_key = None
+    source_prefixes = set()
     cached = None
     if storage is not None:
         # Include local validation rules even when they render the same model
         # prompt. A changed route or decision must invalidate pending rows too.
-        digest = request_digest(
-            review_request,
-            provider,
+        contract = dict(
             contract="artifact-review-v4",
             candidate_schema=_schema_contract(type(output)),
             quotes=require_candidate_quotes,
@@ -3361,8 +3591,14 @@ async def review_artifact(
             if field_index
             else None,
         )
-        review_key = f"review-cache/{digest}.json"
-        cached = await read_json(storage, review_key, 5_000_000)
+        review_key, equivalent_key, source_prefixes, cached = await _read_review_record(
+            storage,
+            review_request,
+            provider,
+            contract,
+            allow_equivalent=bool(required_ids or coverage_subjects)
+            and not propose_scenarios,
+        )
     original_messages = review_request.messages
     citation_messages = original_messages
     review_results = []
@@ -3766,6 +4002,7 @@ async def review_artifact(
                     model=review_request.model,
                     input_token_count=0,
                     output_token_count=0,
+                    cached_input_token_count=0,
                     latency_ms=0,
                     response_hash=hashlib.sha256(
                         json.dumps(payload, sort_keys=True).encode()
@@ -4068,7 +4305,7 @@ async def review_artifact(
         )
         citation_messages = review_request.messages
     if storage is not None:
-        if result.provider != "reviewed-cache" or pending_exists:
+        if result.provider != "reviewed-cache" or pending_exists or equivalent_key:
             # A single local verdict can also carry a proposed scenario patch.
             # Replay the original typed response through the same gate. Merged
             # citation repairs only have a complete expanded review.
@@ -4079,7 +4316,9 @@ async def review_artifact(
                 and isinstance(result.output, StoryScenarioReview)
                 else review
             )
-            await save_json(storage, review_key, saved.model_dump(mode="json"))
+            await save_json(
+                storage, review_key, _review_record(full_review_request, saved)
+            )
         if pending_exists:
             with suppress(DomainError, OSError):
                 await storage.delete(patch_key)
@@ -4094,16 +4333,24 @@ async def review_artifact(
         usage=tuple(review_results),
         locations=locations or None,
     )
+    await _publish_equivalent_review(
+        storage, equivalent_key, result.provider, source_prefixes, review
+    )
+    review = _restore_retained_inventory(review, retained_inventory)
     return replace(
         result,
         output=review,
         # A merged review has its own identity, independent of which
         # concurrent patch returned last.
         response_hash=hashlib.sha256(review.model_dump_json().encode()).hexdigest(),
-        input_token_count=sum(item.input_token_count or 0 for item in review_results),
-        output_token_count=sum(item.output_token_count or 0 for item in review_results),
-        cached_input_token_count=sum(
-            item.cached_input_token_count or 0 for item in review_results
+        input_token_count=reported_total(
+            item.input_token_count for item in review_results
+        ),
+        output_token_count=reported_total(
+            item.output_token_count for item in review_results
+        ),
+        cached_input_token_count=reported_total(
+            item.cached_input_token_count for item in review_results
         ),
         latency_ms=round((perf_counter() - started) * 1000),
     )

@@ -6,7 +6,7 @@ canonical JSON, records readable review output and invalidates dependent old app
 
 from uuid import UUID, uuid4
 
-from sqlalchemy import func, select, update
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.services.agents.runtime.contracts import AIResult
@@ -17,7 +17,12 @@ from core.v1.services.data_design.evidence import (
 from core.v1.services.data_design.flow_key_contract import publication_details
 from core.v1.services.data_design.model_draft import QuestionDraft
 from core.v1.services.data_design.model_integrity import VerifiedERWrite
+from core.v1.services.data_design.schemas import (
+    DataSourceCatalog,
+    MappingFeasibilityDesign,
+)
 from core.v1.services.data_design.specs import SPECS, DataDesignSpec
+from core.v1.services.lifecycle.decision_records import dependent_artifact_ids
 from core.v1.services.lifecycle.evidence_queries import require_current_draft
 from core.v1.services.lifecycle.execution_service import (
     ExecutionHandle,
@@ -57,6 +62,33 @@ _ORDER = {
     DataDesignStep.FLOW: 2,
     DataDesignStep.MODEL: 3,
 }
+
+
+def _reference_details(
+    result: AIResult, evidence: DataDesignEvidence, checksum: str
+) -> dict:
+    """Publish field and transformation references for these exact bytes."""
+    value = result.output
+    if isinstance(value, DataSourceCatalog):
+        references = value.field_references()
+    elif isinstance(value, MappingFeasibilityDesign):
+        catalogs = [
+            item.source.content
+            for item in evidence.inputs
+            if item.source.category == "data_source_catalog"
+        ]
+        catalog = (
+            DataSourceCatalog.model_validate_json(catalogs[0])
+            if len(catalogs) == 1
+            else None
+        )
+        references = value.field_references(catalog)
+    else:
+        return {}
+    return {
+        "artifact_sha256": checksum,
+        "field_references": references.model_dump(mode="json"),
+    }
 
 
 class DataDesignPersistence:
@@ -155,6 +187,7 @@ class DataDesignPersistence:
         result: AIResult,
         *,
         key_contract: VerifiedERWrite | None = None,
+        group_history: list[dict] | None = None,
     ) -> DataDesignArtifactResponse:
         """Write the artifact, exact input records, approvals, message and audit."""
         committing = False
@@ -191,6 +224,7 @@ class DataDesignPersistence:
                 evidence.system_version_id,
                 spec.step,
                 principal.user_id,
+                prior_id=evidence.prior.artifact_id if evidence.prior else None,
             )
             artifact = await GeneratedArtifactService.add_models(
                 session,
@@ -269,20 +303,29 @@ class DataDesignPersistence:
             execution = await session.get(Execution, handle.id)
             assert execution is not None
             execution.output_artifact_id = artifact.id
+            details = (
+                publication_details(
+                    evidence,
+                    result.output,
+                    staged.stored_object.checksum_sha256,
+                    key_contract,
+                )
+                if spec.step is DataDesignStep.FLOW
+                else _reference_details(
+                    result, evidence, staged.stored_object.checksum_sha256
+                )
+            )
+            if group_history:
+                details["artifact_sha256"] = staged.stored_object.checksum_sha256
+                details["design_check_groups"] = group_history
+                details["review_status"] = "open" if pending else "reviewed"
             session.add(
                 AuditEvent(
                     workspace_id=principal.workspace_id,
                     system_id=system_id,
                     user_id=principal.user_id,
                     event_type=EVENT_DATA_DESIGN_ARTIFACT_CREATED,
-                    details=publication_details(
-                        evidence,
-                        result.output,
-                        staged.stored_object.checksum_sha256,
-                        key_contract,
-                    )
-                    if spec.step is DataDesignStep.FLOW
-                    else None,
+                    details=details or None,
                     subject_type="artifact",
                     subject_id=artifact.id,
                     correlation_id=correlation_id,
@@ -389,8 +432,10 @@ class DataDesignPersistence:
         version_id: UUID,
         step: DataDesignStep,
         actor_id: UUID,
+        *,
+        prior_id: UUID | None,
     ) -> None:
-        """Invalidate approvals for the revised step and every dependent later step."""
+        """Mark current dependent reviews stale, preserving historic human decisions."""
         dependent_gates = [
             spec.gate_key
             for candidate, spec in SPECS.items()
@@ -402,6 +447,27 @@ class DataDesignPersistence:
             Approval.gate_key.in_(dependent_gates),
             Approval.invalidated_at.is_(None),
         )
+        if prior_id is not None:
+            # Older installations can lack materialized input links. Retain the
+            # stage-wide fallback for those reviews until their scope is known.
+            input_link = (
+                select(ApprovalInput.id)
+                .where(
+                    ApprovalInput.approval_id == Approval.id,
+                    ApprovalInput.input_role == SPECS[step].kind,
+                )
+                .exists()
+            )
+            scope = (
+                *scope,
+                or_(
+                    Approval.subject_id == prior_id,
+                    Approval.subject_id.in_(
+                        dependent_artifact_ids(system_id, version_id, prior_id)
+                    ),
+                    ~input_link,
+                ),
+            )
         await session.execute(
             update(Approval)
             .where(
@@ -420,7 +486,7 @@ class DataDesignPersistence:
         await session.execute(
             update(Approval)
             .where(*scope, Approval.status == ApprovalStatus.APPROVED)
-            .values(status=ApprovalStatus.INVALIDATED, invalidated_at=func.now())
+            .values(invalidated_at=func.now())
         )
 
 

@@ -556,6 +556,41 @@ class PrototypeBrowserAvailabilityTests(IsolatedAsyncioTestCase):
     "Set AIAE_RUN_CONTAINER_TESTS=1 to run offline Chromium.",
 )
 class PrototypeNavigationTests(IsolatedAsyncioTestCase):
+    async def test_reload_restores_an_isolated_record_then_resets_the_next_preview(
+        self,
+    ):
+        html = """<!doctype html><html><head><title>Record</title></head><body>
+          <section data-screen-id="SCR-001"><button id="save">Save</button>
+          <output></output></section>
+          <script>window.prototypePreview={navigate(){}};
+          (async () => {
+            const result=document.querySelector('output');
+            result.textContent=(await prototypeFixture.read())?.id || 'initial';
+            document.querySelector('#save').onclick=async () => {
+              await prototypeFixture.save({id:'sample-42'});
+              result.textContent='committed';
+            };
+          })();</script></body></html>"""
+        check = {
+            "title": "Recover the committed sample",
+            "steps": [
+                {"action": "text", "selector": "output", "value": "initial"},
+                {"action": "click", "selector": "#save"},
+                {"action": "text", "selector": "output", "value": "committed"},
+                {"action": "reload", "selector": "#save"},
+                {"action": "text", "selector": "output", "value": "sample-42"},
+            ],
+        }
+        await verify_rendered_navigation(
+            html, [], checks=[check, {**check, "title": "A fresh preview"}]
+        )
+        with self.assertRaises(ProviderUnavailableError):
+            await verify_rendered_navigation(
+                html.replace("await prototypeFixture.save({id:'sample-42'})", "void 0"),
+                [],
+                checks=[check],
+            )
+
     async def test_dialog_cancel_then_confirm_in_sandbox(self):
         from core.v1.services.prototype.controls import assemble_controls
         from core.v1.services.prototype.schemas import PrototypeApplication

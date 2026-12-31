@@ -94,6 +94,38 @@ export function infrastructureStack(value) {
 
 const isDeployment = ({ layer }) => layer === "deployment" || layer === "azure";
 
+export function hasLocalPilot(value) {
+  // A local acceptance database alone does not establish a local deployment.
+  const quote = value.deployment_override?.quote ?? "";
+  const infrastructure = value.views?.find((view) => view.kind === "infrastructure");
+  return /\blocal(?:ly)?\b/i.test(quote) && /\bpilot\b/i.test(quote)
+    && !value.technology_stack?.some((item) => item.layer === "azure")
+    && !infrastructure?.nodes.some((node) => /\bAzure\b/i.test(node.label + " " + node.technology));
+}
+
+// A pilot has no saved Azure bindings. Keep the proposal in the diagram only
+// and draw a dashed mapping when the corresponding local component is clear.
+export function pilotAzureServices(nodes) {
+  const unique = (match) => {
+    const candidates = nodes.filter(match);
+    return candidates.length === 1 ? candidates[0].node_id : undefined;
+  };
+  const api = unique((node) => role(node) === "backend");
+  const web = unique((node) => role(node) === "frontend");
+  const store = unique((node) => routeRole(node) === "database");
+  const logs = unique((node) => /\b(?:logs?|observability)\b/i.test(node.label));
+  return [
+    ["Azure Kubernetes Service (AKS)", "Host the application containers", [web, api]],
+    ["Azure Container Registry (ACR)", "Store container images", [web]],
+    ["Azure Virtual Network", "Isolate application and database traffic", [api, store]],
+    ["Azure Database for PostgreSQL", "Store application records", [store]],
+    ["Azure Key Vault", "Manage application secrets", [api]],
+    ["Azure Monitor", "Track health, logs and alerts", [logs]],
+  ].map(([name, purpose, ids]) => ({
+    layer: "azure", name, purpose, component_ids: ids.filter(Boolean), afterPilot: true,
+  }));
+}
+
 const local = /\blocal(?:ly)?\b/i;
 const production = /\b(?:production|azure|deployment)\b/i;
 
@@ -197,7 +229,6 @@ export function infrastructureTopology(value, view) {
   return {
     applicationNodes,
     deploymentNodes,
-    hasAzureDeployment: azureServices.some((service) => service.layer === "azure"),
     azureServices: azureServices.filter((service) => (
       service.component_ids.some((id) => deploymentNodes.get(id) === service.name) || !alreadyMapped(service, candidates, edges)
     )).map((service) => ({
@@ -242,7 +273,7 @@ export function aiNodeStatus(node, { graph, gateway }) {
   return engine || adapter || agent ? undefined : node.status;
 }
 
-export function runtimeAiStack(view) {
+export function runtimeAiStack(view, stack = []) {
   if (view?.kind !== "ai" || view.not_applicable || /^ai not required$/i.test(view.title?.trim())) return null;
   const models = /\b(?:METIQ|LLM|(?:model|bounded) inference|language model|model-assisted)\b/i;
   const modelStep = view.nodes?.some((node) => models.test(`${node.label} ${node.technology}`));
@@ -250,8 +281,12 @@ export function runtimeAiStack(view) {
   const metiq = view.nodes?.some((node) => /\bMETIQ\b/i.test(`${node.label} ${node.technology}`));
   const langsmith = view.nodes?.some((node) => /\bLangSmith\b/i.test(`${node.label} ${node.technology}`));
   const orchestrated = view.nodes?.some((node) => /\bLangGraph\b/i.test(node.label + " " + node.technology));
+  const langchain = view.nodes?.some((node) => /\bLangChain\b/i.test(`${node.label} ${node.technology}`))
+    || stack.some((item) => /^langchain(?:-[\w-]+)?$/i.test(item.name)
+      && view.nodes?.some((node) => item.component_ids?.includes(node.node_id)));
   return {
     ...(orchestrated && { orchestration: "LangGraph" }),
+    ...(langchain && { integration: "LangChain" }),
     platform: metiq ? "METIQ" : null,
     model: view.runtime_model?.trim() || "Pending selection",
     ...(langsmith && { observability: "LangSmith" }),

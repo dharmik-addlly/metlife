@@ -10,18 +10,27 @@ from time import perf_counter
 from uuid import UUID
 
 from pydantic import ValidationError
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.services.conversation import ConversationScopeService
 from core.v1.services.data_design.schemas import EntityRelationshipDesign
-from core.v1.services.delivery_stages.importing import import_report, parse_datasets
+from core.v1.services.delivery_stages.importing import (
+    check_uploaded_cases,
+    import_report,
+    parse_datasets,
+)
 from core.v1.services.delivery_stages.schemas import SyntheticDataset
 from core.v1.services.delivery_stages.service import DeliveryStageService
 from core.v1.services.delivery_stages.validation import validate_dataset
-from core.v1.services.lifecycle.evidence_queries import approved_input
+from core.v1.services.lifecycle.evidence_queries import (
+    approved_inputs,
+    latest_artifact_object,
+)
 from core.v1.services.lifecycle.evidence_service import ArtifactEvidenceService
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.auth import CurrentPrincipal
+from model.database.v1 import Artifact, Execution
 from utils.v1.errors import ConflictError
 
 _import_workers = ThreadPoolExecutor(max_workers=2, thread_name_prefix="dataset-import")
@@ -63,15 +72,16 @@ async def import_dataset(
     assert scope.version is not None
     if save and scope.version.id != scope.system.working_version_id:
         raise ConflictError("Test data can only be saved to the working version.")
-    _, obj = await approved_input(
+    rows = await approved_inputs(
         session,
         system_id,
         scope.version.id,
-        "entity_relationship_design",
+        ("entity_relationship_design", "test_case_baseline"),
     )
-    model = EntityRelationshipDesign.model_validate_json(
-        await ArtifactEvidenceService.read_verified(storage, obj)
+    schema_text, baseline = await ArtifactEvidenceService.read_texts(
+        storage, [row[1] for row in rows]
     )
+    model = EntityRelationshipDesign.model_validate_json(schema_text)
     try:
         output, report = await asyncio.get_running_loop().run_in_executor(
             _import_workers,
@@ -88,6 +98,9 @@ async def import_dataset(
         ) from error
     except ValueError as error:
         raise ConflictError(str(error)) from error
+    report = await asyncio.get_running_loop().run_in_executor(
+        _import_workers, check_uploaded_cases, output, model, baseline, report
+    )
     response = {
         "dataset": output.model_dump(mode="json"),
         "validation": report,
@@ -96,7 +109,7 @@ async def import_dataset(
     }
     if save:
         if not report["ok"]:
-            raise ConflictError("Correct dataset validation errors before saving.")
+            raise ConflictError(report["errors"][0]["message"])
         from core.v1.services.agents.jobs import AgentRunService
         from model.api.v1.delivery_stage import StartSyntheticDataAction
 
@@ -134,3 +147,52 @@ async def import_dataset(
         )
     response["latency_ms"] = int((perf_counter() - started) * 1000)
     return response
+
+
+async def require_uploaded_coverage(
+    session: AsyncSession,
+    system_id: UUID,
+    version_id: UUID,
+    artifact: Artifact,
+    storage: ArtifactStorage | None,
+) -> None:
+    """Revalidate older pending uploads written before the coverage gate."""
+    legacy = await session.scalar(
+        select(Execution.id)
+        .where(
+            Execution.system_id == system_id,
+            Execution.system_version_id == version_id,
+            Execution.output_artifact_id == artifact.id,
+            Execution.model_name == "uploaded-data",
+            Execution.prompt_version.is_distinct_from("upload-case-coverage-v1"),
+        )
+        .limit(1)
+    )
+    if legacy is None:
+        return
+    current = await latest_artifact_object(
+        session, system_id, version_id, "synthetic_dataset"
+    )
+    if storage is None or current is None or current[0].id != artifact.id:
+        raise ConflictError("Upload review needs the current dataset.")
+    inputs = await approved_inputs(
+        session,
+        system_id,
+        version_id,
+        ("entity_relationship_design", "test_case_baseline"),
+    )
+    raw, model_text, baseline = await ArtifactEvidenceService.read_texts(
+        storage, [current[1], *(row[1] for row in inputs)]
+    )
+
+    def verify() -> dict:
+        """Verify the older upload against its full ER and case evidence."""
+        model = EntityRelationshipDesign.model_validate_json(model_text)
+        dataset = SyntheticDataset.model_validate_json(raw)
+        return check_uploaded_cases(
+            dataset, model, baseline, validate_dataset(dataset, model)
+        )
+
+    report = await asyncio.get_running_loop().run_in_executor(_import_workers, verify)
+    if not report["ok"]:
+        raise ConflictError(report["errors"][0]["message"])

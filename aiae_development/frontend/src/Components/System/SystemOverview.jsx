@@ -46,6 +46,7 @@ export default function SystemOverview({
   system,
   state,
   currentModule,
+  visible,
   overallPercent,
   completedStages,
   onRetry,
@@ -68,8 +69,8 @@ export default function SystemOverview({
   const technicalPause = failed && isTechnicalBuildPause(state.runs[0]);
   const section = sectionForModule(currentModule.id);
   const currentIndex = lifecycleSections.indexOf(section) + 1;
-  const artifacts = artifactEntries.filter(([, view]) => state.artifacts[view.kind]);
-  const clarificationsSaved = Boolean(state.artifacts.context_package || state.artifacts.understanding);
+  const artifacts = artifactEntries.filter(([path, view]) => visible(path) && state.artifacts[view.kind]);
+  const clarificationsSaved = visible("context/clarification") && Boolean(state.artifacts.context_package || state.artifacts.understanding);
 
   const progress = Math.max(0, Math.min(100, Math.round(overallPercent || 0)));
   const itemCount = artifacts.length + Number(clarificationsSaved);
@@ -105,7 +106,7 @@ export default function SystemOverview({
                 : state.runs[0].message || "Open the current stage for details."}</p>
             </div>
           </div>}
-          {next && <Link className="btn btn--primary justify-self-start @min-[960px]/overview:justify-self-end" to={`${base}/${next.path}`}>
+          {next && visible(next.path) && <Link className="btn btn--primary justify-self-start @min-[960px]/overview:justify-self-end" to={`${base}/${next.path}`}>
             {next.label}<ArrowRightIcon className="h-4 w-4" aria-hidden="true" />
           </Link>}
         </div>

@@ -64,8 +64,8 @@ async def assess_readiness(
     if not notes:
         return None
     tasks = {row.task_id: row for row in approved_plan.plan.tasks}
-    pending = [task.task_id, *completed_task_ids] if task else []
-    if not set(pending) <= tasks.keys():
+    pending = [task.task_id] if task else []
+    if not (set(completed_task_ids) | set(pending)) <= tasks.keys():
         raise ConflictError("Build task is not part of the approved plan.")
     owners: dict[str, set[str]] = {}
     for row in tasks.values():
@@ -106,6 +106,9 @@ async def assess_readiness(
         if key not in relevant:
             relevant.add(key)
             pending.extend(tasks[key].depends_on)
+    # Keep existing implementation decisions from the integrated project. A new
+    # hold on a separate, previously delivered task only governs its dependants.
+    integrated = relevant.union(completed_task_ids)
     catalog = {build_decision_id(note): note for note in sorted(notes)}
     applicable = {
         key: sorted(owners[note]) for key, note in catalog.items() if note in owners
@@ -127,7 +130,7 @@ async def assess_readiness(
         }
         if not scope:
             scope = {owner for item in group for owner in item.inferred_task_ids}
-        if scope and not scope & relevant:
+        if scope and not scope & integrated:
             continue
         canonical = next(item for item in group if item.decision_id == key)
         answers = {
@@ -152,6 +155,8 @@ async def assess_readiness(
                     "implementation_choice": "",
                 }
             )
+        if canonical.disposition == "blocking" and scope and not scope & relevant:
+            continue
         decisions.append(canonical)
     blocking = [d.decision_id for d in decisions if d.disposition == "blocking"]
     if blocking:

@@ -216,47 +216,30 @@ export function mapSystemMember(member) {
   };
 }
 
-function mapArtifact(artifact) {
-  const category = artifact.source_category;
-  return {
-    id: artifact.id,
-    filename: artifact.original_filename ?? "Source file",
-    mediaType: artifact.media_type,
-    extension: artifact.file_extension,
-    sizeBytes: artifact.current_object?.size_bytes ?? 0,
-    categoryKey: category?.category_key,
-    categoryLabel: category?.label ?? "Uncategorised",
-    scanStatus: artifact.scan_status,
-    extractionStatus: artifact.extraction_status,
-    classification: artifact.classification,
-    uploadedAt: artifact.uploaded_at,
-    blobVersionId: artifact.current_object?.blob_version_id,
-    raw: artifact,
-  };
-}
-
 export function mapSourceFile(artifact) {
-  const source = mapArtifact(artifact);
   const blocked =
-    source.scanStatus === "rejected" ||
+    artifact.scan_status === "rejected" ||
     artifact.current_object?.storage_status !== "available";
   return {
-    id: source.id,
-    artifactId: source.id,
+    id: artifact.id,
+    artifactId: artifact.id,
     systemId: artifact.system_id,
     versionId: artifact.introduced_in_version_id,
-    name: source.filename,
-    type: source.extension?.replace(/^\./, "").toUpperCase() || "File",
-    size: formatBytes(source.sizeBytes),
-    sourceType: source.categoryLabel,
-    categoryKey: source.categoryKey,
-    scanStatus: source.scanStatus,
-    extractionStatus: source.extractionStatus,
-    uploadedAt: source.uploadedAt,
+    name: artifact.original_filename ?? "Source file",
+    type: artifact.file_extension?.replace(/^\./, "").toUpperCase() || "File",
+    size: formatBytes(artifact.current_object?.size_bytes ?? 0),
+    sourceType: artifact.source_category?.label ?? "Uncategorised",
+    categoryKey: artifact.source_category?.category_key,
+    superseded: Boolean(artifact.superseded),
+    removalPending: Boolean(artifact.removal_pending),
+    isAttachment: Boolean(artifact.is_attachment),
+    scanStatus: artifact.scan_status,
+    extractionStatus: artifact.extraction_status,
+    uploadedAt: artifact.uploaded_at,
     guardrail: blocked ? "rejected" : "passed",
     permission: "permitted",
     ownerId: artifact.created_by_id,
-    date: source.uploadedAt?.slice(0, 10),
+    date: artifact.uploaded_at?.slice(0, 10),
   };
 }
 

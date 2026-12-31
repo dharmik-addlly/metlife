@@ -91,6 +91,7 @@ def extract_source(
     *,
     max_output_characters: int,
     extract_pdf_text: bool = False,
+    require_all_pdf_pages: bool = False,
     sample: SampleScan | None = None,
 ) -> str | bytes:
     """Extract bounded content using the parser for the file extension."""
@@ -102,10 +103,10 @@ def extract_source(
             if not data:
                 raise SourceExtractionError("The PDF source is empty.")
             if extract_pdf_text:
-                return _render_pdf_pages(
-                    extract_pdf_pages(data, max_output_characters),
-                    max_output_characters,
-                )
+                pages = extract_pdf_pages(data, max_output_characters)
+                if require_all_pdf_pages and (not pages or not all(pages)):
+                    return data
+                return _render_pdf_pages(pages, max_output_characters)
             if len(data) > max_output_characters:
                 raise SourceExtractionError(
                     "The source content exceeds the allowed limit."
@@ -373,7 +374,12 @@ def _docx(data: bytes, max_characters: int) -> str:
     table_no = 0
     for block in document.iter_inner_content():
         if isinstance(block, Paragraph):
-            output.append(block.text.strip(), separator="\n\n")
+            text = block.text.strip()
+            style = block.style.name if block.style else ""
+            heading = re.fullmatch(r"Heading ([1-6])", style or "", re.I)
+            if heading and text:
+                text = "#" * int(heading[1]) + " " + text
+            output.append(text, separator="\n\n")
             continue
         table_no += 1
         table_output = _BoundedTextBuilder(max_characters)
@@ -398,8 +404,15 @@ def _xlsx(data: bytes, max_characters: int, sample: SampleScan | None = None) ->
             sheet_output = _BoundedTextBuilder(max_characters)
             for row_number, row in enumerate(sheet.iter_rows(), start=1):
                 if sample is not None:
-                    sample.add(sheet.title, row_number, [cell.value for cell in row])
-                value = "\t".join(_display_value(cell.value) for cell in row).rstrip()
+                    sample.add(
+                        sheet.title,
+                        row_number,
+                        [c.value for c in row],
+                        [c.number_format for c in row],
+                    )
+                value = "\t".join(
+                    _display_value(c.value, c.number_format) for c in row
+                ).rstrip()
                 if value:
                     sheet_output.append(f"Row {row_number}\t{value}")
             try:
@@ -538,12 +551,20 @@ def _local_name(value: str) -> str:
     return value.rsplit("}", 1)[-1]
 
 
-def _display_value(value: object) -> str:
+def _display_value(value: object, number_format: str | None = None) -> str:
     """Convert value into a safe display value."""
     if value is None:
         return ""
     if isinstance(value, bool):
         return "true" if value else "false"
+    if (
+        type(value) is int
+        and value >= 0
+        and number_format
+        and 1 < len(number_format) <= 255
+        and not number_format.strip("0")
+    ):
+        return str(value).zfill(len(number_format))
     if isinstance(value, (datetime, date, time)):
         return value.isoformat()
     if isinstance(value, float) and value.is_integer():

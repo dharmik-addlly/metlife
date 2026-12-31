@@ -18,10 +18,10 @@ from core.v1.services.agents.prompts import (
     render_prompt,
 )
 from core.v1.services.agents.runtime.contracts import (
+    AIMessage,
     AIProvider,
     AIRequest,
     AIResult,
-    AISource,
     _schema_contract,
     combine_results,
     request_digest,
@@ -32,6 +32,13 @@ from core.v1.services.data_design.flow_scope import (
     approved_paths,
     pack_scenario_routes,
     scoped_path_baseline,
+)
+from core.v1.services.delivery_stages.azure_deployment import (
+    SERVICES,
+    ArchitectureDraft,
+    InvalidBindings,
+    ProductionBindings,
+    expand_deployment,
 )
 from core.v1.services.delivery_stages.schemas import (
     ArchitectureCoverage,
@@ -84,46 +91,6 @@ class InfrastructureDraft(ViewDraft):
     design_notes: list[DesignNote]
 
 
-def _scope_design(
-    source: AISource, kind: str, required: set[str], paths: set[str]
-) -> AISource:
-    """Keep the approved graph IDs, connections, controls and unresolved questions."""
-    if source.category == "requirement_baseline":
-        return scoped_path_baseline(source, required, paths)
-    if source.category not in {
-        "data_flow_design",
-        "data_mapping_feasibility",
-        "entity_relationship_design",
-    }:
-        return source
-    body = json.loads(source.content)
-    data = body["evidence"]
-    if source.category == "data_flow_design":
-        del data["scenario_paths"]
-        data.pop("required_views", None)
-        if kind == "infrastructure":
-            table = data["steps"]
-            keep = [
-                i
-                for i, key in enumerate(table["columns"])
-                if key not in {"description", "rules", "failure_handling"}
-            ]
-            table["columns"] = [table["columns"][i] for i in keep]
-            table["rows"] = [[row[i] for i in keep] for row in table["rows"]]
-    elif source.category == "data_mapping_feasibility":
-        # Flow and ER supply canonical fields and writes. Keep feasibility,
-        # missing fields, scope limits and outstanding decisions.
-        del data["mappings"], data["target_entities"]
-    else:
-        for entity in data["entities"]:
-            del entity["fields"]
-        if kind == "ai":
-            data.pop("relationships", None)
-    return replace(
-        source, content=json.dumps(body, ensure_ascii=False, separators=(",", ":"))
-    )
-
-
 def _view_instruction(request: AIRequest, kind: str, required: set[str]) -> str:
     """Keep shared evidence rules and the workspace policy for both assignments."""
     intro, body = request.system_instruction.split(
@@ -151,7 +118,7 @@ def _view_instruction(request: AIRequest, kind: str, required: set[str]) -> str:
             "infrastructure" if kind == "infrastructure" else "ai",
         ),
     )
-    return "\n\n".join(
+    instruction = "\n\n".join(
         (
             intro,
             common,
@@ -160,6 +127,36 @@ def _view_instruction(request: AIRequest, kind: str, required: set[str]) -> str:
             brief,
         )
     )
+    return (
+        _deployment_instruction(instruction, split=True)
+        if kind == "infrastructure"
+        else instruction
+    )
+
+
+def _deployment_instruction(instruction: str, *, split: bool) -> str:
+    """Replace only the standard inventory instructions for an initial draft."""
+    start = "For the default deployment, use the exact names below"
+    end = "### Default Azure services"
+    before, marker, rest = instruction.partition(start)
+    if not marker or end not in rest:
+        return instruction
+    compact = render_prompt("solution_design/architecture_draft_messages", "bindings")
+    contract = render_prompt(
+        "solution_design/architecture_draft_messages",
+        "view_bindings" if split else "production_bindings",
+    )
+    policy = end + rest.partition(end)[2]
+    if not split:
+        start = "For each default Azure service, start component_ids"
+        before_inventory, marker, after_inventory = policy.partition(start)
+        if marker and "Copy artifact quotes" in after_inventory:
+            policy = (
+                before_inventory
+                + "Copy artifact quotes"
+                + after_inventory.partition("Copy artifact quotes")[2]
+            )
+    return before + compact + "\n" + contract + "\n\n" + policy
 
 
 def _size(request: AIRequest) -> int:
@@ -194,17 +191,23 @@ def _single_writer_request(request: AIRequest, required: set[str] | None) -> AIR
     flow = flows[0]
     try:
         paths = approved_paths(flow, require_outcomes=True)
-        scoped = _scope_design(baseline, "combined", required, paths)
+        scoped = scoped_path_baseline(baseline, required, paths)
     except KeyError, TypeError, IndexError, ValueError, RecursionError, AttributeError:
         return request
     packed = pack_scenario_routes(flow)
     if len(scoped.content) >= len(baseline.content):
         scoped = baseline
-    if scoped is baseline and packed is flow:
+    instruction = _deployment_instruction(request.system_instruction, split=False)
+    if (
+        scoped is baseline
+        and packed is flow
+        and instruction == request.system_instruction
+    ):
         return request
     sources = {"requirement_baseline": scoped, "data_flow_design": packed}
     return replace(
         request,
+        system_instruction=instruction,
         sources=tuple(sources.get(s.category, s) for s in request.sources),
         prompt_version=request.prompt_version
         + ("-paths-v1" if packed is flow else "-routes-v1"),
@@ -246,7 +249,10 @@ def view_requests(
             replace(
                 request,
                 sources=tuple(
-                    _scope_design(s, kind, required, paths) for s in request.sources
+                    scoped_path_baseline(s, required, paths)
+                    if s.category == "requirement_baseline"
+                    else s
+                    for s in request.sources
                 ),
                 system_instruction=_view_instruction(request, kind, required),
                 response_schema=schema,
@@ -270,6 +276,12 @@ def _stack(parts: tuple[ViewDraft, ...]) -> list[ArchitectureStackItem]:
     for part in parts:
         nodes = {n.node_id: n for n in part.view.nodes}
         for service in part.services:
+            if (
+                part is parts[0]
+                and service.node_id in SERVICES
+                and service.node_id not in nodes
+            ):
+                continue
             node = nodes[service.node_id]
             neighbors = {
                 e.target if e.source == service.node_id else e.source
@@ -340,7 +352,7 @@ def assemble_views(
                     )
     if set(coverage) != required:
         raise ValueError("Incomplete requirement binding")
-    return ArchitectureDesign(
+    design = ArchitectureDesign(
         title=infrastructure.title,
         views=views,
         technology_stack=_stack(parts),
@@ -350,6 +362,52 @@ def assemble_views(
         unresolved_inputs=list(
             dict.fromkeys(d for p in parts for d in p.unresolved_inputs)
         ),
+    )
+    bindings = [
+        service
+        for service in infrastructure.services
+        if service.node_id in SERVICES and service.node_id not in ids
+    ]
+    if not bindings:
+        return design
+    consumers = {item.node_id: item.consumers for item in bindings}
+    if (
+        len(consumers) != len(bindings)
+        or consumers.keys() != {"azure-aks", "azure-monitor", "azure-vnet"}
+        or any(item.layer != "azure" for item in bindings)
+    ):
+        raise ValueError("Incomplete Azure service bindings")
+    return expand_deployment(design, consumers)
+
+
+async def _repair_bindings(
+    provider: AIProvider,
+    request: AIRequest,
+    draft: ArchitectureDraft,
+) -> AIResult:
+    """Correct only a rejected endpoint list against the selected application."""
+    infra = next(view for view in draft.views if view.kind == "infrastructure")
+    instruction = render_prompt(
+        "solution_design/architecture_draft_messages", "repair_bindings"
+    )
+    payload = json.dumps(
+        {
+            "infrastructure": infra.model_dump(),
+            "bindings": draft.production.model_dump() if draft.production else None,
+        },
+        ensure_ascii=False,
+    )
+    return await provider.generate(
+        replace(
+            request,
+            system_instruction=instruction,
+            messages=(AIMessage("user", payload),),
+            sources=(),
+            response_schema=ProductionBindings,
+            thinking_level="low",
+            prompt_version="azure-bindings-v1",
+            evidence_selection=None,
+        )
     )
 
 
@@ -364,17 +422,37 @@ async def draft_architecture(
     single_writer = _single_writer_request(request, required)
     parts = view_requests(request, required, single_writer=single_writer)
     if not parts:
-        return await provider.generate(single_writer)
+        if single_writer.system_instruction != request.system_instruction:
+            single_writer = replace(single_writer, response_schema=ArchitectureDraft)
+        result = await provider.generate(single_writer)
+        if not isinstance(result.output, ArchitectureDraft):
+            return result
+        results = [result]
+        try:
+            try:
+                output = result.output.assemble()
+            except InvalidBindings:
+                repair = await _repair_bindings(provider, single_writer, result.output)
+                results.append(repair)
+                output = result.output.model_copy(
+                    update={"production": repair.output}
+                ).assemble()
+        except KeyError, ValueError:
+            full = await provider.generate(request)
+            results.append(full)
+            output = full.output
+        return combine_results(results, output, started)
     results = await repair_groups(
         provider,
         parts,
         storage,
-        request_digest(request, provider, stage="architecture-views-v1"),
+        request_digest(request, provider, stage="architecture-views-v2"),
     )
     try:
         output = assemble_views(results[0].output, results[1].output, required)
     except KeyError, ValueError:
         # Keep the complete graph and charge both partial drafts.
-        results.append(await provider.generate(single_writer))
+        fallback = replace(single_writer, system_instruction=request.system_instruction)
+        results.append(await provider.generate(fallback))
         output = results[-1].output
     return combine_results(results, output, started)

@@ -43,11 +43,21 @@ export default function BoundedTable({ children, resetKey, noun = "rows", showSi
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(table);
-    if (viewport) observer.observe(viewport);
+    if (viewport) {
+      observer.observe(viewport);
+      // Panels above the table can change its position as their content expands.
+      for (const panel of viewport.children) {
+        if (panel.contains(node)) break;
+        observer.observe(panel);
+      }
+    }
     observer.observe(node);
     if (node.parentElement) observer.observe(node.parentElement);
     window.addEventListener("resize", measure);
-    return () => { observer.disconnect(); window.removeEventListener("resize", measure); };
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", measure);
+    };
   }, [fitToViewport, key, rows.length]);
 
   const visible = rows.slice(pagination.from, pagination.to);

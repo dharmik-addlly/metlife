@@ -29,7 +29,10 @@ from core.v1.services.telemetry.observations import (
     ObservedProvider,
     WorkflowObservations,
     canonical_stage,
+    record_build_reuse,
+    record_mapping_validation,
     record_preparation_reuse,
+    record_review_reuse,
     workflow_slots,
 )
 from model.database.v1 import Execution
@@ -246,6 +249,49 @@ class ObservationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(journal.rows[0]["kind"], "reuse")
         self.assertEqual(journal.tokens, 0)
         self.assertEqual(canonical_stage("prepare_context"), "context")
+
+    def test_build_reuse_counts_actual_skips_and_deduplicates_stream_replay(self):
+        events, journal = [], WorkflowObservations()
+        with current_step.set(Step(None, "build_agent", events.append, None)):
+            record_build_reuse("verification_group")
+            record_build_reuse("developer_checks", test_execution=True)
+        for event in events * 2:
+            journal.progress(event)
+        self.assertEqual(
+            [r["kind"] for r in journal.rows],
+            [
+                "model_dispatch_reused",
+                "test_execution_reused",
+            ],
+        )
+        self.assertEqual(journal.tokens, 0)
+
+    def test_mapping_validation_records_only_rule_codes_without_charging_tokens(self):
+        events, journal = [], WorkflowObservations()
+        with current_step.set(Step(None, "data_mapping_agent", events.append, None)):
+            record_mapping_validation(
+                frozenset({"unavailable_binding", "mapping_owner"})
+            )
+        journal.progress(events[0])
+        row = journal.rows[0]
+        self.assertEqual(row["kind"], "local_validation")
+        self.assertEqual(
+            row["validation_rules"], ["mapping_owner", "unavailable_binding"]
+        )
+        self.assertEqual(journal.tokens, 0)
+
+    def test_review_cache_recheck_is_distinct_from_prompt_cache_usage(self):
+        events, journal = [], WorkflowObservations()
+        with current_step.set(Step(None, "requirements_agent", events.append, None)):
+            record_review_reuse(equivalent=False)
+            record_review_reuse(equivalent=True)
+        for event in events * 2:
+            journal.progress(event)
+        self.assertEqual(
+            [r["step"] for r in journal.rows], ["exact_review", "equivalent_review"]
+        )
+        self.assertTrue(all(r["kind"] == "model_dispatch_reused" for r in journal.rows))
+        self.assertEqual(journal.tokens, 0)
 
     async def test_worker_drains_only_admitted_calls_and_records_their_usage(self):
         started, release = asyncio.Event(), asyncio.Event()
@@ -707,6 +753,10 @@ class ObservationTests(unittest.IsolatedAsyncioTestCase):
         rows = provider.journal.rows
         self.assertEqual(len(rows), 3)
         self.assertEqual([row["transport_attempt"] for row in rows], [1, 1, 2])
+        logical = [row["logical_request_id"] for row in rows]
+        self.assertTrue(all(logical))
+        self.assertEqual(logical[0], logical[2])
+        self.assertNotEqual(logical[0], logical[1])
         self.assertEqual(rows[0]["input_hash"], rows[2]["input_hash"])
         self.assertEqual(rows[0]["error_code"], "provider_timeout")
         self.assertTrue(all(row["recovery"] for row in rows))

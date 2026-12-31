@@ -11,6 +11,7 @@ from copy import deepcopy
 from dataclasses import dataclass, replace
 from random import uniform
 from typing import TYPE_CHECKING
+from uuid import uuid4
 
 from core.v1.services.agents.runtime.contracts import AIRequest, AIResult
 from utils.v1.errors import ProviderUnavailableError
@@ -23,6 +24,7 @@ if TYPE_CHECKING:
 preparation_scope: ContextVar[str | None] = ContextVar(
     "preparation_scope", default=None
 )
+logical_request: ContextVar[str | None] = ContextVar("logical_request", default=None)
 
 
 class PendingPreparations:
@@ -34,11 +36,15 @@ class PendingPreparations:
         self,
         start_contract: Callable[[ApprovedEvidence, PendingPreparations], asyncio.Task]
         | None = None,
+        *,
+        start_synthetic: Callable[..., Awaitable[asyncio.Task | None]] | None = None,
     ) -> None:
         """Track active preparations and their deferred progress events."""
         self.tasks: dict[str, asyncio.Task] = {}
+        self.mapping: tuple[str, asyncio.Task[AIResult]] | None = None
         self.events: list[dict] = []
         self.start_contract = start_contract
+        self.start_synthetic = start_synthetic
 
     def release_planning(self) -> None:
         """Release the Planning command while its worker finishes admitted calls."""
@@ -53,6 +59,11 @@ class PendingPreparations:
 
     async def drain(self, *, completed: bool) -> None:
         """Bound the final wait and cancel any remaining speculative work."""
+        if self.mapping is not None:
+            _, task = self.mapping
+            self.mapping = None
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
         if not self.tasks:
             return
         tasks = list(self.tasks.values())
@@ -102,6 +113,17 @@ class ModelWork:
         self._completed: dict[tuple[str, str | None], int] = {}
 
     async def _invoke(
+        self,
+        scope: tuple[str, str | None],
+        completed: int,
+        request: AIRequest,
+        send: Callable[[AIRequest], Awaitable[AIResult]],
+    ) -> AIResult:
+        """Link recovery attempts to one logical request across slot releases."""
+        with logical_request.set(str(uuid4())):
+            return await self._attempt(scope, completed, request, send)
+
+    async def _attempt(
         self,
         scope: tuple[str, str | None],
         completed: int,
@@ -160,6 +182,7 @@ class ModelWork:
         send: Callable[[AIRequest], Awaitable[AIResult]],
         *,
         share: bool = True,
+        on_shared: Callable[[], None] | None = None,
     ) -> AIResult:
         """Isolate readers and allow cancellation without abandoning other callers."""
         scope = (node, request.recovery_task)
@@ -184,6 +207,8 @@ class ModelWork:
             # Callers validate and normalize outputs independently. Charge only
             # the first surviving consumer, even if the original caller cancelled.
             if pending.counted:
+                if on_shared is not None:
+                    on_shared()
                 return result.shared_copy()
             pending.counted = True
             return (

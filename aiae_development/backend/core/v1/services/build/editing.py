@@ -7,12 +7,12 @@ assembles and validates the complete candidate. Protected verification stays imm
 import hashlib
 import json
 from collections.abc import Awaitable, Callable
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from difflib import SequenceMatcher
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from pydantic import Field
+from pydantic import Field, ValidationError
 
 from core.v1.services.agents.prompts import (
     AgentPromptName,
@@ -112,6 +112,21 @@ class MissingFeatureFiles(BuildModel):
     """Supply only the missing files linked by the original feature proposal."""
 
     new_files: list[ProjectFile] = Field(min_length=1, max_length=80)
+
+
+def _merge_missing_files(
+    proposal: FeaturePatch | None, missing: set[str], files: MissingFeatureFiles
+) -> FeaturePatch:
+    """Retain the original operations and accept each requested file exactly once."""
+    paths = [file.path for file in files.new_files]
+    if proposal is None or set(paths) != missing or len(paths) != len(missing):
+        raise ValueError("Return each missing file exactly once.")
+    return FeaturePatch.model_validate(
+        {
+            **proposal.model_dump(),
+            "new_files": [*proposal.new_files, *files.new_files],
+        }
+    )
 
 
 class DiagnosedSourceEdits(BuildModel):
@@ -425,6 +440,25 @@ def _feature_correction(
     )
 
 
+@dataclass(frozen=True)
+class _SideRetry:
+    """A single rejected side and the evidence needed to correct it."""
+
+    request: AIRequest
+    proposal: FeaturePatch | None = None
+    missing: set[str] | None = None
+
+
+def _can_retry_side(error: ProviderUnavailableError) -> bool:
+    """Respect stopped and resumable work even when a reply was incomplete."""
+    return (
+        error.error_code in {"provider_invalid_response", "provider_output_truncated"}
+        and not error.retry_stopped
+        and error.rejected_build_checkpoint is None
+        and error.recovery_checkpoint_id is None
+    )
+
+
 async def _parallel_feature(
     provider: AIProvider,
     request: AIRequest,
@@ -435,22 +469,12 @@ async def _parallel_feature(
 ) -> FeaturePatch:
     """Build disjoint patches from one snapshot and combine their task links."""
 
-    async def write(side: str) -> FeaturePatch:
-        """Generate the assigned side of the feature patch."""
-        instruction = render_prompt(
-            "build/drafting_messages", "feature_side", side=side
-        )
-        result = await provider.generate(
-            replace(
-                request,
-                messages=(*request.messages, AIMessage(role="user", text=instruction)),
-                prompt_version=request.prompt_version + "-" + side,
-            )
-        )
-        patch = FeaturePatch.model_validate(result.output)
+    def check_side(side: str, patch: FeaturePatch) -> None:
+        """Restrict operations and links to the side before preparing any retry."""
         if (
             len(patch.tasks) != 1
             or patch.tasks[0].task_id != task_id
+            or set(patch.tasks[0].requirement_ids) != owners[task_id]
             or patch.rename_files
             or patch.delete_files
             or patch.file_modes
@@ -460,18 +484,81 @@ async def _parallel_feature(
         changed = {
             item.path for item in (*patch.edits, *patch.new_files, *patch.replace_files)
         }
+        linked = set(patch.tasks[0].paths)
         if (
-            not changed
-            or changed != set(patch.tasks[0].paths)
-            or not all(path.startswith(side + "/") for path in changed)
+            not changed <= linked
+            or linked & protected
+            or not all(path.startswith(side + "/") for path in linked)
         ):
             raise ValueError("Feature changes must stay within the assigned directory.")
         apply_repair(project, patch, allowed_tasks=owners, protected_paths=protected)
+        if not changed or changed != linked:
+            raise ValueError("Link only the changed files on the assigned side.")
+
+    async def write(side: str) -> FeaturePatch | _SideRetry:
+        """Collect local failures without cancelling a valid sibling."""
+        instruction = render_prompt(
+            "build/drafting_messages", "feature_side", side=side
+        )
+        scoped = replace(
+            request,
+            messages=(*request.messages, AIMessage(role="user", text=instruction)),
+            prompt_version=request.prompt_version + "-" + side,
+        )
+        try:
+            result = await provider.generate(scoped)
+            patch = FeaturePatch.model_validate(result.output)
+        except ProviderUnavailableError as error:
+            if not _can_retry_side(error):
+                raise
+            diagnostic = error.message
+        except ValidationError:
+            diagnostic = "Return a complete patch matching the requested schema."
+        else:
+            try:
+                check_side(side, patch)
+            except (SourceAnchorMismatch, MissingTaskLinks) as error:
+                correction = _feature_correction(scoped, project, patch, error)
+                if correction is not None:
+                    if isinstance(error, MissingTaskLinks):
+                        return _SideRetry(correction, patch, error.paths)
+                    return _SideRetry(correction)
+                diagnostic = str(error)
+            else:
+                return patch
+        message = render_prompt(
+            "build/drafting_messages", "correct_full_feature_patch", error=diagnostic
+        )
+        return _SideRetry(
+            replace(
+                scoped,
+                messages=(*scoped.messages, AIMessage(role="user", text=message)),
+            )
+        )
+
+    async def retry(side: str, correction: _SideRetry) -> FeaturePatch:
+        """Retry once against the exact original snapshot and side contract."""
+        result = await provider.generate(replace(correction.request, recovery=True))
+        if correction.missing:
+            patch = _merge_missing_files(
+                correction.proposal,
+                correction.missing,
+                MissingFeatureFiles.model_validate(result.output),
+            )
+        else:
+            patch = FeaturePatch.model_validate(result.output)
+        check_side(side, patch)
         return patch
 
     frontend, backend = await gather_ordered(
         write(side) for side in ("frontend", "backend")
     )
+    if isinstance(frontend, _SideRetry) and isinstance(backend, _SideRetry):
+        raise ValueError("Both feature writers require a coordinated correction.")
+    if isinstance(frontend, _SideRetry):
+        frontend = await retry("frontend", frontend)
+    if isinstance(backend, _SideRetry):
+        backend = await retry("backend", backend)
     ui, api = frontend.tasks[0], backend.tasks[0]
     return FeaturePatch(
         edits=frontend.edits + backend.edits,
@@ -637,19 +724,7 @@ async def repair_project(
         """Assemble missing files and validate the merged project."""
         nonlocal rejected_feature, candidate
         if isinstance(value, MissingFeatureFiles):
-            paths = [file.path for file in value.new_files]
-            if (
-                rejected_feature is None
-                or set(paths) != missing_paths
-                or len(paths) != len(missing_paths)
-            ):
-                raise ValueError("Return each missing file exactly once.")
-            value = FeaturePatch.model_validate(
-                {
-                    **rejected_feature.model_dump(),
-                    "new_files": [*rejected_feature.new_files, *value.new_files],
-                }
-            )
+            value = _merge_missing_files(rejected_feature, missing_paths, value)
         rejected_feature = None
         try:
             candidate = assemble(value)
@@ -723,10 +798,7 @@ async def repair_project(
             # A cross-directory dependency requires one coordinated patch.
             pass
         except ProviderUnavailableError as error:
-            if error.error_code not in {
-                "provider_invalid_response",
-                "provider_output_truncated",
-            }:
+            if not _can_retry_side(error):
                 raise
     try:
         await generate_checked(

@@ -696,6 +696,10 @@ def _missing_owner_status_checks(
     return {case_id for owner, case_id in missing.items() if owner not in covered}
 
 
+class CasePolicyReview(ScopedRepairReview):
+    """A deterministic case defect must be corrected before independent review."""
+
+
 def enforce_case_policy(
     baseline: TestCaseBaselineOutput,
     approved: str,
@@ -724,14 +728,16 @@ def enforce_case_policy(
     for case in active:
         issue = _reminder_window_issue(case)
         correction = "Use a consistent reminder time and retry key."
+        evidence = "Due and lead times conflict with the fixed clock."
         if case.case_id in missing_status:
+            evidence = "The approved story restricts status changes to the owner."
             issue = "The owner-only management rule also covers status changes."
             correction = (
                 "Attempt the status change as the other user, assert the denial, "
                 "and confirm the original status as the owner. Keep existing checks."
             )
         if issue:
-            errors[case.case_id] = ScopedRepairReview(
+            errors[case.case_id] = CasePolicyReview(
                 coverage=[],
                 decision_checks=[],
                 findings=[
@@ -739,7 +745,7 @@ def enforce_case_policy(
                         item_key=case.case_id,
                         location=case.case_id,
                         issue=issue,
-                        evidence="Due and lead times conflict with the fixed clock.",
+                        evidence=evidence,
                         correction=correction,
                         confidence="high",
                         severity="material",

@@ -146,7 +146,7 @@ test("notification inbox updates live and opens a current review directly", asyn
         current_user_roles: ["business_owner"], working_version_id: "working",
       });
       if (api === `${base}/lifecycle`) return json({ artifacts, runs: [], current_stage: "data_design" });
-      if (api.endsWith("/artifacts/data_flow_design/content")) return json({
+      if (api.endsWith("/data-flows/data_flow_design/review")) return json({
         start_step_id: "STEP-001",
         steps: [
           { step_id: "STEP-001", name: "Check classification confidence", kind: "decision",

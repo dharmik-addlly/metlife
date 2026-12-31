@@ -16,6 +16,8 @@ if TYPE_CHECKING:
     from core.v1.services.build.generation import BuildGenerationService
     from core.v1.services.build.handover import (
         AZURE_SETUP_GUIDE,
+        handover_entry,
+        handover_manifest,
         handover_package,
         handover_zip,
         prepare_handover_uat,
@@ -45,6 +47,8 @@ def __getattr__(name: str) -> object:
         return FinalTestReport
     if name in {
         "AZURE_SETUP_GUIDE",
+        "handover_entry",
+        "handover_manifest",
         "handover_package",
         "handover_zip",
         "prepare_handover_uat",
@@ -79,6 +83,8 @@ __all__ = [
     "BuildReader",
     "BuildBundle",
     "BusinessUATPreparationRequired",
+    "handover_entry",
+    "handover_manifest",
     "handover_package",
     "handover_zip",
     "prepare_handover_uat",

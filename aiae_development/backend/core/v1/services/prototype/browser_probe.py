@@ -152,6 +152,10 @@ def preview_frame(page: Page, html: str) -> Frame:
     page.locator("iframe").evaluate("(frame, html) => frame.srcdoc = html", html)
     frame = page.locator("iframe").element_handle().content_frame()
     assert frame is not None
+    if "<iframe data-aiae-fixture-host" in html:
+        host = frame.locator("iframe[data-aiae-fixture-host]").element_handle()
+        frame = host.content_frame()
+        assert frame is not None
     frame.wait_for_function("typeof window.prototypePreview?.navigate === 'function'")
     return frame
 
@@ -502,6 +506,13 @@ def verify_business_check(
                     locator.check()
                 case "value":
                     expect(locator).to_have_value(value, timeout=2500)
+                case "reload":
+                    expect(locator.first).to_be_visible(timeout=2500)
+                    with frame.expect_navigation(wait_until="domcontentloaded"):
+                        frame.evaluate("() => location.reload()")
+                    frame.wait_for_function(
+                        "typeof window.prototypePreview?.navigate === 'function'"
+                    )
                 case "idle_seconds":
                     expect(locator).to_be_visible(timeout=2500)
                     frame.page.clock.fast_forward(int(value) * 1000)

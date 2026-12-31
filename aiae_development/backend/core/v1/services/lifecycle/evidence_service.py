@@ -4,10 +4,13 @@ The service assembles approved inputs, the prior deliverable, and review feedbac
 It verifies artifact bytes and rejects missing or mismatched evidence before generation.
 """
 
+import asyncio
 import hashlib
 from collections.abc import Sequence
+from contextlib import suppress
 from dataclasses import dataclass
 from functools import partial
+from pathlib import Path
 from uuid import UUID
 
 from sqlalchemy import select
@@ -17,6 +20,7 @@ from core.v1.services.agents.prompts import render_prompt
 from core.v1.services.agents.runtime.concurrency import run_independent
 from core.v1.services.agents.runtime.contracts import AIMessage, AISource
 from core.v1.services.conversation.scope_service import ConversationScopeService
+from core.v1.services.lifecycle.case_plan_hold import case_approval_blocked
 from core.v1.services.lifecycle.decision_context import load_decision_messages
 from core.v1.services.lifecycle.deliverable import (
     PENDING_ARCHITECTURE_DECISIONS,
@@ -45,6 +49,7 @@ from model.database.v1 import (
     Message,
     System,
 )
+from utils.v1.atomic_files import write_bytes_atomic
 from utils.v1.constant import DEFAULT_MAX_ARTIFACT_SIZE_BYTES
 from utils.v1.enum import (
     ArtifactClassification,
@@ -173,6 +178,7 @@ class ArtifactEvidenceService:
         supplemental_kinds: tuple[str, ...] = (),
         allow_closed_review: bool = False,
         include_decisions: bool = True,
+        frozen_regression: bool = False,
     ) -> ApprovedEvidence:
         """Load approved inputs and relevant review history for generation."""
         scope = await ConversationScopeService.load_visible(
@@ -276,6 +282,7 @@ class ArtifactEvidenceService:
             version_id,
             (artifact, artifact_object),
             additional_rows,
+            frozen_regression=frozen_regression,
             output_kind=output_kind,
             prior_titles=titles,
             fingerprint=fingerprint,
@@ -341,10 +348,13 @@ class ArtifactEvidenceService:
         if not any(row.status == "pending" for row in gate) or any(
             row.status not in {"pending", "approved"}
             or row.subject_hash != candidate[1].checksum_sha256
-            or row.scope_text
-            in {PENDING_TEST_DECISIONS, PENDING_ARCHITECTURE_DECISIONS}
+            or row.scope_text == PENDING_ARCHITECTURE_DECISIONS
             for row in gate
         ):
+            return None
+        if any(
+            row.scope_text == PENDING_TEST_DECISIONS for row in gate
+        ) and await case_approval_blocked(session, system_id, candidate_id, storage):
             return None
         # Only the last supplement is awaiting its owner. All earlier gates
         # use the same approval checks as foreground generation.
@@ -376,6 +386,7 @@ class ArtifactEvidenceService:
         additional_rows: Sequence[tuple[Artifact, ArtifactObject]],
         *,
         output_kind: str,
+        frozen_regression: bool = False,
         fingerprint: str,
         decision_messages: tuple[AIMessage, ...],
         comments: tuple[Message, ...] = (),
@@ -386,11 +397,27 @@ class ArtifactEvidenceService:
     ) -> ApprovedEvidence:
         """Verify and index the selected artifact objects in canonical prompt order."""
         artifact, artifact_object = primary
-        objects = [artifact_object, *(obj for _, obj in additional_rows)]
+        if frozen_regression and output_kind != "final_test_report":
+            raise ValueError(
+                "Metadata-only inputs are limited to frozen final regression."
+            )
+        objects = [
+            obj
+            for item, obj in (primary, *additional_rows)
+            if not frozen_regression or item.kind == "build_candidate"
+        ]
         if prior_row is not None:
             objects.append(prior_row[1])
-        data, *supplements = await ArtifactEvidenceService.read_texts(storage, objects)
-        prior_text = supplements.pop() if prior_row is not None else None
+        texts = dict(
+            zip(
+                (obj.id for obj in objects),
+                await ArtifactEvidenceService.read_texts(storage, objects),
+                strict=True,
+            )
+        )
+        prior_text = texts[prior_row[1].id] if prior_row else None
+        data = texts.get(artifact_object.id, "")
+        supplements = [texts.get(obj.id, "") for _, obj in additional_rows]
         additional_items: list[PriorEvidence] = []
         for (item, item_object), text in zip(additional_rows, supplements, strict=True):
             additional_items.append(
@@ -408,7 +435,11 @@ class ArtifactEvidenceService:
                     ),
                 )
             )
-        additional = await index_inputs(storage, version_id, tuple(additional_items))
+        additional = (
+            tuple(additional_items)
+            if frozen_regression
+            else await index_inputs(storage, version_id, tuple(additional_items))
+        )
         prior = None
         if prior_row is not None and prior_text is not None:
             prior_artifact, prior_object = prior_row
@@ -481,13 +512,18 @@ class ArtifactEvidenceService:
 
     @staticmethod
     async def read_texts(
-        storage: ArtifactStorage, objects: list[ArtifactObject]
+        storage: ArtifactStorage,
+        objects: list[ArtifactObject],
+        *,
+        verified_cache: Path | None = None,
     ) -> list[str]:
         """Read approved objects in order, with bounded I/O and no session access."""
 
         async def read(obj: ArtifactObject) -> str:
             """Read and verify one evidence object before including its content."""
-            raw = await ArtifactEvidenceService.read_verified(storage, obj)
+            raw = await ArtifactEvidenceService.read_verified(
+                storage, obj, verified_cache=verified_cache
+            )
             return raw.decode("utf-8")
 
         return await run_independent((partial(read, obj) for obj in objects), limit=4)
@@ -496,8 +532,35 @@ class ArtifactEvidenceService:
     async def read_verified(
         storage: ArtifactStorage,
         artifact_object: ArtifactObject,
+        *,
+        verified_cache: Path | None = None,
     ) -> bytes:
-        """Read stored bytes and verify their size and checksum."""
+        """Read exact bytes using authorized object metadata on every lookup."""
+        path = (
+            verified_cache / str(artifact_object.id)
+            if verified_cache is not None
+            else None
+        )
+        if (
+            path is not None
+            and 0 <= artifact_object.size_bytes <= DEFAULT_MAX_ARTIFACT_SIZE_BYTES
+        ):
+
+            def load_verified() -> bytes | None:
+                """Verify cached bytes against the approved object."""
+                if path.stat().st_size == artifact_object.size_bytes:
+                    cached = path.read_bytes()
+                    if (
+                        hashlib.sha256(cached).hexdigest()
+                        == artifact_object.checksum_sha256
+                    ):
+                        return cached
+                return None
+
+            with suppress(OSError):
+                cached = await asyncio.to_thread(load_verified)
+                if cached is not None:
+                    return cached
         data = bytearray()
         async for chunk in storage.stream(artifact_object.object_key):
             data.extend(chunk)
@@ -509,7 +572,11 @@ class ArtifactEvidenceService:
             or digest != artifact_object.checksum_sha256
         ):
             raise ConflictError("Requirements evidence does not match its record.")
-        return bytes(data)
+        verified = bytes(data)
+        if path is not None:
+            with suppress(OSError):
+                await asyncio.to_thread(write_bytes_atomic, path, verified)
+        return verified
 
     @staticmethod
     def _classification(
@@ -554,11 +621,34 @@ class ArtifactEvidenceService:
         rows = await approved_inputs(
             session, system_id, version_id, (artifact_kind, *supplemental_kinds)
         )
-        comments = await review_comments(session, conversation_id)
-        fingerprint = ArtifactEvidenceService._fingerprint(
-            version_id, rows[0][1], comments, tuple(obj for _, obj in rows[1:])
+        objects = {artifact.kind: obj for artifact, obj in rows}
+        fingerprint = await ArtifactEvidenceService.snapshot_fingerprint(
+            session,
+            version_id,
+            conversation_id,
+            objects,
+            artifact_kind,
+            supplemental_kinds,
         )
-        return fingerprint, {artifact.kind: obj for artifact, obj in rows}
+        return fingerprint, objects
+
+    @staticmethod
+    async def snapshot_fingerprint(
+        session: AsyncSession,
+        version_id: UUID,
+        conversation_id: UUID,
+        objects: dict[str, ArtifactObject],
+        artifact_kind: str,
+        supplemental_kinds: tuple[str, ...],
+    ) -> str:
+        """Hash the ordered inputs and discussion for one gate."""
+        comments = await review_comments(session, conversation_id)
+        return ArtifactEvidenceService._fingerprint(
+            version_id,
+            objects[artifact_kind],
+            comments,
+            tuple(objects[kind] for kind in supplemental_kinds),
+        )
 
     @staticmethod
     def _fingerprint(

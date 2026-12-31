@@ -4,7 +4,6 @@ These helpers mark provider or artifact-staging failures on the active execution
 They also remove staged objects so failed generation leaves no orphaned evidence.
 """
 
-import asyncio
 import json
 import logging
 from typing import Never
@@ -131,13 +130,11 @@ async def record_provider_failure(
                 ),
             }
         )
-    await asyncio.shield(
-        ExecutionService.fail(
-            session,
-            handle,
-            error_code=code,
-            result_summary=summary,
-        )
+    await ExecutionService.fail(
+        session,
+        handle,
+        error_code=code,
+        result_summary=summary,
     )
     if unexpected:
         return DomainError(
@@ -151,11 +148,9 @@ async def fail_staging(
     handle: ExecutionHandle,
 ) -> None:
     """Mark staging as failed and preserve safe failure evidence."""
-    await asyncio.shield(
-        ExecutionService.fail(
-            session,
-            handle,
-            error_code="persistence_failed",
-            result_summary="Requirements artifact staging failed.",
-        )
+    await ExecutionService.fail(
+        session,
+        handle,
+        error_code="persistence_failed",
+        result_summary="Requirements artifact staging failed.",
     )

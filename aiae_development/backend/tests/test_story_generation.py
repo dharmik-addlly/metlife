@@ -43,6 +43,7 @@ from core.v1.services.requirements.baseline_contract import (
 )
 from core.v1.services.requirements.story_generation import (
     DependencyPatch,
+    EarlyCaseReviews,
     PlannedStory,
     ReloadPatch,
     StoryFields,
@@ -64,6 +65,7 @@ from core.v1.services.requirements.story_generation import (
     generate_stories,
     repair_baseline,
     repair_case_delta,
+    review_case_groups,
 )
 from core.v1.services.requirements.story_scope import (
     compact_sources,
@@ -1259,6 +1261,72 @@ class StoryGenerationTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(gemini_config, "GEMINI_EVIDENCE_MAX_CONCURRENCY", 2):
             await self._assert_writer_limit(True, 2, inherited=True)
 
+    async def test_scoped_writer_starts_with_full_writers_only_on_fixed_inputs(self):
+        request = self.closed_request()
+        source = request.sources[0]
+        content = source.content.replace(
+            "- **Supported:** Sign out.", "\n## Release\n\n- **Supported:** Sign out."
+        )
+        baseline = AIMessage("user", "Draft the approved requirements.")
+        note = AIMessage("user", "Consider a different release policy.")
+        for extra, width, expected in (((), 8, 6), ((note,), 8, 5), ((), 2, 1)):
+            provider = StoryProvider()
+            original = provider.generate
+            started = []
+            during_review = []
+            reviewed = asyncio.Event()
+
+            async def generate(
+                sent,
+                original=original,
+                started=started,
+                during_review=during_review,
+                reviewed=reviewed,
+            ):
+                if sent.response_schema is ArtifactQualityReview:
+                    await asyncio.sleep(0)
+                    during_review.extend(started)
+                    reviewed.set()
+                elif sent.response_schema is RequirementOutput:
+                    started.append(sent.sources[0].content)
+                    await asyncio.wait_for(reviewed.wait(), 2)
+                result = await original(sent)
+                if sent.response_schema is StoryPlan:
+                    first = result.output.stories[0]
+                    result.output.stories = [
+                        first.model_copy(
+                            update={
+                                "requirement_id": f"REQ-{i:03d}",
+                                "title": f"Capability {i}",
+                                "context_sections": ["Release"]
+                                if i == 6
+                                else ["Business needs", "Release"],
+                            }
+                        )
+                        for i in range(1, 7)
+                    ]
+                return result
+
+            provider.generate = generate
+            with patch.object(gemini_config, "GEMINI_EVIDENCE_MAX_CONCURRENCY", width):
+                result = await generate_stories(
+                    provider,
+                    replace(
+                        request,
+                        sources=(replace(source, content=content),),
+                        messages=(baseline, *extra),
+                    ),
+                    baseline_review=True,
+                    review_notes=extra,
+                )
+            self.assertEqual(len(during_review), expected)
+            self.assertEqual(len(started), 6)
+            self.assertNotIn("Register an account.", started[-1])
+            self.assertEqual(
+                [s.requirement_id for s in result.output.requirements],
+                [f"REQ-{i:03d}" for i in range(1, 7)],
+            )
+
     async def _assert_writer_limit(self, allowed, width, *, inherited=False):
         provider = StoryProvider()
         original = provider.generate
@@ -1755,6 +1823,72 @@ class StoryGenerationTests(unittest.IsolatedAsyncioTestCase):
             async with asyncio.timeout(2):
                 await generate_stories(provider, self.closed_request())
         self.assertTrue(drained.is_set())
+
+    async def test_only_unrelated_writer_may_overlap_an_unresolved_plan(self):
+        from core.v1.services.requirements.story_generation import (
+            _unrelated_to_open_decisions,
+        )
+
+        plan = (
+            await StoryProvider().generate(
+                replace(self.request(), response_schema=StoryPlan)
+            )
+        ).output
+        for row, section in zip(plan.stories, ("Release", "Reporting"), strict=True):
+            row.context_sections = [section]
+            row.related_story_ids = []
+        plan.open_questions = ["Who can release?"]
+        plan.stories[0].unresolved_decisions = list(plan.open_questions)
+        self.assertEqual(_unrelated_to_open_decisions(plan), {"REQ-002"})
+        plan.stories[0].related_story_ids = ["REQ-002"]
+        self.assertEqual(_unrelated_to_open_decisions(plan), set())
+        plan.stories[0].related_story_ids = []
+        plan.open_questions.append("Which market?")
+        self.assertEqual(_unrelated_to_open_decisions(plan), set())
+
+    async def test_plan_trial_compares_same_stories_and_retains_ambiguous_review(self):
+        request = self.closed_request()
+        source = request.sources[0]
+        content = source.content.replace(
+            "- **Supported:** Sign out.", "\n## Release\n\n- **Supported:** Sign out."
+        )
+        request = replace(request, sources=(replace(source, content=content),))
+        plans = []
+        for enable, ambiguous, expected in (
+            (False, False, 1),
+            (True, False, 0),
+            (True, True, 1),
+        ):
+            provider = StoryProvider()
+            original = provider.generate
+
+            async def generate(sent, original=original, ambiguous=ambiguous):
+                with patch(f"{__name__}.uuid4", return_value=source.artifact_id):
+                    result = await original(sent)
+                if sent.response_schema is StoryPlan:
+                    for story, name in zip(
+                        result.output.stories,
+                        ["Business needs", "Release"],
+                        strict=True,
+                    ):
+                        story.context_sections = [name]
+                        story.related_story_ids = [] if not ambiguous else None
+                        story.source_references = [str(source.artifact_id)]
+                return result
+
+            provider.generate = generate
+            with patch.object(
+                gemini_config, "GEMINI_CONSOLIDATE_PROVEN_REVIEWS", enable
+            ):
+                result = await generate_stories(
+                    provider, request, baseline_review=True, dual_review=True
+                )
+            calls = sum(
+                r.response_schema is ArtifactQualityReview for r in provider.requests
+            )
+            self.assertEqual(calls, expected)
+            plans.append(result.output.model_dump())
+        self.assertEqual(plans[0], plans[1])
 
     async def test_small_inventory_skips_only_a_verified_plan_review(self):
         request = replace(
@@ -2381,6 +2515,141 @@ class StoryGenerationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(provider.requests), 1)
         self.assertEqual(repaired.output.requirements[0].model_dump_json(), original)
         self.assertEqual(repaired.output.requirements[1].requirement_id, "REQ-002")
+
+    async def test_case_review_starts_during_drafting_and_rechecks_changed_rows(self):
+        started = asyncio.Event()
+        owners = {"REQ-001", "REQ-002"}
+        scenarios = {f"{owner}-SC-{n:02}" for owner in owners for n in range(1, 5)}
+        seen = []
+        early = EarlyCaseReviews()
+        self.addAsyncCleanup(early.aclose)
+
+        class PausedSecondWriter(StoryProvider):
+            async def generate(self, request):
+                if "ONLY for REQ-002" in request.messages[-1].text:
+                    await asyncio.wait_for(started.wait(), 2)
+                return await super().generate(request)
+
+        async def review(provider, request, candidate, **options):
+            ids = options.get("required_coverage_ids", ())
+            owner = min(ids).split("-SC-")[0] if ids else "cross"
+            seen.append(owner)
+            if owner == "REQ-001":
+                started.set()
+            if owner == "cross":
+                self.assertEqual(len(candidate.cases), 16)
+            return _agent_result(
+                ArtifactQualityReview(
+                    coverage=[
+                        dict(
+                            evidence=k,
+                            status="covered",
+                            explanation="Checked",
+                            candidate_location="/cases/0/title",
+                        )
+                        for k in (ids or {"cross"})
+                    ],
+                    findings=[],
+                    decision_checks=[],
+                ),
+                "pass",
+            )
+
+        request = replace(
+            self.request(),
+            response_schema=TestCaseBaselineOutput,
+            sources=(
+                AISource(
+                    uuid4(),
+                    "approved",
+                    "requirement_baseline",
+                    "text/markdown",
+                    "Approved stories",
+                ),
+            ),
+        )
+        provider = PausedSecondWriter()
+        with patch(
+            "core.v1.services.requirements.story_generation.review_artifact",
+            side_effect=review,
+        ):
+            draft = await generate_cases(
+                provider, request, owners, scenarios, early=early, reviewer=request
+            )
+            self.assertEqual(set(early.jobs), owners)
+            await review_case_groups(
+                provider, request, draft.output, scenarios, None, early=early
+            )
+            self.assertCountEqual(seen, ["REQ-001", "REQ-002", "cross"])
+            changed = draft.output.model_copy(deep=True)
+            changed.cases[0].expected_result = "A corrected outcome"
+            await review_case_groups(
+                provider, request, changed, scenarios, None, early=early
+            )
+            self.assertEqual(seen.count("REQ-001"), 2)
+            self.assertEqual(seen.count("REQ-002"), 1)
+            shifted = draft.output.model_copy(deep=True)
+            shifted.cases.append(shifted.cases.pop(0))
+            await review_case_groups(
+                provider, request, shifted, scenarios, None, early=early
+            )
+            self.assertEqual(seen.count("REQ-002"), 2)
+            revised = replace(
+                request, sources=(replace(request.sources[0], content="New evidence"),)
+            )
+            await review_case_groups(
+                provider, revised, draft.output, scenarios, None, early=early
+            )
+            self.assertEqual(seen.count("REQ-002"), 3)
+            self.assertEqual(seen.count("cross"), 4)
+
+    async def test_early_case_reviews_respect_live_provider_capacity(self):
+        owners = {f"REQ-{n:03d}" for n in range(1, 7)}
+        scenarios = {f"{owner}-SC-{n:02}" for owner in owners for n in range(1, 8)}
+        scenarios.add("REQ-001-SC-08")
+        early = EarlyCaseReviews()
+        self.addAsyncCleanup(early.aclose)
+
+        class LimitedProvider(StoryProvider):
+            concurrency_limit = 2
+
+            async def generate(self, request):
+                result = await super().generate(request)
+                for index, case in enumerate(result.output.cases, 1):
+                    key = f"{case.requirement_ids[0]}-SC-{index:02}"
+                    if key in scenarios and key not in case.scenario_ids:
+                        case.scenario_ids.append(key)
+                return result
+
+        provider = LimitedProvider()
+        request = replace(
+            self.request(),
+            response_schema=TestCaseBaselineOutput,
+            sources=(
+                AISource(
+                    uuid4(),
+                    "approved",
+                    "requirement_baseline",
+                    "text/markdown",
+                    "Approved",
+                ),
+            ),
+        )
+
+        async def hold(*args, **kwargs):
+            await asyncio.Event().wait()
+
+        with (
+            patch.object(gemini_config, "GEMINI_EVIDENCE_MAX_CONCURRENCY", 8),
+            patch(
+                "core.v1.services.requirements.story_generation._check_case_owner",
+                side_effect=hold,
+            ),
+        ):
+            await generate_cases(
+                provider, request, owners, scenarios, early=early, reviewer=request
+            )
+            self.assertEqual(set(early.jobs), {"REQ-001", "REQ-002"})
 
     async def test_cases_cover_each_story_and_receive_unique_ids(self):
         class MissingScenarioProvider(StoryProvider):

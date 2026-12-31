@@ -100,6 +100,24 @@ class BusinessUATTests(unittest.IsolatedAsyncioTestCase):
             "TC-001",
             same.model_copy(update={"expected_result": "Confirmation number shown"}),
         ).markdown
+        self.assertIn("- TC-001 replaced by TC-003.", changed)
+        wording = _render_change(
+            baseline,
+            rows,
+            "TC-001",
+            same.model_copy(update={"title": "Place an order"}),
+        )
+        self.assertIn("## TC-001 · Place an order", wording.markdown)
+        high_water = _render_change(
+            baseline,
+            rows,
+            "TC-001",
+            same.model_copy(
+                update={"expected_result": "Updated value", "change_kind": "behavior"}
+            ),
+            previous_ids=("TC-010",),
+        )
+        self.assertIn("- TC-001 replaced by TC-011.", high_water.markdown)
         first, second = changed.split("## TC-002", 1)
         self.assertNotIn("**Business UAT:**", first)
         self.assertIn(view, second)

@@ -1,0 +1,171 @@
+{
+  "method": "Three alternating pairs. Measured workbook reread vs retained observations and exact raster oracle vs Vision with oracle fallback. Local timings exclude provider latency. p95 is exploratory.",
+  "remote_sends": 0,
+  "provider_tokens": null,
+  "summaries": {
+    "xlsx_control": {
+      "median_ms": 770.63,
+      "p95_nearest_rank_ms": 820.19
+    },
+    "xlsx_pilot": {
+      "median_ms": 403.53,
+      "p95_nearest_rank_ms": 817.68
+    },
+    "mixed_cold_control": {
+      "median_ms": 13.97,
+      "p95_nearest_rank_ms": 15.42
+    },
+    "mixed_cold_pilot": {
+      "median_ms": 1407.23,
+      "p95_nearest_rank_ms": 1428.13
+    },
+    "mixed_warm_control": {
+      "median_ms": 7.23,
+      "p95_nearest_rank_ms": 8.22
+    },
+    "mixed_warm_pilot": {
+      "median_ms": 7.9,
+      "p95_nearest_rank_ms": 8.02
+    }
+  },
+  "runs": [
+    {
+      "workload": "xlsx",
+      "pilot": false,
+      "rows": 10000,
+      "duplicates": 1,
+      "empty": 1,
+      "elapsed_ms": 820.19,
+      "digest": "12193d3b9febcd665650d0b2b40e82a5822a6dc315890df5fed352ccdacd7ec9"
+    },
+    {
+      "workload": "mixed_cold",
+      "pilot": false,
+      "oracle_transcriptions": 2,
+      "elapsed_ms": 15.42,
+      "digest": "d18d0e49ee514b3654d91eccbecac9901e2eb8231869cf5cfe998bec1aefa5b3"
+    },
+    {
+      "workload": "mixed_warm",
+      "pilot": false,
+      "oracle_transcriptions": 0,
+      "elapsed_ms": 8.22,
+      "digest": "d18d0e49ee514b3654d91eccbecac9901e2eb8231869cf5cfe998bec1aefa5b3"
+    },
+    {
+      "workload": "xlsx",
+      "pilot": true,
+      "rows": 10000,
+      "duplicates": 1,
+      "empty": 1,
+      "elapsed_ms": 817.68,
+      "digest": "12193d3b9febcd665650d0b2b40e82a5822a6dc315890df5fed352ccdacd7ec9"
+    },
+    {
+      "workload": "mixed_cold",
+      "pilot": true,
+      "oracle_transcriptions": 1,
+      "elapsed_ms": 1428.13,
+      "digest": "d18d0e49ee514b3654d91eccbecac9901e2eb8231869cf5cfe998bec1aefa5b3"
+    },
+    {
+      "workload": "mixed_warm",
+      "pilot": true,
+      "oracle_transcriptions": 0,
+      "elapsed_ms": 6.32,
+      "digest": "d18d0e49ee514b3654d91eccbecac9901e2eb8231869cf5cfe998bec1aefa5b3"
+    },
+    {
+      "workload": "xlsx",
+      "pilot": true,
+      "rows": 10000,
+      "duplicates": 1,
+      "empty": 1,
+      "elapsed_ms": 324.76,
+      "digest": "12193d3b9febcd665650d0b2b40e82a5822a6dc315890df5fed352ccdacd7ec9"
+    },
+    {
+      "workload": "mixed_cold",
+      "pilot": true,
+      "oracle_transcriptions": 1,
+      "elapsed_ms": 1183.71,
+      "digest": "d18d0e49ee514b3654d91eccbecac9901e2eb8231869cf5cfe998bec1aefa5b3"
+    },
+    {
+      "workload": "mixed_warm",
+      "pilot": true,
+      "oracle_transcriptions": 0,
+      "elapsed_ms": 7.9,
+      "digest": "d18d0e49ee514b3654d91eccbecac9901e2eb8231869cf5cfe998bec1aefa5b3"
+    },
+    {
+      "workload": "xlsx",
+      "pilot": false,
+      "rows": 10000,
+      "duplicates": 1,
+      "empty": 1,
+      "elapsed_ms": 677.36,
+      "digest": "12193d3b9febcd665650d0b2b40e82a5822a6dc315890df5fed352ccdacd7ec9"
+    },
+    {
+      "workload": "mixed_cold",
+      "pilot": false,
+      "oracle_transcriptions": 2,
+      "elapsed_ms": 9.95,
+      "digest": "d18d0e49ee514b3654d91eccbecac9901e2eb8231869cf5cfe998bec1aefa5b3"
+    },
+    {
+      "workload": "mixed_warm",
+      "pilot": false,
+      "oracle_transcriptions": 0,
+      "elapsed_ms": 7.13,
+      "digest": "d18d0e49ee514b3654d91eccbecac9901e2eb8231869cf5cfe998bec1aefa5b3"
+    },
+    {
+      "workload": "xlsx",
+      "pilot": false,
+      "rows": 10000,
+      "duplicates": 1,
+      "empty": 1,
+      "elapsed_ms": 770.63,
+      "digest": "12193d3b9febcd665650d0b2b40e82a5822a6dc315890df5fed352ccdacd7ec9"
+    },
+    {
+      "workload": "mixed_cold",
+      "pilot": false,
+      "oracle_transcriptions": 2,
+      "elapsed_ms": 13.97,
+      "digest": "d18d0e49ee514b3654d91eccbecac9901e2eb8231869cf5cfe998bec1aefa5b3"
+    },
+    {
+      "workload": "mixed_warm",
+      "pilot": false,
+      "oracle_transcriptions": 0,
+      "elapsed_ms": 7.23,
+      "digest": "d18d0e49ee514b3654d91eccbecac9901e2eb8231869cf5cfe998bec1aefa5b3"
+    },
+    {
+      "workload": "xlsx",
+      "pilot": true,
+      "rows": 10000,
+      "duplicates": 1,
+      "empty": 1,
+      "elapsed_ms": 403.53,
+      "digest": "12193d3b9febcd665650d0b2b40e82a5822a6dc315890df5fed352ccdacd7ec9"
+    },
+    {
+      "workload": "mixed_cold",
+      "pilot": true,
+      "oracle_transcriptions": 1,
+      "elapsed_ms": 1407.23,
+      "digest": "d18d0e49ee514b3654d91eccbecac9901e2eb8231869cf5cfe998bec1aefa5b3"
+    },
+    {
+      "workload": "mixed_warm",
+      "pilot": true,
+      "oracle_transcriptions": 0,
+      "elapsed_ms": 8.02,
+      "digest": "d18d0e49ee514b3654d91eccbecac9901e2eb8231869cf5cfe998bec1aefa5b3"
+    }
+  ]
+}

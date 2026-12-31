@@ -7,7 +7,7 @@ another process to recover work after a crash without imposing a workflow deadli
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, case, func, or_, select, tuple_, update
+from sqlalchemy import ColumnElement, case, false, func, or_, select, tuple_, update
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
@@ -54,6 +54,19 @@ def _eligible(
         run.status == "running",
         ~pending_context,
     )
+
+
+def _owns_attempt(run_id: UUID, worker_id: str) -> ColumnElement[bool]:
+    """Fence heartbeat and cancellation reads to the same exact worker attempt."""
+    claim = current_claim.get()
+    if claim and claim[:2] != (run_id, worker_id):
+        return false()
+    owned = (
+        (AgentRun.id == run_id)
+        & (AgentRun.status == "running")
+        & (AgentRun.lease_owner == worker_id)
+    )
+    return owned & (AgentRun.attempt_count == claim[2]) if claim else owned
 
 
 class AgentRunQueue:
@@ -140,7 +153,8 @@ class AgentRunQueue:
             .exists()
         )
         # Project chat shares one checkpoint across stages and reviewers.
-        # A queued reply waits for the previous turn in that conversation.
+        # The earlier turn owns its place even during retry backoff. Otherwise
+        # two workers can start sibling turns when the delay expires mid-claim.
         if chat_only is not False:
             chat_predecessor = (
                 select(sibling.id)
@@ -152,7 +166,7 @@ class AgentRunQueue:
                     or_(
                         (sibling.status == "running")
                         & (sibling.lease_expires_at >= now),
-                        _eligible(sibling, now, pending_context)
+                        sibling.status.in_(("queued", "running"))
                         & (
                             tuple_(sibling.created_at, sibling.id)
                             < tuple_(AgentRun.created_at, AgentRun.id)
@@ -196,6 +210,7 @@ class AgentRunQueue:
             and is_build_execution(run)
             and (run.current_stage == "build" or run.action == "decide_build")
         )
+        now = datetime.now(UTC)
         run.status = "running"
         run.attempt_count += 1
         run.lease_owner = worker_id
@@ -225,22 +240,26 @@ class AgentRunQueue:
         lease_seconds: int,
     ) -> bool:
         """Renew ownership only while the same worker still owns a running run."""
-        now = datetime.now(UTC)
-        claim = current_claim.get()
-        result = await session.execute(
-            update(AgentRun)
+        expiry = await session.scalar(
+            select(AgentRun.lease_expires_at)
             .where(
-                AgentRun.id == run_id,
-                *([AgentRun.attempt_count == claim[2]] if claim else []),
-                AgentRun.status == "running",
-                AgentRun.lease_owner == worker_id,
-                AgentRun.lease_expires_at > now,
-                AgentRun.cancel_requested_at.is_(None),
+                _owns_attempt(run_id, worker_id), AgentRun.cancel_requested_at.is_(None)
             )
+            .with_for_update()
+        )
+        # A publisher may hold the row until after expiry. Check the time only
+        # once this transaction has acquired the lock, just like require_claim.
+        now = datetime.now(UTC)
+        if expiry is None or expiry <= now:
+            await session.commit()
+            return False
+        await session.execute(
+            update(AgentRun)
+            .where(AgentRun.id == run_id)
             .values(lease_expires_at=now + timedelta(seconds=lease_seconds))
         )
         await session.commit()
-        return bool(result.rowcount)
+        return True
 
     @staticmethod
     async def release(session: AsyncSession, run: AgentRun, worker_id: str) -> None:
@@ -277,11 +296,7 @@ class AgentRunQueue:
     ) -> bool:
         """Report whether this worker still owns a requested cancellation."""
         value = await session.scalar(
-            select(AgentRun.cancel_requested_at).where(
-                AgentRun.id == run_id,
-                AgentRun.status == "running",
-                AgentRun.lease_owner == worker_id,
-            )
+            select(AgentRun.cancel_requested_at).where(_owns_attempt(run_id, worker_id))
         )
         await session.rollback()
         return value is not None

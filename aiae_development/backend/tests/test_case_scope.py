@@ -15,11 +15,16 @@ from core.v1.services.agents.runtime.contracts import AIMessage, AIRequest, AISo
 from core.v1.services.agents.runtime.quality_review import (
     ArtifactQualityReview,
     QualityReviewError,
+    _group_item_findings,
     _require_review_pass,
 )
 from core.v1.services.agents.runtime.quality_review_models import ReviewFinding
 from core.v1.services.data_design.evidence import compact_flow_sources
-from core.v1.services.data_design.schemas import ScenarioPath
+from core.v1.services.data_design.schemas import (
+    DataFlowScenarioExclusion,
+    RecordWrite,
+    ScenarioPath,
+)
 from core.v1.services.lifecycle.evidence_service import ApprovedEvidence, PriorEvidence
 from core.v1.services.prototype.screen_review import screen_evidence
 from core.v1.services.requirements import generation_service as gen
@@ -31,6 +36,7 @@ from core.v1.services.requirements.story_generation import (
     _case_assignments,
     _case_batches,
     _case_sources,
+    case_patch_feedback,
     case_review_focus,
     case_review_scope,
     case_review_sources,
@@ -230,6 +236,32 @@ class CaseScopeTests(unittest.TestCase):
         case.preconditions = ["Blocked until: Who can restore an archived record?"]
         self.assertFalse(enforce_case_policy(draft, approved, {key}).cases[0].mandatory)
 
+    def test_optional_deferrals_do_not_block_test_plan_approval(self):
+        from core.v1.services.requirements.case_coverage import assess_test_coverage
+
+        case = test_cases_result().output.cases[0].model_copy(deep=True)
+        key = case.scenario_ids[0]
+        case.mandatory = False
+        case.preconditions = ["Blocked until: access is confirmed."]
+        approved = f"### {key} · Positive · Connected test"
+
+        def coverage(approved=approved, cases=None):
+            return assess_test_coverage(
+                approved, {key}, [case] if cases is None else cases
+            )
+
+        self.assertEqual(coverage()["blocked"], [])
+        self.assertEqual(coverage()["deferred"][0]["reasons"], case.preconditions)
+        self.assertEqual(coverage(cases=[])["blocked"][0]["scenario_id"], key)
+        self.assertTrue(coverage(approved + "\n- **Mandatory:** Yes")["blocked"])
+        case.mandatory = True
+        self.assertTrue(coverage()["blocked"])
+        self.assertFalse(
+            coverage(approved + "\n- **Test obligation:** optional")["blocked"]
+        )
+        case.preconditions = []
+        self.assertEqual(coverage(), {"blocked": [], "deferred": []})
+
     def test_operational_measurement_preserves_mandatory_local_proof(self):
         draft = test_cases_result().output
         local, measurement = draft.cases[:2]
@@ -348,6 +380,49 @@ class CaseScopeTests(unittest.TestCase):
         self.assertEqual(
             len(_case_batches(set(large), large, simple=False, width=8)), 12
         )
+
+    def test_missing_scenario_expands_the_writer_design_even_when_owner_has_a_path(
+        self,
+    ):
+        graph, mapping, model = designs()
+        approved = sources(graph, mapping, model)
+        assigned = {"REQ-001-SC-01", "REQ-001-SC-02"}
+        projected = _case_sources(approved, {"REQ-001"}, assigned=assigned)
+        for original in approved:
+            outgoing = next(
+                s for s in projected if s.artifact_id == original.artifact_id
+            )
+            self.assertEqual(outgoing.content, original.content)
+            self.assertEqual(outgoing.scope_fallback, "flow_scope")
+
+    def test_external_scenario_needs_exactly_one_disposition(self):
+        graph, mapping, model = designs()
+        assigned = {"REQ-001-SC-01", "REQ-001-SC-02"}
+        graph.non_flow_scenarios = [
+            DataFlowScenarioExclusion(
+                scenario_id="REQ-001-SC-02", reason="External release check"
+            )
+        ]
+        approved = sources(graph, mapping, model)
+        local = case_design_sources(approved, {"REQ-001"}, required_scenarios=assigned)
+        self.assertNotEqual(local[0].content, approved[0].content)
+        self.assertIn("External release check", local[0].content)
+        graph.non_flow_scenarios.append(graph.non_flow_scenarios[0])
+        ambiguous = sources(graph, mapping, model)
+        self.assertIs(
+            case_design_sources(ambiguous, {"REQ-001"}, required_scenarios=assigned),
+            ambiguous,
+        )
+
+    def test_write_to_unknown_field_preserves_full_design(self):
+        graph, mapping, model = designs()
+        graph.steps[0].record_writes = [
+            RecordWrite(
+                entity_id="ENT-001", operation="update", fields=["missing_field"]
+            )
+        ]
+        evidence = sources(graph, mapping, model)
+        self.assertIs(case_design_sources(evidence, {"REQ-001"}), evidence)
 
     def test_scoped_design_keeps_rules_keys_and_referenced_entities(self):
         graph, mapping, model = designs()
@@ -635,7 +710,7 @@ class ParallelCaseReviewTests(unittest.IsolatedAsyncioTestCase):
             owner_case_review_scope(before, after, "TC-001", scenarios), (scenarios, "")
         )
 
-    async def test_interrupted_patch_resumes_only_changed_owner_with_exact_inputs(self):
+    async def test_interrupted_patch_resumes_with_all_prior_findings_visible(self):
         draft = test_cases_result()
         draft.output.cases = draft.output.cases[:3]
         for i, case in enumerate(draft.output.cases, 1):
@@ -657,6 +732,7 @@ class ParallelCaseReviewTests(unittest.IsolatedAsyncioTestCase):
         )
         fixed = draft.output.model_copy(deep=True)
         fixed.cases[0].expected_result = "The contact is blocked before scheduling."
+        fixed.cases[1].steps = ["Verify the recorded denial."]
         rejection = QualityReviewError(
             ArtifactQualityReview(
                 coverage=[
@@ -677,10 +753,22 @@ class ParallelCaseReviewTests(unittest.IsolatedAsyncioTestCase):
                         correction="State when this is blocked.",
                         confidence="high",
                         severity="material",
-                    )
+                    ),
+                    dict(
+                        item_key="TC-002",
+                        location="TC-002",
+                        issue="Missing audit check",
+                        evidence="The denial must be recorded.",
+                        correction="Verify the recorded denial.",
+                        confidence="high",
+                        severity="material",
+                    ),
                 ],
                 decision_checks=[],
             )
+        )
+        rejection.item_reviews = _group_item_findings(
+            rejection.review, draft.output, []
         )
         storage = MemoryArtifactStorage()
         args = (uuid4(), uuid4(), SimpleNamespace(), storage, uuid4())
@@ -695,7 +783,7 @@ class ParallelCaseReviewTests(unittest.IsolatedAsyncioTestCase):
             patch.object(gen, "approved_source_documents", return_value=None),
             patch.object(gen, "generate_cases", return_value=draft) as writer,
             patch.object(
-                gen, "repair_case_delta", return_value=replace(draft, output=fixed)
+                gen, "repair_baseline", return_value=replace(draft, output=fixed)
             ),
             patch.object(
                 gen,
@@ -706,10 +794,7 @@ class ParallelCaseReviewTests(unittest.IsolatedAsyncioTestCase):
             patch.object(
                 gen,
                 "review_case_groups",
-                side_effect=[
-                    rejection,
-                    *[ProviderUnavailableError("provider_timeout") for _ in range(6)],
-                ],
+                side_effect=rejection,
             ) as grouped,
             patch.object(
                 gen,
@@ -720,14 +805,16 @@ class ParallelCaseReviewTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(ProviderUnavailableError) as stopped:
                 await run()
             self.assertEqual(stopped.exception.error_code, "provider_timeout")
-            self.assertEqual(
-                check.call_args.kwargs["required_coverage_ids"], {"REQ-001-SC-01"}
-            )
+            grouped.assert_awaited_once()
+            affected = {"REQ-001-SC-01", "REQ-002-SC-01"}
+            self.assertEqual(check.call_args.kwargs["required_coverage_ids"], affected)
             first = check.call_args.args[1].messages
+            self.assertIn("Missing timing", first[-2].text)
+            self.assertIn("Missing audit check", first[-2].text)
             check.side_effect = None
             check.return_value = _agent_result(
                 ArtifactQualityReview(
-                    coverage=rejection.review.coverage[:1],
+                    coverage=rejection.review.coverage[:2],
                     findings=[],
                     decision_checks=[],
                 ),
@@ -736,10 +823,9 @@ class ParallelCaseReviewTests(unittest.IsolatedAsyncioTestCase):
             _, result, key, saved = await run()
             self.assertEqual(result.output, fixed)
             self.assertEqual(check.call_args.args[1].messages, first)
-            self.assertEqual(check.call_args.kwargs["review_rows"], {"cases": {0}})
-            self.assertEqual(
-                check.call_args.kwargs["required_coverage_ids"], {"REQ-001-SC-01"}
-            )
+            self.assertEqual(check.call_args.kwargs["review_rows"], {"cases": {0, 1}})
+            self.assertEqual(check.call_args.kwargs["required_coverage_ids"], affected)
+            check.side_effect = ProviderUnavailableError("provider_timeout")
             for field in (
                 "draft",
                 "guidance",
@@ -763,9 +849,161 @@ class ParallelCaseReviewTests(unittest.IsolatedAsyncioTestCase):
                     storage.values[key] = json.dumps(modified).encode()
                     with self.assertRaises(ProviderUnavailableError):
                         await run()
-                    self.assertEqual(grouped.call_args.args[3], scenarios)
+                    self.assertEqual(
+                        check.call_args.kwargs["required_coverage_ids"], scenarios
+                    )
+                    self.assertIsNone(check.call_args.kwargs["review_rows"])
                     evidence.source = source
             writer.assert_awaited_once()
+
+    async def test_large_patch_routes_and_resumes_only_bound_owner_findings(self):
+        sample = test_cases_result().output.cases[0]
+        draft = test_cases_result().output
+        draft.cases = []
+        for owner, count in (
+            ("REQ-001", 7),
+            ("REQ-002", 5),
+            ("REQ-003", 7),
+            ("REQ-004", 1),
+        ):
+            for number in range(1, count + 1):
+                draft.cases.append(
+                    sample.model_copy(
+                        update={
+                            "case_id": f"TC-{len(draft.cases) + 1:03d}",
+                            "requirement_ids": [owner],
+                            "scenario_ids": [f"{owner}-SC-{number:02d}"],
+                        }
+                    )
+                )
+        scenarios = {case.scenario_ids[0] for case in draft.cases}
+        fixed = draft.model_copy(deep=True)
+        findings = []
+        for index in (0, 7, 12):
+            case = fixed.cases[index]
+            case.expected_result = f"Corrected outcome {index}"
+            findings.append(
+                ReviewFinding(
+                    item_key=case.case_id,
+                    location=f"/cases/{index}/expected_result",
+                    issue=f"Missing proof {index}",
+                    evidence="Expected outcome",
+                    correction="Verify the outcome",
+                    confidence="high",
+                    severity="material",
+                )
+            )
+        rejected = QualityReviewError(
+            ArtifactQualityReview(
+                coverage=[
+                    dict(
+                        evidence=case.scenario_ids[0],
+                        candidate_location=case.case_id,
+                        status="covered",
+                        explanation="Checked",
+                    )
+                    for case in draft.cases
+                ],
+                findings=findings,
+                decision_checks=[],
+            )
+        )
+        rejected.item_reviews = _group_item_findings(rejected.review, draft, [])
+        source = AISource(
+            uuid4(), "stories", "requirement_baseline", "text/markdown", "Rules"
+        )
+        request = AIRequest(
+            "Review cases",
+            (AIMessage("user", "Approved rules"),),
+            (source,),
+            type(draft),
+            "fixture",
+            "test",
+            "medium",
+        )
+        provider = SimpleNamespace()
+        route, ids, guidance = gen._case_patch_route(
+            gen._ReviewRoute(),
+            request,
+            provider,
+            fixed,
+            scenarios,
+            resumed=None,
+            previous=_agent_result(draft, "draft"),
+            failure=rejected,
+            previous_checklist=scenarios,
+        )
+        self.assertEqual(len(ids), 19)
+        self.assertTrue(guidance)
+        feedback = route.checkpoint["owner_feedback"]
+        self.assertEqual(set(feedback), {"REQ-001", "REQ-002", "REQ-003"})
+        restored, selected, _ = gen._case_patch_route(
+            gen._ReviewRoute(),
+            request,
+            provider,
+            fixed,
+            scenarios,
+            resumed=route.checkpoint,
+            previous=None,
+            failure=None,
+            previous_checklist=scenarios,
+        )
+        self.assertEqual(restored.checkpoint, route.checkpoint)
+        self.assertEqual(selected, ids)
+        tampered = json.loads(json.dumps(route.checkpoint))
+        tampered["owner_feedback"]["REQ-001"][0] += "Extra finding"
+        self.assertEqual(
+            gen._resume_case_patch(request, provider, fixed, scenarios, tampered),
+            (scenarios, ""),
+        )
+        ready = asyncio.Event()
+        seen = set()
+
+        async def review(provider, scoped, baseline, **options):
+            keys = options["required_coverage_ids"]
+            owner = min(keys).partition("-SC-")[0]
+            positions = options["review_rows"]["cases"]
+            self.assertEqual(
+                {baseline.cases[i].scenario_ids[0] for i in positions}, keys
+            )
+            self.assertEqual(scoped.messages[0], request.messages[0])
+            instruction, index = (m.text for m in scoped.messages[-2:])
+            self.assertIn(f"Missing proof {min(positions)}", instruction)
+            for other in {0, 7, 12} - {min(positions)}:
+                self.assertNotIn(f"Missing proof {other}", instruction)
+                self.assertIn(f"Corrected outcome {other}", index)
+            seen.add(owner)
+            if len(seen) == 3:
+                ready.set()
+            await asyncio.wait_for(ready.wait(), 2)
+            return _agent_result(
+                ArtifactQualityReview(
+                    coverage=[
+                        row for row in rejected.review.coverage if row.evidence in keys
+                    ],
+                    findings=[],
+                    decision_checks=[],
+                ),
+                "pass",
+            )
+
+        with patch(
+            "core.v1.services.requirements.story_generation.review_artifact",
+            side_effect=review,
+        ):
+            result = await review_case_groups(
+                provider,
+                request,
+                fixed,
+                ids,
+                None,
+                scoped_patch=True,
+                owner_feedback=feedback,
+            )
+        self.assertEqual({row.evidence for row in result.output.coverage}, ids)
+        self.assertEqual(seen, set(feedback))
+        rejected.review.findings[0].correction = "Compare TC-008 with TC-001."
+        self.assertFalse(case_patch_feedback(draft, fixed, rejected, ids))
 
     async def test_scoped_reviews_overlap_without_rechecking_unaffected_owners(self):
         draft = test_cases_result().output
@@ -859,7 +1097,7 @@ class ParallelCaseReviewTests(unittest.IsolatedAsyncioTestCase):
                 s for s in req.sources if s.category == "business_requirements"
             )
             if "review_rows" in kwargs:
-                self.assertEqual(received, ())
+                self.assertEqual(received, docs)
                 (index,) = kwargs["review_rows"]["cases"]
                 (key,) = kwargs["required_coverage_ids"]
             else:

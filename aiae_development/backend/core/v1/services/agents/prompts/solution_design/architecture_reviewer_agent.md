@@ -87,18 +87,25 @@ targets as engineering considerations unless explicitly required for acceptance.
 Report a question that asks a business owner to confirm an already provisioned tool. Flag recommendations presented as build dependencies or live resources.
 When a configured acceptance environment is supplied, check that the architecture
 distinguishes its available persistence and integrations from deployment choices.
-Validate the deployment override against approved evidence before applying
-workspace defaults. Flag a local-only diagram presented as production
-deployment, a missing applicable workspace service, or a service added without a
-workload need. Verify workload connections to the selected hosts and registry,
+Require Azure as the sole proposed production hosting stack. Validate every
+deployment override against an exact approved hosting requirement and its
+scope. A local pilot, isolated acceptance profile or simulator does not
+establish the production target. Flag a local-only diagram presented as
+production deployment, a missing applicable workspace service, or an
+unneeded hosting alternative. Verify workload connections to the selected
+hosts and registry,
 HTTPS ingress, private networking, data routing and DNS where applicable.
-Local SQLite from Build belongs only to local acceptance. Verify that workload
+Keep the selected local datastore within local acceptance. Verify that workload
 telemetry reaches the selected monitoring service, with alert ownership and a
 concrete health or failure signal.
-Verify the consumers, identity and rotation for each secrets dependency. For AI,
-verify that adapter, endpoint and trace destination are bound to the actual
-inference workflow. Check that the chosen workflow engine is linked to the
-workloads that run it. Keep approved agent responsibilities separate from the
+Verify the consumers, identity and rotation for each secrets dependency.
+For durable orchestration, check the selected engine, workload and checkpoint
+owner. Check LangGraph when the runtime supports it and the project permits
+it. For inference, verify the LangChain adapter where applicable, the METIQ
+gateway and the model endpoint against the operating workflow and approved
+constraints. Keep optional LangSmith tracing separate from the model path.
+Flag any unprovisioned dependency presented as installed. Do not infer model
+calls from a deterministic workflow. Keep approved agent responsibilities separate from the
 provisioning of their integrations. Check pending model selection and optional
 trace export independently.
 Each optional library in the stack must have a consuming component and support an

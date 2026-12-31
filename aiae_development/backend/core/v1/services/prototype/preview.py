@@ -64,6 +64,34 @@ if(button&&!button.form)button.type='button';
     )
 
 
+def reload_fixture_document(document: str) -> str:
+    """Keep a synthetic snapshot in one opaque parent for the lifetime of its child."""
+    client = Path(__file__).with_name("fixture-client.js").read_text(encoding="utf-8")
+    # Install after the trusted CSP and before any generated application script.
+    document = re.sub(
+        r"(?=<script\b|</head\s*>)",
+        lambda _: "<script>" + client + "</script>",
+        document,
+        count=1,
+        flags=re.I,
+    )
+    template = (
+        Path(__file__).with_name("reload-preview.html").read_text(encoding="utf-8")
+    )
+    return template.replace(
+        "__DOCUMENT__", json.dumps(document, ensure_ascii=True).replace("<", "\\u003c")
+    )
+
+
+def uses_reload(checks: list[dict]) -> bool:
+    """Only reviewed reload actions opt a preview into recoverable sample fixtures."""
+    return any(
+        step.get("action") == "reload"
+        for check in checks
+        for step in check.get("steps", ())
+    )
+
+
 def application_document(html: str, notice: str, states: dict[str, list[str]]) -> str:
     """Apply trusted containment without adding product chrome or replacing state."""
     html = runnable_application_html(html)
@@ -159,15 +187,23 @@ if(tools)tools.hidden=!tools.hidden;}});})();</script>"""
 
 
 def render_preview(
-    bundle: PrototypeBundle, *, notice: str = "Saved prototype · review required"
+    bundle: PrototypeBundle,
+    *,
+    notice: str = "Saved prototype · review required",
+    wrap_reload: bool = True,
 ) -> str:
     """Export the generated application or a navigator for older screen bundles."""
     if bundle.application is not None:
-        return application_document(
+        document = application_document(
             bundle.application.html,
             notice,
             {screen.screen_id: screen.states for screen in bundle.plan.screens},
         )
+        if wrap_reload and uses_reload(
+            [check.model_dump() for check in bundle.plan.browser_checks]
+        ):
+            return reload_fixture_document(document)
+        return document
     if not bundle.plan.screens:
         return (
             '<!doctype html><html><head><meta charset="utf-8">'
@@ -243,7 +279,7 @@ def standalone_html(bundle: PrototypeBundle) -> str:
 
 def render_screen_tour(bundle: PrototypeBundle) -> str:
     """Guide a sandboxed preview through the saved screen inventory."""
-    document = render_preview(bundle)
+    document = render_preview(bundle, wrap_reload=False)
     if not bundle.plan.screens:
         return document
     directory = Path(__file__).parent
@@ -260,6 +296,10 @@ def render_screen_tour(bundle: PrototypeBundle) -> str:
     document = (
         document[:end] + bridge + document[end:] if end >= 0 else document + bridge
     )
+    if bundle.application and uses_reload(
+        [check.model_dump() for check in bundle.plan.browser_checks]
+    ):
+        document = reload_fixture_document(document)
     screens = [
         {"id": screen.screen_id, "title": screen.title, "purpose": screen.purpose}
         for screen in bundle.plan.screens

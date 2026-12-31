@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from config.v1.github_config import GitHubConfig, get_github_config
+from core.v1.api.system.github_review_api import router as review_router
 from core.v1.integrations.github.client import GitHubClient, get_github_client
 from core.v1.services.auth import get_current_principal
 from core.v1.services.github import GitHubService
@@ -28,6 +29,7 @@ from utils.v1.connections import get_db
 from utils.v1.request_context import get_request_correlation_id
 
 router = APIRouter()
+router.include_router(review_router)
 Session = Annotated[AsyncSession, Depends(get_db)]
 Principal = Annotated[CurrentPrincipal, Depends(get_current_principal)]
 Settings = Annotated[GitHubConfig, Depends(get_github_config)]

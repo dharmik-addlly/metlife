@@ -47,6 +47,10 @@ from core.v1.services.data_design.schemas import (
     UniqueRule,
 )
 from core.v1.services.data_design.specs import MODEL_SPEC
+from core.v1.services.delivery_stages.storage_summary import (
+    has_storage_constraints,
+    storage_summary,
+)
 from tests.agent_stream_results import _agent_result
 from tests.test_data_design_lifecycle import (
     data_sources_result,
@@ -98,6 +102,98 @@ def large_design(count=64):
 
 
 class ERDecisionTests(unittest.IsolatedAsyncioTestCase):
+    def test_only_confirmed_empty_storage_omits_database_guidance(self):
+        mapping = mapping_result().output
+        mapping.target_entities = []
+        mapping.mappings = []
+        mapping.unresolved_questions = []
+        flow = flow_result().output
+        flow.unresolved_questions = []
+        model = EntityRelationshipDesign(
+            design_rationale="Read-only data",
+            entities=[],
+            relationships=[],
+            data_controls=[],
+            unresolved_questions=[],
+        )
+        sources = tuple(
+            AISource(uuid4(), kind, kind, "application/json", value.model_dump_json())
+            for kind, value in (
+                ("data_mapping_feasibility", mapping),
+                ("data_flow_design", flow),
+                ("entity_relationship_design", model),
+            )
+        )
+        self.assertFalse(has_storage_constraints(sources))
+        self.assertTrue(has_storage_constraints(sources[:-1]))
+        model.data_controls = ["Keep the access log for 30 days."]
+        controlled = replace(sources[-1], content=model.model_dump_json())
+        self.assertTrue(has_storage_constraints((*sources[:-1], controlled)))
+
+    def test_small_confirmed_contract_inherits_fields_and_rejects_omissions(self):
+        mapping, decisions = large_design(3)
+        request = AIRequest("ER", (), (), EntityRelationshipDesign, "fake", "v1", "low")
+        self.assertIs(model_draft_request(request, mapping), request)
+        mapping.unresolved_questions = []
+        for row in mapping.mappings:
+            row.status = "confirmed"
+        self.assertIs(
+            model_draft_request(request, mapping).response_schema, ModelDecisions
+        )
+        model = expand_model(decisions, mapping)
+        self.assertEqual(len(model.entities[0].fields), 3)
+        decisions.entities[0].fields.pop()
+        with self.assertRaises(ModelValidationError) as invalid:
+            expand_model(decisions, mapping)
+        self.assertIn("exactly once", invalid.exception.detail)
+        mapping.mappings.pop()
+        self.assertIs(model_draft_request(request, mapping), request)
+
+    def test_architecture_writer_reuses_mapped_fields_but_retains_keys_and_controls(
+        self,
+    ):
+        mapping, decisions = large_design()
+        mapping.unresolved_questions = []
+        model = expand_model(decisions, mapping)
+        model.unresolved_questions = []
+        model.entities[0].fields[0].primary_key = True
+        original = (
+            AISource(
+                uuid4(),
+                "Mapping",
+                "data_mapping_feasibility",
+                "application/json",
+                mapping.model_dump_json(),
+            ),
+            AISource(
+                uuid4(),
+                "ER",
+                "entity_relationship_design",
+                "application/json",
+                model.model_dump_json(),
+            ),
+        )
+        prepared = design_prompt_sources(original)
+        mapped, compact = storage_summary(original, prepared)
+        self.assertIs(mapped, prepared[0])
+        self.assertLess(len(compact.content), len(prepared[1].content))
+        self.assertIn(str(mapped.artifact_id), compact.content)
+        self.assertIn("mapped_fields_by_classification", compact.content)
+        self.assertIn(model.data_controls[0], compact.content)
+        self.assertIn(model.entities[0].fields[0].name, compact.content)
+        self.assertIn("primary_key", compact.content)
+        self.assertEqual(json.loads(original[1].content), model.model_dump(mode="json"))
+        self.assertIs(storage_summary(original[:1], prepared), prepared)
+        incomplete = mapping.model_copy(deep=True)
+        incomplete.mappings.pop()
+        for content in ("{}", incomplete.model_dump_json()):
+            with self.subTest(incomplete_size=len(content)):
+                partial = (replace(mapped, content=content), prepared[1])
+                self.assertIs(storage_summary(original, partial), partial)
+        model.unresolved_questions = ["Check retention."]
+        doubtful = (original[0], replace(original[1], content=model.model_dump_json()))
+        self.assertIs(storage_summary(doubtful, prepared), prepared)
+
     def test_malformed_route_inputs_keep_the_original_request(self):
         cases = [
             {
@@ -131,7 +227,7 @@ class ERDecisionTests(unittest.IsolatedAsyncioTestCase):
                 )
                 self.assertIs(model_draft_request(request, None), request)
 
-    def test_fresh_er_uses_verified_path_inventory_and_retains_non_flow_cases(self):
+    def test_fresh_er_preserves_path_conditions_and_non_flow_cases(self):
         mapping, _ = large_design()
         mapping.unresolved_questions = []
         baseline = AISource(
@@ -140,7 +236,7 @@ class ERDecisionTests(unittest.IsolatedAsyncioTestCase):
             "requirement_baseline",
             "text/markdown",
             "## REQ-001 · Consent\n- **Rule:** Keep withdrawal history.\n"
-            "### REQ-001-SC-01 · Flow\nReferenced path.\n"
+            "### REQ-001-SC-01 · Flow\nReject duplicate withdrawal events.\n"
             "### REQ-001-SC-02 · Handover\nKeep this exception.\n",
         )
         graph = {
@@ -166,10 +262,10 @@ class ERDecisionTests(unittest.IsolatedAsyncioTestCase):
         )
         scoped, retained = model_draft_request(request, mapping).sources
         self.assertIs(retained, flow)
-        self.assertNotIn("Referenced path", scoped.content)
+        self.assertIn("Reject duplicate withdrawal events.", scoped.content)
         self.assertIn("Keep this exception", scoped.content)
         self.assertIn("Keep withdrawal history", scoped.content)
-        self.assertIn("Referenced path", baseline.content)
+        self.assertIs(scoped, baseline)
         self.assertEqual(
             model_draft_request(replace(request, recovery=True), mapping),
             replace(request, recovery=True),

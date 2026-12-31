@@ -172,6 +172,17 @@ class FlowReviewSchedulingTests(unittest.IsolatedAsyncioTestCase):
                 **options,
             )
 
+    async def test_er_preparation_uses_only_spare_slots_after_batch_planning(self):
+        self.cases = self.cases[:43]
+        self.graph.scenario_paths = self.graph.scenario_paths[:43]
+        started = []
+        for width in (4, 6, 8):
+            self.storage = MemoryArtifactStorage()
+            await self.review(
+                width, on_spare_slot=lambda width=width: started.append(width)
+            )
+        self.assertEqual(started, [8])
+
     async def test_owner_edit_rechecks_selected_path_and_shared_behavior(self):
         await self.review(6, decision_messages=())
         prior = self.graph.model_copy(deep=True)
@@ -771,6 +782,7 @@ class SelectionOverlapTests(unittest.IsolatedAsyncioTestCase):
         self.scenario_drained = asyncio.Event()
         self.scenario_groups = []
         self.wait_for_scenario = True
+        self.expected_early = 1
         self.hold_early_scenario = False
         self.completed = set()
         self.selected = False
@@ -805,7 +817,8 @@ class SelectionOverlapTests(unittest.IsolatedAsyncioTestCase):
             elif all("-SC-" in key for key in keys):
                 self.scenario_groups.append((tuple(keys), self.selected))
                 if not self.selected:
-                    self.scenario_started.set()
+                    if len(self.scenario_groups) == self.expected_early:
+                        self.scenario_started.set()
                     try:
                         if self.fail_selection or self.hold_early_scenario:
                             await asyncio.Event().wait()
@@ -840,9 +853,9 @@ class SelectionOverlapTests(unittest.IsolatedAsyncioTestCase):
         finally:
             self.active -= 1
 
-    async def draft(self, **options):
+    async def draft(self, *, slots=4, provider_limit=None, **options):
         with (
-            patch.object(gemini_config, "GEMINI_EVIDENCE_MAX_CONCURRENCY", 4),
+            patch.object(gemini_config, "GEMINI_EVIDENCE_MAX_CONCURRENCY", slots),
             patch.object(agent_run_config, "AIAE_AGENT_TOKEN_LIMIT", None),
             patch(
                 "core.v1.services.data_design.generation.draft_sections",
@@ -850,7 +863,9 @@ class SelectionOverlapTests(unittest.IsolatedAsyncioTestCase):
             ),
         ):
             return await DataDesignGenerationService._draft(
-                SimpleNamespace(generate=self.generate),
+                SimpleNamespace(
+                    generate=self.generate, concurrency_limit=provider_limit or slots
+                ),
                 self.fixture.request,
                 self.fixture.evidence,
                 FLOW_SPEC,
@@ -952,6 +967,40 @@ class SelectionOverlapTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.input_token_count, 11 * 12)
         self.assertEqual(result.output_token_count, 11 * 8)
 
+    async def test_43_scenarios_fill_only_spare_review_slots(self):
+        for width, expected in ((4, 1), (5, 2), (8, 3)):
+            with self.subTest(width=width):
+                self.setUp()
+                self.expected_early = expected
+                self.cases = set(self.fixture.cases[:43])
+                self.fixture.graph.scenario_paths = self.fixture.graph.scenario_paths[
+                    :43
+                ]
+                baseline, *other = self.fixture.request.sources
+                baseline = replace(
+                    baseline, content=baseline.content.partition("### REQ-001-SC-44")[0]
+                )
+                self.fixture.request = replace(
+                    self.fixture.request, sources=(baseline, *other)
+                )
+                first, *rest = self.fixture.evidence.inputs
+                self.fixture.evidence = replace(
+                    self.fixture.evidence,
+                    inputs=(replace(first, source=baseline), *rest),
+                )
+                result, _ = await self.draft(slots=8, provider_limit=width)
+                self.assertEqual(len(self.scenario_groups), 3)
+                self.assertEqual(
+                    sum(not selected for _, selected in self.scenario_groups), expected
+                )
+                self.assertCountEqual(
+                    [key for group, _ in self.scenario_groups for key in group],
+                    self.cases,
+                )
+                self.assertLessEqual(self.peak, width)
+                self.assertEqual(result.input_token_count, 7 * 12)
+                self.assertEqual(result.output_token_count, 7 * 8)
+
     async def test_changed_case_coordinates_discard_pending_batch(self):
         self.hold_early_scenario = True
         select = self.fixture.generate
@@ -974,6 +1023,27 @@ class SelectionOverlapTests(unittest.IsolatedAsyncioTestCase):
             ],
             self.cases,
         )
+
+    async def test_saved_scenario_checkpoint_skips_speculation(self):
+        await self.draft(slots=8)
+        self.selected = False
+        self.scenario_groups.clear()
+        inputs = _DesignInputs(
+            self.fixture.request, FLOW_SPEC, self.fixture.evidence, self.ids, self.cases
+        )
+        provider = SimpleNamespace(generate=self.generate, concurrency_limit=8)
+        with patch.object(gemini_config, "GEMINI_EVIDENCE_MAX_CONCURRENCY", 8):
+            start = inputs.selection_callback(
+                provider, self.fixture.graph, self.fixture.storage, False
+            )
+            self.assertIsNotNone(start)
+            try:
+                start(asyncio.Semaphore(5))
+                await inputs.early_checks.preparing
+                self.assertFalse(inputs.early_checks.scenarios)
+                self.assertFalse(self.scenario_groups)
+            finally:
+                await inputs.early_checks.close()
 
     async def test_degraded_provider_leaves_capacity_for_selector(self):
         provider = SimpleNamespace(generate=self.fixture.generate, concurrency_limit=3)

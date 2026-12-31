@@ -12,6 +12,7 @@ from core.v1.services.build.validation import source_contract
 from model.database.v1 import (
     AgentRun,
     Approval,
+    ArtifactObject,
     Conversation,
     Execution,
     Message,
@@ -53,6 +54,33 @@ class BuildLifecycleTests(BuildLifecycleCase):
         await self.session.flush()
         with self.assertRaises(ConflictError):
             await ArtifactEvidenceService.current_fingerprint(*args)
+
+    async def test_signed_and_legacy_inputs_reject_unreviewed_content(self):
+        from core.v1.services.lifecycle.evidence_queries import approved_input
+        from utils.v1.errors import ConflictError
+
+        for kind in ("implementation_plan", "html_prototype"):
+            args = self.session, self.system.id, self.system.working_version_id, kind
+            artifact, original = await approved_input(*args)
+            for checksum in (original.checksum_sha256, "0" * 64):
+                copy = ArtifactObject(
+                    artifact_id=artifact.id,
+                    container_name=original.container_name,
+                    object_key=str(uuid4()),
+                    blob_version_id=original.blob_version_id,
+                    checksum_sha256=checksum,
+                    size_bytes=original.size_bytes,
+                    storage_status=original.storage_status,
+                    content_type=original.content_type,
+                )
+                self.session.add(copy)
+                await self.session.flush()
+                if checksum == original.checksum_sha256:
+                    _, accepted = await approved_input(*args)
+                    self.assertEqual(accepted.id, copy.id)
+                else:
+                    with self.assertRaisesRegex(ConflictError, "reviewed artifact"):
+                        await approved_input(*args)
 
     async def test_parallel_validation_failure_keeps_its_error_code(self):
         self.draft.side_effect = ExceptionGroup(

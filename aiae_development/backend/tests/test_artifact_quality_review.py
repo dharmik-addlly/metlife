@@ -10,6 +10,7 @@ from uuid import uuid4
 
 from pydantic import BaseModel
 
+from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.runtime.contracts import (
     AIMessage,
     AIRequest,
@@ -536,7 +537,7 @@ class QualityReviewTests(unittest.IsolatedAsyncioTestCase):
         draft = flow_result().output
         path = "/steps/0/description"
         quote = draft.steps[0].description
-        rows = [self._coverage(f"REQ-{i:03}", path, quote) for i in range(1, 4)]
+        rows = [self._coverage(f"REQ-{i:03}", path, quote) for i in range(1, 54)]
         storage = MemoryArtifactStorage()
         options = dict(
             required_coverage_ids={row["evidence"] for row in rows},
@@ -570,7 +571,7 @@ class QualityReviewTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn('"coverage_index": 0', prompt)
         self.assertIn('"coverage_index": 2', prompt)
         self.assertEqual(
-            [c.candidate_quote for c in result.output.coverage], [quote] * 3
+            [c.candidate_quote for c in result.output.coverage], [quote] * len(rows)
         )
         self.assertNotIn(key + ".pending", storage.values)
 
@@ -1819,6 +1820,58 @@ class QualityReviewTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(row.status, "unsupported")
                 self.assertIsNone(row.candidate_reference)
                 self.assertIsNone(row.candidate_quote)
+
+    async def test_case_review_repairs_a_unique_step_index_within_the_scenario(self):
+        candidate = case_fixture().output
+        case = candidate.cases[0]
+        scenario = case.scenario_ids[0]
+        case.steps = ["Open the assigned record.", "Withdraw the saved permission."]
+        provider = AsyncMock()
+        provider.generate.return_value = self._review_result(
+            [self._coverage(scenario, "/cases/0/steps/0", case.steps[1])]
+        )
+        result = await review_artifact(
+            provider,
+            self._review_request(candidate),
+            candidate,
+            required_coverage_ids={scenario},
+            require_candidate_quotes=True,
+            retry_invalid_response=False,
+        )
+        self.assertEqual(
+            result.output.coverage[0].candidate_location, "/cases/0/steps/1"
+        )
+        provider.generate.assert_awaited_once()
+
+    async def test_case_review_leaves_ambiguous_and_wrong_owner_steps_for_repair(self):
+        for wrong_owner in (False, True):
+            with self.subTest(wrong_owner=wrong_owner):
+                candidate = case_fixture().output
+                scenario = candidate.cases[0].scenario_ids[0]
+                row_index = int(wrong_owner)
+                candidate.cases[row_index].steps = [
+                    "Open.",
+                    "Blocked.",
+                    "Blocked." if not wrong_owner else "Close.",
+                ]
+                provider = AsyncMock()
+                provider.generate.return_value = self._review_result(
+                    [
+                        self._coverage(
+                            scenario, f"/cases/{row_index}/steps/0", "Blocked."
+                        )
+                    ]
+                )
+                with self.assertRaises(InvalidReviewResponseError):
+                    await review_artifact(
+                        provider,
+                        self._review_request(candidate),
+                        candidate,
+                        required_coverage_ids={scenario},
+                        require_candidate_quotes=True,
+                        retry_invalid_response=False,
+                    )
+                provider.generate.assert_awaited_once()
 
     async def test_case_conflict_reference_keeps_repair_local_and_blocking(self):
         candidate = case_fixture().output
@@ -3103,6 +3156,57 @@ class QualityReviewTests(unittest.IsolatedAsyncioTestCase):
     def _review_request(candidate):
         return AIRequest("Review", (), (), type(candidate), "test", "v1", "low")
 
+    async def test_entity_review_transfers_only_under_equivalent_project_evidence(self):
+        import hashlib
+
+        from core.v1.services.lifecycle.evidence_index import index_source
+
+        storage = MemoryArtifactStorage()
+        provider = AsyncMock()
+        provider.generate.return_value = self._review_result(
+            [
+                self._coverage("ENT-001", "name", "Orders"),
+            ]
+        )
+        candidate = GroundedChatOutput(answer="Orders", evidence_basis="none")
+        version = uuid4()
+        self.enterContext(
+            patch.object(
+                gemini_config, "GEMINI_DEPENDENCY_REUSE", {version: frozenset({"*"})}
+            )
+        )
+
+        async def run(owner, field_type):
+            source = AISource(
+                uuid4(),
+                "Field mapping",
+                "data_mapping_feasibility",
+                "application/json",
+                json.dumps({"entity_id": "ENT-001", "field_type": field_type}),
+            )
+            indexed = await index_source(
+                storage,
+                owner,
+                source,
+                uuid4(),
+                hashlib.sha256(source.content.encode()).hexdigest(),
+            )
+            self.assertIsNotNone(indexed.evidence_index)
+            return await review_artifact(
+                provider,
+                replace(self._review_request(candidate), sources=(indexed,)),
+                candidate,
+                coverage_subjects={"ENT-001": ("name", "Orders")},
+                storage=storage,
+            )
+
+        await run(version, "integer")
+        self.assertEqual((await run(version, "integer")).provider, "reviewed-cache")
+        provider.generate.assert_awaited_once()
+        await run(version, "string")
+        await run(uuid4(), "integer")
+        self.assertEqual(provider.generate.await_count, 3)
+
     def test_duplicate_with_conflict_cannot_be_pruned_as_a_positive_verdict(self):
         first = self._coverage("TC-001", "first", "One")
         second = self._coverage("TC-002", "second", "Two")
@@ -3684,6 +3788,39 @@ class QualityReviewTests(unittest.IsolatedAsyncioTestCase):
                 )
                 self.assertEqual(result.output.coverage[0].candidate_quote, quote)
                 self.assertEqual(provider.generate.await_count, 2)
+
+    async def test_one_bad_citation_across_53_verdicts_repairs_only_its_owner(self):
+        class Inventory(BaseModel):
+            stories: list[dict]
+
+        values = [f"Owner {i} persists the approved outcome." for i in range(53)]
+        candidate = Inventory(stories=[{"outcome": text} for text in values])
+        rows = [
+            self._coverage(f"Rule {i}", f"/stories/{i}/outcome", text)
+            for i, text in enumerate(values)
+        ]
+        correction = dict(rows[41], coverage_index=41)
+        rows[41]["candidate_quote"] = "wrong"
+        first = self._review_result(rows)
+        api = AsyncMock()
+        api.generate.side_effect = [
+            first,
+            replace(
+                first, output={"corrections": [correction], "missing_coverage": []}
+            ),
+        ]
+        result = await review_artifact(
+            api,
+            self._review_request(candidate),
+            candidate,
+            require_candidate_quotes=True,
+            resume_coverage=True,
+            repair_quote_at_claimed_field=True,
+        )
+        self.assertEqual(api.generate.await_count, 2)
+        patch_request = api.generate.await_args_list[1].args[0]
+        self.assertEqual(set(self._field_refs(patch_request)), {"/stories/41/outcome"})
+        self.assertEqual([c.candidate_quote for c in result.output.coverage], values)
 
     async def test_bad_citation_patch_retries_with_only_exact_field_and_feedback(self):
         from config.v1.metiq_config import gemini_config

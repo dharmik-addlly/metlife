@@ -97,7 +97,7 @@ Give each named scenario a traceable route from its trigger through the applicab
   filters and output of each. Surface missing approved mapping data on the dependent
   path instead of inventing fields or substituting a broader data set.
 
-## Make the diagram navigable
+## Define business paths and their required landmarks
 
 Order the business views for the reviewer. Start with a short overview of the
 main business journey from trigger to result. Use the first journey itself if
@@ -110,7 +110,7 @@ requirements such as device-specific behavior at the affected steps. Reuse the s
 when the response and resulting state are identical. Keep different decisions,
 permissions, owners, consequences and restart points distinct.
 
-Before selecting paths, record two lists from the approved evidence.
+Record two lists from the approved evidence.
 
 1. In required_views, name each business journey separately using its documented
    ID and a short business name (maximum 90 characters). Use kind journey and put
@@ -137,42 +137,18 @@ Before selecting paths, record two lists from the approved evidence.
    entry or joining independent runs. Stop at the specified outcome,
    even if the business process normally continues. Omit external sign-offs.
 
-Build one complete graph. When the response schema omits workflows, make every
-route traceable through the graph's transitions. A later call will choose
-the named workflows. When the schema includes workflows, give each named journey a plain-language
-label. Keep any documented journey ID alongside the name so users can find it
-in the workflow menu. Cover registration, sign-in success and failure, session lifecycle
-and sign-out where specified. Use separate journeys or a combined authentication
-view. Omit an aggregate that only repeats existing journeys. Show any required
-landing screen directly after sign-in, including its applicable empty state.
-Show both directions of a reversible status change when supported. Keep
-authorization for protected operations visible where the operation is performed.
-Provide separate views of agent handoffs from start to finish, human approvals
-and restart recovery where applicable. Show every gate named by a view.
-Separate reporting, settings and other independent user tasks. Derive views from this project's
-evidence, including independent starts and recovery paths that a business
-reviewer needs to trace.
+Build one complete graph. Express consequential decisions as transitions.
+Cover registration, sign-in success and failure, session lifecycle and sign-out
+where specified. Connect the landing screen and its applicable empty state.
+Show both directions of reversible changes and enforce access at the operation.
+Include independent starts, agent handoffs, gates and restart paths where required.
 
-For each view, choose the earliest applicable `entry_step_id` and list only its
-actual branches, each with the existing `from_step_id` and exact `condition`.
-Include shared prerequisites and the relevant results, holds, denials and
-returns. When a path continues in another workflow, list its last visible step in
-`handoff_step_ids`. Include only such endpoints with outgoing transitions in
-the complete graph. For every scenario show the actual path through a step
-citing its owning requirement. A final outcome alone cannot show a journey. An unrelated branch
-must not appear just because it leaves a shared step. Keep a view from becoming
-a copy of the complete diagram unless the whole application is that one flow.
-Express consequential decisions as graph transitions before selecting them for
-a view. Branch references cannot add behavior.
-
-Only named business workflows belong in required_views and workflows.
-Never generate a separate view, title or branch list for an acceptance case.
-Use scenario_paths only as internal step references for coverage checks.
+Only named business workflows belong in required_views. Never use an acceptance
+case as a workflow. Use scenario_paths for internal coverage checks only.
 Classify every approved scenario with a path in the shared graph or in
 `non_flow_scenarios` with a specific evidence-based reason that it has no
-application path (for example, sign-off outside the application). A difficult
-or unresolved runtime path belongs in the graph with its supported outcome.
-Return an empty workflow list for a graph with no steps.
+application path. A difficult or unresolved runtime path belongs in the graph
+with its supported outcome.
 
 ## Attach the evidence
 
@@ -223,3 +199,31 @@ hold, how an expired wait resumes, and what happens if permission changes.
 Recheck mutable controls immediately before their effect. Model event types
 and threshold ranges before routing to discretionary review. Do not route
 every event to the same gate or conflate exclusion with reviewer rejection.
+
+## Select workflow views
+
+Use the existing graph for presentation. A caption or layout change leaves
+step IDs, conditions, effects and connections intact. Select only existing
+branches. Return an empty workflow list for a graph with no steps.
+
+When the schema includes workflows, give each named journey a plain-language
+label. Keep any documented journey ID alongside the name so users can find it
+in the workflow menu. in the workflow menu. Use separate journeys or a combined authentication
+view. Omit an aggregate that only repeats existing journeys.
+Provide separate views of agent handoffs from start to finish, human approvals
+and restart recovery where applicable. Show every gate named by a view.
+Separate reporting, settings and other independent user tasks. Derive views from this project's
+evidence, including independent starts and recovery paths that a business
+reviewer needs to trace.
+
+For each view, choose the earliest applicable `entry_step_id` and list only its
+actual branches, each with the existing `from_step_id` and exact `condition`.
+Include shared prerequisites and the relevant results, holds, denials and
+returns. When a path continues in another workflow, list its last visible step in
+`handoff_step_ids`. Include only such endpoints with outgoing transitions in
+the complete graph. For every scenario show the actual path through a step
+citing its owning requirement. A final outcome alone cannot show a journey. An unrelated branch
+must not appear just because it leaves a shared step. Keep a view from becoming
+a copy of the complete diagram unless the whole application is that one flow.
+Express consequential decisions as graph transitions before selecting them for
+a view. Branch references cannot add behavior.
