@@ -1,4 +1,4 @@
-import { useContext, useId, useMemo, useState } from "react";
+import { useContext, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { DiagramNodeDetails } from "../../../util/dockedPanels";
 import { BaseEdge, Background, Controls, Handle, MarkerType, Position, ReactFlow } from "@xyflow/react";
 import { CloudIcon } from "@heroicons/react/24/outline";
@@ -241,6 +241,43 @@ function prepareMap(cards, edges, groups, columns, requestPath) {
 
 export default function ArchitectureMap({ cards, edges, groups, name, width, requestPath }) {
   const [active, setActive] = useState(null);
+  const figureRef = useRef(null);
+  const [availableHeight, setAvailableHeight] = useState(null);
+
+  useLayoutEffect(() => {
+    const figure = figureRef.current;
+    if (!figure) return;
+
+    // Keep the map within the surrounding scroll panel, including in full screen.
+    let scrollPanel = figure.parentElement;
+    while (scrollPanel && scrollPanel !== document.body && scrollPanel !== document.documentElement) {
+      if (/^(auto|scroll|overlay)$/.test(window.getComputedStyle(scrollPanel).overflowY)) break;
+      scrollPanel = scrollPanel.parentElement;
+    }
+    if (scrollPanel === document.body || scrollPanel === document.documentElement) scrollPanel = null;
+
+    function updateHeight() {
+      const top = figure.getBoundingClientRect().top;
+      let height = window.innerHeight - Math.max(0, top) - 12;
+      if (scrollPanel) {
+        const panelTop = scrollPanel.getBoundingClientRect().top + scrollPanel.clientTop;
+        const offset = top - panelTop + scrollPanel.scrollTop;
+        const paddingBottom = parseFloat(window.getComputedStyle(scrollPanel).paddingBottom) || 0;
+        height = scrollPanel.clientHeight - Math.max(0, offset) - paddingBottom;
+      }
+      setAvailableHeight(Math.max(120, Math.floor(height)));
+    }
+
+    updateHeight();
+    const observer = new ResizeObserver(updateHeight);
+    if (scrollPanel) observer.observe(scrollPanel);
+    window.addEventListener("resize", updateHeight);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", updateHeight);
+    };
+  }, [width, name]);
+
   const columns = width < 700 ? 1 : 3;
   const { nodes, routes, rows } = useMemo(() => prepareMap(cards, edges, groups, columns, requestPath),
     [cards, edges, groups, columns, requestPath]);
@@ -265,12 +302,14 @@ export default function ArchitectureMap({ cards, edges, groups, name, width, req
     };
   });
   const zoom = Math.min(1, Math.max(0.4, (width - 12) / (diagramWidth + 96)));
-  return <figure className="shrink-0 overflow-hidden rounded-ctl border border-line bg-surface"
+  const naturalHeight = Math.ceil(diagramHeight * zoom) + 110;
+  return <figure ref={figureRef} className="m-0 flex min-h-0 shrink-0 flex-col overflow-hidden rounded-ctl border border-line bg-surface"
+    style={{ height: availableHeight ?? `min(${Math.max(120, naturalHeight + 36)}px, 65dvh)` }}
     aria-label={name + " diagram"}>
-    <figcaption className="border-b border-line px-5 py-2 text-xs text-ink-2">
+    <figcaption className="shrink-0 border-b border-line bg-surface px-5 py-2 text-xs text-ink-2">
       <span>{requestPath.length ? "Solid arrows show the request path." : "Follow the arrows down."} Hover or focus a box to trace its connections. Click for a short description.</span>
     </figcaption>
-    <div className="architecture-map [&_.react-flow__handle]:opacity-0" style={{ height: Math.ceil(diagramHeight * zoom) + 110 }}
+    <div className="architecture-map relative min-h-0 min-w-0 flex-1 overflow-hidden [&_.react-flow__handle]:opacity-0"
       onFocus={(event) => setActive(event.target.dataset.architectureNode ?? null)}
       onBlur={() => setActive(null)}>
       <ReactFlow key={width} nodes={nodes} edges={connections} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
@@ -279,9 +318,9 @@ export default function ArchitectureMap({ cards, edges, groups, name, width, req
         autoPanOnNodeFocus={false} edgesFocusable={false} elementsSelectable={false} proOptions={{ hideAttribution: true }}
         onNodeMouseEnter={(_, node) => setActive(node.id)} onNodeMouseLeave={() => setActive(null)}
         onMoveStart={(event) => event?.target?.closest?.(".architecture-map")?.querySelector(":popover-open")?.hidePopover()}
-        zoomOnScroll={false} preventScrolling={false} panOnDrag={width > 600} zoomOnPinch>
+        zoomOnScroll={false} panOnScroll preventScrolling panOnDrag zoomOnPinch>
         <Background gap={22} />
-        <Controls showInteractive={false} fitViewOptions={{ padding: 0.1, maxZoom: 1 }} />
+        <Controls position="bottom-left" showInteractive={false} fitViewOptions={{ padding: 0.1, maxZoom: 1 }} />
       </ReactFlow>
     </div>
   </figure>;
