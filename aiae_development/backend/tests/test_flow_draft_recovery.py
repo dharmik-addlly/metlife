@@ -617,9 +617,12 @@ class FlowDraftRecoveryTests(unittest.IsolatedAsyncioTestCase):
         parts = [req for req in self.calls if req.response_schema is FlowPart]
         self.assertEqual(len(parts), 2)
         for req in parts:
+            baseline = next(
+                s for s in req.sources if s.category == "requirement_baseline"
+            )
             self.assertEqual(
                 '"approved_role"' in req.messages[-1].text,
-                self.cases[0] in req.sources[0].content,
+                self.cases[0] in baseline.content,
             )
 
     async def test_unbound_role_comparison_does_not_reach_writers(self):

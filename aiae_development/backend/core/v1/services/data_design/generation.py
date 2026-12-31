@@ -1821,11 +1821,11 @@ class _DesignInputs:
             self.generation_sources,
             requirement_ids | (scenario_ids or set()),
         )
-        if step is DataDesignStep.FLOW:
-            self.review_options["thinking_level"] = (
-                gemini_config.GEMINI_FLOW_ARCHITECTURE_THINKING_LEVEL
-            )
-        elif step is DataDesignStep.MAPPING:
+        if step in {
+            DataDesignStep.FLOW,
+            DataDesignStep.MAPPING,
+            DataDesignStep.SOURCES,
+        }:
             self.review_options["thinking_level"] = (
                 gemini_config.GEMINI_REVIEW_THINKING_LEVEL
             )

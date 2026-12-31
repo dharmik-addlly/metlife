@@ -721,9 +721,14 @@ async def _repair_links(
         request,
         system_instruction=load_agent_prompt(AgentPromptName.SHARED_EVIDENCE_CONTRACT),
         sources=tuple(
-            replace(s, content=scoped, cacheable=False) if s is baseline else s
-            for s in request.sources
-            if s.category in {"context_package", "requirement_baseline"}
+            sorted(
+                (
+                    replace(s, content=scoped, cacheable=False) if s is baseline else s
+                    for s in request.sources
+                    if s.category in {"context_package", "requirement_baseline"}
+                ),
+                key=lambda s: not s.cacheable,
+            )
         ),
         messages=(*request.messages, AIMessage("user", prompt)),
         response_schema=ScenarioLinks,
@@ -825,10 +830,15 @@ def _section_sources(
         (
             keys,
             tuple(
-                replace(s, content=scoped[i][j], cacheable=False)
-                if i in scoped and keys
-                else s
-                for i, s in enumerate(sources)
+                sorted(
+                    (
+                        replace(s, content=scoped[i][j], cacheable=False)
+                        if i in scoped and keys
+                        else s
+                        for i, s in enumerate(sources)
+                    ),
+                    key=lambda s: not s.cacheable,
+                )
             ),
         )
         for j, keys in enumerate(owners)
@@ -1276,6 +1286,7 @@ async def _generate_part(provider: AIProvider, request: AIRequest) -> FlowPart:
             request,
             response_schema=CompactFlowPart,
             prompt_version=request.prompt_version + "-compact-v1",
+            cache_eager=True,
             messages=(
                 *request.messages,
                 AIMessage(

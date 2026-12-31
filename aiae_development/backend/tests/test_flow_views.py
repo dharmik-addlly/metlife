@@ -700,7 +700,10 @@ class FlowViewTests(unittest.IsolatedAsyncioTestCase):
 
         async def generate(req):
             calls[req.response_schema] += 1
-            table = json.loads(req.sources[2].content)["evidence"]["mappings"]
+            mapping_source = next(
+                s for s in req.sources if s.category == "data_mapping_feasibility"
+            )
+            table = json.loads(mapping_source.content)["evidence"]["mappings"]
             self.assertEqual(
                 [row[0] for g in table["groups"] for row in g["rows"]],
                 [
@@ -718,8 +721,8 @@ class FlowViewTests(unittest.IsolatedAsyncioTestCase):
                 scheduled.sections[0].scenario_ids *= 2
                 return _agent_result(scheduled, "o")
             self.assertNotIn(rules, req.sources)
-            self.assertIn(mapping.mappings[0].mapping_id, req.sources[2].content)
-            self.assertNotIn("MAP-999", req.sources[2].content)
+            self.assertIn(mapping.mappings[0].mapping_id, mapping_source.content)
+            self.assertNotIn("MAP-999", mapping_source.content)
             group = next(
                 g for g in groups if json.dumps(g.step_ids) in req.messages[-1].text
             )
