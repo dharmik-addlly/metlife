@@ -14,6 +14,7 @@ from pathlib import Path
 from uuid import NAMESPACE_URL, uuid5
 from weakref import WeakValueDictionary
 
+from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.prompts import (
     AgentPromptName,
     load_agent_prompt,
@@ -284,6 +285,7 @@ async def _assess_catalog(
         scoped,
         system_instruction=load_agent_prompt(AgentPromptName.BUILD_READINESS),
         response_schema=ReadinessAssessment,
+        thinking_level=gemini_config.GEMINI_ROUTING_THINKING_LEVEL,
         messages=(
             AIMessage(
                 role="user",
@@ -402,6 +404,7 @@ async def _assess_catalog(
             replace(current, messages=()),
             value,
             focus=_REVIEW_SCOPE,
+            include_generation_contract=False,
             required_coverage_ids=set(catalog),
         )
 

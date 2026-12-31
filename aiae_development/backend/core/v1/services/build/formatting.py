@@ -146,8 +146,8 @@ async def format_project(
         return normalized
     # Normalization is idempotent. Validation and later unchanged checks must not
     # launch another formatter container for the already normalized source.
-    save_snapshot(path, value)
+    await asyncio.to_thread(save_snapshot, path, value)
     normalized_path = path.with_name(cache_key(files_hash(value.files)) + ".json")
     if normalized_path != path:
-        save_snapshot(normalized_path, value)
+        await asyncio.to_thread(save_snapshot, normalized_path, value)
     return normalized

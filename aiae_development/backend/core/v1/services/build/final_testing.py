@@ -341,30 +341,64 @@ class FinalTestingService:
         )
         try:
             reused_check = None
-            if settings.AIAE_FINAL_TEST_REUSE_RECEIPT and evidence.prior is not None:
-                prior_report = FinalTestReport.model_validate_json(
-                    evidence.prior.source.content
-                )
+            if settings.AIAE_FINAL_TEST_REUSE_RECEIPT:
+                latest_check = bundle.checks[-1]
                 if (
-                    prior_report.passed
-                    and prior_report.check.purpose == "baseline"
+                    source_kind == "saved-candidate"
+                    and latest_check.passed
+                    and latest_check.purpose == "baseline"
                     and (
-                        prior_report.build_artifact_id,
-                        prior_report.source_sha256,
-                        prior_report.check.project_sha256,
-                        prior_report.check.verification_sha256,
-                        prior_report.source_kind,
-                        prior_report.merge_sha,
+                        latest_check.project_sha256,
+                        latest_check.verification_sha256,
                     )
-                    == (row.artifact_id, sha, sha, tests_sha, source_kind, merge_sha)
+                    == (sha, tests_sha)
                 ):
                     try:
-                        require_matching_runtime(prior_report.check, bundle.checks[-1])
-                        require_passing_regression(prior_report, bundle)
+                        require_matching_runtime(latest_check, latest_check)
                     except ConflictError:
                         reused_check = None
                     else:
-                        reused_check = prior_report.check
+                        expected_tests = {
+                            case.test_name for case in bundle.verification.cases
+                        }
+                        actual_cases, observed_tests = acceptance_evidence(
+                            bundle.model_copy(update={"checks": [latest_check]})
+                        )
+                        if observed_tests == expected_tests and regression_cases_passed(
+                            bundle, actual_cases, merged=False
+                        ):
+                            reused_check = latest_check
+                if reused_check is None and evidence.prior is not None:
+                    prior_report = FinalTestReport.model_validate_json(
+                        evidence.prior.source.content
+                    )
+                    if (
+                        prior_report.passed
+                        and prior_report.check.purpose == "baseline"
+                        and (
+                            prior_report.build_artifact_id,
+                            prior_report.source_sha256,
+                            prior_report.check.project_sha256,
+                            prior_report.check.verification_sha256,
+                            prior_report.source_kind,
+                            prior_report.merge_sha,
+                        )
+                        == (
+                            row.artifact_id,
+                            sha,
+                            sha,
+                            tests_sha,
+                            source_kind,
+                            merge_sha,
+                        )
+                    ):
+                        try:
+                            require_matching_runtime(prior_report.check, latest_check)
+                            require_passing_regression(prior_report, bundle)
+                        except ConflictError:
+                            reused_check = None
+                        else:
+                            reused_check = prior_report.check
             if reused_check is not None:
                 check = reused_check
             else:

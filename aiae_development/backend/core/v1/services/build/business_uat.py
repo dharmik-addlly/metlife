@@ -180,7 +180,7 @@ async def business_uat_scope(
         response_schema=UATScope,
         model=gemini_config.GEMINI_MODEL,
         prompt_version="business-uat-v3",
-        thinking_level=gemini_config.GEMINI_THINKING_LEVEL,
+        thinking_level=gemini_config.GEMINI_ROUTING_THINKING_LEVEL,
     )
 
     async def validate(value: UATScope) -> None:

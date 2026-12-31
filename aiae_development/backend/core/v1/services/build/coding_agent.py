@@ -649,25 +649,28 @@ def _coding_request(request: AIRequest, evidence: dict[str, str | dict]) -> AIRe
             if task.mode == "implementation":
                 requirements = frozenset(task.requirement_ids)
                 existing_app = bool(task.completed_task_ids)
-    return replace(
-        request,
-        sources=tuple(
-            _coding_source(
-                source,
-                evidence,
-                scoped_task=scope is not None,
-                requirements=requirements,
-                existing_app=existing_app,
-                task_id=current_task,
-            )
-            for source in request.sources
-        ),
-        response_schema=CodingTurn,
-        system_instruction=request.system_instruction
-        + "\n\n"
-        + load_agent_prompt(AgentPromptName.BUILD_CODING_TOOLS),
-        prompt_version=request.prompt_version + "-tools-v17",
-        cache_eager=True,
+    from core.v1.services.build.prompt_context import stable_build_prefix
+
+    return stable_build_prefix(
+        replace(
+            request,
+            sources=tuple(
+                _coding_source(
+                    source,
+                    evidence,
+                    scoped_task=scope is not None,
+                    requirements=requirements,
+                    existing_app=existing_app,
+                    task_id=current_task,
+                )
+                for source in request.sources
+            ),
+            response_schema=CodingTurn,
+            system_instruction=request.system_instruction
+            + "\n\n"
+            + load_agent_prompt(AgentPromptName.BUILD_CODING_TOOLS),
+            prompt_version=request.prompt_version + "-tools-v17",
+        )
     )
 
 

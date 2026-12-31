@@ -952,11 +952,7 @@ async def diagnose_failure(
         context,
         response_schema=DiagnosedRepair if combined else BuildDiagnosis,
         model=gemini_config.GEMINI_REVIEW_MODEL or request.model,
-        thinking_level=(
-            request.thinking_level
-            if combined
-            else gemini_config.GEMINI_REVIEW_THINKING_LEVEL
-        ),
+        thinking_level=gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
         system_instruction=load_agent_prompt(AgentPromptName.BUILD_DIAGNOSIS)
         + (
             "\n"

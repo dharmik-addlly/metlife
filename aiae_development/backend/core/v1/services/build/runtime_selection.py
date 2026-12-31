@@ -159,6 +159,13 @@ async def select_runtime(
         request,
         system_instruction=load_agent_prompt(AgentPromptName.BUILD_RUNTIME),
         response_schema=BuildRuntimeSelection,
+        thinking_level=gemini_config.GEMINI_ROUTING_THINKING_LEVEL,
+        sources=tuple(
+            s
+            for s in request.sources
+            if s.category
+            not in {"html_prototype", "synthetic_dataset", "test_case_baseline"}
+        ),
         messages=(
             AIMessage(
                 role="user",

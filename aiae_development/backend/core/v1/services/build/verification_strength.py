@@ -30,7 +30,7 @@ from core.v1.services.agents.runtime.concurrency import run_independent
 from core.v1.services.agents.runtime.contracts import AIMessage, AIProvider, AIRequest
 from core.v1.services.build.checkpoint import save_snapshot
 from core.v1.services.build.editing import FileEdit, ProjectRepair, apply_repair
-from core.v1.services.build.model_generation import generate_checked
+from core.v1.services.build.model_generation import check_feedback, generate_checked
 from core.v1.services.build.native_contract import (
     cited_developer_test_names,
     profile_hash,
@@ -837,7 +837,7 @@ async def assess_verification(
                                     source_json=source_json,
                                     experiment_model_dump_json=design,
                                     selected_suite_model_dump_json=selected_suite.model_dump_json(),
-                                    check_model_dump_json=check.model_dump_json(),
+                                    check_model_dump_json=check_feedback(check),
                                 ),
                             ),
                         ),
@@ -906,6 +906,8 @@ async def assess_verification(
                     replace(
                         request,
                         response_schema=VerificationChallenges,
+                        model=gemini_config.GEMINI_REVIEW_MODEL or request.model,
+                        thinking_level=gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
                         system_instruction=render_prompt(
                             "build/verification_strength_messages",
                             "return_exactly_one_corrected_experiment_the_previous",
@@ -922,7 +924,7 @@ async def assess_verification(
                                     source_json=source_json,
                                     suite_model_dump_json=challenge_json,
                                     experiment_model_dump_json=design,
-                                    check_model_dump_json=check.model_dump_json(),
+                                    check_model_dump_json=check_feedback(check),
                                     else_none=control_reviews[-1].model_dump_json()
                                     if control_reviews
                                     else "None",

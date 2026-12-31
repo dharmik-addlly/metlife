@@ -902,6 +902,7 @@ async def _draft_contract(
                     required_coverage_ids=ids,
                     storage=storage,
                     resume_coverage=storage is not None,
+                    include_generation_contract=False,
                     focus=focus,
                 )
             except QualityReviewError as error:
