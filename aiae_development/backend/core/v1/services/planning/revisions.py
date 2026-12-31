@@ -154,7 +154,7 @@ def _control_sources(
             selected.append(_setup_data(source, requested))
         elif source.category in keep:
             selected.append(source)
-    return tuple(selected)
+    return tuple(sorted(selected, key=lambda s: not s.cacheable))
 
 
 def _task_snapshot(candidate: TaskPlan, sources: tuple[AISource, ...]) -> str:
@@ -504,10 +504,16 @@ def prerequisite_patch_request(
     previous = TestPrerequisites(
         cases=[case for case in candidate.cases if case.test_id in targets]
     )
+    reordered = tuple(
+        sorted(
+            (subset if s is source else s for s in request.sources),
+            key=lambda s: not s.cacheable,
+        )
+    )
     return replace(
         request,
         prompt_version=request.prompt_version + "-patch",
-        sources=tuple(subset if s is source else s for s in request.sources),
+        sources=reordered,
         messages=(
             *request.messages,
             AIMessage(role="assistant", text=previous.model_dump_json()),

@@ -1567,9 +1567,12 @@ async def review_architecture_claims(
                 review_rows=rows,
                 thinking_level=gemini_config.GEMINI_FLOW_ARCHITECTURE_THINKING_LEVEL,
                 storage=storage,
-                review_instruction=instruction + "\n\n" + policy
-                if any(item.status == "proposed" for item in visible)
-                else instruction,
+                review_instruction=instruction,
+                focus=(
+                    policy
+                    if any(item.status == "proposed" for item in visible)
+                    else ""
+                ),
                 include_generation_contract=False,
                 resume_coverage=True,
                 enforce_source_inventory=False,

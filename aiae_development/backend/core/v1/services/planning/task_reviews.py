@@ -81,7 +81,12 @@ def group_review_jobs(
                 "context_package",
             }
         )
-        scoped = replace(request, sources=scope_scenarios(sources, owners))
+        scoped = replace(
+            request,
+            sources=tuple(
+                sorted(scope_scenarios(sources, owners), key=lambda s: not s.cacheable)
+            ),
+        )
         call = partial(
             review_artifact,
             provider,

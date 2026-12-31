@@ -79,7 +79,12 @@ def link_planning_rules(sources: tuple[AISource, ...]) -> tuple[AISource, ...]:
     if len(shortened) >= len(source.content):
         return sources
     linked = replace(source, content=shortened, cacheable=False, evidence_index=None)
-    return tuple(linked if item is source else item for item in sources)
+    return tuple(
+        sorted(
+            (linked if item is source else item for item in sources),
+            key=lambda s: not s.cacheable,
+        )
+    )
 
 
 @dataclass(frozen=True)

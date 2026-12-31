@@ -222,45 +222,68 @@ Unicode. Keep host controls, internal IDs and test notes out of product copy.
 
 Put <!--aiae:layout--> in head before product CSS for hidden, focus, reduced
 motion, 44px phone actions and optional status spans with
-data-tone="warning|danger|success". Use the provided color pairs unchanged.
-For fresh previews put <!--aiae:shell--> after layout to reuse responsive
-styles for body, headings, labels, form controls, .app-shell, .card, .field,
-.btn, .btn-primary, .btn-danger, .btn-sm, .btn-row and .feedback with
+data-tone="warning|danger|success" (override --tone-*-ink/--tone-*-bg when using
+a dark or bespoke theme so contrast stays >=4.5:1).
+For fresh previews you may put <!--aiae:shell--> after layout to reuse
+accessible baseline mechanics for body, headings, labels, form controls,
+tables (.table-wrap), tabs, dialogs, .badge, .empty-state, .app-shell, .card,
+.field, .btn, .btn-primary, .btn-danger, .btn-sm, .btn-row and .feedback with
 data-feedback="error|success". Use .top-bar and .nav-actions for a compact
-header. Customize --accent, --accent-hover, --accent-ink, --bg, --surface,
---ink, --ink-muted, --border, --radius and --shell-width in product CSS.
-Write only project-specific overrides. For a distinct custom design omit the
-shell slot. Keep all navigation, permissions and state handling in the app.
+header. Treat the shell as a neutral skeleton only: ALWAYS override --accent,
+--accent-hover, --accent-soft, --accent-ink, --bg, --surface, --surface-subtle,
+--ink, --ink-muted, --border, --font-sans, --font-display, --radius and
+--shell-width in product CSS to give this product its own domain-authentic
+identity (warm paper, crisp slate, high-contrast ops dark, editorial serif, etc.)
+instead of leaving default variables untouched. For a distinct custom design
+omit the shell slot. Keep all navigation, permissions and state handling in the app.
 Hide private navigation AND its trigger until sign-in. Show each global action
 once. Collapse before translations wrap. Put phone account details in the menu.
-When the sidebar is hidden, collapse its grid column. Center the sign-in form
+When the nav panel is hidden, collapse its grid column. Center the sign-in form
 in the available space and keep the submit action in reach on short screens.
 
 Make the first decision clear without instructions. Lead with the subject,
-current state and one useful action at every width. Use the user's words.
+current state and one useful action at every width. Use crisp domain-native
+copy and specific button verbs (never "Acme Corp", "John Doe", "Welcome back!",
+"Dashboard Overview", "Quick Stats", or vague "Submit"/"Action").
 Explain a hold with its reason and next owner. Keep evidence beside decisions.
 After a change reflect it on return, including lists, counts and history.
-Preserve filters and selection. Explain empty results with a next step.
+Preserve filters and selection. Design calm empty and empty-filter states with
+a simple icon, clear next step and "Clear filters" recovery when filtered.
 
-Use layout hooks where applicable. Mark the main action data-aiae-primary.
-data-aiae-metrics holds compact label/value pairs. data-aiae-filters holds
-search, a primary filter and details for secondary filters. Keep tested controls
-visible. For detail use data-aiae-detail with two children, work first and
-supporting facts second. For ordered workflows use ol data-aiae-steps with
-li aria-current="step" on the current step. Name completed, current and waiting
-states in text from actual data. Keep branches and optional steps truthful.
-Use local times. Name row actions by record. Label scroll regions.
+Treat layout hooks as strictly optional semantic helpers, never a mandatory
+page template: vary composition to fit the product (split inbox/inspector,
+guided single-column canvas, lane/board triage, side-by-side comparison,
+hairline operational ledger, or clean editorial workspace). Mark the main
+action data-aiae-primary. Use data-aiae-metrics only when compact label/value
+summaries genuinely help (prefer hairline-divided inline strips over boxed KPI
+tiles). Use data-aiae-filters for search, a primary filter and details for
+secondary filters while keeping tested controls visible. For detail use
+data-aiae-detail with two children, work first and supporting facts second.
+For ordered workflows use ol data-aiae-steps with li aria-current="step" on
+the current step. Name completed, current and waiting states in text from
+actual data. Keep branches and optional steps truthful. Use local times. Name
+row actions by record. Label scroll regions.
 
-Use shared CSS variables for an expressive brand accent, neutral surfaces,
-semantic colors, spacing and controls. Align to a 4/8px rhythm. Use readable
-offline fonts for all scripts, distinct type weights, tabular numerals and
-consistent icons. Group by whitespace. Avoid stock metric tiles, nested
-panels, repeated headings and decorative gradients. Reserve shadows for layers.
+Craft a modern, domain-specific UI using shared CSS variables for surface
+polarity, expressive brand accent, semantic tones, spacing (4/8px rhythm),
+density and subtle elevation. Pair curated offline OS font stacks matched to
+the domain (e.g., editorial Georgia/"Iowan Old Style"/serif with clean sans;
+crisp "Inter"/"Segoe UI"/system-ui with monospace IDs and tabular numerals).
+Prefer tonal surface shifts, hairline dividers and generous whitespace over
+nested bordered boxes, cookie-cutter metric tiles or decorative gradients. Use
+uniform inline SVG icons (16–18px, 1.5px stroke, viewBox="0 0 24 24",
+currentColor, aria-hidden="true" when paired with text) — never raw emoji for
+UI chrome. Add lightweight inline SVG micro-visuals (progress rings, bar
+comparisons, timeline rails) where they genuinely aid scanning. Reserve
+shadows for elevated layers, dialogs and popovers. Use smooth ~150ms
+transitions on tabs, dialogs, drawers and rows, plus sticky contextual
+headers/footers on long forms.
 
 Wrap every field including generated selects in a visible label or match
 for to a unique id. Name icons. Keep keyboard focus visible and out of hidden
 menus. Pair each fill with readable ink in EACH theme (4.5:1, large 3:1).
-Show status text and hover, pressed, selected, busy and disabled states.
+Show status text and hover, pressed, selected, busy (transitional pending
+feedback on simulated actions) and disabled states.
 
 When language switching is required, use one translation key for each UI string
 with a value in every supported language. For flat catalogs use a top-level I18N

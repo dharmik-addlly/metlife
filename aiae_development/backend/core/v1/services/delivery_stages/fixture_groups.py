@@ -144,16 +144,11 @@ async def draft_catalog_groups(
     """Plan keys once, write disjoint tables concurrently and restore ER order."""
     plan_request = replace(
         request,
-        response_schema=FixtureDirectory,
-        messages=(
-            *request.messages,
-            AIMessage(
-                "user",
-                render_prompt(
-                    "synthetic_test_data/fixture_messages", "record_directory"
-                ),
-            ),
+        system_instruction=render_prompt(
+            "synthetic_test_data/fixture_messages", "record_directory"
         ),
+        response_schema=FixtureDirectory,
+        messages=request.messages,
         prompt_version=request.prompt_version + "-directory",
     )
     digest = request_digest(

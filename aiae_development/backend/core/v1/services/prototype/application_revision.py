@@ -235,6 +235,7 @@ async def generate_plan_revision(
             messages=(AIMessage("user", json.dumps(context, ensure_ascii=False)),),
             sources=(),
             evidence_selection=None,
+            thinking_level="low",
             response_schema=BrowserCheckCorrection,
             revision_binding=("patch_sha256", digest),
             prompt_version=request.prompt_version + "-browser-check-v1",
@@ -677,6 +678,7 @@ def syntax_revision_request(
     return replace(
         request,
         response_schema=PrototypeSyntaxRevision,
+        thinking_level="low",
         system_instruction=render_prompt(
             "interactive_prototype/application_revision_messages", "syntax_instruction"
         ),
@@ -946,6 +948,7 @@ async def apply_revision_with_anchor_repair(
                     "choose_anchor",
                 ),
                 sources=(),
+                thinking_level="low",
                 messages=(
                     AIMessage(
                         "user",

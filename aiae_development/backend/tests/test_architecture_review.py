@@ -705,11 +705,18 @@ class ArchitectureReviewTests(unittest.IsolatedAsyncioTestCase):
         ) as local:
             await check()
             sent = {
+                call.args[2].kind: call.kwargs["focus"]
+                for call in local.await_args_list
+            }
+            instructions = {
                 call.args[2].kind: call.kwargs["review_instruction"]
                 for call in local.await_args_list
             }
+            self.assertEqual(
+                instructions["infrastructure"], instructions["ai"]
+            )
             self.assertIn(policy, sent["infrastructure"])
-            self.assertIn("cannot grant approval", sent["infrastructure"])
+            self.assertIn("cannot grant approval", instructions["infrastructure"])
             self.assertNotIn(policy, sent["ai"])
             await check()
             self.assertEqual(local.await_count, 2)

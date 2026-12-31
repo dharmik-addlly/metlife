@@ -779,7 +779,7 @@ async def _draft_tasks(
             for s in candidate.sources
         )
         key = request_digest(
-            replace(candidate, sources=provisional_sources),
+            replace(candidate, sources=provisional_sources, evidence_selection=None),
             provider,
             version=str(evidence.system_version_id),
             small=small,
@@ -1271,7 +1271,11 @@ async def _draft_tasks(
             ),
             sources=(
                 *(
-                    fixture if fixture and s.category == "planning_fixture_index" else s
+                    fixture
+                    if fixture
+                    and fixture_checks
+                    and s.category == "planning_fixture_index"
+                    else s
                     for s in approved
                 ),
                 *source_documents,

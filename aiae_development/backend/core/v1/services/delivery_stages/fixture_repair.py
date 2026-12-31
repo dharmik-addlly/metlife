@@ -1004,7 +1004,21 @@ def fixture_revision_request(
         if isinstance(case, CaseFixture) and case.seed_mode == "isolated"
     }
     sources = _repair_sources(request, targets, isolated=targets <= isolated)
-    request = fixture_generation_request(replace(request, sources=sources))
+    slim_repair = bool(owner_row or selected_tables)
+    if slim_repair:
+        request = replace(request, sources=sources)
+        revision_instruction = render_prompt(
+            "synthetic_test_data/fixture_messages", "targeted_revision"
+        )
+    else:
+        request = fixture_generation_request(replace(request, sources=sources))
+        revision_instruction = (
+            request.system_instruction
+            + "\n\n"
+            + render_prompt(
+                "synthetic_test_data/fixture_messages", "targeted_revision"
+            )
+        )
     known = {
         c.test_id for c in candidate.scenario_coverage if isinstance(c, CaseFixture)
     }
@@ -1040,9 +1054,7 @@ def fixture_revision_request(
         response_schema=SyntheticDatasetRevision,
         prompt_version=request.prompt_version + "-fixture-repair-v6",
         fixture_case_ids=tuple(sorted(targets)),
-        system_instruction=request.system_instruction
-        + "\n\n"
-        + render_prompt("synthetic_test_data/fixture_messages", "targeted_revision"),
+        system_instruction=revision_instruction,
         messages=(
             *request.messages,
             AIMessage(

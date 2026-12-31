@@ -403,6 +403,7 @@ async def _repair_bindings(
             system_instruction=instruction,
             messages=(AIMessage("user", payload),),
             sources=(),
+            thinking_level=gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
             response_schema=ProductionBindings,
             prompt_version="azure-bindings-v1",
             evidence_selection=None,

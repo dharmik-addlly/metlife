@@ -439,15 +439,25 @@ def model_revision_context(
         "data_flow_design": {"steps": steps},
     }
     projected = tuple(
-        replace(
-            source,
-            content=json.dumps(sliced[source.category], ensure_ascii=False),
-            cacheable=False,
+        sorted(
+            (
+                replace(
+                    source,
+                    content=json.dumps(
+                        sliced[source.category],
+                        ensure_ascii=False,
+                        separators=(",", ":"),
+                    ),
+                    cacheable=False,
+                )
+                if source.category in sliced
+                else source
+                for source in approved
+                if source.category
+                in {*sliced, "requirement_baseline", "context_package"}
+            ),
+            key=lambda s: not s.cacheable,
         )
-        if source.category in sliced
-        else source
-        for source in approved
-        if source.category in {*sliced, "requirement_baseline", "context_package"}
     )
     if not draft.unresolved_questions and not draft.mapping_blockers:
         contexts = {

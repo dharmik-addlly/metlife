@@ -87,11 +87,14 @@ button[data-screen-target="SCR-002"] click to open another section if needed.
 Omit the flag for uncertain or connected flows.
 
 Infer the main job from approved actions, frequency, actors and decisions.
-In `design_guidance` name its best surface and why in one sentence. Match
-the work: a queue for triage, comparison for choices, a focused form for
-submission, an editor for creation. Use an overview only for actual oversight.
-Honor approved brand, locale, navigation and accessibility. Specify shared
-type, color roles, density and responsive shell once.
+In `design_guidance`, establish a concrete domain-native visual direction in 2–4
+tight sentences: best surface archetype and why (queue for triage, split
+master-detail for inspection, comparison matrix for choices, guided canvas for
+submission, editorial editor for creation), surface polarity (light / warm-paper
+/ dark console), bespoke hex palette with 4.5:1 contrast (never default SaaS
+blue-on-gray), offline font stack pairing, density (`compact` / `comfortable` /
+`spacious`), and corner radius character. Honor approved brand, locale,
+navigation and accessibility.
 
 - **Navigation.** Decide from the frequent journeys and visible destinations.
   Prefer a compact sidebar for repeated switching among workspaces or long
@@ -123,8 +126,13 @@ For required uploads, filtering, sorting and exports, give each a usable control
 and a visible result. Preview exports with authorized filtered records only.
 If roles are needed, use demo accounts. Leave backend-only proof to product tests.
 
-Seed one realistic example per distinct outcome. Reference it by ID across
-lists, details, handoffs and counts. Derive totals from those same records.
+Seed one canonical record per distinct tested outcome, plus 4–8 varied
+background examples on list/queue/table views so the interface feels like a
+real working product (respect any explicit clean-intake empty-start rule).
+Use authentic domain names, realistic IDs, varied timestamps and natural copy—
+never "Acme Corp", "John Doe", "Dashboard Overview", "Welcome back!", or
+"Quick Stats". Reference canonical records by ID across lists, details,
+handoffs and counts. Derive totals from those same records.
 
 ## Browser checks
 

@@ -3,7 +3,7 @@
 :where(main, section, form, fieldset, input, select, textarea) { min-inline-size: 0 }
 :where(input, select, textarea, button) { box-sizing: border-box; max-inline-size: 100%; font: inherit }
 :where(button, [role="button"], nav a) { overflow-wrap: break-word }
-:where(button, a, input, select, textarea, [tabindex]):focus-visible { outline: 2px solid currentColor; outline-offset: 3px }
+:where(button, a, input, select, textarea, [tabindex]):focus-visible { outline: 2px solid var(--focus-ring, currentColor); outline-offset: 2px }
 :where(td, th, output) { font-variant-numeric: tabular-nums }
 [data-aiae-metrics] { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr)); gap:12px; font-variant-numeric:tabular-nums }
 [data-aiae-filters] { display:flex; flex-wrap:wrap; align-items:end; gap:12px }
@@ -18,10 +18,10 @@ ol[data-aiae-steps] > li[aria-current="step"] { border-color:currentColor; font-
 @media (max-width: 840px) {
   [data-aiae-detail] { grid-template-columns:minmax(0,1fr) }
 }
-/* A tone opts passive labels into a paired ink and fill, even in dark mode. */
-:is(span,small,mark,output)[data-tone="warning"] { color: #854d0e !important; background-color: #fffbeb !important }
-:is(span,small,mark,output)[data-tone="danger"] { color: #991b1b !important; background-color: #fef2f2 !important }
-:is(span,small,mark,output)[data-tone="success"] { color: #166534 !important; background-color: #f0fdf4 !important }
+/* Tone spans default to high-contrast pairs; themes can override --tone-* variables. */
+:is(span,small,mark,output)[data-tone="warning"] { color: var(--tone-warning-ink, #854d0e); background-color: var(--tone-warning-bg, #fffbeb) }
+:is(span,small,mark,output)[data-tone="danger"] { color: var(--tone-danger-ink, #991b1b); background-color: var(--tone-danger-bg, #fef2f2) }
+:is(span,small,mark,output)[data-tone="success"] { color: var(--tone-success-ink, #166534); background-color: var(--tone-success-bg, #f0fdf4) }
 @media (max-width: 600px) {
   [data-aiae-metrics] { grid-template-columns:repeat(2,minmax(0,1fr)) }
   [data-aiae-metrics] > :first-child:nth-last-child(odd) { grid-column:1/-1; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between }

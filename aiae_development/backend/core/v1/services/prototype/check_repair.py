@@ -95,9 +95,12 @@ def check_revision_request(
             (f.issue, f.correction) for f in review.findings if f.severity != "minor"
         )
     )
+    from core.v1.services.prototype.controls import compact_controls
+
     return replace(
         request,
         sources=(),
+        thinking_level="low",
         system_instruction=render_prompt(
             "interactive_prototype/application_revision_messages", "strengthen_checks"
         ),
@@ -111,9 +114,10 @@ def check_revision_request(
                         "findings": findings,
                     },
                     ensure_ascii=False,
+                    separators=(",", ":"),
                 ),
             ),
-            AIMessage("user", application.html),
+            AIMessage("user", compact_controls(application.html)),
         ),
         response_schema=PrototypePlanRevision,
         revision_binding=("plan_sha256", digest),

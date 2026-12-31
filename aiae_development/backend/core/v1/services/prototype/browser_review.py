@@ -304,6 +304,33 @@ def _browser_batches(payload: dict) -> tuple[dict, ...]:
     # browser also inspects layouts. Keep its primary check for the tour,
     # and keep both batches contiguous for diagnostics and saved receipts.
     route_steps = 3 * len(routes)
+    if len(checks) >= 9 and total >= 60:
+        target = (route_steps + total) / 3
+        first = min(
+            range(1, len(checks) - 1),
+            key=lambda n: abs(route_steps + 3 * sum(steps[:n]) - target),
+        )
+        second = min(
+            range(first + 1, len(checks)),
+            key=lambda n: abs(sum(steps[first:n]) - sum(steps[n:])),
+        )
+        return (
+            {**payload, "checks": checks[:first]},
+            {
+                **payload,
+                "transitions": [],
+                "checks": checks[first:second],
+                "check_offset": first,
+                "business_only": True,
+            },
+            {
+                **payload,
+                "transitions": [],
+                "checks": checks[second:],
+                "check_offset": second,
+                "business_only": True,
+            },
+        )
     split = min(
         range(1, len(checks)),
         key=lambda n: abs(route_steps + 2 * sum(steps[:n]) - total),

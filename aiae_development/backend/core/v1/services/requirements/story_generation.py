@@ -4714,6 +4714,7 @@ async def _repair_reloads(
         replace(
             request,
             recovery=True,
+            thinking_level="low",
             response_schema=ReloadPatch,
             system_instruction=render_prompt(
                 "test_cases/story_case_messages", "insert_reload"

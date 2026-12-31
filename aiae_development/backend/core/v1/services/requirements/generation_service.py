@@ -725,7 +725,9 @@ def _initial_review(
         return _ReviewRoute()
     return _ReviewRoute(
         level=level,
-        include_contract=not simple and instruction is None,
+        include_contract=False
+        if isinstance(candidate, TestCaseBaselineOutput)
+        else not simple and instruction is None,
         story_instruction=instruction,
         checkpoint=checkpoint,
     )
