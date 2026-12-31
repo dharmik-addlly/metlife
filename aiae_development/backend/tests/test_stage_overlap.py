@@ -283,6 +283,12 @@ class StageOverlapTests(unittest.IsolatedAsyncioTestCase):
                 )
 
     def setUp(self):
+        self.enterContext(
+            patch(
+                "core.v1.services.agents.runtime.review_work._candidate_lock",
+                side_effect=lambda *a, **kw: nullcontext(True),
+            )
+        )
         self.storage = MemoryArtifactStorage()
         self.provider = LifecycleProvider([])
         evidence = build_evidence()
@@ -485,6 +491,20 @@ class StageOverlapTests(unittest.IsolatedAsyncioTestCase):
             finally:
                 await worker.drain(completed=False)
 
+    async def test_fixture_work_leaves_room_for_parallel_screen_reviews(self):
+        for limit, slots in ((8, 5), (4, 1), (3, 1), (2, 1)):
+            start = AsyncMock(return_value=None)
+            self.provider = SimpleNamespace(concurrency_limit=limit)
+            with (
+                self.subTest(limit=limit),
+                patch.object(gemini_config, "GEMINI_EVIDENCE_MAX_CONCURRENCY", 8),
+                patch.object(agent_run_config, "AIAE_PREPARE_PLANNING_OUTCOMES", False),
+                pending_preparations.set(PendingPreparations(start_synthetic=start)),
+                patch(PROTOTYPE, return_value=self.result),
+            ):
+                await self.run_pair(self.evidence)
+                self.assertEqual(start.await_args.kwargs["capacity"], slots)
+
     async def test_worker_requeues_without_restarting_fixture_calls(self):
         started, release, cleaned = asyncio.Event(), asyncio.Event(), asyncio.Event()
         calls = []
@@ -557,6 +577,36 @@ class StageOverlapTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(requeue.await_count, 2)
                 self.assertEqual(calls, [1])
                 self.assertFalse(pool.synthetic)
+
+    async def test_deferred_fixture_log_reports_the_failed_gate_without_values(self):
+        error = ProviderUnavailableError(
+            "provider_invalid_response", message="untrusted fixture data"
+        )
+        error.fixture_diagnostic = {"phase": "case prerequisites", "attempt": 3}
+        run_id = uuid4()
+        async with asyncio.TaskGroup() as group:
+            pool = ContractWorkers(
+                group, SpareCapacity(ModelSlots(3), 3), None, lambda: nullcontext(None)
+            )
+            with self.assertLogs(
+                "core.v1.services.agents.runtime.contract_work", "WARNING"
+            ) as logs:
+                task = await pool.start_synthetic(
+                    run_id,
+                    uuid4(),
+                    uuid4(),
+                    (),
+                    uuid4(),
+                    AsyncMock(side_effect=error),
+                    capacity=1,
+                )
+                self.assertIsNone(await task)
+            message = logs.output[0]
+            self.assertIn(str(run_id), message)
+            self.assertIn("provider_invalid_response", message)
+            self.assertIn("case prerequisites", message)
+            self.assertIn("attempt=3", message)
+            self.assertNotIn("untrusted fixture data", message)
 
     async def test_fixture_handoff_replaces_changed_inputs_and_expires(self):
         drained = []

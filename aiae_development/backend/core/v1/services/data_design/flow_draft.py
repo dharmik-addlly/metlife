@@ -1148,6 +1148,7 @@ async def _complete_creations(
         request,
         response_schema=WriteCorrections,
         recovery=True,
+        first_frame_retry=None,
         messages=(*request.messages, AIMessage("user", prompt)),
         prompt_version=request.prompt_version + "-writes",
     )
@@ -1187,28 +1188,23 @@ def _flow_contract(request: AIRequest, *, outline: bool) -> str:
     )
 
 
-def _outline_request(planner: AIRequest) -> AIRequest:
-    """Use the lighter first pass, keeping the original planner for corrections."""
-    instruction = _flow_contract(planner, outline=True)
+def _draft_request(request: AIRequest, *, outline: bool) -> AIRequest:
+    """Keep the initial effort and give a silent draft one lighter transport retry."""
+    instruction = _flow_contract(request, outline=outline)
+    current = replace(request, system_instruction=instruction)
     if (
-        planner.recovery
-        or planner.timeout_seconds is not None
-        or planner.revision_binding
+        request.recovery
+        or request.timeout_seconds is not None
+        or request.revision_binding
     ):
-        return replace(planner, system_instruction=instruction)
-    sources = compact_outline_sources(planner.sources)
-    if planner.thinking_level == "high" and instruction != planner.system_instruction:
-        # A stalled outline reduces capacity for the entire section-writing wave.
-        # A semantic correction still inherits the original high-effort request.
-        return replace(
-            planner,
-            system_instruction=instruction,
-            sources=sources,
-            thinking_level="medium",
-        )
-    current = replace(planner, system_instruction=instruction)
-    level = "medium" if planner.thinking_level == "high" else planner.thinking_level
-    if sources == planner.sources and level == planner.thinking_level:
+        return current
+    # Section evidence is already scoped. Its order also defines the compact
+    # writer's citation indices, so both sends must use the same source table.
+    sources = compact_outline_sources(request.sources) if outline else request.sources
+    if outline and instruction != request.system_instruction:
+        current = replace(current, sources=sources)
+    level = "medium" if request.thinking_level == "high" else request.thinking_level
+    if sources == current.sources and level == current.thinking_level:
         return current
     return replace(current, first_frame_retry=FirstFrameRetry(sources, level))
 
@@ -1233,7 +1229,7 @@ async def _generate_outline(
     provider: AIProvider, planner: AIRequest, scenarios: set[str]
 ) -> FlowOutline:
     """Use shorter references for the first draft of a large, indexed workflow."""
-    current = _outline_request(planner)
+    current = _draft_request(planner, outline=True)
     if not _compact_flow(planner, scenarios):
         return FlowOutline.model_validate((await provider.generate(current)).output)
     current = replace(
@@ -1435,11 +1431,6 @@ async def draft_sections(
         creations.setdefault(item.step_id, set()).add(item.entity_id)
     if key and (checked := outline.model_dump(mode="json")) != saved:
         await _save(storage, key, checked)
-    # The graph is fixed. Section writers and local path and citation repairs
-    # share the design budget, including on a resumed plan.
-    request = replace(
-        request, thinking_level=gemini_config.GEMINI_DESIGN_THINKING_LEVEL
-    )
     evidence_groups = _section_sources(outline, steps, sources)
     compact_parts = _compact_flow(planner, scenarios) and not any(
         s.category.startswith("prior_") for s in request.sources
@@ -1520,10 +1511,7 @@ async def draft_sections(
                 ),
             )
         original_request = part_request
-        part_request = replace(
-            part_request,
-            system_instruction=_flow_contract(part_request, outline=False),
-        )
+        part_request = _draft_request(part_request, outline=False)
         owners = sorted(set(owned) | set(cases))
         receipt = (
             GroupReceipt.for_request(part_request, provider, owners)
@@ -1646,6 +1634,14 @@ async def draft_sections(
                     "provider_invalid_response",
                     "provider_output_truncated",
                 }:
+                    if failure.first_frame_timeout and failure.retry_stopped:
+                        failure.message = (
+                            f"Data Flow section {position + 1} "
+                            f"of {len(outline.sections)} "
+                            "timed out waiting for the provider to start responding. "
+                            "Retry Data Flow to resume from saved work."
+                        )
+                        failure.args = (failure.message,)
                     raise
                 if attempt or (pending_paths and editing_paths):
                     # A section fault cannot justify replaying the entire outline.
@@ -1658,6 +1654,7 @@ async def draft_sections(
                 part_request = replace(
                     part_request,
                     recovery=True,
+                    first_frame_retry=None,
                     messages=(
                         *part_request.messages,
                         AIMessage(

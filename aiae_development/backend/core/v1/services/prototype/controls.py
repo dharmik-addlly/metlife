@@ -102,18 +102,22 @@ def label_support(html: str) -> str:
     return f'<script data-aiae-control="labels">{_script("labels")}</script>'
 
 
-def refresh_decision_control(html: str) -> str:
-    """Upgrade only the exact previous bundled helper in a resumed draft."""
+def refresh_preview_controls(html: str) -> str:
+    """Upgrade exact previous host scripts in a resumed, unpublished draft."""
+    previous = {
+        "decision": "a55fe1c15b3e975a97b04ce207f894f660c5c6753d0d8947238705713ce4b6a4",
+        "runtime": "c76786d2dc6337b61326625f8fbe62625af8cd46f09ec8aedf492f78ff7697d3",
+    }
 
     def upgrade(match: re.Match[str]) -> str:
-        """Replace only a recognized release of the bundled decision helper."""
-        digest = hashlib.sha256(match[1].encode()).hexdigest()
-        if digest != "a55fe1c15b3e975a97b04ce207f894f660c5c6753d0d8947238705713ce4b6a4":
+        """Keep custom scripts intact even when they carry a host attribute."""
+        name = match[1]
+        if hashlib.sha256(match[2].encode()).hexdigest() != previous[name]:
             return match[0]
-        return f'<script data-aiae-control="decision">{_script("decision")}</script>'
+        return f'<script data-aiae-control="{name}">{_script(name)}</script>'
 
     return re.sub(
-        r'<script data-aiae-control="decision">(.*?)</script>',
+        r'<script data-aiae-control="(decision|runtime)">(.*?)</script>',
         upgrade,
         html,
         flags=re.DOTALL,

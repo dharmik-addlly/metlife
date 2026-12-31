@@ -697,6 +697,37 @@ class PrototypeNavigationTests(IsolatedAsyncioTestCase):
         )
         await verify_rendered_navigation(alternative, [])
 
+    async def test_hidden_sidebar_releases_grid_space_until_sign_in(self):
+        html = """<!doctype html><html><head><title>Accounts</title><style>
+        .workspace{display:grid;grid-template-columns:220px 1fr}
+        section{max-width:480px;margin:auto}
+        </style></head><body>
+        <div class="workspace"><nav data-primary-nav hidden>Menu</nav>
+        <main><section data-screen-id="SCR-001">
+        <button id="sign-in">Sign in</button><output></output>
+        </section></main></div>
+        <script>window.prototypePreview={navigate(){}};
+        document.querySelector('button').onclick=()=>{
+          const main=document.querySelector('main');
+          const full=main.clientWidth===main.parentNode.clientWidth;
+          document.querySelector('nav').hidden=false;
+          const beside=main.clientWidth===main.parentNode.clientWidth-220;
+          document.querySelector('output').textContent=full&&beside?'Pass':'Fail';
+        }</script></body></html>"""
+        await verify_rendered_navigation(
+            html,
+            [],
+            checks=[
+                {
+                    "title": "Sign-in form spans the grid only before sign-in",
+                    "steps": [
+                        {"action": "click", "selector": "#sign-in"},
+                        {"action": "text", "selector": "output", "value": "Pass"},
+                    ],
+                }
+            ],
+        )
+
     async def test_layout_signals_use_existing_visit_without_returning_field_data(self):
         html = """<!doctype html><html><head><title>Inbox</title>
         <style>button{height:30px;color:white;background:white}</style>
@@ -1528,6 +1559,42 @@ class PrototypeNavigationTests(IsolatedAsyncioTestCase):
             entry_transitions=[("SCR-001", "SCR-002")],
             journeys=_JOURNEYS,
         )
+
+    async def test_current_sidebar_link_must_reactivate_the_screen(self):
+        from core.v1.services.prototype.controls import assemble_controls
+        from core.v1.services.prototype.schemas import PrototypeApplication
+
+        html = assemble_controls(
+            PrototypeApplication(
+                html="""<!doctype html>
+          <html><head><title>Invoices</title></head><body>
+          <nav data-primary-nav>
+            <a href="#" data-screen-target="SCR-001">Invoices</a>
+          </nav>
+          <section data-screen-id="SCR-001"><h1>Invoices</h1></section>
+          <!--aiae:runtime-->
+          <script>
+            const runtime = previewRuntime({
+              create: () => ({}), canVisit: () => true, render: () => {}
+            });
+            runtime.navigate('SCR-001');
+            document.querySelector('nav a').onclick = event => {
+              event.preventDefault();
+              runtime.navigate(event.currentTarget.dataset.screenTarget);
+            };
+          </script></body></html>"""
+            )
+        ).html
+        nav = [("SCR-001", "SCR-001")]
+        await verify_rendered_navigation(html, nav, shared_transitions=nav)
+
+        # The active marker and heading focus already exist on entry.
+        broken = html.replace(
+            "runtime.navigate(event.currentTarget.dataset.screenTarget);", ""
+        )
+        with self.assertRaises(ProviderUnavailableError) as caught:
+            await verify_rendered_navigation(broken, nav, shared_transitions=nav)
+        self.assertIn("without visible feedback", caught.exception.detail)
 
     async def test_same_screen_action_can_confirm_in_a_global_status_banner(self):
         banner = '<p id="result" role="status"></p>'

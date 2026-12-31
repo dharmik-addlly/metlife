@@ -17,6 +17,7 @@ from core.v1.services.data_design.schemas import EntityRelationshipDesign
 from core.v1.services.delivery_stages.architecture_profile import (
     default_azure_services,
 )
+from core.v1.services.delivery_stages.fixture_links import fixture_link_warnings
 from core.v1.services.delivery_stages.schemas import (
     ArchitectureDesign,
     ArchitectureEvidence,
@@ -949,16 +950,26 @@ def validate_dataset(output: SyntheticDataset, model: EntityRelationshipDesign) 
         if not isinstance(case, CaseFixture) or case.seed_mode != "isolated":
             continue
         selected = {(row.entity_id, row.row) for row in case.rows}
-        if any(
-            entity not in tables or index > len(tables[entity].rows)
-            for entity, index in selected
-        ):
+        unavailable = False
+        for entity, index in sorted(selected):
+            table = tables.get(entity)
+            if table is not None and index <= len(table.rows):
+                continue
+            unavailable = True
             errors.append(
                 {
                     "test_id": case.test_id,
-                    "message": "Isolated setup cites an unavailable row.",
+                    "table": entity,
+                    "row": index,
+                    "message": (
+                        "Isolated setup cites an unavailable row. "
+                        f"Current row_count={len(table.rows)}."
+                        if table is not None
+                        else "Isolated setup cites an unavailable table."
+                    ),
                 }
             )
+        if unavailable:
             continue
         # A repair addresses the original table, not positions in the isolated subset.
         positions = defaultdict(list)
@@ -981,6 +992,22 @@ def validate_dataset(output: SyntheticDataset, model: EntityRelationshipDesign) 
         )
         report = validate_dataset(fixture, model)
         checks += report["checks"]
+        # An isolated case can pull an obsolete parent back in through another
+        # record. Show conflicting paths to the repair writer before review.
+        # The link checker expects complete columns and well-formed rows.
+        missing_child = next(
+            (e for e in report["errors"] if e.get("child_table")), None
+        )
+        if missing_child and all(
+            e.get("parent_table") or e.get("child_table") for e in report["errors"]
+        ):
+            warnings = fixture_link_warnings(
+                fixture, model, catalog_positions=positions
+            )
+            if warnings:
+                missing_child["message"] += " Check linked records. " + " ".join(
+                    warnings
+                )
         for error in report["errors"]:
             if error.get("row"):
                 error["row"] = positions[error["table"]][error["row"] - 1]
@@ -1083,7 +1110,12 @@ def _validate_relationships(
                         "table": relation.from_entity_id,
                         "row": None,
                         "field": relation.from_field,
-                        "message": "Parent value requires a related record: " + missing,
+                        "child_table": relation.to_entity_id,
+                        "message": (
+                            f"Parent value requires a related record: {missing}. "
+                            f"Required child: {relation.to_entity_id}."
+                            f"{relation.to_field}."
+                        ),
                     }
                 )
     return checks

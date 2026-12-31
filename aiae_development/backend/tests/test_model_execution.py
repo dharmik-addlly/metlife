@@ -1,12 +1,13 @@
 """Exercise model liveness, budget and consent boundaries without external sends."""
 
 import asyncio
+import json
 import unittest
 from contextlib import aclosing
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from email.utils import format_datetime
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 from uuid import uuid4
 
 from pydantic import SecretStr
@@ -217,6 +218,67 @@ class ModelExecutionTests(unittest.IsolatedAsyncioTestCase):
         )
         self.primary.generate.assert_awaited_once()
         self.assertEqual(self.alternate.generate.await_count, 2)
+
+    async def test_manual_resume_reuses_the_silent_request_signal_only(self):
+        request = replace(
+            self.request,
+            thinking_level="high",
+            first_frame_retry=FirstFrameRetry((), "medium"),
+        )
+        source = AsyncMock()
+        source.generate.return_value = self.result
+        stalled = dict(
+            id=str(uuid4()),
+            kind="model_request",
+            status="failed",
+            input_hash=request_digest(request, source),
+            recovery_scope="generation",
+            error_code="provider_timeout",
+            timeout_origin="first_frame",
+            latency_ms=120000,
+            transport_attempt=2,
+            retry_stopped=True,
+        )
+        session = AsyncMock()
+        session.scalars.return_value = Mock()
+        sibling = replace(request, system_instruction="cancelled sibling")
+        sibling_timeout = dict(
+            stalled,
+            id=str(uuid4()),
+            input_hash=request_digest(sibling, source),
+            transport_attempt=1,
+            retry_stopped=False,
+        )
+        other = replace(request, system_instruction="completed section")
+        completed = dict(
+            id=str(uuid4()),
+            kind="model_request",
+            status="completed",
+            recovery_scope="generation",
+            input_hash=request_digest(other, source),
+        )
+        session.scalars.return_value.all.return_value = [
+            json.dumps(completed),
+            json.dumps(sibling_timeout),
+            json.dumps(stalled),
+            json.dumps(
+                dict(stalled, id=str(uuid4()), input_hash=completed["input_hash"])
+            ),
+        ]
+        await self.journal.load_timings(session, uuid4(), uuid4())
+        self.journal.resume_silent_requests()
+        provider = ObservedProvider(source, self.journal)
+        await provider.generate(other)
+        await provider.generate(sibling)
+        await provider.generate(request)
+        await provider.generate(request)
+        success, interrupted, resumed, fresh = self.journal.rows
+        self.assertEqual(success["thinking_level"], "high")
+        self.assertEqual(interrupted["thinking_level"], "medium")
+        self.assertEqual(resumed["thinking_level"], "medium")
+        self.assertEqual(resumed["transport_attempt"], 1)
+        self.assertEqual(resumed["timeout_seconds"], 600)
+        self.assertEqual(fresh["thinking_level"], "high")
 
     async def test_two_interruptions_survive_restart_and_do_not_block_new_input(self):
         self.primary.generate.side_effect = ProviderUnavailableError("provider_timeout")

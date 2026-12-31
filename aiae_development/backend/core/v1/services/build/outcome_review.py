@@ -587,7 +587,6 @@ def _range_repair(
         system_instruction=render_prompt(
             "build/model_generation_messages", "citation_only"
         ),
-        thinking_level="low",
     )
 
 

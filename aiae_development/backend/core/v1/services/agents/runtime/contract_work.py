@@ -19,6 +19,10 @@ from core.v1.services.agents.runtime.model_work import (
     preparation_scope,
 )
 from core.v1.services.agents.runtime.preparation import SpareCapacity
+from core.v1.services.agents.runtime.review_work import (
+    ReviewCommand,
+    synthetic_preparation_lock,
+)
 from core.v1.services.lifecycle.evidence_service import ApprovedEvidence
 from core.v1.services.telemetry.observations import (
     ObservedProvider,
@@ -80,6 +84,7 @@ class ContractWorkers:
         admission = PendingPreparations()
         task = self.group.create_task(
             self._prepare_synthetic(
+                run_id,
                 system_id,
                 version_id,
                 correlation_id,
@@ -124,6 +129,7 @@ class ContractWorkers:
 
     async def _prepare_synthetic(
         self,
+        run_id: UUID,
         system_id: UUID,
         version_id: UUID,
         correlation_id: UUID,
@@ -135,7 +141,14 @@ class ContractWorkers:
         """Use an isolated provider and journal so a failed claim can close safely."""
         journal = WorkflowObservations()
         try:
-            async with self.provider_factory() as provider:
+            # A durable retry can move to another process while this process
+            # retains the original draft. Only the background task waits, before
+            # opening its model client or claiming any provider capacity.
+            command = ReviewCommand(system_id, version_id, correlation_id)
+            async with (
+                synthetic_preparation_lock(command, run_id),
+                self.provider_factory() as provider,
+            ):
                 limit = getattr(provider, "concurrency_limit", None)
                 if isinstance(limit, int):
                     if limit < 2:
@@ -152,7 +165,16 @@ class ContractWorkers:
                         ObservedProvider(provider, journal, capacity=capacity)
                     )
         except Exception as error:
-            logger.warning("Synthetic preparation deferred: %s", type(error).__name__)
+            diagnostic = getattr(error, "fixture_diagnostic", None) or {}
+            logger.warning(
+                "Synthetic preparation deferred: run_id=%s error_type=%s "
+                "error_code=%s phase=%s attempt=%s",
+                run_id,
+                type(error).__name__,
+                getattr(error, "error_code", None),
+                diagnostic.get("phase"),
+                diagnostic.get("attempt"),
+            )
             return None
         finally:
             if journal.rows:

@@ -402,7 +402,7 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
         intake = intake.partition("</script>")[0]
         subprocess.run(
             ["node", "-"],
-            input="const window = {scrollTo() {}};\n"
+            input="const window = {scrollTo(x, y) { this.scrollY = y; }};\n"
             + intake
             + script
             + """
@@ -410,7 +410,10 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
             const entry = {dataset: {screenId: "home"}, hidden: false};
             const privatePage = {dataset: {screenId: "private"}, hidden: true};
             const screens = [entry, privatePage];
-            const heading = {focus() { this.focused = true; }};
+            const heading = {focus(options) {
+              this.focused = true;
+              if (!options?.preventScroll) window.scrollTo(0, 0);
+            }};
             for (const page of screens) page.querySelector = () => heading;
             const link = {dataset: {screenTarget: "private"},
                           setAttribute(k, v) { this[k] = v; }};
@@ -423,7 +426,10 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
                 allowed: false, rows: mode === "failure" ? ["fault"] : []
               }),
               canVisit: (state, id) => id === "home" || state.allowed,
-              render: (state, id) => { rendered = [id, state.rows.length]; }
+              render: (state, id) => {
+                rendered = [id, state.rows.length];
+                if (id === "private") window.scrollTo(0, 350);
+              }
             });
             assert.deepEqual(rendered, ["home", 0]);
             assert.equal(window.prototypePreview.navigate("private"), false);
@@ -434,6 +440,7 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
             assert.equal(entry.hidden, true);
             assert.equal(link["aria-current"], "page");
             assert.equal(heading.focused, true);
+            assert.equal(window.scrollY, 350);
             app.state.rows.push("item");
             app.refresh();
             assert.deepEqual(rendered, ["private", 1]);
@@ -441,6 +448,7 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
             app.refresh();
             assert.deepEqual(rendered, ["home", 1]);
             assert.equal(privatePage.hidden, true);
+            assert.equal(window.scrollY, 0);
             app.reset("failure");
             assert.deepEqual(app.state.rows, ["fault"]);
             app.reset();
@@ -2774,7 +2782,7 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
                         application_request.response_schema,
                         PrototypeApplicationRevision,
                     )
-                    self.assertEqual(application_request.thinking_level, "low")
+                    self.assertEqual(application_request.thinking_level, "medium")
                     self.assertNotIn(
                         "## Inventory:", application_request.system_instruction
                     )

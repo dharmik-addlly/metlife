@@ -18,6 +18,7 @@ from core.v1.services.build.runtime_selection import initial_request
 from core.v1.services.build.structured_generation import generate_checked
 from core.v1.services.lifecycle.execution_service import ExecutionHandle
 from core.v1.services.lifecycle.generation_failures import fail_provider, fail_staging
+from core.v1.services.prototype.validation import invalid
 from core.v1.services.requirements.baseline_contract import (
     StoryDependencyError,
     require_acyclic_story_dependencies,
@@ -29,6 +30,27 @@ from utils.v1.errors import ProviderUnavailableError
 
 
 class GenerationFailureTests(unittest.IsolatedAsyncioTestCase):
+    def test_browser_failure_reports_only_screen_or_step_coordinates(self):
+        for detail, summary in (
+            (
+                "Check the failed actions in their actual demo role and record "
+                "context. Provide usable controls, matching sample data, and "
+                "visible results. SCR-002 to SCR-002 — PRIVATE_FAILURE",
+                "Prototype navigation failed from SCR-002 to SCR-002.",
+            ),
+            (
+                "Business interaction failed. Check 9: PRIVATE_TITLE, "
+                "step 12 (click at PRIVATE_SELECTOR): PRIVATE_FAILURE",
+                "Prototype browser check 9 failed at step 12 (click).",
+            ),
+            ("PRIVATE_FAILURE", "The prototype did not pass browser verification."),
+        ):
+            with self.subTest(summary=summary):
+                with self.assertRaises(ProviderUnavailableError) as caught:
+                    invalid(detail, browser_check=True)
+                self.assertEqual(validation_summary(caught.exception), summary)
+                self.assertEqual(caught.exception.detail, detail)
+
     async def test_cancelled_failure_record_does_not_outlive_its_session(self):
         entered, release = asyncio.Event(), asyncio.Event()
         session = AsyncMock()

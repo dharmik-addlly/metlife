@@ -626,6 +626,70 @@ test("Test cases show drawer summaries and keep the shared filter toolbar compac
   }
 });
 
+test("prototype version changes reuse only the matching preview and gate approval on its load", async () => {
+  const browser = await chromium.launch();
+  const latest = Promise.withResolvers();
+  try {
+    const page = await browser.newPage();
+    page.setDefaultTimeout(7000);
+    const stage = "interactive_prototype";
+    const versions = [2, 1].map((revision) => ({
+      artifact_id: "preview-" + revision, revision, conversation_id: "proposal",
+      approvals: [{ role: "business_owner", assigned_user_id: "reviewer", status: "pending" }],
+    }));
+    const reads = [];
+    await page.route("**/*", async (route) => {
+      const url = new URL(route.request().url());
+      if (url.origin !== origin) return route.abort();
+      if (!url.pathname.startsWith("/api/v1/")) {
+        const path = resolve(dist, url.pathname.startsWith("/assets/") ? "." + url.pathname : "index.html");
+        assert.ok(path.startsWith(dist + sep));
+        return route.fulfill({ path });
+      }
+      const api = url.pathname.slice("/api/v1".length);
+      const json = (value) => route.fulfill({ json: value });
+      if (api === "/auth/me") return json({ principal: { id: "reviewer", user_id: "reviewer", is_workspace_admin: true } });
+      if (api === base) return json({ id, display_name: "Prototypes", status: "active", current_stage: stage,
+        working_version_id: "working", current_user_roles: ["business_owner"], review_gate_roles: { prototype: ["business_owner"] } });
+      if (api === base + "/lifecycle") return json({ current_stage: stage, runs: [], artifacts: { html_prototype: versions[0] } });
+      if (api.endsWith("/html_prototype/versions")) return json(versions);
+      const version = versions.find((v) => api === base + "/prototypes/" + v.artifact_id + "/review");
+      if (version) {
+        reads.push(version.revision);
+        if (version === versions[0]) await latest.promise;
+        return json({ plan: { screens: [{ screen_id: "SCR-001", title: "Home" }] },
+          preview: "<h1>Preview " + version.revision + "</h1>" });
+      }
+      if (api === base + "/artifacts") return json({ items: [], total: 0 });
+      return json([]);
+    });
+    const preview = page.frameLocator('iframe[title="Interactive prototype"]');
+    const approve = page.getByRole("button", { name: "Approve", exact: true });
+    const select = async (name) => {
+      await page.getByRole("button", { name: "Version history" }).click();
+      await page.getByRole("menuitemradio", { name, exact: true }).click();
+    };
+    await page.goto(origin + base + "/interactive-prototype/prototype?version=1");
+    await preview.getByText("Preview 1").waitFor();
+    await select("Version 2 (latest)");
+    await approve.waitFor();
+    assert.equal(await approve.isEnabled(), false);
+    assert.equal(await page.locator('iframe[title="Interactive prototype"]').count(), 0);
+    latest.resolve();
+    await preview.getByText("Preview 2").waitFor();
+    assert.equal(await approve.isEnabled(), true);
+    await select("Version 1");
+    await preview.getByText("Preview 1").waitFor();
+    assert.equal(await approve.count(), 0);
+    await select("Version 2 (latest)");
+    await preview.getByText("Preview 2").waitFor();
+    assert.deepEqual(reads, [1, 2]);
+  } finally {
+    latest.resolve();
+    await browser.close();
+  }
+});
+
 test("signing out ends a batch before any queued documents can be sent", async () => {
   const browser = await chromium.launch();
   const gate = Promise.withResolvers();

@@ -2887,6 +2887,97 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
         self.assertEqual(revision.request_payload["artifact_id"], newer)
         self.assertEqual(revision.request_payload["step"], "flow")
 
+    async def test_chat_renames_approved_er_field_through_linked_reviews(self):
+        thread = await self._complete_requirements()
+        endpoint = f"/systems/{self.system.id}/agent-stream"
+        self.provider = LifecycleProvider(
+            [
+                data_sources_result(),
+                mapping_result(),
+                flow_result(self.requirement_baseline_id),
+                model_result(),
+                _agent_result(azure_architecture(), "a"),
+            ]
+        )
+        response = await self.client.post(
+            endpoint,
+            json={"action": "start_data_design", "conversation_id": str(thread)},
+        )
+        for step in ("mapping", "flow", "model"):
+            artifact_id = self._event_data(response, f"data_{step}_completed")[
+                "data_design_artifact_id"
+            ]
+            response = await self._decide_data(thread, step, artifact_id)
+        self.assertEqual(
+            parse_sse(response.text)[-1][0], "waiting_for_architecture_approval"
+        )
+        self.provider = LifecycleProvider([])
+        self.session.autoflush = False
+        reply = await self.client.post(
+            endpoint,
+            json={
+                "action": "chat",
+                "view_key": "project-conversation",
+                "section_kind": "entity_relationship_design",
+                "stage_key": "data_design",
+                "message": "in er diagram rename  consent_status to consent_id",
+            },
+        )
+        event = self._event_data(reply, "chat_completed")
+        message = await self.session.get(Message, UUID(event["chat_message_id"]))
+        self.assertIsNotNone(message.change_run_id, message.body)
+        await self.session.refresh(self.system)
+        self.assertEqual(self.system.current_stage, "data_design")
+        run = await self.session.get(AgentRun, message.change_run_id)
+        worker = AgentRunWorker(
+            database,
+            self.graph,
+            lambda: None,
+            self.storage,
+            worker_id="test-rename",
+            lease_seconds=120,
+            poll_seconds=1,
+        )
+        with (
+            patch.object(worker, "_record_event", new_callable=AsyncMock) as emit,
+            patch.object(worker, "_complete", new_callable=AsyncMock),
+        ):
+            await worker.execute_claimed(
+                self.session, run, self.principal, self.provider
+            )
+        events = {call.args[1]: call.args[2] for call in emit.await_args_list}
+        self.assertIn("waiting_for_data_mapping_approval", events, events)
+        mapping_id = events["data_mapping_completed"]["data_design_artifact_id"]
+        flow = await self._decide_data(thread, "mapping", mapping_id)
+        flow_id = self._event_data(flow, "data_flow_completed")[
+            "data_design_artifact_id"
+        ]
+        model = await self._decide_data(thread, "flow", flow_id)
+        new_id = self._event_data(model, "data_model_completed")[
+            "data_design_artifact_id"
+        ]
+        self.assertNotEqual(new_id, artifact_id)
+        for saved_id, schema in (
+            (mapping_id, MappingFeasibilityDesign),
+            (artifact_id, EntityRelationshipDesign),
+            (new_id, EntityRelationshipDesign),
+        ):
+            obj = await self.session.scalar(
+                select(ArtifactObject).where(
+                    ArtifactObject.artifact_id == UUID(saved_id)
+                )
+            )
+            saved = schema.model_validate_json(
+                await ArtifactEvidenceService.read_verified(self.storage, obj)
+            )
+            if saved_id == mapping_id:
+                self.assertEqual(saved.mappings[0].source_field, "consent_status")
+                self.assertEqual(saved.mappings[0].target_field, "consent_id")
+            else:
+                name = "consent_status" if saved_id == artifact_id else "consent_id"
+                self.assertEqual(saved.entities[0].fields[0].name, name)
+        self.assertFalse(self.provider.requests)
+
     async def test_reopened_er_keeps_thread_and_patches_architecture(self):
         from core.v1.services.lifecycle.reopening import reopen_artifact_for_qa
 

@@ -23,6 +23,27 @@ test("Build includes task progress before approval", () => {
   assert.equal(progress.moduleProgressById.context, 100);
 });
 
+test("a previous ER diagram links to the pending mapping and then the flow review", () => {
+  const pending = { approvals: [{ status: "pending" }] };
+  const input = {
+    state: { current_stage: "data_design", runs: [], artifacts: {
+      data_mapping_feasibility: pending,
+      data_flow_design: { approvals: [] },
+    } },
+    artifact: { conversation_id: "c", approvals: [] },
+    view: lifecycleViews["data/model"],
+    system: { currentUserRoles: ["reviewer"] },
+  };
+  let review = stageReview(input);
+  assert.equal(review.prerequisite.path, "data/mapping");
+  assert.equal(reviewStatus(review, {}).label, "Previous version");
+  assert.equal(stageReview({ ...input, historical: true }).prerequisite, false);
+  input.state.artifacts.data_mapping_feasibility = { approvals: [{ status: "approved" }] };
+  input.state.artifacts.data_flow_design = pending;
+  review = stageReview(input);
+  assert.equal(review.prerequisite.path, "data/flow");
+});
+
 test("only a current review accepts a decision from a named reviewer", () => {
   const input = {
     state: { current_stage: "requirements" },

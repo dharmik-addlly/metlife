@@ -118,7 +118,6 @@ def check_revision_request(
         response_schema=PrototypePlanRevision,
         revision_binding=("plan_sha256", digest),
         prompt_version=request.prompt_version + "-check-assertions-v1",
-        thinking_level="low",
         recovery=True,
     )
 
@@ -141,6 +140,10 @@ def apply_check_revision(
     for old, new in zip(plan.browser_checks, revised.browser_checks, strict=True):
         if old.title not in targets:
             continue
+        if new.model_copy(update={"steps": old.steps}) != old:
+            raise InvalidApplicationRevisionError(
+                "Preserve the check's title, test IDs, screens and design reason."
+            )
         position = 0
         additions = []
         for step in new.steps:

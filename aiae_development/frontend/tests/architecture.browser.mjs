@@ -57,11 +57,13 @@ test("Architecture approval questions survive stale retries and genuine revision
     ];
     let answers = [];
     const commands = [];
+    const diagramRequested = Promise.withResolvers();
     await page.route("**/*", (route) => {
       const request = route.request();
       const url = new URL(request.url());
       if (url.origin !== origin) return route.abort();
       if (!url.pathname.startsWith("/api/v1/")) {
+        if (url.pathname.startsWith("/assets/WorkflowDiagram-")) diagramRequested.resolve();
         const path = resolve(dist, url.pathname.startsWith("/assets/") ? "." + url.pathname : "index.html");
         assert.ok(path.startsWith(dist + sep));
         return route.fulfill({ path });
@@ -72,12 +74,13 @@ test("Architecture approval questions survive stale retries and genuine revision
       if (api === base) return json({ id: project, display_name: "Architecture review", status: "active", working_version_id: "working",
         current_stage: "solution_design", current_user_roles: ["technical_owner"], review_gate_roles: { architecture: ["technical_owner"] } });
       if (api === base + "/lifecycle") return json({ current_stage: "solution_design", runs, artifacts: { ...artifacts, architecture_design: saved } });
-      if (api.endsWith("/architectures/arch-v2")) return json({
+      // Hold the document until the diagram chunk starts loading.
+      if (api.endsWith("/architectures/arch-v2")) return diagramRequested.promise.then(() => json({
         ...planned,
         deployment_override: { quote: "Run the pilot locally with fictional accounts." },
         technology_stack: planned.technology_stack.filter((item) => item.layer !== "azure"),
         unresolved_inputs: [question],
-      });
+      }));
       if (api.endsWith("/artifacts/arch-v2/review-answers")) return json(answers);
       if (api === base + "/agent-runs" && request.method() === "POST") {
         commands.push(request.postDataJSON());

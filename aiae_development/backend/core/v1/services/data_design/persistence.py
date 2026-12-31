@@ -277,7 +277,8 @@ class DataDesignPersistence:
                 staged,
                 principal.user_id,
                 spec,
-                review_optional=not system.requires_human_review(spec.gate_key),
+                review_optional=result.model != "field-rename"
+                and not system.requires_human_review(spec.gate_key),
                 assigned_user_ids=system.assigned_review_users(spec.gate_key),
             )
             if pending:

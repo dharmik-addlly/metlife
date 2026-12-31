@@ -34,10 +34,10 @@ from core.v1.services.agents.runtime.contracts import (
     single_revision_target,
 )
 from core.v1.services.agents.runtime.decision_evidence import (
-    answered_question_keys,
     question_key,
     substantive_answer,
 )
+from core.v1.services.agents.runtime.evidence_scope import scoped_evidence_request
 from core.v1.services.agents.runtime.quality_review import (
     ArtifactQualityReview,
     QualityReviewError,
@@ -47,7 +47,6 @@ from core.v1.services.conversation.review_reply import (
     DISCUSSION_SEPARATOR,
     REVIEW_HEADER,
 )
-from core.v1.services.data_design.complexity import simple_design
 from core.v1.services.data_design.evidence import (
     FLOW_SCENARIO_SECTIONS,
     design_prompt_sources,
@@ -80,14 +79,7 @@ _REQUIREMENT = re.compile(r"\bREQ-\d+\b")
 
 
 def architecture_draft_request(request: AIRequest, requirements: set[str]) -> AIRequest:
-    """Use the standard drafting budget only for an uncomplicated first draft."""
-    answered = answered_question_keys(request.messages)
-    simple = not request.recovery and simple_design(
-        request.sources,
-        requirements,
-        answered=answered,
-        architecture_draft=True,
-    )
+    """Keep the architecture budget across simple and complex designs."""
     instruction = request.system_instruction
     if requirements:
         instruction += "\n\n" + render_prompt(
@@ -96,15 +88,11 @@ def architecture_draft_request(request: AIRequest, requirements: set[str]) -> AI
             count=str(len(requirements)),
             ids=", ".join(sorted(requirements)),
         )
-    level = gemini_config.GEMINI_THINKING_LEVEL if simple else "high"
-    if answered and level in {"low", "minimal"}:
-        # A resolved decision may still need reconciliation across several designs.
-        level = "medium"
     return replace(
         request,
         system_instruction=instruction,
         sources=architecture_sources_for_prompt(request.sources, request.messages),
-        thinking_level=level,
+        thinking_level=gemini_config.GEMINI_FLOW_ARCHITECTURE_THINKING_LEVEL,
     )
 
 
@@ -368,7 +356,7 @@ def _claim_repair_request(
         sources=sources,
         response_schema=ArchitectureEvidenceRevision,
         system_instruction=load_agent_prompt(AgentPromptName.SHARED_EVIDENCE_CONTRACT),
-        thinking_level=gemini_config.GEMINI_THINKING_LEVEL,
+        thinking_level=gemini_config.GEMINI_FLOW_ARCHITECTURE_THINKING_LEVEL,
         messages=(*messages, AIMessage("user", prompt)),
     )
 
@@ -519,7 +507,7 @@ async def review_control_edit(
         include_generation_contract=False,
         enforce_source_inventory=False,
         require_candidate_quotes=True,
-        thinking_level=gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
+        thinking_level=gemini_config.GEMINI_FLOW_ARCHITECTURE_THINKING_LEVEL,
         storage=storage,
     )
 
@@ -576,20 +564,107 @@ def _reference_context(draft: ArchitectureDesign, feedback: str) -> str | None:
     return json.dumps(context, ensure_ascii=False, separators=(",", ":"))
 
 
+def _compact_revision_context(context: dict) -> str:
+    """Use bare requirement IDs in the writer's copy, preserving artifact quotes."""
+    for view in context["views"]:
+        for row in (*view["nodes"], *view["edges"]):
+            row["evidence"] = [
+                ref["reference_id"]
+                if isinstance(ref, dict)
+                and ref["quote"] is None
+                and _REQUIREMENT.fullmatch(ref["reference_id"])
+                else ref
+                for ref in row["evidence"]
+            ]
+    return json.dumps(context, ensure_ascii=False, separators=(",", ":"))
+
+
+def _selected_components(
+    draft: ArchitectureDesign, view: ArchitectureView, comments: tuple[AIMessage, ...]
+) -> set[str]:
+    """Require a named component in every comment on the selected diagram."""
+    if not comments or draft.unresolved_inputs:
+        return set()
+    selected = {node.node_id for node in view.nodes}
+    # Reviewers see labels. A repeated label must keep the wider context.
+    names: dict[str, set[str]] = {}
+    for item in draft.views:
+        for node in item.nodes:
+            for name in (node.node_id, node.label):
+                if name and name.casefold() not in {"ai", "infrastructure"}:
+                    names.setdefault(name.casefold(), set()).add(node.node_id)
+    targets = set()
+    for comment in comments:
+        named = set()
+        for name, ids in names.items():
+            if re.search(
+                rf"(?<![\w.-]){re.escape(name)}(?![\w-])", comment.text.casefold()
+            ):
+                if len(ids) != 1 or not ids <= selected:
+                    return set()
+                named.update(ids)
+        if not named:
+            return set()
+        targets.update(named)
+    return targets
+
+
+def _component_context(
+    draft: ArchitectureDesign, view: ArchitectureView, selected: set[str]
+) -> tuple[str, list[ArchitectureNode | ArchitectureEdge]]:
+    """Keep original edge indices and every direct dependency of the named nodes."""
+    rows = _claim_rows(
+        view,
+        {
+            f"ARCH-{view.kind.upper()}-NODE-{index:03d}"
+            for index, node in enumerate(view.nodes, 1)
+            if node.node_id in selected
+        },
+    )
+    nodes = [view.nodes[i] for i in sorted(rows["nodes"])]
+    edges = [view.edges[i] for i in sorted(rows["edges"])]
+    related = {node.node_id for node in nodes}
+    context = draft.model_dump(
+        mode="json", exclude={"views", "coverage", "technology_stack"}
+    )
+    context["views"] = [
+        view.model_copy(update={"nodes": nodes, "edges": edges}).model_dump(mode="json")
+    ]
+    context["original_edge_indices"] = sorted(rows["edges"])
+    context["component_ids"] = {
+        item.kind: [node.node_id for node in item.nodes] for item in draft.views
+    }
+    context["coverage"] = [
+        row.model_dump() for row in draft.coverage if related.intersection(row.node_ids)
+    ]
+    context["technology_stack"] = [
+        row.model_dump()
+        for row in draft.technology_stack
+        if related.intersection(row.component_ids)
+    ]
+    return _compact_revision_context(context), [*nodes, *edges]
+
+
 def architecture_repair_request(
     request: AIRequest,
     draft: ArchitectureDesign,
     history: list[str],
     *,
     view_target: str | None = None,
+    owner_comments: tuple[AIMessage, ...] = (),
 ) -> AIRequest:
     """Keep open findings and structural errors without repeating passed checks."""
     claims = local_architecture_claims(draft, history[-1]) if history else {}
     if claims:
         return _claim_repair_request(request, draft, claims, history[-1])
     notes = history
-    candidate = draft.model_dump_json()
-    thinking = "high"
+    candidate = (
+        _compact_revision_context(draft.model_dump(mode="json"))
+        if owner_comments
+        else draft.model_dump_json()
+    )
+    targets = set()
+    visible = []
     selected = next((v for v in draft.views if v.kind == view_target), None)
     if selected is not None:
         context = draft.model_dump(mode="json", exclude={"views"})
@@ -599,13 +674,30 @@ def architecture_repair_request(
             for view in draft.views
             if view.kind != view_target
         }
-        candidate = json.dumps(context, ensure_ascii=False, separators=(",", ":"))
+        candidate = (
+            _compact_revision_context(context)
+            if owner_comments
+            else json.dumps(context, ensure_ascii=False, separators=(",", ":"))
+        )
         notes = [
             *notes,
             f"Edit the selected {view_target} view. Preserve the other view and "
             "update affected cross-view references.",
         ]
         request = replace(request, revision_binding=("architecture_view", view_target))
+        targets = _selected_components(draft, selected, owner_comments)
+        if targets:
+            excerpt, visible = _component_context(draft, selected, targets)
+            if len(excerpt.encode()) < len(candidate.encode()):
+                candidate = excerpt
+                notes.append(
+                    "This excerpt contains the named components, their incident edges "
+                    "and endpoints. Use original_edge_indices in the order shown. "
+                    "Patch only the requested components and affected connections. "
+                    "Preserve all unlisted rows and shared decisions."
+                )
+            else:
+                targets.clear()
     if (
         len(history) == 1
         and (context := _reference_context(draft, history[0]))
@@ -617,10 +709,13 @@ def architecture_repair_request(
             "This excerpt lists the original edge indices. Correct only the indicated "
             "references using patches and coverage_updates. Preserve all other fields.",
         ]
-        thinking = gemini_config.GEMINI_THINKING_LEVEL
     sources = tuple(
         s for s in request.sources if s.category != "prior_architecture_design"
     )
+    if targets:
+        sources = _claim_sources(
+            replace(request, sources=sources), draft, visible, global_check=True
+        )
     for index in reversed(range(len(history))):
         try:
             review = ArtifactQualityReview.model_validate_json(history[index])
@@ -652,7 +747,6 @@ def architecture_repair_request(
                 "Patch only the indicated control. Preserve all other entries. "
                 "If unresolved, include the precise question in unresolved_inputs."
             )
-            thinking = gemini_config.GEMINI_THINKING_LEVEL
         elif (
             review.findings
             and all(f.repair_source_ids is not None for f in review.findings)
@@ -662,8 +756,6 @@ def architecture_repair_request(
             # A single local correction with explicit evidence needs no new
             # cross-view reasoning. Keep the full budget for mixed feedback.
             local = len(notes) == 1 and _small_correction(review)
-            if local:
-                thinking = gemini_config.GEMINI_THINKING_LEVEL
             sources = tuple(
                 s
                 for s in sources
@@ -677,10 +769,10 @@ def architecture_repair_request(
         "repair_architecture",
         findings="\n".join(dict.fromkeys(notes)),
     )
-    return replace(
+    revision = replace(
         request,
         response_schema=ArchitectureRevision,
-        thinking_level=thinking,
+        thinking_level=gemini_config.GEMINI_FLOW_ARCHITECTURE_THINKING_LEVEL,
         sources=sources,
         messages=(
             *request.messages,
@@ -688,6 +780,16 @@ def architecture_repair_request(
             AIMessage("user", prompt),
         ),
     )
+    if targets:
+        requirements = {
+            ref if isinstance(ref, str) else ref.reference_id
+            for item in visible
+            for ref in item.evidence
+        } & {row.requirement_id for row in draft.coverage}
+        return scoped_evidence_request(
+            request, revision, requirements, reason="stage_projection"
+        )
+    return revision
 
 
 def _fingerprint(*values: object) -> str:
@@ -904,7 +1006,7 @@ class ArchitectureClaimHistory:
             messages=tuple(
                 m for m in self.evidence.decision_messages if m is not without
             ),
-            thinking_level=gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
+            thinking_level=gemini_config.GEMINI_FLOW_ARCHITECTURE_THINKING_LEVEL,
             # This reuse check already pins the version, each underlying input
             # object, policy, decisions and selected source content below.
             evidence_selection=None,
@@ -992,7 +1094,7 @@ class ArchitectureClaimHistory:
             focus=focus,
             schema=_schema_contract(ArtifactQualityReview),
             reviewer=gemini_config.GEMINI_REVIEW_MODEL,
-            thinking=gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
+            thinking=gemini_config.GEMINI_FLOW_ARCHITECTURE_THINKING_LEVEL,
         )
         claims = {
             key: value
@@ -1171,7 +1273,7 @@ async def check_permissions(
                 enforce_source_inventory=False,
                 resume_coverage=True,
                 require_candidate_quotes=True,
-                thinking_level=gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
+                thinking_level=gemini_config.GEMINI_FLOW_ARCHITECTURE_THINKING_LEVEL,
                 storage=storage,
             )
         )
@@ -1392,13 +1494,13 @@ async def review_architecture_claims(
     contract = dict(
         contract="architecture-claims-v4",
         global_check=cross_review is not None,
-        local_thinking=gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
+        local_thinking=gemini_config.GEMINI_FLOW_ARCHITECTURE_THINKING_LEVEL,
         focus=focus,
         instruction=instruction,
         workspace_policy=policy,
         schema=_schema_contract(ArtifactQualityReview),
         reviewer=gemini_config.GEMINI_REVIEW_MODEL,
-        thinking=gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
+        thinking=gemini_config.GEMINI_FLOW_ARCHITECTURE_THINKING_LEVEL,
     )
     scope = request_digest(request, provider, **contract)
     proof_scope = None
@@ -1463,7 +1565,7 @@ async def review_architecture_claims(
                 view,
                 coverage_subjects=pending,
                 review_rows=rows,
-                thinking_level=gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
+                thinking_level=gemini_config.GEMINI_FLOW_ARCHITECTURE_THINKING_LEVEL,
                 storage=storage,
                 review_instruction=instruction + "\n\n" + policy
                 if any(item.status == "proposed" for item in visible)

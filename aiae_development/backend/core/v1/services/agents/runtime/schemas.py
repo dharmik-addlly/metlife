@@ -98,7 +98,7 @@ class GroundedChatOutput(StructuredOutput):
     review_answer: ReviewAnswerOutput | None = None
     requirement_change: RequirementChangeProposalOutput | None = None
     stage_change: StageChangeOutput | None = None
-    change_intent: Literal["apply", "advisory"] = "advisory"
+    change_intent: Literal["apply", "advisory", "confirm_previous"] = "advisory"
     change_blocked: bool = Field(
         default=False,
         description="True for a scope conflict or missing upstream approval.",

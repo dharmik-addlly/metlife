@@ -39,6 +39,7 @@ async def reopen_artifact_for_qa(
         "synthetic_dataset",
         "build_candidate",
     ],
+    field_rename: dict | None = None,
 ) -> dict:
     """Preserve old approvals and require a fresh candidate and fresh review gates."""
     expected, target, view = {
@@ -66,7 +67,10 @@ async def reopen_artifact_for_qa(
     }[artifact_kind]
     scope = await ConversationScopeService.load_visible(session, principal, system_id)
     version_id = scope.system.working_version_id
-    await session.commit()
+    if field_rename is None:
+        await session.commit()
+    elif artifact_kind != "entity_relationship_design":
+        raise ConflictError("A field rename requires an ER diagram.")
     await SystemVersionLockService.lock_exact(session, system_id, version_id)
     scope = await ConversationScopeService.load_visible(
         session, principal, system_id, for_update=True
@@ -190,7 +194,8 @@ async def reopen_artifact_for_qa(
                 invalidated_at=func.now()
             )
         )
-        comment = f"[data_design:model] {comment}"
+        step = "mapping" if field_rename else "model"
+        comment = f"[data_design:{step}] {comment}"
         await session.execute(
             downstream_reviews.where(Approval.status == ApprovalStatus.PENDING).values(
                 status=ApprovalStatus.INVALIDATED,
@@ -220,13 +225,17 @@ async def reopen_artifact_for_qa(
             workspace_id=principal.workspace_id,
             system_id=system_id,
             user_id=principal.user_id,
-            event_type=view + ".reopened_for_qa",
+            event_type="data_model.field_rename"
+            if field_rename
+            else view + ".reopened_for_qa",
+            details=field_rename,
             subject_type="artifact",
             subject_id=artifact_id,
             correlation_id=correlation_id,
         )
     )
-    await session.commit()
+    if field_rename is None:
+        await session.commit()
     return {
         "conversation_id": str(conversation.id),
         "source_artifact_id": str(artifact_id),

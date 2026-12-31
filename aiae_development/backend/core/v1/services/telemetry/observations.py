@@ -443,6 +443,23 @@ class WorkflowObservations:
                 self._record_timing(row)
         self._timings.update(recovery)
 
+    def resume_silent_requests(self) -> None:
+        """Reuse the latest first-frame signal on an explicit retry or recheck."""
+        seen = set(self.seen_requests)
+        for row in reversed(self._timings.values()):
+            identity = row.get("recovery_scope"), row.get("input_hash")
+            if (
+                not all(isinstance(value, str) for value in identity)
+                or identity in seen
+            ):
+                continue
+            seen.add(identity)
+            # A peer failure can cancel the second send. Only an exact request
+            # with an explicit FirstFrameRetry uses the signal. Leave the new
+            # run's usage, time and attempt counters independent.
+            if row.get("timeout_origin") == "first_frame":
+                self.first_frame_stalls.add(identity)
+
     def deadline(self, request: AIRequest, row: dict) -> float:
         """Estimate a soft progress checkpoint. It must never cancel generation."""
         ceiling = request_limit(request)
@@ -1004,14 +1021,20 @@ class ObservedProvider:
             row["soft_timeout_seconds"] = soft
             if expected := row.get("expected_first_frame_ms"):
                 metrics["expected_first_frame_ms"] = expected
+            message = "Model request started"
+            if retry_hash:
+                subject = {
+                    "FlowPart": "a Data Flow section",
+                    "CompactFlowPart": "a Data Flow section",
+                    "ArtifactQualityReview": "a Data Flow review",
+                }.get(step, "the outline")
+                message = f"Retrying {subject} after a first-response timeout"
             start_event = {
                 "kind": "workflow_observation",
                 "stage": stage,
                 "step": row["step"],
                 "status": "running",
-                "message": "Retrying the outline after a first-response timeout"
-                if retry_hash
-                else "Model request started",
+                "message": message,
                 "observation": dict(row),
             }
             if pending and preparation in pending.tasks:

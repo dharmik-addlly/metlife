@@ -1,5 +1,6 @@
 """Recover a single flow writer without repeating the shared plan."""
 
+import asyncio
 import json
 import unittest
 from dataclasses import replace
@@ -7,9 +8,11 @@ from types import SimpleNamespace
 from unittest.mock import patch
 from uuid import UUID, uuid4
 
+from config.v1.agent_run_config import agent_run_config
 from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.prompts import AgentPromptName, load_agent_prompt
 from core.v1.services.agents.runtime.contracts import AIRequest, AISource
+from core.v1.services.agents.runtime.model_deadlines import stream_watch
 from core.v1.services.agents.runtime.structured_response import (
     StructuredResponseError,
     parse_response,
@@ -39,6 +42,10 @@ from core.v1.services.data_design.rendering import DataDesignValidationError
 from core.v1.services.data_design.schemas import DataFlowBranchReference, DataFlowDesign
 from core.v1.services.data_design.specs import FLOW_SPEC
 from core.v1.services.requirements.scenario_evidence import authority_index
+from core.v1.services.telemetry.observations import (
+    ObservedProvider,
+    WorkflowObservations,
+)
 from tests.agent_stream_fakes import MemoryArtifactStorage
 from tests.agent_stream_results import _agent_result
 from tests.test_data_design_lifecycle import (
@@ -290,7 +297,10 @@ class FlowDraftRecoveryTests(unittest.IsolatedAsyncioTestCase):
             [r.response_schema for r in self.calls],
             [CompactFlowOutline, FlowOutline, FlowPart, FlowPart],
         )
-        self.assertEqual(self.calls[0].thinking_level, "medium")
+        self.assertEqual(self.calls[0].thinking_level, "high")
+        self.assertEqual(
+            [call.thinking_level for call in self.calls[2:]], ["high", "high"]
+        )
         self.assertEqual(self.calls[1].thinking_level, "high")
         self.assertTrue(self.calls[1].recovery)
 
@@ -300,11 +310,8 @@ class FlowDraftRecoveryTests(unittest.IsolatedAsyncioTestCase):
             await draft_sections(self.provider, self.request, set(cases), None, None)
         self.assertEqual([r.response_schema for r in self.calls], [CompactFlowOutline])
 
-    async def test_large_section_resumes_old_checkpoints_and_recovers_only_its_writer(
-        self,
-    ):
-        # The 43-case workflow qualifies by source size. Keep the approved
-        # evidence on the canonical retry even if a compact citation is invalid.
+    def large_section(self):
+        """The 43-case workflow qualifies for compact responses by source size."""
         source = self.request.sources[0]
         extra = [f"REQ-003-SC-{i:02}" for i in range(1, 10)]
         content = (
@@ -334,6 +341,82 @@ class FlowDraftRecoveryTests(unittest.IsolatedAsyncioTestCase):
             self.parts[0].steps[0].model_copy(update={"step_id": extra_step.step_id})
         )
         self.parts[0].steps.append(detail)
+        return cases
+
+    async def test_silent_compact_writer_retries_only_its_section_at_medium(self):
+        cases = self.large_section()
+        self.request = replace(
+            self.request,
+            system_instruction=load_agent_prompt(AgentPromptName.DATA_FLOW),
+            thinking_level="high",
+        )
+        section_calls = []
+
+        async def generate(request):
+            if request.response_schema is CompactFlowOutline:
+                return _agent_result(self.outline, "outline")
+            if request.response_schema is not CompactFlowPart:
+                return await self.generate(request)
+            section_calls.append(request)
+            if len(section_calls) == 1:
+                async with stream_watch():
+                    await asyncio.Event().wait()
+            output = CompactFlowPart.model_validate(
+                dict(
+                    steps=[
+                        dict(
+                            id=key,
+                            actor="System",
+                            description="Read consent",
+                            inputs=[],
+                            outputs=[],
+                            rules=[],
+                            failures=[],
+                            evidence=[dict(source=1, at="REQ-001")],
+                        )
+                        for key in (1, 3)
+                    ],
+                    paths=[
+                        dict(case=case[4:].replace("-SC-", "."), start=1, ends=[2])
+                        for case in self.outline.sections[0].scenario_ids
+                    ],
+                    questions=[],
+                )
+            )
+            return _agent_result(output, "part")
+
+        self.provider.generate = generate
+        journal = WorkflowObservations()
+        provider = ObservedProvider(self.provider, journal)
+        with (
+            patch.object(agent_run_config, "AIAE_MODEL_FIRST_RESPONSE_SECONDS", 0.02),
+            patch("core.v1.services.agents.runtime.model_work.uniform", return_value=0),
+        ):
+            for _ in range(2):
+                result = await draft_sections(
+                    provider, self.request, cases, self.storage, "scope"
+                )
+                self.assertEqual(
+                    result.output.scenario_paths, self.graph.scenario_paths
+                )
+        first, retry = section_calls
+        self.assertEqual(
+            (first.thinking_level, retry.thinking_level), ("high", "medium")
+        )
+        self.assertEqual(first.sources, retry.sources)
+        self.assertEqual(first.messages, retry.messages)
+        self.assertLess(retry.timeout_seconds, first.timeout_seconds)
+        self.assertEqual([r.response_schema for r in self.calls], [FlowPart])
+        stalled, resumed = [r for r in journal.rows if r["step"] == "CompactFlowPart"]
+        self.assertEqual(stalled["timeout_origin"], "first_frame")
+        self.assertEqual(stalled["input_hash"], resumed["input_hash"])
+        self.assertFalse(resumed["repeated_input"])
+        self.assertEqual(resumed["transport_attempt"], 2)
+
+    async def test_large_section_resumes_old_checkpoints_and_recovers_only_its_writer(
+        self,
+    ):
+        cases = self.large_section()
 
         async def draft():
             return await draft_sections(
@@ -870,7 +953,7 @@ class FlowDraftRecoveryTests(unittest.IsolatedAsyncioTestCase):
         )
         self.link_cases(1, self.cases[17:-1], "STEP-001")
 
-    async def test_fresh_sectioned_flow_uses_medium_effort_from_the_start(self):
+    async def test_fresh_sectioned_flow_uses_high_effort_from_the_start(self):
         self.shared_action_gap()
         full_instruction = load_agent_prompt(AgentPromptName.DATA_FLOW)
         self.request = replace(
@@ -892,7 +975,8 @@ class FlowDraftRecoveryTests(unittest.IsolatedAsyncioTestCase):
             load_agent_prompt(AgentPromptName.SHARED_EVIDENCE_CONTRACT),
             planner.system_instruction,
         )
-        self.assertIsNone(planner.first_frame_retry)
+        self.assertEqual(planner.first_frame_retry.thinking_level, "medium")
+        self.assertEqual(planner.first_frame_retry.sources, planner.sources)
         for section in (r for r in self.calls if r.response_schema is FlowPart):
             self.assertLess(len(section.system_instruction), len(full_instruction))
             self.assertIn("record_writes", section.system_instruction)
@@ -900,14 +984,16 @@ class FlowDraftRecoveryTests(unittest.IsolatedAsyncioTestCase):
                 load_agent_prompt(AgentPromptName.SHARED_EVIDENCE_CONTRACT),
                 section.system_instruction,
             )
-        self.assertTrue(all(call.first_frame_retry is None for call in self.calls[1:]))
+            self.assertEqual(section.first_frame_retry.thinking_level, "medium")
+            self.assertEqual(section.first_frame_retry.sources, section.sources)
+        self.assertIsNone(self.calls[-1].first_frame_retry)
         self.assertCountEqual(
             [(r.response_schema, r.thinking_level) for r in self.calls],
             [
-                (FlowOutline, "medium"),
-                (FlowPart, "medium"),
-                (FlowPart, "medium"),
-                (ScenarioLinks, "medium"),
+                (FlowOutline, "high"),
+                (FlowPart, "high"),
+                (FlowPart, "high"),
+                (ScenarioLinks, "high"),
             ],
         )
 
@@ -1050,6 +1136,17 @@ class FlowDraftRecoveryTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ProviderUnavailableError) as failed:
             await self.draft()
         self.assertEqual(failed.exception.error_code, "provider_timeout")
+        self.assertFalse(any(r.recovery for r in self.calls))
+
+    async def test_exhausted_silent_writer_identifies_the_section(self):
+        error = ProviderUnavailableError("provider_timeout")
+        error.first_frame_timeout = error.retry_stopped = True
+        self.replies = [error]
+        with self.assertRaisesRegex(
+            ProviderUnavailableError, "Data Flow section 1 of 2"
+        ):
+            await self.draft()
+        self.assertTrue(error.retry_stopped)
         self.assertFalse(any(r.recovery for r in self.calls))
 
     async def test_exhausted_writer_stops_the_outer_generation_loop(self):

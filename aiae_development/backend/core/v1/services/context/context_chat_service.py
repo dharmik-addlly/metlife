@@ -52,7 +52,8 @@ from core.v1.services.context.artifact_comparison import (
 )
 from core.v1.services.context.chat_changes import (
     bind_proposal_selection,
-    confirms_change,
+    context_request_text,
+    er_field_rename,
     may_request_change,
     previous_proposal,
     queue_chat_change,
@@ -180,6 +181,7 @@ class _GroundingRecord:
     sender_id: UUID | None = None
     reply_to_message_id: UUID | None = None
     review_answer_saved: bool = False
+    change_followup: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -505,7 +507,11 @@ class ContextChatService:
                 and origin.sender_id == human_turn.sender_id
             ):
                 prior_user, prior_reply = origin.body, previous.body
-                if not review_turn and is_attached_review_turn(prior_user):
+                if (
+                    not review_turn
+                    and not previous.change_followup
+                    and is_attached_review_turn(prior_user)
+                ):
                     context, sep, _ = discussion_body(prior_user).partition(
                         DISCUSSION_SEPARATOR
                     )
@@ -570,16 +576,32 @@ class ContextChatService:
         can_intend_change = (
             compare is None and not review_turn and may_request_change(human_turn.body)
         )
-        confirmation = (
+        can_confirm = (
             is_project_conversation(conversation.view_key)
             and not review_body
-            and confirms_change(human_turn.body)
+            and not review_intent
+            and not change_selection
+            and not request.artifact_ids
+            and compare is None
         )
         rename = None
         caption_edit = None
+        field_edit = (
+            er_field_rename(human_turn.body, review_section_kind)
+            if can_confirm and can_intend_change
+            else None
+        )
+        if (
+            field_edit
+            and review_artifact_id
+            and review_artifact_id
+            != dict(grounding.deliverables).get("entity_relationship_design")
+        ):
+            raise ConflictError("Open the latest ER diagram before renaming a field.")
         flow_id = dict(grounding.deliverables).get("data_flow_design")
         if (
             can_intend_change
+            and not field_edit
             and not review_intent
             and not change_selection
             and not request.artifact_ids
@@ -597,7 +619,9 @@ class ContextChatService:
                 flow_id,
             )
         local_model = (
-            "local-diagram-rename"
+            "local-er-field-rename"
+            if field_edit
+            else "local-diagram-rename"
             if caption_edit
             else "local-requirement-rename"
             if rename
@@ -605,8 +629,6 @@ class ContextChatService:
             if compare is not None
             else "local-plan-task"
             if task_id
-            else "local-confirmation"
-            if confirmation
             else "local-review-answer"
             if explicit_save
             and not assess_answer
@@ -627,7 +649,15 @@ class ContextChatService:
             progress=progress,
             progress_stage="context_chat",
         )
-        input_hash = InputFingerprint.build(source_context, grounding.records)
+
+        # An exact field edit depends on the signed data design, not the changing
+        # project status summary used to answer open-ended questions.
+        def inputs(chat: _ChatGrounding) -> tuple[_GroundingRecord, ...]:
+            if not field_edit:
+                return chat.records
+            return replace(chat, project_record=None).records
+
+        input_hash = InputFingerprint.build(source_context, inputs(grounding))
         prompt_version = gemini_config.GEMINI_CONTEXT_CHAT_PROMPT_VERSION
         if assess_answer:
             prompt_version += "-decision-v3"
@@ -676,11 +706,11 @@ class ContextChatService:
                 output = GroundedChatOutput(
                     answer=response_body, evidence_basis="conversation"
                 )
-            elif confirmation:
+            elif field_edit:
+                response_body = "Rename an ER field."
                 output = GroundedChatOutput(
-                    answer="Which change should I make?", evidence_basis="conversation"
+                    answer=response_body, evidence_basis="formal_records"
                 )
-                response_body = output.answer
             elif rename or caption_edit:
                 output = GroundedChatOutput(
                     answer="Rename diagram label."
@@ -771,6 +801,7 @@ class ContextChatService:
                     stream_answer is not None
                     and generate_stream is not None
                     and not can_intend_change
+                    and not (can_confirm and prior_reply and previous.change_followup)
                     and not review_body
                     and not candidates
                 ):
@@ -854,7 +885,7 @@ class ContextChatService:
                 conversation.system_version_id,
                 current_source_state.state_hash,
                 current_source_state.selected_artifact_ids,
-                current_grounding.records,
+                inputs(current_grounding),
             )
             if current_hash != input_hash:
                 raise ConflictError(
@@ -870,6 +901,22 @@ class ContextChatService:
 
             proposal = None
             deliverables = dict(current_grounding.deliverables)
+            if field_edit:
+                before = dict(grounding.deliverables)
+                if any(
+                    before.get(kind) != deliverables.get(kind)
+                    for kind in (
+                        "context_package",
+                        "requirement_baseline",
+                        "data_source_catalog",
+                        "data_mapping_feasibility",
+                        "data_flow_design",
+                        "entity_relationship_design",
+                    )
+                ):
+                    raise ConflictError(
+                        "Data Design changed. Open the latest ER diagram."
+                    )
             if (
                 change_selection
                 and str(deliverables.get(review_section_kind))
@@ -1005,6 +1052,15 @@ class ContextChatService:
             if output.change_blocked:
                 proposal = None
                 stage_change = None
+            if (
+                context_change
+                and can_intend_change
+                and output.change_intent == "apply"
+                and stage_change
+                and stage_change.kind == "context_package"
+                and (requested := context_request_text(current_human_turn.body))
+            ):
+                stage_change = stage_change.model_copy(update={"change": requested})
             proposal = bind_proposal_selection(proposal, change_selection)
             stage_change = bind_proposal_selection(stage_change, change_selection)
             should_apply = (
@@ -1018,10 +1074,22 @@ class ContextChatService:
                 and not context_change
             )
             retry_run = None
-            if confirmation:
-                previous, retry_run, status_reply = await previous_proposal(
-                    session, current_human_turn, principal
-                )
+            if output.change_intent == "confirm_previous":
+                proposal = stage_change = None
+                if (
+                    not can_confirm
+                    or review_turn
+                    or not grounded_answer
+                    or output.change_blocked
+                    or output.review_answer
+                    or output.requirement_change
+                    or output.stage_change
+                ):
+                    previous, status_reply = None, None
+                else:
+                    previous, retry_run, status_reply = await previous_proposal(
+                        session, current_human_turn, principal
+                    )
                 if status_reply:
                     response_body = status_reply
                 elif previous:
@@ -1063,7 +1131,7 @@ class ContextChatService:
                 proposed = proposal or stage_change
                 reply_text = (
                     f"Proposed Context revision: {proposed.change}"
-                    "\nConfirm to draft this version for review."
+                    "\nReply “apply” or “do it” to draft this version for review."
                     if context_change and stage_change is not None
                     else f"Proposed change: {proposed.change}"
                 )
@@ -1073,6 +1141,31 @@ class ContextChatService:
                     grounding,
                 )
             changed_caption = None
+            if field_edit:
+                from core.v1.services.data_design.field_rename import queue_field_rename
+
+                model_id = deliverables.get("entity_relationship_design")
+                if not model_id:
+                    response_body = "Create an ER diagram before renaming a field."
+                else:
+                    try:
+                        async with session.begin_nested():
+                            change_run_id, description = await queue_field_rename(
+                                session,
+                                principal,
+                                locked_scope,
+                                storage,
+                                current_human_turn,
+                                model_id,
+                                field_edit,
+                            )
+                        response_body = (
+                            f"{description} I’ll draft a new Field mapping. "
+                            "Approve Field mapping and then Data flow to generate "
+                            "the revised ER diagram."
+                        )
+                    except DomainError as error:
+                        response_body = error.message
             if rename or caption_edit:
                 response_body, changed_caption = await _apply_display_edit(
                     session,
@@ -1537,6 +1630,11 @@ class ContextChatService:
             sender_id=message.sender_id,
             reply_to_message_id=message.reply_to_message_id,
             review_answer_saved=bool(message.review_answer_body),
+            change_followup=bool(
+                message.requirement_change
+                or message.stage_change
+                or message.change_run_id
+            ),
         )
 
     @staticmethod

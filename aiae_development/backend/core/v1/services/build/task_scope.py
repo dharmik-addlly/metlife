@@ -37,6 +37,19 @@ _CONTROL = re.compile(
 _HTTP_METHODS = {"get", "post", "put", "patch", "delete", "head", "options"}
 
 
+def complex_implementation(tasks: list[ImplementationTask]) -> bool:
+    """Detect work spanning multiple tasks, dependencies or shared interfaces."""
+    if len(tasks) > 1:
+        return True
+    return any(
+        len(task.requirement_ids) > 1
+        or len(task.depends_on) > 1
+        or bool(task.write_keys)
+        or (task.ui_impact == "screens" and bool(task.data_references))
+        for task in tasks
+    )
+
+
 def coding_task(task: ImplementationTask) -> str:
     """Keep each outcome once and preserve its source links in the coding prompt."""
     original = task.model_dump_json()

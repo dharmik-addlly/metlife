@@ -65,6 +65,67 @@ def verdict(key, quote, issue=False):
 
 
 class SpecTests(unittest.IsolatedAsyncioTestCase):
+    async def test_only_local_review_indexes_scoped_flow(self):
+        from core.v1.services.data_design.evidence import compact_flow_sources
+        from core.v1.services.data_design.schemas import RecordWrite
+        from core.v1.services.prototype.screen_review import screen_evidence
+        from tests.test_case_scope import designs, sources
+
+        graph, mapping, model = designs()
+        graph.steps[1].record_writes = [
+            RecordWrite(
+                entity_id="ENT-001", operation="update", fields=["consent_status"]
+            )
+        ]
+        originals = sources(graph, mapping, model)
+        packed = compact_flow_sources(originals, include_flow=True, include_er=True)
+        req = replace(request(), sources=packed)
+        writer = screen_evidence(req, {"REQ-001"}, originals)
+        shared = AsyncMock(return_value=verdict("REQ-001", "Review"))
+        group = AsyncMock(return_value=verdict("SCR-001", "Review"))
+        with patch("core.v1.services.prototype.screen_review.review_artifact", group):
+            await review_screens(
+                AsyncMock(),
+                req,
+                prototype_plan(),
+                None,
+                [],
+                shared,
+                minimum=1,
+                designs=originals,
+            )
+        shared.assert_awaited_once()
+        local = group.await_args.args[1].sources[0]
+        self.assertEqual(local.artifact_id, originals[0].artifact_id)
+        self.assertTrue(local.cacheable)
+        self.assertLess(
+            len(local.content.encode()), len(writer.sources[0].content.encode())
+        )
+        self.assertEqual(req.sources, packed)
+        self.assertNotIn("evidence_key", writer.sources[0].content)
+        self.assertEqual(
+            screen_evidence(req, {"REQ-999"}, originals, for_review=True).sources,
+            packed,
+        )
+        self.assertEqual(originals[0].content, graph.model_dump_json())
+        self.assertIn("REQ-002-SC-01", packed[0].content)
+        self.assertNotIn("REQ-002-SC-01", local.content)
+        evidence = json.loads(local.content)["evidence"]
+        self.assertIn("workflows", evidence)
+        ids = evidence["evidence_key"]["artifact_ids"]
+        table = evidence["steps"]
+        for step, cells in zip(graph.steps, table["rows"], strict=True):
+            row = dict(zip(table["columns"], cells, strict=True))
+            row["evidence"] = [
+                {"artifact_id": ids[str(number)], "locator": locator}
+                for number, locator in row["evidence"]
+            ]
+            if not row["record_writes"]:
+                del row["record_writes"]
+            for transition in row["transitions"]:
+                transition.pop("branch_id")
+            self.assertEqual(row, step.model_dump(mode="json"))
+
     async def test_shared_review_flags_weak_record_proof_without_rejecting_it(self):
         from core.v1.services.prototype.schemas import PrototypeBrowserCheck
         from core.v1.services.prototype.validation import validate_plan
@@ -74,6 +135,10 @@ class SpecTests(unittest.IsolatedAsyncioTestCase):
         status = f"{row} [data-field='status']"
         click = dict(action="click", selector=f"{row} [data-action='resume']")
         pending = dict(action="text", selector=status, value="pending")
+        retry = dict(
+            action="click", selector='[data-run-id="example-17"] [data-action="retry"]'
+        )
+        toast = dict(action="visible", selector='[data-toast="save-confirmation"]')
         plan.browser_checks = [
             PrototypeBrowserCheck(
                 title="Resume work",
@@ -106,6 +171,12 @@ class SpecTests(unittest.IsolatedAsyncioTestCase):
                     dict(action="text", selector=status, value="done"),
                 ],
             ),
+            PrototypeBrowserCheck(title="Retry", steps=[retry, toast]),
+            PrototypeBrowserCheck(
+                title="Save settings",
+                steps=[dict(action="click", selector="[data-action='save']"), toast],
+            ),
+            PrototypeBrowserCheck(title="Prove state", steps=[click, pending, toast]),
         ]
         before = plan.model_dump_json()
         validate_plan(plan, {"REQ-001"})
@@ -122,6 +193,9 @@ class SpecTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("/browser_checks/1 (different record)", focus)
         self.assertIn("/browser_checks/2 (same assertion before and after)", focus)
         self.assertNotIn("/browser_checks/3", focus)
+        self.assertIn("/browser_checks/4 (only a notification", focus)
+        self.assertNotIn("/browser_checks/5", focus)
+        self.assertNotIn("/browser_checks/6", focus)
         self.assertNotIn("example-17", focus)
         self.assertEqual(plan.model_dump_json(), before)
 
@@ -606,6 +680,14 @@ class SpecTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("zero eligible members", application)
         self.assertIn("did not pass", application)
         self.assertEqual(local.await_count, 2 * len(plan.screens))
+        for prompt in (
+            application,
+            local.await_args_list[-1].kwargs["review_instruction"],
+        ):
+            self.assertIn("offline HTML prototype", prompt)
+            self.assertIn("backend implementation", prompt)
+            self.assertIn("denied actions", prompt)
+        self.assertNotIn("offline HTML prototype", planning)
 
     async def test_only_measured_groups_receive_a_layout_observation(self):
         from core.v1.services.prototype.browser_review import layout_source

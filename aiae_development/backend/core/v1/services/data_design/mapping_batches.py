@@ -1272,14 +1272,6 @@ class _MappingRun:
             request,
             response_schema=schema,
             sources=sources,
-            thinking_level=(
-                "low"
-                if schema is TargetFieldsPatch
-                and self.repair
-                and self.repair.simple_target_addition
-                and request.thinking_level != "high"
-                else request.thinking_level
-            ),
             system_instruction=_phase_instruction(
                 request.system_instruction, assessment=assessment
             )

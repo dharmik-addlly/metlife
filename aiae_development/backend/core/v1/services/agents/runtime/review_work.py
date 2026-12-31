@@ -22,7 +22,10 @@ from config.v1.agent_run_config import agent_run_config
 from config.v1.database_config import db_config
 from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.runtime.contracts import AIProvider
-from core.v1.services.agents.runtime.model_work import preparation_scope
+from core.v1.services.agents.runtime.model_work import (
+    PendingPreparations,
+    preparation_scope,
+)
 from core.v1.services.agents.runtime.preparation import SpareCapacity, _eligible
 from core.v1.services.lifecycle.decision_records import latest_artifact
 from core.v1.services.telemetry.observations import (
@@ -35,6 +38,7 @@ from utils.v1.errors import NotFoundError
 
 logger = logging.getLogger(__name__)
 type DraftStage = Literal["test_cases", "prototype"]
+type CandidateStage = DraftStage | Literal["synthetic_data"]
 type ComposeDraft = Callable[[AIProvider, DatabaseManager], Awaitable[object]]
 
 
@@ -67,7 +71,7 @@ class _Job:
         )
 
 
-def _channel(command: ReviewCommand, stage: DraftStage) -> str:
+def _channel(command: ReviewCommand, stage: CandidateStage) -> str:
     """Derive a project-scoped PostgreSQL notification channel."""
     scope = f"{command.system_id}:{command.version_id}:{stage}".encode()
     return "aiae_review_" + hashlib.sha256(scope).hexdigest()[:32]
@@ -83,7 +87,7 @@ def _review_seconds() -> float:
 
 @asynccontextmanager
 async def _candidate_lock(
-    command: ReviewCommand, stage: DraftStage, key: str, *, wait: bool
+    command: ReviewCommand, stage: CandidateStage, key: str, *, wait: bool
 ) -> AsyncIterator[bool]:
     """Serialize a candidate across workers without an idle database transaction."""
     channel = _channel(command, stage)
@@ -109,11 +113,16 @@ async def _candidate_lock(
         if wait:
             # The model's deadline governs private work. The driver's usual 30s
             # query timeout would incorrectly end a join on a healthy writer.
+            synthetic = stage == "synthetic_data"
             await connection.execute(
                 "SELECT pg_advisory_lock($1)",
                 identity,
-                timeout=_review_seconds(),
+                timeout=PendingPreparations.grace_seconds + 5
+                if synthetic
+                else _review_seconds(),
             )
+            if synthetic:
+                connection.add_termination_listener(lost)
             yield True
         elif await connection.fetchval("SELECT pg_try_advisory_lock($1)", identity):
             connection.add_termination_listener(lost)
@@ -124,6 +133,13 @@ async def _candidate_lock(
     finally:
         connection.remove_termination_listener(lost)
         await connection.close(timeout=5)
+
+
+def synthetic_preparation_lock(
+    command: ReviewCommand, run_id: UUID
+) -> AbstractAsyncContextManager[bool]:
+    """Resume the last worker's exact checkpoints after its retry grace ends."""
+    return _candidate_lock(command, "synthetic_data", str(run_id), wait=True)
 
 
 class ReviewWorkers:

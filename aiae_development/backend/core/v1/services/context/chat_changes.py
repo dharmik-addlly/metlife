@@ -54,11 +54,6 @@ from utils.v1.errors import ConflictError, DomainError
 from utils.v1.section_access import require_section_editor
 
 _CONTEXT_REQUEST = re.compile(r"^Request changes to Context review:\s*", re.I)
-_CONFIRM = re.compile(
-    r"(?:yes[, ]+)?(?:do it|go ahead|(?:use|apply) (?:it|this|that|the change))"
-    r"(?: for this open question)?\s*[.!]?",
-    re.I,
-)
 _RUN_REPLIES = {
     "queued": "That change is queued.",
     "running": "That change is in progress.",
@@ -137,6 +132,26 @@ def standalone_rename(text: str) -> tuple[str, str] | None:
     return (name, new) if name and new else None
 
 
+def er_field_rename(text: str, section: str | None) -> tuple[str, str] | None:
+    """Resolve a single field edit with an explicit ER target or ER page scope."""
+    prefix = re.match(
+        r"(?:please +)?in +(?:the +)?er +diagram[:,]? +", text.strip(), re.I
+    )
+    if not prefix and section != "entity_relationship_design":
+        return None
+    command = text.strip()[prefix.end() :] if prefix else text
+    names = standalone_rename(command)
+    if not names:
+        return None
+    old, new = (value.strip("`") for value in names)
+    identifier = r"[A-Za-z_][A-Za-z0-9_]{0,119}"
+    if re.fullmatch(rf"(?:[\w-]+\.)?{identifier}", old) and re.fullmatch(
+        identifier, new
+    ):
+        return old, new
+    return None
+
+
 def requirement_rename(
     text: str, titles: dict[str, str]
 ) -> tuple[str, str, str] | None:
@@ -156,9 +171,12 @@ def requirement_rename(
     return key, titles[key], new
 
 
-def confirms_change(text: str) -> bool:
-    """Recognize an unambiguous short confirmation of the latest proposal."""
-    return bool(_CONFIRM.fullmatch(_CONTEXT_REQUEST.sub("", text.strip())))
+def context_request_text(text: str) -> str | None:
+    """Keep the exact instructions entered in the Context change form."""
+    text = text.strip()
+    if match := _CONTEXT_REQUEST.match(text):
+        return text[match.end() :] or None
+    return None
 
 
 def is_redraw_request(text: str) -> bool:
@@ -175,9 +193,7 @@ def may_request_change(text: str) -> bool:
         text = _KEEP_REQUIREMENTS.sub("", text)
     if text.startswith(('"', "'", "“", "‘", "`", ">")) or _SUPPRESS.search(text):
         return False
-    return confirms_change(text) or bool(
-        redraw or (not _QUESTION.match(text) and _CHANGE.search(text))
-    )
+    return bool(redraw or (not _QUESTION.match(text) and _CHANGE.search(text)))
 
 
 async def previous_proposal(
@@ -198,7 +214,11 @@ async def previous_proposal(
         if reply is None or reply.reply_to_message_id is None:
             return None, None, None
         origin = await session.get(Message, reply.reply_to_message_id)
-        if origin is None or origin.sender_id != principal.user_id:
+        if (
+            origin is None
+            or origin.sender_id != principal.user_id
+            or origin.conversation_id != human_turn.conversation_id
+        ):
             return None, None, None
         if linked_context and (
             reply.requirement_change
@@ -231,9 +251,7 @@ async def previous_proposal(
             return reply, run, _RUN_REPLIES.get(run.status)
         if reply.requirement_change or reply.stage_change:
             return reply, None, None
-        if not confirms_change(origin.body) or (
-            reply.body != _LEGACY_RUN_REPLY and reply.body not in _RUN_REPLIES.values()
-        ):
+        if reply.body != _LEGACY_RUN_REPLY and reply.body not in _RUN_REPLIES.values():
             return None, None, None
         before = origin.sequence_no
 

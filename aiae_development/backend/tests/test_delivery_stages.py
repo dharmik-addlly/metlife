@@ -528,7 +528,7 @@ class DeliveryStageTests(unittest.TestCase):
         candidate.scenario_coverage[1].execution_input = "Fail first, then succeed."
         validate_fixture_coverage(candidate, cases)
 
-    def test_fixture_link_diagnostics_find_valid_keys_with_inconsistent_records(self):
+    def linked_order(self):
         candidate = dataset()
         candidate.tables.append(
             SyntheticTable(
@@ -578,6 +578,10 @@ class DeliveryStageTests(unittest.TestCase):
                 ),
             ]
         )
+        return model, candidate
+
+    def test_fixture_link_diagnostics_find_valid_keys_with_inconsistent_records(self):
+        model, candidate = self.linked_order()
         before = candidate.model_dump()
         self.assertTrue(validate_dataset(candidate, model)["ok"])
         warnings = fixture_link_warnings(candidate, model)
@@ -585,6 +589,63 @@ class DeliveryStageTests(unittest.TestCase):
         self.assertIn("TC-001: selected ENT-002 row 1", warnings[0])
         self.assertIn("ENT-003 row 1 has owner_id=1", warnings[1])
         self.assertEqual(candidate.model_dump(), before)
+
+    def test_required_child_repair_identifies_the_stale_dependent_reference(self):
+        model, candidate = self.linked_order()
+        model.relationships[0].to_minimum = 1
+        candidate.tables[2].rows.append([2, 1, 1])
+        order = FixtureRow(entity_id="ENT-003", row=2)
+        case = CaseFixture(test_id="TC-005", seed_mode="isolated", rows=[order])
+        candidate.scenario_coverage = [case]
+        include_isolated_fixture_parents(candidate, model)
+        report = validate_dataset(candidate, model)
+        self.assertFalse(report["ok"])
+        detail = fixture_errors(report["errors"])
+        request = AIRequest("Seed", (), (), SyntheticDataset, "test", "v1", "low")
+        repair = fixture_revision_request(request, candidate, [detail])
+        self.assertEqual(repair.fixture_case_ids, ("TC-005",))
+        feedback = repair.messages[-1].text
+        self.assertIn("Required child: ENT-002.owner_id", feedback)
+        self.assertIn("ENT-003 row 2 has owner_id=1", feedback)
+        self.assertIn("linked ENT-002 has owner_id=2", feedback)
+        self.assertNotIn("ENT-003 row 1", feedback)
+
+        # Removing the parent alone fails because the order still selects it.
+        clean_case = case.model_copy(update={"rows": [order]})
+        patch = SyntheticDatasetRevision(scenario_coverage=[clean_case])
+        stale = apply_fixture_revision(candidate, patch, request=repair)
+        include_isolated_fixture_parents(stale, model)
+        self.assertFalse(validate_dataset(stale, model)["ok"])
+        patch = SyntheticDatasetRevision(
+            scenario_coverage=[clean_case],
+            cell_edits=[dict(entity_id="ENT-003", row=2, column="owner_id", value=2)],
+        )
+        repaired = apply_fixture_revision(candidate, patch, request=repair)
+        include_isolated_fixture_parents(repaired, model)
+        self.assertTrue(validate_dataset(repaired, model)["ok"])
+        self.assertEqual(repaired.tables[2].rows[0], [1, 1, 1])
+
+    def test_isolated_repair_identifies_every_missing_row_and_table_size(self):
+        candidate = dataset()
+        table = candidate.tables[0]
+        size = len(table.rows)
+        candidate.scenario_coverage = [
+            CaseFixture(
+                test_id="TC-002",
+                seed_mode="isolated",
+                rows=[
+                    FixtureRow(entity_id=table.entity_id, row=n)
+                    for n in (size + 1, size + 2)
+                ],
+            )
+        ]
+        report = validate_dataset(candidate, er_model())
+        self.assertFalse(report["ok"])
+        messages = json.loads(fixture_errors(report["errors"]))
+        problem = next(e for e in messages if e["test_id"] == "TC-002")
+        self.assertEqual(problem["table"], table.entity_id)
+        self.assertEqual(problem["rows"], [size + 1, size + 2])
+        self.assertIn(f"row_count={size}", problem["message"])
 
     def test_fixture_fresh_database_case_requires_an_empty_isolated_seed(self):
         candidate = dataset()

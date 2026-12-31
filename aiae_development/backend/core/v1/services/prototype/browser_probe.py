@@ -1020,6 +1020,10 @@ def click_transition(
     if origin == target:
         before = screen.inner_text()
         announcements = frame.evaluate(_VISIBLE_ANNOUNCEMENTS)
+        if shared:
+            # Sign-in can leave the heading focused. A current-page link must
+            # actually return focus to the page when the user activates it.
+            control.focus()
     try:
         control.click(timeout=1500)
     except Error:
@@ -1037,12 +1041,23 @@ def click_transition(
     else:
         try:
             frame.wait_for_function(
-                f"""([id, before, previous]) =>
-                  [...document.querySelectorAll('[data-screen-id]')]
-                    .find(el => el.dataset.screenId === id)?.innerText !== before ||
-                  ({_VISIBLE_ANNOUNCEMENTS})()
-                    .some(text => !previous.includes(text))""",
-                arg=[origin, before, announcements],
+                f"""([id, before, previous, shared]) => {{
+                  const screen = [...document.querySelectorAll('[data-screen-id]')]
+                    .find(el => el.dataset.screenId === id);
+                  if (!screen?.checkVisibility()) return false;
+                  if (screen.innerText !== before || ({_VISIBLE_ANNOUNCEMENTS})()
+                      .some(text => !previous.includes(text))) return true;
+                  if (!shared) return false;
+                  const heading = screen.querySelector(
+                    ':is(h1,h2,[role=heading]):focus'
+                  );
+                  const current = 'nav[data-primary-nav] [aria-current="page"]';
+                  return heading?.checkVisibility({{
+                    opacityProperty: true, visibilityProperty: true
+                  }}) && [...document.querySelectorAll(current)]
+                      .some(link => link.dataset.screenTarget === id);
+                }}""",
+                arg=[origin, before, announcements, shared],
                 timeout=1500,
             )
         except Error:

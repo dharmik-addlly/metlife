@@ -71,17 +71,19 @@ async def architecture(
     include_configured_stack: bool = False,
 ) -> ArchitectureReview:
     """Read both architecture diagrams without exposing worker files."""
-    bundle = await ArchitectureReader.bundle(
-        session, principal, system_id, artifact_id, storage
+    bundle, is_latest = await ArchitectureReader.bundle_with_status(
+        session,
+        principal,
+        system_id,
+        artifact_id,
+        storage,
+        check_latest=include_configured_stack,
     )
     review = ArchitectureReview(**bundle.model_dump())
     review.component_descriptions = await component_descriptions(
         system_id, bundle, storage
     )
-    if not include_configured_stack:
-        return review
-    latest = await ArchitectureReader.versions(session, principal, system_id, limit=1)
-    if not latest or latest[0]["artifact_id"] != str(artifact_id):
+    if not is_latest:
         return review
     return include_runtime_profile(review, BuildConfig().AIAE_BUILD_PROFILES)
 

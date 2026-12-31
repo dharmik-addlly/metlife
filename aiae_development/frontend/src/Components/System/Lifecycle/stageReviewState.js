@@ -120,8 +120,20 @@ export function stageReview({ artifact, state, view, system, user, historical })
   const answerArtifactId = answerStage ? artifact.artifact_id : null;
   const testBlocker = needsApproval && view.kind === "test_case_baseline" ? artifact.test_approval_blocker : null;
   const onHold = needsRecheck(artifact) || Boolean(answerArtifactId || testBlocker);
-  const prerequisite = needsApproval && !changes && prerequisiteStep(state, view.stage);
-  const reviewIsCurrent = Boolean(needsApproval && state.current_stage === view.stage && artifact.conversation_id);
+  // An earlier Data Design review can supersede a saved downstream diagram.
+  let earlierDataReview = null;
+  if (!historical && artifact && state.current_stage === "data_design" && (view.step === "flow" || view.step === "model")) {
+    const mapping = state.artifacts?.data_mapping_feasibility;
+    const flow = state.artifacts?.data_flow_design;
+    if (mapping?.approvals?.length && !isApproved(mapping)) {
+      earlierDataReview = { path: "data/mapping", label: "Review Field mapping" };
+    } else if (view.step === "model" && flow?.approvals?.length && !isApproved(flow)) {
+      earlierDataReview = { path: "data/flow", label: "Review Data flow" };
+    }
+  }
+  const prerequisite = earlierDataReview || (needsApproval && !changes && prerequisiteStep(state, view.stage));
+  const reviewIsCurrent = Boolean(needsApproval && !earlierDataReview &&
+    state.current_stage === view.stage && artifact.conversation_id);
   const assigned = (item) => canReview(item, user?.user_id, system.currentUserRoles);
   const canRecheck = onHold && reviewIsCurrent && !changes && !prerequisite && pending.some(assigned);
   const reviewerName = (id) => {
@@ -129,9 +141,10 @@ export function stageReview({ artifact, state, view, system, user, historical })
     return member ? mapSystemMember(member).name : "Assigned reviewer";
   };
   return {
-    approved: isApproved(artifact),
+    approved: !earlierDataReview && isApproved(artifact),
     reviewWaived: approvals.some((item) => item.review_waived),
     pending, decisions, hasPriorApproval, changes, reviewIsCurrent, onHold, testBlocker, answerArtifactId, answerStage, prerequisite,
+    earlierDataReview: Boolean(earlierDataReview),
     canDecide: reviewIsCurrent && eligible.some(assigned),
     recheckComment: canRecheck ? recheckComments[view.kind] : null,
     canApprove: reviewIsCurrent && !onHold && eligible.some((item) => canApproveReview(item, user, system.currentUserRoles)),
@@ -169,6 +182,7 @@ export function reviewSubmission(review, incomplete, groups, answersLoaded) {
 }
 
 export function reviewStatus(review, { historical, isBuild, isApplicationTesting, checkStatus, submission }) {
+  if (review.earlierDataReview) return { status: "draft", label: "Previous version" };
   if (review.approved) {
     return { status: "approved", label: review.reviewWaived ? "Review not required" : "Approved" };
   }

@@ -383,10 +383,9 @@ class ArchitectureProfileTests(unittest.IsolatedAsyncioTestCase):
         artifact_id = uuid4()
         api = "core.v1.api.agents.delivery_stage_api"
         with (
-            patch(f"{api}.ArchitectureReader.bundle", return_value=bundle),
             patch(
-                f"{api}.ArchitectureReader.versions",
-                return_value=[{"artifact_id": str(artifact_id)}],
+                f"{api}.ArchitectureReader.bundle_with_status",
+                side_effect=[(bundle, True), (bundle, False)],
             ),
             patch(
                 f"{api}.BuildConfig",

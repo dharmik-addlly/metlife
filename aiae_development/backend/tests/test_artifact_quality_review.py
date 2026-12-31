@@ -939,6 +939,54 @@ class QualityReviewTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("Invented quote", caught.exception.detail)
         self.assertFalse(storage.values)
 
+    async def test_silent_flow_review_retries_at_medium_with_the_same_evidence(self):
+        from config.v1.agent_run_config import agent_run_config
+        from core.v1.services.agents.runtime.model_deadlines import stream_watch
+        from core.v1.services.telemetry.observations import (
+            ObservedProvider,
+            WorkflowObservations,
+        )
+
+        candidate = flow_result().output
+        source = AISource(uuid4(), "brief", "source", "text/plain", "Consent rules")
+        request = replace(self._review_request(candidate), sources=(source,))
+        quote = candidate.steps[0].description
+        provider = AsyncMock()
+
+        async def generate(sent):
+            if provider.generate.await_count == 1:
+                async with stream_watch():
+                    await asyncio.Event().wait()
+            return self._review_result(
+                [self._coverage("REQ-001", "/steps/0/description", quote)]
+            )
+
+        provider.generate.side_effect = generate
+        journal = WorkflowObservations()
+        with (
+            patch.object(agent_run_config, "AIAE_MODEL_FIRST_RESPONSE_SECONDS", 0.01),
+            patch("core.v1.services.agents.runtime.model_work.uniform", return_value=0),
+        ):
+            result = await review_artifact(
+                ObservedProvider(provider, journal),
+                request,
+                candidate,
+                thinking_level="high",
+                required_coverage_ids={"REQ-001"},
+                require_candidate_quotes=True,
+            )
+        first, retry = [call.args[0] for call in provider.generate.await_args_list]
+        self.assertIs(first.response_schema, ArtifactQualityReview)
+        self.assertEqual(first.thinking_level, "high")
+        self.assertEqual(retry.thinking_level, "medium")
+        self.assertIn(source, first.sources)
+        self.assertEqual(retry.sources, first.sources)
+        self.assertEqual(retry.messages, first.messages)
+        self.assertTrue(retry.recovery)
+        self.assertEqual(journal.rows[0]["timeout_origin"], "first_frame")
+        self.assertEqual(journal.rows[1]["transport_attempt"], 2)
+        self.assertEqual(result.output.coverage[0].candidate_quote, quote)
+
     async def test_flow_repairs_material_gap_before_spending_on_unrelated_quotes(self):
         candidate = flow_result().output
         bad = self._coverage("REQ-001", "/steps/0/description", "Invented quote")
@@ -1671,7 +1719,9 @@ class QualityReviewTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn(first.then, sent.messages[0].text)
             self.assertNotIn(second.then, sent.messages[0].text)
             self.assertNotIn("entire conversation", sent.messages[0].text)
-            self.assertEqual(sent.thinking_level, "low")
+            self.assertEqual(
+                sent.thinking_level, gemini_config.GEMINI_ROUTING_THINKING_LEVEL
+            )
             path = "/requirements/0/acceptance_scenarios/0/then"
             return replace(
                 self._review_result([invalid]),

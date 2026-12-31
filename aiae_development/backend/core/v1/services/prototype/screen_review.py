@@ -39,8 +39,10 @@ from core.v1.services.agents.runtime.quality_review_models import (
 from core.v1.services.data_design.evidence import (
     compact_flow_sources,
     compact_review_mapping,
+    indexed_flow_prompt,
     packed_evidence,
 )
+from core.v1.services.data_design.schemas import DataFlowDesign
 from core.v1.services.lifecycle.evidence_queries import deliverable_inputs
 from core.v1.services.prototype.patch_review import (
     _one_source,
@@ -72,8 +74,13 @@ GROUP_PROMPT = render_prompt(
 SHARED_PROMPT = render_prompt(
     "interactive_prototype/drafting_messages", "screen_shared_review"
 )
+_HTML_REVIEW_SCOPE = render_prompt(
+    "interactive_prototype/drafting_messages", "offline_review_scope"
+)
 SHARED_HTML_PROMPT = (
     SHARED_PROMPT
+    + "\n"
+    + _HTML_REVIEW_SCOPE
     + "\n"
     + render_prompt("interactive_prototype/drafting_messages", "screen_shared_handlers")
 )
@@ -152,8 +159,32 @@ def review_source(source: AISource) -> AISource:
     return replace(source, content=text)
 
 
+def _local_review_flow(source: AISource, packed: AISource) -> AISource:
+    """Index repeated citations on a verified slice, keeping all workflow views."""
+    if (
+        source.category != "data_flow_design"
+        or not isinstance(source.content, str)
+        or not isinstance(packed.content, str)
+    ):
+        return packed
+    try:
+        graph = DataFlowDesign.model_validate_json(source.content)
+        if graph.model_dump(mode="json") != json.loads(source.content):
+            return packed
+        text = indexed_flow_prompt(graph, tables=True)
+    except ValueError, RecursionError:
+        return packed
+    if len(text.encode()) >= len(packed.content.encode()):
+        return packed
+    return replace(packed, content=text)
+
+
 def screen_evidence(
-    request: AIRequest, targets: set[str], designs: tuple[AISource, ...] = ()
+    request: AIRequest,
+    targets: set[str],
+    designs: tuple[AISource, ...] = (),
+    *,
+    for_review: bool = False,
 ) -> AIRequest:
     """Keep linked rules and cases for local work and all sources for shared review."""
     scoped = _prototype_requirement_evidence(request, targets)
@@ -182,6 +213,11 @@ def screen_evidence(
             selected, include_flow=True, include_er=True, index_citations=True
         )
     )
+    if for_review and selected is not raw:
+        sources = tuple(
+            _local_review_flow(s, packed)
+            for s, packed in zip(selected, sources, strict=True)
+        )
     return replace(scoped, sources=tuple(_local_cases(s, targets) for s in sources))
 
 
@@ -434,11 +470,8 @@ async def review_screens(
         usage.append(result)
         return result.output
 
-    shared_focus = (
-        SHARED_HTML_PROMPT
-        if markup is not None
-        else SHARED_PROMPT + browser_outcome_hints(plan)
-    )
+    shared_focus = SHARED_HTML_PROMPT if markup is not None else SHARED_PROMPT
+    shared_focus += browser_outcome_hints(plan)
     document_hash = sha256(markup.html.encode()).hexdigest() if markup else ""
     jobs = [partial(check, partial(cross_review, focus=shared_focus))]
     # General-purpose selectors end the reusable prefix at the first slice.
@@ -460,7 +493,7 @@ async def review_screens(
         if affected is not None and ids.isdisjoint(affected):
             continue
         targets = {key for s in screens for key in s.requirement_ids}
-        scoped = screen_evidence(request, targets, designs)
+        scoped = screen_evidence(request, targets, designs, for_review=True)
         if markup is None and checklist_screens and ids.isdisjoint(checklist_screens):
             # Only the host-appended previous-findings message is local. The
             # complete shared review retains it. Reuse still requires the exact
@@ -524,7 +557,8 @@ async def review_screens(
                 AgentPromptName.SHARED_EVIDENCE_CONTRACT
             )
             + "\n\n"
-            + GROUP_PROMPT,
+            + GROUP_PROMPT
+            + ("\n" + _HTML_REVIEW_SCOPE if markup is not None else ""),
             include_generation_contract=False,
             require_candidate_quotes=True,
             coverage_subjects=subjects,

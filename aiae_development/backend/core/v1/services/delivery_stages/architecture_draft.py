@@ -404,7 +404,6 @@ async def _repair_bindings(
             messages=(AIMessage("user", payload),),
             sources=(),
             response_schema=ProductionBindings,
-            thinking_level="low",
             prompt_version="azure-bindings-v1",
             evidence_selection=None,
         )

@@ -79,6 +79,7 @@ from core.v1.services.data_design.evidence import (
     flow_prompt_sources,
     pack_rows,
 )
+from core.v1.services.data_design.field_rename import rename_candidate
 from core.v1.services.data_design.flow_draft import (
     complete_scenario_owners,
     draft_sections,
@@ -1819,7 +1820,11 @@ class _DesignInputs:
             self.generation_sources,
             requirement_ids | (scenario_ids or set()),
         )
-        if step in {DataDesignStep.FLOW, DataDesignStep.MAPPING}:
+        if step is DataDesignStep.FLOW:
+            self.review_options["thinking_level"] = (
+                gemini_config.GEMINI_FLOW_ARCHITECTURE_THINKING_LEVEL
+            )
+        elif step is DataDesignStep.MAPPING:
             self.review_options["thinking_level"] = (
                 gemini_config.GEMINI_REVIEW_THINKING_LEVEL
             )
@@ -2901,28 +2906,55 @@ class DataDesignGenerationService:
         )
         group_history = []
         try:
-            result, rendered = await DataDesignGenerationService._draft(
-                provider,
-                request,
-                evidence,
-                spec,
-                requirement_ids,
-                tabular_profiles,
-                source_inventory,
-                progress,
-                scenario_ids=scenario_ids,
-                storage=storage,
-                allow_question_draft=allow_question_draft,
-                approved_write=approved_write,
-                flow_recovery=flow_recovery,
-                review_checkpoint=review_checkpoint,
-                group_history=group_history,
-                blocked_checkpoint=blocked_model_key(
-                    request, str(evidence.system_version_id), blocked_model_reference
-                )
-                if blocked_model_reference and step is DataDesignStep.MODEL
-                else None,
+            candidate = await rename_candidate(
+                session, system_id, conversation_id, correlation_id, spec, evidence
             )
+            if candidate is not None:
+                rendered = DataDesignGenerationService._render(
+                    spec,
+                    candidate,
+                    evidence,
+                    requirement_ids,
+                    scenario_ids=scenario_ids,
+                    flow_sources=tuple(item.source for item in evidence.inputs)
+                    + raw_sources,
+                )
+                result = AIResult(
+                    output=candidate,
+                    provider="aiae",
+                    model="field-rename",
+                    input_token_count=0,
+                    output_token_count=0,
+                    latency_ms=0,
+                    response_hash=hashlib.sha256(
+                        rendered.structured_json.encode()
+                    ).hexdigest(),
+                )
+            else:
+                result, rendered = await DataDesignGenerationService._draft(
+                    provider,
+                    request,
+                    evidence,
+                    spec,
+                    requirement_ids,
+                    tabular_profiles,
+                    source_inventory,
+                    progress,
+                    scenario_ids=scenario_ids,
+                    storage=storage,
+                    allow_question_draft=allow_question_draft,
+                    approved_write=approved_write,
+                    flow_recovery=flow_recovery,
+                    review_checkpoint=review_checkpoint,
+                    group_history=group_history,
+                    blocked_checkpoint=blocked_model_key(
+                        request,
+                        str(evidence.system_version_id),
+                        blocked_model_reference,
+                    )
+                    if blocked_model_reference and step is DataDesignStep.MODEL
+                    else None,
+                )
         except BaseException as exc:
             if isinstance(exc, MappingRevisionRequired):
                 exc.draft_reference = model_reference(
@@ -3766,7 +3798,6 @@ class DataDesignGenerationService:
                         else "replace_invalid_candidate",
                         correction=correction,
                     )
-                local_flow_fix = scoped_repair is not None and flow_budget.routine
                 local_mapping_fix = _local_mapping_fix(
                     repair, exc, inputs.simple_mapping
                 )
@@ -3778,9 +3809,9 @@ class DataDesignGenerationService:
                     or step in {DataDesignStep.SOURCES, DataDesignStep.MAPPING},
                     thinking_level=(
                         gemini_config.GEMINI_FLOW_ARCHITECTURE_THINKING_LEVEL
-                        if step is DataDesignStep.FLOW and not local_flow_fix
+                        if step is DataDesignStep.FLOW
                         else gemini_config.GEMINI_DESIGN_THINKING_LEVEL
-                        if local_flow_fix or local_mapping_fix
+                        if local_mapping_fix
                         else gemini_config.GEMINI_THINKING_LEVEL
                         if attempt == 0 and local_model_fix
                         else gemini_config.GEMINI_REVIEW_THINKING_LEVEL

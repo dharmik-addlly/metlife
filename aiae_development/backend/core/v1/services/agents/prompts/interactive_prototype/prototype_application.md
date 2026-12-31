@@ -233,6 +233,8 @@ Write only project-specific overrides. For a distinct custom design omit the
 shell slot. Keep all navigation, permissions and state handling in the app.
 Hide private navigation AND its trigger until sign-in. Show each global action
 once. Collapse before translations wrap. Put phone account details in the menu.
+When the sidebar is hidden, collapse its grid column. Center the sign-in form
+in the available space and keep the submit action in reach on short screens.
 
 Make the first decision clear without instructions. Lead with the subject,
 current state and one useful action at every width. Use the user's words.
