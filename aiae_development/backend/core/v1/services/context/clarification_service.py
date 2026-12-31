@@ -1108,10 +1108,19 @@ class ClarificationService:
         provider: AIProvider, request: AIRequest, initial: AIResult
     ) -> AIResult:
         """Check the same evidence once before advancing without owner input."""
+        shared_contract = load_agent_prompt(AgentPromptName.SHARED_EVIDENCE_CONTRACT)
+        review_tail = (
+            ClarificationService._review_instructions(None)
+            .removeprefix(shared_contract)
+            .lstrip()
+        )
         review = await provider.generate(
             replace(
                 request,
-                system_instruction=ClarificationService._review_instructions(None),
+                messages=(
+                    *request.messages,
+                    AIMessage(role="user", text=review_tail),
+                ),
                 prompt_version=f"{request.prompt_version}-review",
                 thinking_level=gemini_config.GEMINI_CLARIFICATION_THINKING_LEVEL,
             )

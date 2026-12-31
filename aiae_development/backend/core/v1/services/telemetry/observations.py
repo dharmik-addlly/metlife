@@ -1043,6 +1043,20 @@ class ObservedProvider:
                 await active.publish(start_event)
             else:
                 writer(start_event)
+            if retry_hash:
+                retry_event = {
+                    "kind": "workflow_progress",
+                    "stage": stage,
+                    "step": f"{row['step']}_timeout_retry",
+                    "status": "warning",
+                    "severity": "warning",
+                    "background": bool(row["background"]),
+                    "message": message,
+                }
+                if active and active.publish:
+                    await active.publish(retry_event)
+                else:
+                    writer(retry_event)
             stream = getattr(target, "generate_stream", None)
             probe = health.admit()
             dispatched = True

@@ -106,6 +106,21 @@ function assignedReviewers(pending, reviewerName) {
   return pending.map((item) => roleLabel(item.role)).join(" or ");
 }
 
+function earlierDataDesignReview({ artifact, state, view, historical }) {
+  if (historical || !artifact || state.current_stage !== "data_design" || (view.step !== "flow" && view.step !== "model")) {
+    return null;
+  }
+  const mapping = state.artifacts?.data_mapping_feasibility;
+  const flow = state.artifacts?.data_flow_design;
+  if (mapping?.approvals?.length && !isApproved(mapping)) {
+    return { path: "data/mapping", label: "Review Field mapping" };
+  }
+  if (view.step === "model" && flow?.approvals?.length && !isApproved(flow)) {
+    return { path: "data/flow", label: "Review Data flow" };
+  }
+  return null;
+}
+
 export function stageReview({ artifact, state, view, system, user, historical }) {
   const approvals = artifact?.approvals ?? [];
   const pending = approvals.filter((item) => item.status === "pending");
@@ -121,16 +136,7 @@ export function stageReview({ artifact, state, view, system, user, historical })
   const testBlocker = needsApproval && view.kind === "test_case_baseline" ? artifact.test_approval_blocker : null;
   const onHold = needsRecheck(artifact) || Boolean(answerArtifactId || testBlocker);
   // An earlier Data Design review can supersede a saved downstream diagram.
-  let earlierDataReview = null;
-  if (!historical && artifact && state.current_stage === "data_design" && (view.step === "flow" || view.step === "model")) {
-    const mapping = state.artifacts?.data_mapping_feasibility;
-    const flow = state.artifacts?.data_flow_design;
-    if (mapping?.approvals?.length && !isApproved(mapping)) {
-      earlierDataReview = { path: "data/mapping", label: "Review Field mapping" };
-    } else if (view.step === "model" && flow?.approvals?.length && !isApproved(flow)) {
-      earlierDataReview = { path: "data/flow", label: "Review Data flow" };
-    }
-  }
+  const earlierDataReview = earlierDataDesignReview({ artifact, state, view, historical });
   const prerequisite = earlierDataReview || (needsApproval && !changes && prerequisiteStep(state, view.stage));
   const reviewIsCurrent = Boolean(needsApproval && !earlierDataReview &&
     state.current_stage === view.stage && artifact.conversation_id);

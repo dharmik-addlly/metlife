@@ -179,12 +179,20 @@ class DeliveryStageService:
             )
         spec = SPECS[stage]
         is_architecture = stage == "architecture"
-        if is_architecture:
+        emit_stage_io = stage in {"architecture", "synthetic_data"}
+        stage_label = (
+            "solution design" if stage == "architecture" else "synthetic test data"
+        )
+        if emit_stage_io:
             report_progress(
                 progress,
                 stage=stage,
                 step="inputs",
-                message="Loading approved requirements and data design",
+                message=(
+                    "Loading approved requirements and data design"
+                    if stage == "architecture"
+                    else "Loading approved requirements, ER diagram, and test cases"
+                ),
             )
         evidence = await ArtifactEvidenceService.load(
             session,
@@ -196,13 +204,17 @@ class DeliveryStageService:
             output_kind=spec.kind,
             supplemental_kinds=deliverable_inputs(spec.kind),
         )
-        if is_architecture:
+        if emit_stage_io:
             report_progress(
                 progress,
                 stage=stage,
                 step="inputs",
                 status="completed",
-                message="Approved requirements and data design loaded",
+                message=(
+                    "Approved requirements and data design loaded"
+                    if stage == "architecture"
+                    else "Approved test data inputs loaded"
+                ),
             )
         if uploaded is None:
             recovered = await saved_deliverable(
@@ -310,12 +322,12 @@ class DeliveryStageService:
             )
         except BaseException as error:
             await fail_provider(session, handle, error)
-        if is_architecture:
+        if emit_stage_io:
             report_progress(
                 progress,
                 stage=stage,
                 step="saving",
-                message="Saving the solution design for review",
+                message=f"Saving the {stage_label} for review",
             )
         try:
             staged = await GeneratedArtifactService.stage_json(
@@ -352,13 +364,14 @@ class DeliveryStageService:
             file_extension=".json",
             before_commit=before_commit,
         )
-        if is_architecture:
+        if emit_stage_io:
             report_progress(
                 progress,
                 stage=stage,
                 step="saving",
                 status="completed",
-                message="Solution design saved and ready for review",
+                severity="success",
+                message=f"{stage_label.capitalize()} saved and ready for review",
             )
         return response
 

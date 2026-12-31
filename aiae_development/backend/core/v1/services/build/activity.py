@@ -334,6 +334,11 @@ def project_task_events(
                 "run_id": run.id,
                 "earlier_attempt": earlier,
                 **({"step": step} if step else {}),
+                **(
+                    {"severity": payload["severity"]}
+                    if isinstance(payload.get("severity"), str)
+                    else {}
+                ),
                 **({"artifact_id": artifact_id} if artifact_id else {}),
             }
             if task is None:

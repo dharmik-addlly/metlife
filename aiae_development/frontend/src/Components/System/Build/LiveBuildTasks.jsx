@@ -230,7 +230,7 @@ function BuildActivityTimeline({ events, onViewTasks, onInspect }) {
       onScroll={(event) => setViewingOlder(event.currentTarget.scrollTop > 24)}>
       <ol>
         {events.toReversed().map((event) => {
-          const severity = logSeverity(event.message, { earlierAttempt: event.earlier_attempt });
+          const severity = logSeverity(event.message, { earlierAttempt: event.earlier_attempt, severity: event.severity });
           const Icon = severityIcons[severity];
           return <li className="build-timeline__event" key={`${event.run_id ?? event.at}:${event.sequence}:${event.message}`}>
             <time className="build-timeline__time" dateTime={event.at}><span>{activityDateFormat.format(new Date(event.at))}</span><span>{timeFormat.format(new Date(event.at))}</span></time>

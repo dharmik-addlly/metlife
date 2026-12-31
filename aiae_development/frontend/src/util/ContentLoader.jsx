@@ -43,6 +43,20 @@ function RunElapsed({ startedAt, queuedAt }) {
   </span>;
 }
 
+function formatStepDuration(durationMs) {
+  if (!Number.isFinite(durationMs) || durationMs < 0) return null;
+  if (durationMs < 1000) return `${Math.round(durationMs)}ms`;
+  const seconds = durationMs / 1000;
+  return seconds < 60 ? `${seconds.toFixed(1)}s` : `${Math.floor(seconds / 60)}m ${Math.round(seconds % 60)}s`;
+}
+
+function stepBadge(entry) {
+  if (entry.status === "done") return { label: "Done", className: "text-success-700" };
+  if (entry.status === "deferred") return { label: "Deferred", className: "text-ink-3" };
+  if (entry.status === "warning") return { label: "Warning", className: "text-warning-700" };
+  return { label: "Stopped", className: "text-danger-700" };
+}
+
 const OUTCOME_LABELS = { completed: "Completed", waiting: "Waiting for your input", failed: "Run stopped", cancelled: "Cancelled" };
 
 /** A persistent, non-modal progress view confined to the current page body. */
@@ -67,8 +81,11 @@ export function RunProgressPanel({ title, steps = [], message, terminal, onStop,
           <h2 className="mt-1 type-section-title">{title}</h2>
           {statusMessage && <p className="mt-1 type-subtitle break-words">{statusMessage}</p>}
           {!terminal && current?.progress && <>
-            {current.progress.label && <p className="mt-1 text-xs text-ink-3">{current.progress.label}</p>}
-            <progress className="mt-2 block h-1 w-full accent-primary-ink"
+            <div className="mt-1 flex items-center justify-between gap-2 text-xs text-ink-3">
+              <span>{current.progress.label || current.progress.unit || "Progress"}</span>
+              <span className="tabular-nums">{current.progress.completed} / {current.progress.total}</span>
+            </div>
+            <progress className="mt-1.5 block h-1 w-full accent-primary-ink"
               aria-label={current.progress.unit || "Current step progress"} value={current.progress.completed} max={current.progress.total} />
           </>}
         </div>
@@ -82,17 +99,24 @@ export function RunProgressPanel({ title, steps = [], message, terminal, onStop,
         <h3 className="mb-3 text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-3">Progress</h3>
         {!entries.length && <p role="status" className="type-subtitle">Waiting for progress updates.</p>}
         <ol aria-label="Workflow progress" className="space-y-3.5" aria-live="polite" aria-relevant="additions text">
-          {entries.map((entry) => <li key={entry.id} className="flex items-start gap-3 text-ui" aria-current={entry === current ? "step" : undefined}>
-            <span className="mt-0.5 shrink-0" aria-hidden="true">{entry.status === "done" ? <CheckIcon className="size-4 text-success-700" /> : entry.status === "failed" ? <ExclamationTriangleIcon className="size-4 text-danger-700" /> : <Spinner size={16} />}</span>
-            <div className="min-w-0 flex-1 break-words">
-              {entry.message}
-              {!terminal && entry.draftPreview && <details className="mt-2">
-                <summary className="cursor-pointer font-medium text-primary-ink">View draft pending review</summary>
-                <div className="mt-2 whitespace-pre-wrap text-ink-2">{entry.draftPreview}</div>
-              </details>}
-            </div>
-            {entry.status !== "current" && <span className={`shrink-0 text-xs ${entry.status === "done" ? "text-success-700" : "text-danger-700"}`}>{entry.status === "done" ? "Done" : "Stopped"}</span>}
-          </li>)}
+          {entries.map((entry) => {
+            const badge = entry.status !== "current" ? stepBadge(entry) : null;
+            const elapsed = formatStepDuration(entry.durationMs);
+            return <li key={entry.id} className="flex items-start gap-3 text-ui" aria-current={entry === current ? "step" : undefined}>
+              <span className="mt-0.5 shrink-0" aria-hidden="true">{entry.status === "done" ? <CheckIcon className="size-4 text-success-700" /> : entry.status === "failed" || entry.status === "warning" ? <ExclamationTriangleIcon className={`size-4 ${entry.status === "warning" ? "text-warning-700" : "text-danger-700"}`} /> : entry.status === "deferred" ? <span className="block size-4 rounded-full border border-line" /> : <Spinner size={16} />}</span>
+              <div className="min-w-0 flex-1 break-words">
+                {entry.message}
+                {entry.revisionTaskIds?.length > 0 && <div className="mt-1.5 flex flex-wrap gap-1.5">
+                  {entry.revisionTaskIds.map((taskId) => <span key={taskId} className="rounded bg-n-100 px-1.5 py-0.5 text-[11px] font-medium text-ink-2">{taskId}</span>)}
+                </div>}
+                {!terminal && entry.draftPreview && <details className="mt-2">
+                  <summary className="cursor-pointer font-medium text-primary-ink">View draft pending review</summary>
+                  <div className="mt-2 whitespace-pre-wrap text-ink-2">{entry.draftPreview}</div>
+                </details>}
+              </div>
+              {badge && <span className={`shrink-0 text-xs tabular-nums ${badge.className}`}>{elapsed ? `${badge.label} · ${elapsed}` : badge.label}</span>}
+            </li>;
+          })}
         </ol>
         {!terminal && error && <p role="alert" className="mt-3 text-ui text-danger-700">{error}</p>}
       </div>}

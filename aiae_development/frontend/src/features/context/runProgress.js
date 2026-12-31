@@ -132,6 +132,9 @@ export function updateRunProgress(steps, sequence, payload, eventType = "workflo
   if (background === true) entry.background = true;
   if (typeof durationMs === "number" && durationMs >= 0) entry.durationMs = durationMs;
   if (typeof severity === "string") entry.severity = severity;
+  if (Array.isArray(payload.revision_task_ids) && payload.revision_task_ids.length) {
+    entry.revisionTaskIds = payload.revision_task_ids.filter((id) => typeof id === "string");
+  }
   const progress = stepProgress(payload);
   if (progress) entry.progress = progress;
   if (step === "draft_ready" && typeof payload.draft_preview === "string") {

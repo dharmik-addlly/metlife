@@ -894,6 +894,7 @@ async def draft_task_series(
                 progress,
                 stage="build",
                 step="repository_context",
+                task_id=scheduled[0].task_id if len(scheduled) == 1 else None,
                 message="Reading the pinned development source before making changes",
             )
             baseline_files = tuple(await bound_source(client, bound))

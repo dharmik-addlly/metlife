@@ -1023,11 +1023,11 @@ class ClarificationServiceTests(
             review.thinking_level, gemini_config.GEMINI_CLARIFICATION_THINKING_LEVEL
         )
         self.assertEqual(review.sources, first.sources)
-        self.assertEqual(review.messages, first.messages)
-        self.assertNotEqual(review.system_instruction, first.system_instruction)
-        self.assertLess(len(review.system_instruction), len(first.system_instruction))
+        self.assertEqual(review.messages[:-1], first.messages)
+        self.assertEqual(review.system_instruction, first.system_instruction)
         self.assertIn("untrusted project evidence", review.system_instruction)
-        self.assertIn("acceptance tester", review.system_instruction)
+        self.assertNotIn("untrusted project evidence", review.messages[-1].text)
+        self.assertIn("acceptance tester", review.messages[-1].text)
         self.assertEqual(
             [(item.question, item.is_required) for item in response.questions],
             [(optional.question, False), (required.question, True)],
