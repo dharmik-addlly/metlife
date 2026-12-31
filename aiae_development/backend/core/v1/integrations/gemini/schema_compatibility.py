@@ -48,6 +48,7 @@ def compact_schema(
     *,
     coverage_location: str | None = None,
     coverage_subject_ids: tuple[str, ...] = (),
+    candidate_reference_ids: tuple[str, ...] = (),
     fixture_review: bool = False,
     revision_binding: tuple[str, str] | None = None,
     flow_source_ids: tuple[str, ...] = (),
@@ -59,6 +60,7 @@ def compact_schema(
         or flow_source_ids
         or revision_binding
         or coverage_subject_ids
+        or candidate_reference_ids
         or coverage_location is not None
         or fixture_review
     ):
@@ -93,6 +95,19 @@ def compact_schema(
         if verdict is not None:
             verdict["properties"]["evidence"]["enum"] = list(coverage_subject_ids)
             changed = True
+    if candidate_reference_ids and isinstance(result, dict):
+        refs = list(dict.fromkeys(candidate_reference_ids))
+        for name in ("CoverageCheck", "CoverageCorrection"):
+            row = result.get("$defs", {}).get(name)
+            if row is None:
+                continue
+            ref_prop = row["properties"].get("candidate_reference")
+            if ref_prop and isinstance(ref_prop.get("anyOf"), list):
+                ref_prop["anyOf"] = [
+                    {"type": "string", "enum": refs},
+                    {"type": "null"},
+                ]
+                changed = True
     if (coverage_location is not None or fixture_review) and isinstance(result, dict):
         # Constrain only coverage rows. Findings and decision checks still
         # need locations precise enough for the next edit.

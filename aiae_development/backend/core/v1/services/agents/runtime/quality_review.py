@@ -3859,6 +3859,11 @@ async def review_artifact(
         and require_candidate_quotes
         and not field_refs
         else None,
+        candidate_reference_ids=tuple(visible_refs)
+        if type(output).__name__ == "DataFlowDesign"
+        and visible_refs
+        and len(visible_refs) <= 128
+        else (),
         prompt_version=request.prompt_version
         if review_instruction is not None
         else (

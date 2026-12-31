@@ -147,6 +147,9 @@ class AIRequest:
     fixture_case_ids: tuple[str, ...] = field(default=(), repr=False)
     coverage_location: str | None = None
     coverage_subject_ids: tuple[str, ...] = ()
+    candidate_reference_ids: tuple[str, ...] = field(
+        default=(), repr=False, compare=False, kw_only=True
+    )
     revision_binding: tuple[str, str] | None = None
     # Validated, host-owned scope for an edit to an exact prior artifact.
     owner_patch_target: str | None = field(default=None, kw_only=True)

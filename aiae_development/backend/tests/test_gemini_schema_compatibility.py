@@ -161,6 +161,21 @@ class GeminiSchemaCompatibilityTests(unittest.IsolatedAsyncioTestCase):
             compact_schema(ReviewCoveragePatch),
         )
 
+    def test_candidate_reference_enum_allows_only_offered_refs_or_null(self):
+        refs = ("STEP-001/description@abc1234567", "STEP-002/rules/0@def8901234")
+        for model in (ArtifactQualityReview, ReviewCoveragePatch):
+            wire = compact_schema(model, candidate_reference_ids=refs)
+            for row_name in ("CoverageCheck", "CoverageCorrection"):
+                if row_name not in wire.get("$defs", {}):
+                    continue
+                ref_schema = wire["$defs"][row_name]["properties"][
+                    "candidate_reference"
+                ]
+                self.assertEqual(
+                    ref_schema["anyOf"],
+                    [{"type": "string", "enum": list(refs)}, {"type": "null"}],
+                )
+
     def test_one_html_location_for_reviews_and_corrections_only(self):
         for model in (ArtifactQualityReview, ReviewCoveragePatch):
             wire = compact_schema(model, coverage_location="/html")
