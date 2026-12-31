@@ -1286,7 +1286,6 @@ async def _generate_part(provider: AIProvider, request: AIRequest) -> FlowPart:
             request,
             response_schema=CompactFlowPart,
             prompt_version=request.prompt_version + "-compact-v1",
-            cache_eager=True,
             messages=(
                 *request.messages,
                 AIMessage(
@@ -1497,7 +1496,13 @@ async def draft_sections(
         part_request = replace(
             request,
             sources=tuple(
-                pack_review_scenarios(compact_review_mapping(s)) for s in evidence
+                sorted(
+                    (
+                        pack_review_scenarios(compact_review_mapping(s))
+                        for s in evidence
+                    ),
+                    key=lambda s: not s.cacheable,
+                )
             ),
             response_schema=FlowPart,
             messages=(*request.messages, AIMessage("user", prompt)),

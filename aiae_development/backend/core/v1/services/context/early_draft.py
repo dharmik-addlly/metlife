@@ -360,7 +360,10 @@ def start_empty_batch_draft(
         or not _eligible(key[1])
         or sources.sources_skipped
         or not sources.sources
-        or any(not isinstance(s.content, str) for s in sources.sources)
+        or any(
+            not isinstance(s.content, str) or s.category == "data_sample"
+            for s in sources.sources
+        )
     ):
         return
     from core.v1.services.context.context_package_service import (

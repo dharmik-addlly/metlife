@@ -2243,7 +2243,11 @@ class _DesignInputs:
             and validation_error is None
             and _simple_catalog(output, self.requirement_ids)
         ):
-            options["thinking_level"] = gemini_config.GEMINI_THINKING_LEVEL
+            options["thinking_level"] = (
+                "low"
+                if gemini_config.GEMINI_REVIEW_THINKING_LEVEL == "low"
+                else gemini_config.GEMINI_THINKING_LEVEL
+            )
         if self.step is DataDesignStep.MAPPING and "review_rows" in options:
             if (
                 not self.selected_mapping
@@ -3171,7 +3175,8 @@ class DataDesignGenerationService:
                     )
                 elif (
                     split_flow
-                    and len(scenario_ids or ()) > 32
+                    and len(scenario_ids or ())
+                    > gemini_config.GEMINI_FLOW_SPLIT_SCENARIOS
                     and len(requirement_ids) > 1
                 ):
                     result = await draft_sections(

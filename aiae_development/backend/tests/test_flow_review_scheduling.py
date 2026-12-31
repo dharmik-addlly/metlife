@@ -1235,7 +1235,8 @@ class SelectionOverlapTests(unittest.IsolatedAsyncioTestCase):
                     self.fixture.evidence,
                     inputs=(replace(first, source=baseline), *rest),
                 )
-                result, _ = await self.draft(slots=8, provider_limit=width)
+                with patch.object(gemini_config, "GEMINI_FLOW_SPLIT_SCENARIOS", 32):
+                    result, _ = await self.draft(slots=8, provider_limit=width)
                 self.assertEqual(len(self.scenario_groups), 3)
                 self.assertEqual(
                     sum(not selected for _, selected in self.scenario_groups), expected

@@ -477,7 +477,10 @@ class FlowDraftRecoveryTests(unittest.IsolatedAsyncioTestCase):
         del self.storage.values[owner_key]
         self.calls.clear()
         self.replies = [StructuredResponseError(FlowPart, "truncated", "Incomplete")]
-        with self.assertRaises(StructuredResponseError) as failed:
+        with (
+            patch.object(gemini_config, "GEMINI_FLOW_SPLIT_SCENARIOS", 32),
+            self.assertRaises(StructuredResponseError) as failed,
+        ):
             await draft()
         self.assertTrue(failed.exception.retry_stopped)
         self.assertEqual(
@@ -1167,7 +1170,10 @@ class FlowDraftRecoveryTests(unittest.IsolatedAsyncioTestCase):
             (),
             None,
         )
-        with self.assertRaises(StructuredResponseError) as failed:
+        with (
+            patch.object(gemini_config, "GEMINI_FLOW_SPLIT_SCENARIOS", 32),
+            self.assertRaises(StructuredResponseError) as failed,
+        ):
             await DataDesignGenerationService._draft(
                 self.provider,
                 self.request,

@@ -316,10 +316,15 @@ def scoped_request(
         return request
     source = slice_fields(catalog, fields)
     sources = tuple(
-        replace(s, content=source.model_dump_json(), cacheable=False)
-        if s.category == "data_source_catalog"
-        else s
-        for s in request.sources
+        sorted(
+            (
+                replace(s, content=source.model_dump_json(), cacheable=False)
+                if s.category == "data_source_catalog"
+                else s
+                for s in request.sources
+            ),
+            key=lambda s: not s.cacheable,
+        )
     )
     sources = draft_sources(
         sources,

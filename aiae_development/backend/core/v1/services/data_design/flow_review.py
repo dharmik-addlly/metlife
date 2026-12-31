@@ -1645,8 +1645,8 @@ def _graph_fields(
             evidence_index=None,
         )
         return (
-            _global_baseline(scoped),
             *(s for s in sources if s.category == "context_package"),
+            _global_baseline(scoped),
         )
 
     return replace(
@@ -1884,7 +1884,8 @@ def _scenario_plan(
     ) -> _ScenarioBatch:
         """Assemble a verified review group with its assigned reasoning budget."""
         guidance = dict(
-            review_instruction=scope.instructions + shared_route_focus(excerpt),
+            review_instruction=scope.instructions,
+            focus=shared_route_focus(excerpt) or None,
             split_on_truncation=len(keys) > _BATCH_SIZE
             and scope.options.get("retry_invalid_response", True),
         )

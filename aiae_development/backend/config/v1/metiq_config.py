@@ -77,6 +77,7 @@ class GeminiConfig(BaseSettingsWrapper):
     GEMINI_MAX_SOURCE_ARTIFACTS: int = Field(default=20, gt=0)
     GEMINI_MAX_SOURCE_CHARACTERS: int = Field(default=300_000, gt=0)
     GEMINI_MAX_PREPARED_SOURCE_BYTES: int = Field(default=150_000, gt=0)
+    GEMINI_FLOW_SPLIT_SCENARIOS: int = Field(default=32, ge=1)
     GEMINI_EVIDENCE_CHUNK_BYTES: int = Field(default=45_000, ge=4_096)
     GEMINI_EVIDENCE_SOURCE_BYTES: int = Field(default=12_000, ge=1_000)
     GEMINI_EVIDENCE_MAX_CONCURRENCY: int = Field(default=8, gt=0, le=32)
