@@ -5425,7 +5425,9 @@ async def _repair_case_group(
         """Keep changed cases and scenario links within the assigned ownership."""
         patch = TestCaseBaselineOutput.model_validate(output)
         if instructions_only:
-            require_instruction_patch(original, patch)
+            # Accept a valid business_uat fix first, then insert any missing browser
+            # reload via _repair_reloads instead of resetting business_uat to null.
+            require_instruction_patch(original, patch, require_reload=False)
         ids = {case.case_id for case in patch.cases}
         # Some replies echo the current case alongside an addition. Keep the
         # original row and validate only actual edits, without hiding duplicate
@@ -5531,6 +5533,30 @@ async def _repair_case_group(
         storage=storage,
         checkpoint_scope=checkpoint_scope,
     )
+    if instructions_only:
+        remaining = case_instruction_issues(result.output)
+        if remaining:
+            reload_cases = [
+                case for case in result.output.cases if case.case_id in remaining
+            ]
+            reloaded = await _repair_reloads(
+                provider,
+                request,
+                reload_cases,
+                storage=storage,
+                checkpoint_scope=checkpoint_scope,
+            )
+            by_id = {case.case_id: case for case in reloaded.output.cases}
+            merged = result.output.model_copy(
+                update={
+                    "cases": [
+                        by_id.get(case.case_id, case) for case in result.output.cases
+                    ]
+                }
+            )
+            require_instruction_patch(original, merged)
+            return _combine([result, reloaded], merged, started)
+        return result
     if disputed and result.output.cases == affected:
         if disputed_key and storage is not None:
             await save_draft(storage, disputed_key, result.output)

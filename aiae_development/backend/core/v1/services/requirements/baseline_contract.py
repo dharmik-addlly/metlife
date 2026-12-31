@@ -530,7 +530,10 @@ class CaseInstructionReview(ScopedRepairReview):
 
 
 def require_instruction_patch(
-    original: dict[str, TestCaseOutput], output: TestCaseBaselineOutput
+    original: dict[str, TestCaseOutput],
+    output: TestCaseBaselineOutput,
+    *,
+    require_reload: bool = True,
 ) -> None:
     """Keep existing business assertions and the exact set of cases on local repair."""
     if {case.case_id for case in output.cases} != original.keys():
@@ -540,11 +543,13 @@ def require_instruction_patch(
         allowed = {"steps"} if prior.business_uat else {"steps", "business_uat"}
         if case.model_dump(exclude=allowed) != prior.model_dump(exclude=allowed):
             _invalid(f"{case.case_id}: change only steps or a missing business view.")
-    require_business_views(output)
+    require_business_views(output, require_reload=require_reload)
 
 
 def case_instruction_issues(
     output: TestCaseBaselineOutput,
+    *,
+    require_reload: bool = True,
 ) -> dict[str, CaseInstructionReview]:
     """Collect instruction defects together so only the affected cases are repaired."""
     reviews = {}
@@ -556,8 +561,10 @@ def case_instruction_issues(
         issues = []
         if case.audience == "business" and not uat:
             issues.append("Supply a business_uat view for the existing business case.")
-        if any(map(has_browser_reload, expected)) and not any(
-            map(has_browser_reload, case.steps)
+        if (
+            require_reload
+            and any(map(has_browser_reload, expected))
+            and not any(map(has_browser_reload, case.steps))
         ):
             issues.append(
                 "Include the required browser reload and same-record check "
@@ -582,9 +589,13 @@ def case_instruction_issues(
     return reviews
 
 
-def require_business_views(output: TestCaseBaselineOutput) -> None:
+def require_business_views(
+    output: TestCaseBaselineOutput,
+    *,
+    require_reload: bool = True,
+) -> None:
     """Enforce the same checks on final, resumed and revised cases."""
-    if reviews := case_instruction_issues(output):
+    if reviews := case_instruction_issues(output, require_reload=require_reload):
         error = ProviderUnavailableError("provider_invalid_response")
         error.detail = " ".join(
             f"{key}: {review.findings[0].issue}" for key, review in reviews.items()

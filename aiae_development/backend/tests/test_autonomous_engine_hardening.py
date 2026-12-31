@@ -787,3 +787,140 @@ class AutonomousEngineHardeningTests(unittest.IsolatedAsyncioTestCase):
                 ),
                 "medium",
             )
+
+    async def test_instruction_repair_keeps_business_uat_and_inserts_reload(self):
+        """Do not discard a valid business_uat fix just to add a missing reload."""
+        from uuid import uuid4
+
+        from core.v1.services.agents.runtime.contracts import (
+            AIRequest,
+            AIResult,
+            AISource,
+        )
+        from core.v1.services.agents.runtime.schemas import (
+            BusinessUATView,
+            TestCaseBaselineOutput,
+            TestCaseOutput,
+        )
+        from core.v1.services.requirements.baseline_contract import (
+            case_instruction_issues,
+        )
+        from core.v1.services.requirements.story_generation import (
+            ReloadInstruction,
+            ReloadPatch,
+            _repair_case_group,
+        )
+
+        tc10 = TestCaseOutput(
+            case_id="TC-010",
+            requirement_ids=["REQ-001"],
+            scenario_ids=["REQ-001-SC-01"],
+            title="Persist edited task across reload",
+            category="positive",
+            preconditions=["User is signed in."],
+            steps=["Edit task T1.", "Save task T1."],
+            expected_result="Task T1 keeps its edit after a browser reload.",
+            mandatory=True,
+            audience="business",
+            business_workflow="Tasks",
+            business_uat=None,
+        )
+        tc11 = TestCaseOutput(
+            case_id="TC-011",
+            requirement_ids=["REQ-001"],
+            scenario_ids=["REQ-001-SC-02"],
+            title="Create task",
+            category="positive",
+            preconditions=["User is signed in."],
+            steps=["Create task T2."],
+            expected_result="Task T2 appears in list.",
+            mandatory=True,
+            audience="business",
+            business_workflow="Tasks",
+            business_uat=None,
+        )
+        baseline = TestCaseBaselineOutput(cases=[tc10, tc11])
+        findings = case_instruction_issues(baseline)
+        fixed_uat = TestCaseBaselineOutput(
+            cases=[
+                tc10.model_copy(
+                    update={
+                        "business_uat": BusinessUATView(
+                            scenario=tc10.title,
+                            steps=["Edit T1.", "Save T1.", "Refresh the page."],
+                            expected_result="Edit persists.",
+                        )
+                    }
+                ),
+                tc11.model_copy(
+                    update={
+                        "business_uat": BusinessUATView(
+                            scenario=tc11.title,
+                            steps=["Create T2."],
+                            expected_result="T2 appears.",
+                        )
+                    }
+                ),
+            ]
+        )
+        reload_patch = ReloadPatch(
+            insertions=[
+                ReloadInstruction(
+                    case_id="TC-010",
+                    after_step=2,
+                    same_record_check="Verify task T1 still shows the saved edit.",
+                )
+            ]
+        )
+        schemas_seen = []
+
+        async def fake_generate(req):
+            schemas_seen.append(req.response_schema)
+            out = (
+                fixed_uat
+                if req.response_schema is TestCaseBaselineOutput
+                else reload_patch
+            )
+            return AIResult(
+                output=out,
+                provider="google-vertex-ai",
+                model="gemini-4-hydrogen",
+                input_token_count=10,
+                output_token_count=5,
+                latency_ms=5,
+                response_hash="h",
+            )
+
+        req = AIRequest(
+            system_instruction="test",
+            messages=(),
+            sources=(
+                AISource(
+                    uuid4(),
+                    "reqs.md",
+                    "requirement_baseline",
+                    "text/markdown",
+                    "## REQ-001 · Tasks\nCreate and edit tasks.",
+                ),
+            ),
+            response_schema=TestCaseBaselineOutput,
+            model="gemini-4-hydrogen",
+            prompt_version="v1",
+            thinking_level="medium",
+        )
+        result = await _repair_case_group(
+            SimpleNamespace(generate=fake_generate),
+            req,
+            baseline,
+            findings,
+            storage=None,
+            checkpoint_scope=None,
+            supplemental_ids=frozenset(),
+            isolated=False,
+        )
+        self.assertEqual(schemas_seen, [TestCaseBaselineOutput, ReloadPatch])
+        self.assertEqual(case_instruction_issues(result.output), {})
+        by_id = {c.case_id: c for c in result.output.cases}
+        self.assertIsNotNone(by_id["TC-010"].business_uat)
+        self.assertIsNotNone(by_id["TC-011"].business_uat)
+        self.assertIn("Reload the page.", " ".join(by_id["TC-010"].steps))
