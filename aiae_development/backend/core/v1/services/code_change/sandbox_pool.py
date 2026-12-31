@@ -8,6 +8,7 @@ import re
 import tarfile
 import tempfile
 from pathlib import Path
+from time import monotonic
 from typing import BinaryIO
 
 from core.v1.services.build.container_process import _disk_io, run_container
@@ -15,6 +16,8 @@ from core.v1.services.code_change.repository_search import context_path
 from utils.v1.errors import ConflictError
 
 _SEQUENCE = itertools.count()
+_IMAGE_CACHE: dict[tuple[str, str], tuple[str, float]] = {}
+_IMAGE_CACHE_TTL_SECONDS = 60.0
 
 
 def choose_context(contexts: list[str]) -> str | None:
@@ -29,7 +32,13 @@ def choose_context(contexts: list[str]) -> str | None:
 
 
 async def installed(context: str, image: str) -> str | None:
-    """Resolve the provisioned immutable image on the selected daemon."""
+    """Resolve the provisioned image; cache only immutable digest references."""
+    cacheable = "@sha256:" in image
+    cache_key = (context, image)
+    if cacheable:
+        cached = _IMAGE_CACHE.get(cache_key)
+        if cached is not None and monotonic() < cached[1]:
+            return cached[0]
     code, timeout, text = await run_container(
         [
             "docker",
@@ -45,9 +54,13 @@ async def installed(context: str, image: str) -> str | None:
         10,
         cleanup=False,
     )
-    if code or timeout or not re.fullmatch(r"sha256:[a-f0-9]{64}", text.strip()):
+    identity = text.strip()
+    if code or timeout or not re.fullmatch(r"sha256:[a-f0-9]{64}", identity):
+        _IMAGE_CACHE.pop(cache_key, None)
         return None
-    return text.strip()
+    if cacheable:
+        _IMAGE_CACHE[cache_key] = (identity, monotonic() + _IMAGE_CACHE_TTL_SECONDS)
+    return identity
 
 
 def _snapshot(root: Path, stream: BinaryIO) -> None:

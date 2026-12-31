@@ -494,7 +494,7 @@ class ProfileBuildRunner:
                     visual_exit, visual_timeout, output = await run_container(
                         visual_command,
                         visual_name,
-                        min(20, remaining),
+                        min(40, remaining),
                         cleanup=isolated,
                     )
                     phase_timings["visual capture"] = round(

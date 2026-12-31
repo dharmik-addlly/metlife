@@ -431,7 +431,9 @@ def _batch_links(links: tuple[AISource, ...], batch: _Batch) -> tuple[AISource, 
                 continue
             warnings.append(warning)
         if warnings:
-            report = json.dumps({"count": len(warnings), "warnings": warnings})
+            report = json.dumps(
+                {"count": len(warnings), "warnings": warnings}, sort_keys=True
+            )
             result.append(
                 replace(
                     source,

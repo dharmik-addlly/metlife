@@ -227,26 +227,17 @@ def _prototype_requirement_evidence(request: AIRequest, targets: set[str]) -> AI
         level = len(heading) - len(heading.lstrip("#"))
         if tail := re.search(rf"(?m)^#{{1,{level}}}[ \t]+\S", body):
             parts.append(body[tail.start() :])
-    # A different repair may need different rules. Keep all cacheable sources
-    # ahead of the changing excerpt so the provider prefix stays reusable.
+    # A different repair may need different rules. Keep the reviewed screen
+    # plan ahead of the changing excerpt so its provider prefix stays reusable.
     return replace(
         request,
         sources=(
             *(s for s in request.sources if s.category == "prototype_screen_plan"),
-            *(
-                s
-                for s in request.sources
-                if s is not baseline
-                and s.category != "prototype_screen_plan"
-                and s.cacheable
-            ),
             replace(baseline, content="".join(parts), cacheable=False),
             *(
                 s
                 for s in request.sources
-                if s is not baseline
-                and s.category != "prototype_screen_plan"
-                and not s.cacheable
+                if s is not baseline and s.category != "prototype_screen_plan"
             ),
         ),
     )

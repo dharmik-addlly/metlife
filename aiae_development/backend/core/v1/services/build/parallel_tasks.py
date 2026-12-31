@@ -207,7 +207,7 @@ class IndependentTasks:
             )
         branch = result.output
         if current is None or (
-            base.project == current.project
+            base is current
             and branch.task_execution is not None
             and branch.task_execution.task_id == scope.task.task_id
             and branch.task_execution.revision_fingerprint == scope.revision_fingerprint

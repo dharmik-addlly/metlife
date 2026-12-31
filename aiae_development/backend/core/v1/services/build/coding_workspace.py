@@ -313,6 +313,9 @@ class CodingWorkspace:
             failed = {c["index"]: c for c in cached[1]["commands"] if c["exit_code"]}
             if set(indices) <= failed.keys():
                 # Only echo measured failures. No successful check is inferred.
+                output = "\n".join(
+                    failed[i].get("output_excerpt", "") for i in indices
+                )
                 return {
                     "source_sha256": source_sha,
                     "commands": [failed[i] for i in indices],
@@ -320,9 +323,9 @@ class CodingWorkspace:
                     "timed_out": False,
                     "latency_ms": 0,
                     "reused": True,
-                    "output": "\n".join(
-                        failed[i].get("output_excerpt", "") for i in indices
-                    ),
+                    "diagnostics": [],
+                    "output_sha256": hashlib.sha256(output.encode()).hexdigest(),
+                    "output": output,
                 }
         self._failed_quality_check = None
         start = perf_counter()

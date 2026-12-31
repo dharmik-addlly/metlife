@@ -354,6 +354,20 @@ def _review_patch_fits(project: BuildProject) -> bool:
     )
 
 
+def _verification_pause_reason(
+    revisions: list[VerificationRevision],
+    task_id: str,
+    settings: BuildConfig,
+    affected_paths: list[str],
+) -> str | None:
+    """Cap total verification revisions per task attempt across shifting failures."""
+    if settings.AIAE_BUILD_QA_REPAIR_ENABLED:
+        cap = max(settings.AIAE_BUILD_QA_REPAIR_LIMIT, 4)
+        if sum(1 for row in revisions if row.task_id == task_id) >= cap:
+            return f"reached task verification revision cap ({cap})."
+    return verification_repair_pause(revisions, task_id, settings, affected_paths)
+
+
 def _review_edit_paths(
     project: BuildProject, review: BuildReview, protected: frozenset[str]
 ) -> set[str]:
@@ -3698,7 +3712,7 @@ async def _draft_build(
                     report("recovery", blocking_reason)
                     break
                 if diagnosis.category == "verification":
-                    pause = verification_repair_pause(
+                    pause = _verification_pause_reason(
                         verification_revisions[cycle_start:],
                         task_id,
                         settings,

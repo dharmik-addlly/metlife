@@ -136,6 +136,7 @@ class CodingProgress:
         self.evidence_pages: set[tuple] = set()
         self.failing_commands: set[int] = set()
         self.unverified_edits = self.stalled = self.unchecked = 0
+        self.evidence_resets = 0
         self.unchecked_limit = unchecked_limit
         self.epoch = session.progress_epoch_start
         self.count = 0
@@ -150,6 +151,7 @@ class CodingProgress:
             self.checks.clear()
             self.failing_commands.clear()
             self.unverified_edits = self.stalled = self.unchecked = 0
+            self.evidence_resets = 0
         self.count += 1
         result = json.loads(observation.observations_json)
         source = observation.source_sha256
@@ -192,18 +194,22 @@ class CodingProgress:
             and all(passed for _, passed in outcomes)
         ):
             self.unchecked = 0
-        advanced = (
-            (
-                changed
-                and self.unverified_edits <= 3
-                and (
-                    self.unchecked_limit is None
-                    or self.unchecked <= self.unchecked_limit
-                )
+        new_pages = bool(pages - self.evidence_pages)
+        code_advanced = (
+            changed
+            and self.unverified_edits <= 3
+            and (
+                self.unchecked_limit is None or self.unchecked <= self.unchecked_limit
             )
-            or bool(outcomes - self.checks)
-            or bool(pages - self.evidence_pages)
-        )
+        ) or bool(outcomes - self.checks)
+        if code_advanced:
+            self.evidence_resets = 0
+            advanced = True
+        elif new_pages and self.evidence_resets < 3:
+            self.evidence_resets += 1
+            advanced = True
+        else:
+            advanced = False
         self.checks.update(outcomes)
         self.evidence_pages.update(pages)
         self.stalled = 0 if advanced else self.stalled + 1

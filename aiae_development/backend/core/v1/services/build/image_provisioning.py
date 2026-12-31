@@ -8,14 +8,23 @@ import asyncio
 import fcntl
 import hashlib
 from pathlib import Path
+from time import monotonic
 
 from config.v1.build_config import BuildConfig
 from core.v1.services.build.container_process import image_inspections, run_container
 from utils.v1.errors import ConflictError
 
+_INSPECT_CACHE: dict[str, tuple[str, float]] = {}
+_INSPECT_CACHE_TTL_SECONDS = 60.0
 
-async def _inspect(image: str) -> str | None:
-    """Return the immutable installed identity without downloading an image."""
+
+async def _inspect(image: str, *, force: bool = False) -> str | None:
+    """Return the installed identity, caching only immutable digest references."""
+    cacheable = "@sha256:" in image
+    if cacheable and not force:
+        cached = _INSPECT_CACHE.get(image)
+        if cached is not None and monotonic() < cached[1]:
+            return cached[0]
     code, timed_out, output = await run_container(
         ["docker", "image", "inspect", "--format", "{{.Id}}", image],
         "",
@@ -25,7 +34,12 @@ async def _inspect(image: str) -> str | None:
     identity = output.strip()
     if timed_out:
         raise ConflictError("Docker image inspection timed out.")
-    return identity if code == 0 and identity.startswith("sha256:") else None
+    if code == 0 and identity.startswith("sha256:"):
+        if cacheable:
+            _INSPECT_CACHE[image] = (identity, monotonic() + _INSPECT_CACHE_TTL_SECONDS)
+        return identity
+    _INSPECT_CACHE.pop(image, None)
+    return None
 
 
 async def _build(settings: BuildConfig, image: str, dockerfile: Path) -> str:
@@ -42,7 +56,7 @@ async def _build(settings: BuildConfig, image: str, dockerfile: Path) -> str:
                 except BlockingIOError:
                     await asyncio.sleep(0.1)
             # Another worker may have built it while we waited for the lock.
-            if identity := await _inspect(image):
+            if identity := await _inspect(image, force=True):
                 return identity
             code, timed_out, _ = await run_container(
                 [
@@ -65,7 +79,7 @@ async def _build(settings: BuildConfig, image: str, dockerfile: Path) -> str:
                     f"Automatic image build failed for {image} (exit {code}). "
                     "Check the configured Dockerfile, dependencies and Docker access."
                 )
-            if identity := await _inspect(image):
+            if identity := await _inspect(image, force=True):
                 return identity
             raise ConflictError("Docker completed the build but the image is missing.")
 
