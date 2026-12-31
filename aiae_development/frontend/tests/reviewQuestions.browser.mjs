@@ -158,6 +158,8 @@ test("review questions can be answered in place without duplicate attachments", 
       (kind) => [kind, { artifact_id: kind, revision: 1, conversation_id: `${kind}-thread`,
         approvals: [{ role: "data_owner", approver_id: "reviewer", status: kind === "data_mapping_feasibility" ? "pending" : "approved" }] }],
     ));
+    const conflict = "Unresolved conflict: Can a task be created without a deadline?";
+    stages.context_package.revision = 2;
     const thread = "review-thread";
     const separate = "separate-thread";
     const separateMessages = [];
@@ -186,7 +188,7 @@ test("review questions can be answered in place without duplicate attachments", 
       } });
       if (api === base) return json({ id: project, display_name: "Question review", status: "active",
         current_stage: "data_design", current_user_roles: ["business_owner", "data_owner", "technical_owner"],
-        working_version_id: "working", review_gate_roles: { data_mapping: ["data_owner"], requirements: ["business_owner"] },
+        working_version_id: "working", review_gate_roles: { context: ["business_owner"], data_mapping: ["data_owner"], requirements: ["business_owner"] },
         review_gate_approvers: { data_mapping: ["reviewer"] },
       });
       if (api === `${base}/lifecycle`) return json({ artifacts: stages, runs: [], current_stage: "data_design" });
@@ -198,6 +200,14 @@ test("review questions can be answered in place without duplicate attachments", 
         mappings: [], target_entities: [], unresolved_questions: [...questions, "Has the draft BRD been approved?"], assumptions: ["The project uses a single time zone."],
       });
       if (api.endsWith("/artifacts/data_source_catalog/content")) return json({ sources: [] });
+      if (api.endsWith("/artifacts/context_package/content")) return json([
+        "# Context Package", "", "## Tasks", "",
+        "- **Supported:** Require a future deadline. [source 1]",
+        `- **Open item:** ${conflict} [source 2] [Conversation answer | 00000000-0000-4000-8000-000000000003] [source 1]`,
+        "", "## Source register", "",
+        "- Source: [source 1] [Rules.md | 00000000-0000-4000-8000-000000000001]",
+        "- Source: [source 2] [Cases.md | 00000000-0000-4000-8000-000000000002]",
+      ].join("\n"));
       if (api.endsWith("/artifacts/requirement_baseline/content")) {
         return json("# Business requirements\n\n## REQ-001 Task management\nUsers can manage their own tasks.");
       }
@@ -223,6 +233,12 @@ test("review questions can be answered in place without duplicate attachments", 
         const target = command.view_key === "project-conversation:separate" ? separate : thread;
         const run = { id: `run-${commands.length}`, status: "completed", conversation_id: target, action: "chat" };
         runs.set(run.id, run);
+        if (command.section_kind === "context_package" && command.review_intent === "suggest") {
+          run.status = "failed";
+          run.created_at = "2026-12-31T09:10:12Z";
+          run.current_message = "Open the latest version of this review question.";
+          return json(run);
+        }
         if (run.id === "run-4") {
           run.status = "failed";
           run.current_message = "Suggestion temporarily unavailable.";
@@ -427,6 +443,37 @@ test("review questions can be answered in place without duplicate attachments", 
     await pane.getByText("Start a separate discussion.", { exact: true }).waitFor();
     assert.equal(commands[9].view_key, "project-conversation:separate");
     assert.equal(commands[9].conversation_id, undefined);
+    await page.goto(`${origin}${base}/context/package`);
+    await page.getByRole("button", { name: /review 1 open decisions/i }).click();
+    await pane.getByRole("heading", { name: "Open decisions" }).waitFor();
+    await pane.getByRole("button", { name: conflict, exact: true }).waitFor();
+    await pane.getByRole("button", { name: "Close conversation" }).click();
+    await pane.waitFor({ state: "detached" });
+    await page.getByRole("button", { name: "Decision needed" }).click();
+    await ask.click();
+    const staleError = pane.getByText("Open the latest version of this review question.");
+    await staleError.waitFor();
+    // A retry in another session completes while this panel remains open.
+    messages.push(
+      { id: "saved-question", sender_type: "user", created_at: "2026-12-31T09:22:05Z",
+        body: commands.at(-1).message },
+      { id: "saved-suggestion", sender_type: "agent", reply_to_message_id: "saved-question",
+        body: `Question: ${conflict}\nSuggested answer: Require a future deadline.` },
+    );
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await pane.getByRole("button", { name: "Use suggestion" }).click();
+    assert.equal(await staleError.count(), 0);
+    assert.equal(await answer.inputValue(), "Require a future deadline.");
+    await pane.getByRole("button", { name: "Submit answer", exact: true }).click();
+    await pane.getByText("Answered (1)").waitFor();
+    assert.equal(commands.at(-1).section_kind, "context_package");
+    assert.equal(commands.at(-1).review_artifact_id, "context_package");
+    assert.equal(commands.at(-1).review_intent, "answer");
+    assert.equal(commands.at(-1).message,
+      `Question 1 · Context review version 2\n${conflict}\n\nDiscussion:\nRequire a future deadline.`);
+    await page.reload();
+    await page.getByRole("button", { name: "Answer saved", exact: true }).waitFor();
+    assert.equal(await page.getByRole("button", { name: "Decision needed" }).count(), 0);
     await page.goto(`${origin}${base}/context/clarification`);
     await page.getByRole("button", { name: "Conversation", exact: true }).waitFor();
     assert.equal(await page.getByRole("button", { name: "Project questions" }).count(), 0);

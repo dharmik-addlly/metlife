@@ -95,6 +95,7 @@ class StoryReviewSchedulingTests(unittest.IsolatedAsyncioTestCase):
         provider = LifecycleProvider([self.draft])
         generate = provider.generate
         self.reviews.clear()
+        self.review_candidates = []
         self.writers.clear()
         self.writers_ready.clear()
 
@@ -111,6 +112,7 @@ class StoryReviewSchedulingTests(unittest.IsolatedAsyncioTestCase):
             if sent.response_schema is ArtifactQualityReview:
                 candidate = json.loads(sent.sources[-1].content)
                 if "requirements" in candidate:
+                    self.review_candidates.append(candidate)
                     self.reviews.append(candidate["requirements"][0]["requirement_id"])
             return result
 
@@ -134,6 +136,36 @@ class StoryReviewSchedulingTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(
                     original.input_token_count - result.input_token_count, 12
                 )
+
+    async def test_single_story_checks_include_the_plans_open_decisions(self):
+        question = "Should task creation allow a nullable deadline?"
+        assumption = "Deadlines use the project time zone."
+        source = self.request.sources[0]
+        content = source.content.replace(
+            "## Source register",
+            f"- **Open item:** {question}\n- **Assumption:** {assumption}\n\n"
+            "## Source register",
+        )
+        request = replace(self.request, sources=(replace(source, content=content),))
+        # Keep the fixture on the small-story review schema.
+        for story in self.draft.output.requirements:
+            story.acceptance_scenarios = story.acceptance_scenarios[:1]
+
+        def configure(plan):
+            plan.open_questions = [question]
+            plan.assumptions = [assumption]
+            plan.stories[0].unresolved_decisions = [question]
+
+        for parallel in (False, True):
+            with self.subTest(parallel=parallel):
+                result = await self.run_plan(
+                    request=request, configure=configure, allow_speculation=parallel
+                )
+                self.assertEqual(result.output.open_questions, [question])
+                self.assertEqual(len(self.review_candidates), 2)
+                for candidate in self.review_candidates:
+                    self.assertEqual(candidate["open_questions"], [question])
+                    self.assertEqual(candidate["assumptions"], [assumption])
 
     async def test_only_standard_writer_uses_focused_story_instructions(self):
         contract = load_agent_prompt(AgentPromptName.REQUIREMENTS)
@@ -227,6 +259,158 @@ class StoryReviewSchedulingTests(unittest.IsolatedAsyncioTestCase):
         for item in expected.requirements:
             item.priority_recommendation = "Enables the main workflow."
         self.assertEqual(result.output, expected)
+
+    async def test_early_review_receives_only_confirmed_story_snapshots(self):
+        for _ in range(6):
+            self.add_story()
+        source = self.request.sources[0]
+        line = next(
+            line for line in source.content.splitlines() if "Show totals." in line
+        )
+        content = source.content.replace(
+            line, line + "\n" + line.replace("totals", "daily totals")
+        )
+        request = replace(self.request, sources=(replace(source, content=content),))
+        provider = LifecycleProvider([self.draft])
+        generate = provider.generate
+        reviewed = asyncio.Event()
+        initial_written = asyncio.Event()
+        release_last = asyncio.Event()
+        snapshots = []
+        plan = None
+
+        async def track(sent):
+            nonlocal plan
+            if sent.response_schema is StoryPlanPatch:
+                row = plan.stories[0].model_copy(update={"outcome": "Daily."})
+                return _agent_result(StoryPlanPatch(stories=[row]), "patch")
+            result = await generate(sent)
+            if sent.response_schema is StoryPlan:
+                plan = result.output
+                for story in plan.stories:
+                    story.context_sections = ["Overview"]
+                    story.related_story_ids = None
+            elif sent.response_schema is RequirementOutput:
+                key = result.output.requirement_id
+                if key == "REQ-001":
+                    title = (
+                        "Revised"
+                        if '"outcome":"Daily."' in sent.messages[-1].text
+                        else "Old"
+                    )
+                    result = replace(
+                        result, output=result.output.model_copy(update={"title": title})
+                    )
+                    initial_written.set()
+                elif key == "REQ-008":
+                    await release_last.wait()
+            elif (
+                sent.response_schema is ArtifactQualityReview
+                and "stories" in json.loads(sent.sources[-1].content)
+            ):
+                if not initial_written.is_set():
+                    await initial_written.wait()
+                if plan.stories[0].outcome != "Daily." and not reviewed.is_set():
+                    result.output.findings.append(
+                        ReviewFinding(
+                            location="/stories/0/outcome",
+                            item_key="REQ-001",
+                            issue="Missing cadence.",
+                            evidence="Daily.",
+                            correction="Include the cadence.",
+                            severity="material",
+                            confidence="high",
+                        )
+                    )
+                    reviewed.set()
+            return result
+
+        def review(ids, owners, ready):
+            self.assertTrue(reviewed.is_set())
+            self.assertNotIn("REQ-008", ready)
+            self.assertTrue(owners)
+            snapshots.append((ids, owners, ready))
+            if "REQ-001" in ready:
+                self.assertEqual(ready["REQ-001"].title, "Revised")
+                release_last.set()
+
+        provider.generate = track
+        async with asyncio.timeout(3):
+            result = await generate_stories(
+                provider,
+                request,
+                baseline_review=True,
+                dual_review=True,
+                early_review=review,
+            )
+        final = {row.requirement_id: row for row in result.output.requirements}
+        self.assertTrue(snapshots)
+        for ids, owners, ready in snapshots:
+            self.assertEqual(ids, tuple(final))
+            self.assertEqual(owners, result.rule_owners)
+            self.assertEqual(ready, {key: final[key] for key in ready})
+
+    async def test_pending_repair_skips_queued_owner_and_starts_stable_writer(self):
+        self.add_story()
+        provider = LifecycleProvider([self.draft])
+        generate = provider.generate
+        first_started = asyncio.Event()
+        release_first = asyncio.Event()
+        stable_started = asyncio.Event()
+        written = []
+        original = None
+        patched = False
+
+        async def track(sent):
+            nonlocal original, patched
+            if sent.response_schema is StoryPlanPatch:
+                release_first.set()
+                await stable_started.wait()
+                self.assertEqual(written, ["REQ-001", "REQ-003"])
+                patched = True
+                row = original.stories[1]
+                return _agent_result(
+                    StoryPlanPatch(
+                        stories=[row.model_copy(update={"outcome": "Daily."})]
+                    ),
+                    "patch",
+                )
+            result = await generate(sent)
+            if sent.response_schema is StoryPlan:
+                original = result.output
+            elif sent.response_schema is RequirementOutput:
+                key = result.output.requirement_id
+                written.append(key)
+                if key == "REQ-001":
+                    first_started.set()
+                    await release_first.wait()
+                elif key == "REQ-003":
+                    stable_started.set()
+            elif sent.response_schema is ArtifactQualityReview and not patched:
+                await first_started.wait()
+                result.output.findings.append(
+                    ReviewFinding(
+                        location="/stories/1/outcome",
+                        item_key="REQ-002",
+                        issue="Missing cadence.",
+                        evidence="Daily.",
+                        correction="Include the cadence.",
+                        severity="material",
+                        confidence="high",
+                    )
+                )
+            return result
+
+        provider.generate = track
+        async with asyncio.timeout(3):
+            result = await generate_stories(
+                provider, self.request, baseline_review=True
+            )
+        self.assertEqual(written, ["REQ-001", "REQ-003", "REQ-002"])
+        self.assertEqual(
+            [row.requirement_id for row in result.output.requirements],
+            ["REQ-001", "REQ-002", "REQ-003"],
+        )
 
     async def test_revised_plan_keeps_a_pair_only_while_a_writer_needs_it(self):
         self.add_story()

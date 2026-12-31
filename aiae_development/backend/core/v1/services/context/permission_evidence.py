@@ -60,10 +60,15 @@ from utils.v1.errors import DomainError
 class PermissionClarificationRequired(Exception):
     """Carry only reviewed, evidence-backed policy gaps to Clarification."""
 
-    def __init__(self, questions: list[ClarificationQuestionOutput]) -> None:
+    def __init__(
+        self,
+        questions: list[ClarificationQuestionOutput],
+        review: ArtifactQualityReview | None = None,
+    ) -> None:
         """Preserve the unresolved permission questions for human review."""
         super().__init__("A permission claim needs clarification.")
         self.questions = questions
+        self.review = review
 
 
 class PermissionPassage(StructuredOutput):
@@ -151,6 +156,13 @@ class PermissionReview(StructuredOutput):
             ):
                 decision.authority = grants[decision.grant_id][1].permission
         return review
+
+
+class PermissionRevisionReview(PermissionReview):
+    """Explicitly confirm the reviewed grant set and return only changed verdicts."""
+
+    checked_grants: list[str] = Field(min_length=1)
+    decisions: list[PermissionDecision]
 
 
 @dataclass(frozen=True)
@@ -559,6 +571,21 @@ def _correction(
         )
     # Keep the original system instruction and immutable document prefix
     # eligible for provider caching. Never append a previous attempt's feedback.
+    if owner_revision and done == grants.keys():
+        challenge = render_prompt(
+            "context/context_package_service_messages",
+            "access_revision_challenge",
+            targets=", ".join(grants),
+        )
+        messages = (*access.messages, AIMessage("user", challenge))
+        require_message_budget(messages, gemini_config.GEMINI_MAX_GROUNDING_BYTES)
+        return replace(
+            access,
+            sources=sources,
+            recovery=True,
+            messages=messages,
+            response_schema=PermissionRevisionReview,
+        )
     correction = AIMessage(
         "user",
         render_prompt(
@@ -702,11 +729,14 @@ def _prior_grants(
     evidence: PermissionEvidence,
     prior: ArtifactQualityReview,
     retained_ids: set[str],
+    unchanged_grants: set[str],
 ) -> list[PermissionDecision]:
     """Rebind only unchanged grants with independently verified, exact citations."""
     verified = []
     for key, (path, row) in grants.items():
-        if not row.permission or row.permission.rule_id not in retained_ids:
+        if not row.permission or (
+            path not in unchanged_grants and row.permission.rule_id not in retained_ids
+        ):
             continue
         proofs = [
             proof
@@ -731,8 +761,7 @@ def _prior_grants(
                 PermissionReview(decisions=[decision]), {key: grants[key]}, evidence
             )
             verified.append(decision)
-    # Always send a fresh authority check when the owner changes the context.
-    return verified if len(verified) < len(grants) else []
+    return verified
 
 
 async def review_permissions(
@@ -747,6 +776,7 @@ async def review_permissions(
     retry: GrantRetry | None = None,
     prior_review: ArtifactQualityReview | None = None,
     retained_ids: set[str] | None = None,
+    unchanged_grants: set[str] | None = None,
 ) -> AIResult:
     """Check every grant against all sources and rebind proof to its current path.
 
@@ -847,8 +877,19 @@ async def review_permissions(
         first_attempt = 1 if retained else 0
         if not retained and retry is not None and full_coverage:
             retained = retry.take(request, evidence, package)
-        if not retained and full_coverage and prior_review and retained_ids:
-            retained = _prior_grants(grants, evidence, prior_review, retained_ids)
+        if (
+            not retained
+            and full_coverage
+            and prior_review
+            and (retained_ids or unchanged_grants)
+        ):
+            retained = _prior_grants(
+                grants,
+                evidence,
+                prior_review,
+                retained_ids or set(),
+                unchanged_grants or set(),
+            )
             if retained:
                 feedback = (
                     "The other grants have verified citations. Recheck their scope "
@@ -873,6 +914,14 @@ async def review_permissions(
                 usage.append(result)
                 if not isinstance(result.output, PermissionReview):
                     raise InvalidReviewResponseError()
+                if call.response_schema is PermissionRevisionReview and (
+                    not isinstance(result.output, PermissionRevisionReview)
+                    or len(result.output.checked_grants) != len(grants)
+                    or set(result.output.checked_grants) != grants.keys()
+                ):
+                    raise InvalidReviewResponseError(
+                        diagnostics={"category": "grant_ids"}
+                    )
                 output = result.output.bind(grants, passages, source_ids)
                 if retained or pending:
                     # A new authority verdict supersedes the earlier proof.
@@ -897,7 +946,14 @@ async def review_permissions(
                 review, questions = _verify(output, grants, evidence, passages)
                 break
             except (StructuredResponseError, InvalidReviewResponseError) as error:
-                if isinstance(error, _InvalidGrants) and output is not None:
+                if call.response_schema is PermissionRevisionReview:
+                    # An incomplete challenge cannot establish the retained set.
+                    # Reopen every grant on the ordinary correction path.
+                    retained = []
+                    category = "grant_ids"
+                    feedback = "Recheck all grants and their original citations."
+                    scoped = False
+                elif isinstance(error, _InvalidGrants) and output is not None:
                     issues = error.issues
                     pending = output.unassigned_actions
                     retained = [d for d in output.decisions if d.grant_id not in issues]
@@ -933,12 +989,16 @@ async def review_permissions(
                     raise _exhausted(category, len(grants) - len(retained)) from error
         if storage is not None:
             with suppress(DomainError, OSError):
-                await save_json(storage, key, output.model_dump(mode="json"))
+                await save_json(
+                    storage,
+                    key,
+                    output.model_dump(mode="json", exclude={"checked_grants"}),
+                )
                 if first_attempt:
                     await storage.delete(partial_key)
 
     if questions:
-        raise PermissionClarificationRequired(questions)
+        raise PermissionClarificationRequired(questions, review)
     if review.findings:
         if retry is not None and full_coverage and not output.unassigned_actions:
             retry.remember(request, evidence, package, output)

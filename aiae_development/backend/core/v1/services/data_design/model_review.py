@@ -37,6 +37,7 @@ from core.v1.services.data_design.prompt_scope import scope_context
 from core.v1.services.data_design.schemas import (
     DataFlowDesign,
     EntityRelationshipDesign,
+    MappingBlocker,
     MappingFeasibilityDesign,
 )
 from core.v1.storage.artifact_storage import ArtifactStorage
@@ -109,6 +110,51 @@ def _written_entity_sources(
     return (*compact, replace(docs[0], content=content, cacheable=False))
 
 
+def _blocker_sources(
+    originals: tuple[AISource, ...],
+    flow: DataFlowDesign,
+    blockers: list[MappingBlocker],
+    entities: set[str],
+) -> tuple[AISource, ...]:
+    """Show the affected entity reviewers the cited writes and scenario order."""
+    docs = [s for s in originals if s.category == "data_flow_design"]
+    if len(docs) != 1:
+        return ()
+    writers = {
+        step.step_id
+        for step in flow.steps
+        if any(w.entity_id in entities for w in step.record_writes)
+    }
+    relevant = [
+        b
+        for b in blockers
+        if b.flow_step_id in writers
+        or entities.intersection(re.findall(r"\bENT-\d{3}\b", b.reason))
+    ]
+    if not relevant:
+        return ()
+    reasons = " ".join(b.reason for b in relevant)
+    steps = {b.flow_step_id for b in relevant} | set(
+        re.findall(r"\bSTEP-\d{3}\b", reasons)
+    )
+    cases = set(re.findall(r"\bREQ-\d+-SC-\d+\b", reasons))
+    content = json.dumps(
+        {
+            "steps": [
+                s.model_dump(mode="json") for s in flow.steps if s.step_id in steps
+            ],
+            "scenario_paths": [
+                p.model_dump(mode="json")
+                for p in flow.scenario_paths
+                if p.scenario_id in cases
+            ],
+        },
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+    return (replace(docs[0], content=content, cacheable=False),)
+
+
 async def review_model(
     provider: AIProvider,
     request: AIRequest,
@@ -121,6 +167,8 @@ async def review_model(
 ) -> AIResult:
     """Keep the complete graph review independent from the local entity verdicts."""
     required = options["required_coverage_ids"]
+    baselines = [s for s in request.sources if s.category == "requirement_baseline"]
+    cache_baseline = len(baselines) == 1 and baselines[0].cacheable
     groups = list(batched(range(len(output.entities)), 4, strict=False))
     entity_ids = {entity.entity_id for entity in output.entities}
     recovery_ids = {row.entity_id for row in output.recovery_records}
@@ -164,7 +212,9 @@ async def review_model(
             )
             sources = tuple(
                 replace(
-                    s, content=scope_flow_baseline(s.content, owners), cacheable=False
+                    s,
+                    content=scope_flow_baseline(s.content, owners),
+                    cacheable=cache_baseline,
                 )
                 if s.category == "requirement_baseline"
                 and isinstance(s.content, str)
@@ -194,7 +244,11 @@ async def review_model(
                     "data_mapping_feasibility",
                 }
             )
-            if flow is not None and not bindings and not output.mapping_blockers:
+            if flow is not None and output.mapping_blockers:
+                sources += _blocker_sources(
+                    request.sources, flow, output.mapping_blockers, ids
+                )
+            elif flow is not None and not bindings:
                 fields = {
                     output.entities[i].entity_id: {
                         f.name for f in output.entities[i].fields
@@ -226,6 +280,10 @@ async def review_model(
                         if ref.artifact_id in contexts
                     )
                 sources = scope_context(sources, owners=owners, references=references)
+            # Entity groups often share the same approved rules. The provider
+            # keys prefixes on exact bytes and authority. Keep each group's
+            # changing mapping and writer excerpts outside that prefix.
+            sources = tuple(sorted(sources, key=lambda s: not s.cacheable))
             scoped = replace(
                 request,
                 sources=compact_flow_sources(sources, index_citations=True),

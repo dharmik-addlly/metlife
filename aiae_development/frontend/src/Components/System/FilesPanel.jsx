@@ -8,13 +8,6 @@ import { groupInputFiles, inputGroups } from "./Intake/inputGroups";
 
 export default function FilesPanel({ system, files, loading, error, onRetry, onClose, onPreview, readOnly = true }) {
   const pickerRef = useRef(null);
-  const replacementRef = useRef(null);
-  const chooseDocument = (replacement) => {
-    replacementRef.current = replacement;
-    pickerRef.current.multiple = !replacement;
-    pickerRef.current.click();
-  };
-  const canReplace = system.currentStage && !["intake", "context"].includes(system.currentStage);
   const [uploading, setUploading] = useState(false);
   const reportUploads = useCallback((_, busy) => setUploading(busy), []);
   const headingId = useId();
@@ -24,11 +17,11 @@ export default function FilesPanel({ system, files, loading, error, onRetry, onC
     <Drawer width={500} title="Files" description={system.name} onClose={onClose}>
       <div className="flex flex-wrap items-center justify-between gap-2.5">
         <h3 className="type-section-title">Input documents</h3>
-        <button type="button" disabled={readOnly || uploading} onClick={() => chooseDocument(null)} className="btn btn--secondary btn--sm min-h-9">
+        <button type="button" disabled={readOnly || uploading} onClick={() => pickerRef.current?.click()} className="btn btn--secondary btn--sm min-h-9">
           <ArrowUpTrayIcon className="h-4 w-4 shrink-0" aria-hidden="true" /> Add documents
         </button>
       </div>
-      <ProjectFileUpload readOnly={readOnly} systemId={system.id} pickerRef={pickerRef} replacementRef={replacementRef} onQueueChange={reportUploads} />
+      <ProjectFileUpload readOnly={readOnly} systemId={system.id} pickerRef={pickerRef} onQueueChange={reportUploads} />
 
       {loading && <p className="hint mt-3" role="status">Loading documents…</p>}
       {error && <p role="alert" className="hint mt-3">Could not load the project documents.
@@ -60,9 +53,6 @@ export default function FilesPanel({ system, files, loading, error, onRetry, onC
                         {id === "other" ? [file.sourceType, file.size].filter(Boolean).join(" · ") : file.size}
                       </p>
                       <div className="ml-auto flex shrink-0 items-center gap-1">
-                        {editable && canReplace && !file.superseded && !file.removalPending && !file.isAttachment && file.guardrail === "passed" &&
-                          <button type="button" disabled={uploading} className="link mr-2 text-[13px]"
-                            aria-label={`Replace ${file.name}`} onClick={() => chooseDocument(file)}>Replace</button>}
                         <PreviewButton name={file.name} onClick={() => onPreview(file)} />
                         {editable && <DeleteDocument file={file} disabled={uploading} />}
                       </div>

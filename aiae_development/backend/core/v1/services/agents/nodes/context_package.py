@@ -69,6 +69,9 @@ async def context_package_agent(
                 "clarification_documents", PreparedDocuments
             ),
             permission_scope=permission_scope,
+            permission_batch_id=UUID(state["question_batch_id"])
+            if permission_scope == "defer" and state.get("question_batch_id")
+            else None,
         )
     except PermissionClarificationRequired as error:
         if context.provider is None:

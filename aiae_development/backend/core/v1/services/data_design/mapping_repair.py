@@ -329,6 +329,70 @@ class TargetFieldsPatch(StructuredOutput):
     source_fields: list[MappingSourceField]
 
 
+def _verified_addition(
+    draft: MappingFeasibilityDesign, review: ArtifactQualityReview
+) -> FieldKey | None:
+    """Bind a generated field to one missing verdict and exact prior owner proofs."""
+    if (
+        len(review.findings) != 1
+        or draft.unmapped_fields
+        or any(check.status != "consistent" for check in review.decision_checks)
+        or any(
+            not _resolve_row(draft, check.candidate_location.removeprefix("/"))
+            for check in review.decision_checks
+        )
+    ):
+        return None
+    finding = review.findings[0]
+    path = re.fullmatch(r"/target_entities/(\d{1,6})/fields", finding.location)
+    name = re.match(
+        r"Add an? application[- ]created ([a-z][a-z0-9_]*)\b", finding.correction, re.I
+    )
+    if (
+        not path
+        or not name
+        or finding.confidence != "high"
+        or finding.severity == "blocker"
+        or int(path[1]) >= len(draft.target_entities)
+        or len(review.coverage) != len(draft.feature_feasibility)
+    ):
+        return None
+    entity = draft.target_entities[int(path[1])]
+    if (
+        set(re.findall(r"\bENT-\d+\b", finding.correction)) != {entity.entity_id}
+        or any(name[1] == f.name for e in draft.target_entities for f in e.fields)
+        or not any(m.target_entity_id == entity.entity_id for m in draft.mappings)
+        or any(not row.requirement_ids for row in draft.mappings)
+    ):
+        return None
+    proofs = {}
+    for check in review.coverage:
+        owner = COVERAGE_ID.match(check.evidence)
+        if not owner or owner[1] in proofs:
+            return None
+        proofs[owner[1]] = check
+    for index, row in enumerate(draft.feature_feasibility):
+        check = proofs.get(row.requirement_id)
+        if not check:
+            return None
+        if row.requirement_id == finding.item_key:
+            if (
+                check.status != "missing"
+                or check.candidate_location != finding.location
+            ):
+                return None
+        elif (
+            check.status != "covered"
+            or check.candidate_location
+            != f"/feature_feasibility/{index}/feasible_scope"
+            or check.candidate_quote != row.feasible_scope
+        ):
+            return None
+    if set(proofs) != {row.requirement_id for row in draft.feature_feasibility}:
+        return None
+    return entity.entity_id, name[1]
+
+
 @dataclass(frozen=True)
 class MappingRepair:
     """Revisit all bindings of a cited input, including one-to-many mappings."""
@@ -342,6 +406,19 @@ class MappingRepair:
     resolved_questions: frozenset[str] = frozenset()
     supplemental_ids: frozenset[str] | None = None
     recheck_shared: bool = False
+    application_field: FieldKey | None = None
+    decision_locations: tuple[str, ...] = ()
+
+    @property
+    def simple_target_addition(self) -> bool:
+        """Allow low reasoning only for a single named, verified field addition."""
+        return bool(
+            self.application_field
+            and not self.fields
+            and not self.whole_assessment
+            and not self.recheck_shared
+            and self.target_fields == {(self.application_field[0], None)}
+        )
 
     def patch_sources(self, sources: tuple[AISource, ...]) -> tuple[AISource, ...]:
         """Trim supplemental originals only on explicit, valid reviewer selections."""
@@ -481,6 +558,10 @@ class MappingRepair:
             feasibility_ids=frozenset(affected),
             verified_ids=frozenset(verified),
             recheck_shared=shared_edit is not None,
+            application_field=_verified_addition(draft, review),
+            decision_locations=tuple(
+                c.candidate_location for c in review.decision_checks
+            ),
             supplemental_ids=(
                 frozenset(
                     ref for f in review.findings for ref in f.repair_source_ids or ()
@@ -518,6 +599,8 @@ class MappingRepair:
         entities: list[TargetEntity],
         mappings: list[FieldMapping],
         excluded: list[UnmappedSourceField],
+        *,
+        sources: tuple[AISource, ...] = (),
     ) -> set[str]:
         """Follow changed input and destination bindings on both sides of the patch."""
         all_ids = {f.requirement_id for f in self.draft.feature_feasibility}
@@ -537,8 +620,11 @@ class MappingRepair:
             for f in e.fields
             if prior.get((e.entity_id, f.name)) != f
         }
-        if targets - {(r.target_entity_id, r.target_field) for r in mappings}:
-            return all_ids
+        unbound = targets - {(r.target_entity_id, r.target_field) for r in mappings}
+        if unbound:
+            if not self.simple_target_addition or unbound != {self.application_field}:
+                return all_ids
+            return self._addition_owners(entities, mappings, sources, all_ids)
         rows = [*old.values(), *new.values()]
         inputs = {
             (r.source_id, r.source_field) for r in rows if r.mapping_id in changed
@@ -564,8 +650,72 @@ class MappingRepair:
         )
         return affected or all_ids
 
+    def _addition_owners(
+        self,
+        entities: list[TargetEntity],
+        mappings: list[FieldMapping],
+        sources: tuple[AISource, ...],
+        all_ids: set[str],
+    ) -> set[str]:
+        """Accept only an append with no changes to prior fields, bindings or policy."""
+        if (
+            not self.application_field
+            or mappings != self.draft.mappings
+            or self.verified_ids | self.feasibility_ids != all_ids
+            or len(self.feasibility_ids) != 1
+        ):
+            return all_ids
+        entity_id, name = self.application_field
+        expected = self.draft.target_entities.copy()
+        index = next(
+            (i for i, e in enumerate(expected) if e.entity_id == entity_id), None
+        )
+        if index is None or index >= len(entities) or not entities[index].fields:
+            return all_ids
+        field = entities[index].fields[-1]
+        if field.name != name or not re.search(
+            r"\bapplication[- ]created\b", field.business_meaning, re.I
+        ):
+            return all_ids
+        expected[index] = expected[index].model_copy(
+            update={"fields": [*expected[index].fields, field]}
+        )
+        if expected != entities:
+            return all_ids
+        baselines = [s for s in sources if s.category == "requirement_baseline"]
+        if len(baselines) != 1 or not isinstance(baselines[0].content, str):
+            return all_ids
+        if any(
+            name in s.content
+            for s in sources
+            if s.category == "data_source_catalog" and isinstance(s.content, str)
+        ):
+            return all_ids
+        # An app-generated value has no source mapping. Check direct references
+        # in stories and assessments as well as the original finding's owner.
+        match = re.compile(rf"\b{re.escape(name)}\b", re.I)
+        owners = set(self.feasibility_ids)
+        for row in self.draft.feature_feasibility:
+            if match.search(row.model_dump_json()):
+                owners.add(row.requirement_id)
+        for part in re.split(r"(?m)(?=^## )", baselines[0].content):
+            if match.search(part):
+                heading = re.match(r"## (REQ-\d+)\b", part)
+                if not heading or heading[1] not in all_ids:
+                    return all_ids
+                owners.add(heading[1])
+        if match.search(self.draft.design_rationale) or any(
+            match.search(m.model_dump_json()) for m in mappings
+        ):
+            return all_ids
+        return owners
+
     def review_scope(
-        self, current: MappingFeasibilityDesign, sources: tuple[AISource, ...]
+        self,
+        current: MappingFeasibilityDesign,
+        sources: tuple[AISource, ...],
+        *,
+        original: AISource | None = None,
     ) -> tuple[set[str], tuple[AISource, ...], dict[str, set[int]]] | None:
         """Project only local changes. A global decision invalidates the shortcut."""
         questions = self.draft.unresolved_questions
@@ -584,7 +734,10 @@ class MappingRepair:
         ):
             return None
         owners = self.affected_requirements(
-            current.target_entities, current.mappings, current.unmapped_fields
+            current.target_entities,
+            current.mappings,
+            current.unmapped_fields,
+            sources=sources,
         )
         prior = {r.requirement_id: r for r in self.draft.feature_feasibility}
         owners.update(
@@ -619,7 +772,48 @@ class MappingRepair:
         )
         if owners >= prior.keys():
             return None
-        return owners, sources, mapping_review_rows(current, owners)
+        rows = mapping_review_rows(current, owners)
+        if (
+            self.application_field
+            and current.target_entities != self.draft.target_entities
+        ):
+            # Include evidence for still-open decisions even when their owner
+            # is outside the requested feasibility verdicts.
+            for path in self.decision_locations:
+                parts = path.strip("/").split("/")
+                if parts[0] in rows and parts[1].isdigit():
+                    rows[parts[0]].add(int(parts[1]))
+            targets = {current.mappings[i].target_entity_id for i in rows["mappings"]}
+            targets.add(self.application_field[0])
+            rows["target_entities"] = {
+                i
+                for i, entity in enumerate(current.target_entities)
+                if entity.entity_id in targets
+            }
+            if original is not None:
+                _, (raw,) = mapping_scope(
+                    (original,), owners, set(prior), propagate=False
+                )
+                # Keep complete scenarios for prerequisites that describe the
+                # field's business concept as well as its exact identifier.
+                concept = self.application_field[1].removesuffix("_id")
+                mentioned = (
+                    {
+                        match[1]
+                        for part in re.split(r"(?m)(?=^## )", raw.content)
+                        if (match := re.match(r"## (REQ-\d+)\b", part))
+                        and re.search(rf"\b{re.escape(concept)}(?:s)?\b", part, re.I)
+                    }
+                    if isinstance(raw.content, str)
+                    else set()
+                )
+                sources = tuple(
+                    _binding_baseline(s, raw, owners | mentioned)
+                    if s.category == "requirement_baseline"
+                    else s
+                    for s in sources
+                )
+        return owners, sources, rows
 
     @classmethod
     def from_findings(
@@ -724,6 +918,14 @@ class MappingRepair:
         self, patch: TargetFieldsPatch, catalog: DataSourceCatalog
     ) -> tuple[list[TargetEntity], frozenset[FieldKey], frozenset[FieldKey]]:
         """Apply only cited field changes and identify bindings that need review."""
+        if self.simple_target_addition and (
+            len(patch.edits) != 1
+            or (patch.edits[0].entity_id, patch.edits[0].field.name)
+            != self.application_field
+        ):
+            raise DataDesignValidationError(
+                "Add exactly the named application-created field."
+            )
         original = {
             (entity.entity_id, field.name): field
             for entity in self.draft.target_entities

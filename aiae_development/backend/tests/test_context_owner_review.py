@@ -3,7 +3,7 @@
 import json
 from dataclasses import replace
 from unittest import IsolatedAsyncioTestCase
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
 
 from core.v1.services.agents.runtime.contracts import AISource
@@ -39,6 +39,7 @@ from core.v1.services.context.permission_evidence import (
     PermissionReview,
 )
 from core.v1.services.context.source_context_builder import SourceContext
+from core.v1.services.requirements.generation_service import _reviewed_change
 from tests.agent_stream_fakes import MemoryArtifactStorage
 from tests.agent_stream_results import _agent_result
 from utils.v1.enum import MessageSenderType
@@ -180,13 +181,19 @@ class OwnerReviewTests(IsolatedAsyncioTestCase):
                     if phase == "focused"
                     else ["CONTEXT-CHANGE"]
                 )
+                if self.workflow_detail:
+                    ids.append("CONTEXT-CHANGE-2")
             output = ArtifactQualityReview(
                 coverage=[
                     dict(
                         evidence=key,
                         status="covered",
-                        candidate_quote=quote,
-                        candidate_location="/sections/2/statements/0/text"
+                        candidate_quote=self.workflow_detail
+                        if key == "CONTEXT-CHANGE-2"
+                        else quote,
+                        candidate_location="/sections/0/statements/1/text"
+                        if key == "CONTEXT-CHANGE-2"
+                        else "/sections/2/statements/0/text"
                         if self.append
                         else PATH,
                         explanation="Verified against the evidence.",
@@ -199,7 +206,7 @@ class OwnerReviewTests(IsolatedAsyncioTestCase):
         self.calls.append(phase)
         return _agent_result(output, phase)
 
-    async def revise(self, *older):
+    async def revise(self, *older, preview=None):
         _, markdown = await ContextPackageService._generate_markdown(
             self.meter,
             self.sources,
@@ -210,6 +217,7 @@ class OwnerReviewTests(IsolatedAsyncioTestCase):
             prior_markdown=self.markdown,
             feedback_id=self.note.id,
             storage=self.storage,
+            preview=preview,
         )
         self.assertIn(self.new, markdown)
         self.assertIn(self.permission.as_text(), markdown)
@@ -374,7 +382,8 @@ class OwnerReviewTests(IsolatedAsyncioTestCase):
                     (1, "R-02"),
                     (2, "TC-01"),
                     (3, "TC-02"),
-                    (6, "CONTEXT-CHANGE"),
+                    (1, "CONTEXT-CHANGE"),
+                    (6, "CONTEXT-CHANGE-2"),
                 ]
             ]
             return _agent_result(
@@ -397,7 +406,7 @@ class OwnerReviewTests(IsolatedAsyncioTestCase):
         )
         self.assertEqual(provider.generate.await_count, 2)
         change.require_proof(result.output)
-        self.assertEqual(len(result.output.coverage), 8)
+        self.assertEqual(len(result.output.coverage), 9)
         self.assertEqual(
             sum(row.evidence.startswith("GRANT") for row in result.output.coverage), 2
         )
@@ -420,6 +429,28 @@ class OwnerReviewTests(IsolatedAsyncioTestCase):
         self.calls.clear()
         await self.revise(old_note)
         self.assertCountEqual(self.calls, ["edit", "coverage", "access"])
+
+    async def test_multi_edit_revision_prepares_before_review_and_reuses_exact_proofs(
+        self,
+    ):
+        self.workflow_detail = "Show agent activity and who may approve release."
+        self.note = replace(self.note, body=self.new + " " + self.workflow_detail)
+        preview = Mock(starters={})
+        preview.offer.side_effect = lambda *args, **kwargs: self.calls.append("plan")
+        self.markdown = await self.revise(preview=preview)
+        self.assertEqual(self.calls[:2], ["edit", "plan"])
+        preview.offer.assert_called_once_with(
+            self.markdown, stories=(), hold_writers=True
+        )
+        self.artifact = uuid4()
+        await self.publish((self.note,))
+        record = await read_context_record(self.storage, self.artifact, self.markdown)
+        self.assertTrue(_reviewed_change(record, self.markdown))
+        proof = next(
+            c for c in record.review.coverage if c.evidence == "CONTEXT-CHANGE-2"
+        )
+        proof.candidate_location = PATH
+        self.assertFalse(_reviewed_change(record, self.markdown))
 
     async def test_clean_full_mixed_revision_becomes_the_next_visual_baseline(self):
         self.workflow_detail = "Show agent activity and who may approve release."

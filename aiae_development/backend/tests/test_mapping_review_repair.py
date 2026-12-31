@@ -1239,6 +1239,78 @@ class ReviewRepairTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(reviewed[-1].unresolved_questions, ["New?"])
 
+    def test_generated_field_requires_verified_owners_and_reopens_dependents(self):
+        draft = mapping_result().output
+        entity = draft.target_entities[0]
+        for owner in ("REQ-002", "REQ-003"):
+            draft.feature_feasibility.append(
+                draft.feature_feasibility[0].model_copy(
+                    update={"requirement_id": owner}
+                )
+            )
+        baseline = AISource(
+            uuid4(),
+            "requirements.md",
+            "requirement_baseline",
+            "text/markdown",
+            "## REQ-001 Batch\n## REQ-002 Needs REQ-001\n## REQ-003 Unrelated",
+        )
+        review = rejection("/target_entities/0/fields").review
+        review.findings[
+            0
+        ].correction = (
+            f"Add an application-created batch_id field to {entity.entity_id}."
+        )
+        review.coverage[0].evidence = "REQ-001"
+        review.coverage[0].status = "missing"
+        review.coverage[0].candidate_location = review.findings[0].location
+        for i, row in enumerate(draft.feature_feasibility[1:], start=1):
+            path = f"/feature_feasibility/{i}/feasible_scope"
+            review.coverage.append(
+                review.coverage[0].model_copy(
+                    update={
+                        "evidence": row.requirement_id,
+                        "status": "covered",
+                        "candidate_location": path,
+                        "candidate_quote": row.feasible_scope,
+                    }
+                )
+            )
+        repair = MappingRepair.from_review(draft, review)
+        self.assertTrue(repair.simple_target_addition)
+        edited = draft.model_copy(deep=True)
+        edited.target_entities[0].fields.append(
+            entity.fields[0].model_copy(
+                update={
+                    "name": "batch_id",
+                    "business_meaning": "Application-created batch identifier.",
+                }
+            )
+        )
+        owners, sources, rows = repair.review_scope(edited, (baseline,))
+        self.assertEqual(owners, {"REQ-001", "REQ-002"})
+        self.assertEqual(rows["target_entities"], {0})
+        self.assertEqual(rows["feature_feasibility"], {0, 1})
+        self.assertNotIn("REQ-003", sources[0].content)
+        self.assertIsNone(
+            repair.review_scope(
+                edited,
+                (
+                    replace(
+                        baseline,
+                        content=baseline.content.replace("Unrelated", "Uses batch_id"),
+                    ),
+                ),
+            )
+        )
+        for stale in ("wrong quote", None):
+            review.coverage[-1].candidate_quote = stale
+            unsafe = MappingRepair.from_review(draft, review)
+            self.assertFalse(unsafe.simple_target_addition)
+            self.assertIsNone(unsafe.review_scope(edited, (baseline,)))
+        edited.target_entities[0].fields[0].business_meaning = "Revised"
+        self.assertIsNone(repair.review_scope(edited, (baseline,)))
+
     async def test_new_unbound_field_cannot_borrow_neighboring_dependencies(self):
         await self.run_repair(
             ["/target_entities/0/fields"], extra=True, expect_full=True

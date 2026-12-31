@@ -3,6 +3,7 @@
 import asyncio
 import hashlib
 import json
+import unittest.mock
 from dataclasses import replace
 from unittest import IsolatedAsyncioTestCase
 from unittest.mock import AsyncMock, Mock, patch
@@ -312,6 +313,95 @@ class ContextRecordTests(IsolatedAsyncioTestCase):
         )
         review.assert_awaited_once()
 
+    async def test_private_revision_joins_only_the_exact_submitted_answers(self):
+        from core.v1.services.agents.runtime.schemas import ContextPackageOutput
+        from core.v1.services.context.context_package_service import (
+            ContextPackageService,
+        )
+        from tests.agent_stream_results import _agent_result
+        from utils.v1.enum import MessageKind
+
+        source = replace(self.source, content=self.rule * 400)
+        sources = replace(self.context, sources=(source,))
+        key = uuid4(), sources.system_version_id, uuid4()
+        batch = uuid4()
+        question = Message(
+            id=self.question.id,
+            body=self.question.question,
+            message_kind=MessageKind.CLARIFICATION_QUESTION,
+            question_batch_id=batch,
+        )
+        self.answer.message_kind = MessageKind.CLARIFICATION_ANSWER
+        self.answer.question_batch_id = batch
+        self.answer.sequence_no = 2
+        draft = ContextPackageOutput(
+            sections=[
+                dict(
+                    heading="Rules",
+                    statements=[
+                        dict(
+                            text=self.rule,
+                            classification="supported",
+                            source_references=[self.ref],
+                        )
+                    ],
+                )
+            ]
+        )
+        revised = draft.model_copy(deep=True)
+        revised.sections[0].statements[0].text = self.answer.body
+        revised.sections[0].statements[0].source_references = [str(self.answer.id)]
+        started = asyncio.Event()
+
+        async def compose(brief):
+            if brief.revision:
+                started.set()
+                return _agent_result(revised, "private-edit")
+            return _agent_result(draft, "private-draft")
+
+        async with asyncio.TaskGroup() as tasks:
+            pool = EarlyDrafts(tasks, compose, 2)
+            with (
+                early_drafts.set(pool),
+                patch(
+                    "core.v1.services.context.early_draft._eligible", return_value=True
+                ),
+                patch(
+                    "core.v1.services.context.context_package_service._audit_package",
+                    new_callable=AsyncMock,
+                ) as review,
+            ):
+                for changed in (False, True):
+                    started.clear()
+                    start_early_draft(
+                        key, uuid4(), sources, {question.id: question.body}
+                    )
+                    self.assertTrue(
+                        pool.prepare_answers(
+                            key, uuid4(), sources, batch, [question, self.answer]
+                        )
+                    )
+                    await asyncio.wait_for(started.wait(), 2)
+                    provider = AsyncMock()
+                    provider.generate.return_value = _agent_result(draft, "fresh")
+                    if changed:
+                        self.answer.body = "A different answer."
+                    result, _ = await ContextPackageService._generate_markdown(
+                        provider,
+                        sources,
+                        sources,
+                        (self.answer,),
+                        grounding=(self.grounding,),
+                        preview=Mock(key=key, starters={}),
+                    )
+                    if changed:
+                        self.assertNotEqual(result.output, revised)
+                        provider.generate.assert_awaited()
+                    else:
+                        self.assertEqual(result.output, revised)
+                        provider.generate.assert_not_awaited()
+                self.assertEqual(review.await_count, 2)
+
     async def test_reply_updates_provisional_fact_before_complete_review(self):
         from core.v1.services.agents.runtime.schemas import ContextPackageOutput
         from core.v1.services.context.context_package_service import (
@@ -377,6 +467,8 @@ class ContextRecordTests(IsolatedAsyncioTestCase):
             self.context,
             {self.question.id: self.question.question},
             starters=preview.starters,
+            expected=unittest.mock.ANY,
+            revised=[],
         )
         preview.offer.assert_called_once_with(text, stories=(), hold_writers=True)
         review.assert_awaited_once()

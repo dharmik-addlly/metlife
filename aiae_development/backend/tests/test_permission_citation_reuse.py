@@ -46,6 +46,57 @@ class GrantCitationReuseTests(IsolatedAsyncioTestCase):
         with self.assertRaises(QualityReviewError):
             await self.check(before, reply)
 
+    async def test_unchanged_grants_require_complete_independent_challenge(self):
+        rows = self.package.sections[0].statements[:-1]
+        for row in rows:
+            row.permission.rule_id = None
+            row.text = row.permission.as_text()
+        previous = await self.check(self.package, self.examples.reply(range(1, 9)))
+        ids = [f"GRANT{i}" for i in range(1, 9)]
+
+        async def challenge(request):
+            self.assertIs(request.response_schema, access.PermissionRevisionReview)
+            return fixture._agent_result(
+                request.response_schema(checked_grants=ids, decisions=[]), "challenge"
+            )
+
+        self.provider.generate.side_effect = challenge
+        result = await access.review_permissions(
+            self.provider,
+            self.request,
+            self.package,
+            evidence=self.evidence,
+            full_coverage=True,
+            prior_review=previous.output,
+            unchanged_grants={f"/sections/0/statements/{i}/text" for i in range(8)},
+        )
+        self.assertEqual(result.output, previous.output)
+        self.assertEqual(self.provider.generate.await_count, 2)
+
+    async def test_partial_challenge_reopens_all_grants(self):
+        previous = await self.check(self.package, self.examples.reply(range(1, 9)))
+        self.provider.generate.side_effect = [
+            fixture._agent_result(
+                access.PermissionRevisionReview(
+                    checked_grants=["GRANT1"], decisions=[]
+                ),
+                "partial",
+            ),
+            self.examples.reply(range(1, 9), denied=(7,)),
+        ]
+        with self.assertRaises(QualityReviewError) as failed:
+            await access.review_permissions(
+                self.provider,
+                self.request,
+                self.package,
+                evidence=self.evidence,
+                full_coverage=True,
+                prior_review=previous.output,
+                retained_ids={f"R{i}" for i in range(1, 9)},
+            )
+        self.assertEqual(len(failed.exception.review.findings), 1)
+        self.assertEqual(self.provider.generate.await_count, 3)
+
     async def test_one_rejected_citation_rechecks_only_its_grant(self):
         await self.rejected()
         result = await self.check(self.package, self.examples.reply([8]))

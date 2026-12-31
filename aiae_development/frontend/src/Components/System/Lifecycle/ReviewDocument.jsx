@@ -15,6 +15,7 @@ import { requirementDetails, requirementPriorities } from "./requirementPrioriti
 import Drawer from "../../../util/Drawer";
 import FilterBar from "../../../util/FilterBar";
 import { requirementNotes } from "./requirementNotes";
+import { contextDecisionText } from "./reviewNotes";
 import { SettingsPanel, SettingsTable } from "../../settings/SettingsPanel";
 import { TabHeaderContext } from "../../Layout/TabHeaderContext";
 import { titleizeKey } from "../../../features/systems/systemMappers";
@@ -110,10 +111,12 @@ function statementFromLine(line, aliases) {
   const status = statusMatch?.[1].toLowerCase();
   const badge = followUpStatuses[status];
   const evidenceLabel = ["source:", "reviewed understanding:", "formal answer:", "project note:"].includes(body.toLowerCase());
-  const statement = evidenceLabel && references.length ? "" : badge || status === "supported" ? body.slice(statusMatch[0].length) : body;
+  const statement = status === "open item" ? contextDecisionText(line)
+    : evidenceLabel && references.length ? "" : badge || status === "supported" ? body.slice(statusMatch[0].length) : body;
   const permission = status === "supported" && statement.match(/^Permission · (.+?) · (.+?) · (.+)$/);
   return {
     text: statement,
+    openItem: status === "open item",
     permission: permission ? permission.slice(1) : null,
     badge,
     references,
@@ -281,8 +284,10 @@ function AnswerDetails({ entry, files, onOpenFile, onClose }) {
   </Drawer>;
 }
 
-export function ContextReviewDocument({ value, files = [], onOpenFile, understandingId, understandingPath, systemId, conversationId }) {
+export function ContextReviewDocument({ value, files = [], onOpenFile, understandingId, understandingPath, systemId, conversationId,
+  decisions, onOpenDecision }) {
   const anchor = useId();
+  const byText = new Map(decisions?.map((note) => [note.text, note]));
   const [answerId, setAnswerId] = useState(null);
   const { currentData, isFetching, isError, refetch } = useGetConversationQuery(
     { systemId, conversationId },
@@ -363,9 +368,16 @@ export function ContextReviewDocument({ value, files = [], onOpenFile, understan
                 </h3>
                 {rows.length > 0 && (
                   <ul className="mt-3 list-none divide-y divide-line p-0">
-                    {rows.map((row, index) => (
-                      <li key={index} className="py-3 first:pt-0 last:pb-0">
-                        {row.badge && <span className="tag mb-1.5" data-tone={row.badge.tone}>{row.badge.label}</span>}
+                    {rows.map((row, index) => {
+                      const decision = row.openItem && byText.get(row.text);
+                      return <li key={index} className="py-3 first:pt-0 last:pb-0">
+                        {decision && onOpenDecision
+                          ? <button type="button" className="tag mb-1.5 cursor-pointer hover:underline"
+                            data-tone={decision.answer ? "success" : row.badge.tone}
+                            onClick={() => onOpenDecision(decision)}>
+                            {decision.answer ? "Answer saved" : row.badge.label}
+                          </button>
+                          : row.badge && <span className="tag mb-1.5" data-tone={row.badge.tone}>{row.badge.label}</span>}
                         {row.permission
                           ? <PermissionRow fields={row.permission} references={row.references} evidenceProps={evidenceProps} />
                           : <p className="max-w-[80ch] break-words type-paragraph">{bold(row.text)}</p>}
@@ -375,8 +387,8 @@ export function ContextReviewDocument({ value, files = [], onOpenFile, understan
                             <EvidenceList evidence={row.references} {...evidenceProps} />
                           </details>
                         )}
-                      </li>
-                    ))}
+                      </li>;
+                    })}
                   </ul>
                 )}
                 {sourceRegister && <EvidenceList evidence={evidence} {...evidenceProps} />}

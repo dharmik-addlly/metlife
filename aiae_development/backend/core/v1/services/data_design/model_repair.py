@@ -8,6 +8,7 @@ import re
 from collections import defaultdict
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
+from uuid import UUID
 
 from pydantic import ValidationError
 
@@ -18,7 +19,10 @@ from core.v1.services.agents.runtime.contracts import (
     AISource,
     request_digest,
 )
-from core.v1.services.agents.runtime.evidence_scope import repair_sources
+from core.v1.services.agents.runtime.evidence_scope import (
+    bind_evidence_selection,
+    repair_sources,
+)
 from core.v1.services.agents.runtime.quality_review import (
     COVERAGE_ID,
     QualityReviewError,
@@ -32,6 +36,7 @@ from core.v1.services.data_design.mapping_repair import mapping_scope
 from core.v1.services.data_design.prompt_scope import scope_context
 from core.v1.services.data_design.rendering import (
     DataDesignValidationError,
+    FieldContractError,
     ModelValidationError,
 )
 from core.v1.services.data_design.schemas import (
@@ -130,38 +135,102 @@ def model_edit_context(draft: EntityRelationshipDesign) -> str:
     return packed if len(packed.encode()) < len(original.encode()) else original
 
 
-def blocked_model_reference(request: AIRequest, version: str, checkpoint: str) -> str:
-    """Allow a working copy across mapping corrections and flow citation updates."""
+def _stable_model_request(request: AIRequest) -> AIRequest:
+    """Exclude the changing mapping and flow only from a working copy's identity."""
     stable = tuple(
         s
         for s in request.sources
         if s.category not in {"data_mapping_feasibility", "data_flow_design"}
     )
+    selection = request.evidence_selection
+    if selection is not None:
+        # Only normalize a complete stage inventory. Keep custom authorities,
+        # hidden inputs and decision subsets bound to their exact receipt.
+        def bind(sources: tuple[AISource, ...]) -> AIRequest:
+            """Repeat the initial generation binding before any prompt projection."""
+            return bind_evidence_selection(
+                replace(request, sources=sources, evidence_selection=None),
+                sources,
+                decisions=request.messages[1:],
+                version=UUID(selection.version),
+            )
+
+        if bind(request.sources).evidence_selection == selection:
+            projected = bind(stable)
+            if projected.evidence_selection is not None:
+                return projected
+    return replace(request, sources=stable)
+
+
+def blocked_model_reference(
+    request: AIRequest,
+    version: str,
+    checkpoint: str,
+    *,
+    original_flow: str | None = None,
+) -> str:
+    """Allow a working copy across mapping corrections and flow citation updates."""
+    documents = [s for s in request.sources if s.category == "data_flow_design"]
+    if original_flow is None:
+        original_flow = str(documents[0].artifact_id) if len(documents) == 1 else ""
     flows = [
         DataFlowDesign.model_validate_json(s.content).model_dump(
             mode="json", exclude={"steps": {"__all__": {"evidence"}}}
         )
-        for s in request.sources
-        if s.category == "data_flow_design"
+        for s in documents
     ]
     digest = request_digest(
-        replace(request, sources=stable),
+        _stable_model_request(request),
         None,
         version=version,
         flows=flows,
+        original_flow=original_flow,
         key=checkpoint,
     )
-    return f"{digest}:{checkpoint}"
+    return f"{digest}:{original_flow}:{checkpoint}"
 
 
-def blocked_model_key(request: AIRequest, version: str, reference: str) -> str | None:
+@dataclass(frozen=True, slots=True)
+class BlockedModel:
+    """Identify the working draft and the unchanged workflow it originally cited."""
+
+    key: str
+    original_flow: str
+
+    def refresh_flow(
+        self, draft: EntityRelationshipDesign, sources: tuple[AISource, ...]
+    ) -> EntityRelationshipDesign:
+        """Refresh only whole-flow references after verifying identical operations."""
+        current = [
+            str(s.artifact_id) for s in sources if s.category == "data_flow_design"
+        ]
+        if len(current) != 1 or current[0] == self.original_flow:
+            return draft
+        updated = draft.model_copy(deep=True)
+        fields = [f for e in updated.entities for f in e.fields]
+        for item in [*fields, *updated.relationships]:
+            item.source_references = [
+                current[0] if ref == self.original_flow else ref
+                for ref in item.source_references
+            ]
+        return updated
+
+
+def blocked_model_key(
+    request: AIRequest, version: str, reference: str
+) -> BlockedModel | None:
     """A different baseline, decision, route, version or prompt needs a new draft."""
-    key = reference.partition(":")[2]
-    if not re.fullmatch(
+    original, _, key = reference.partition(":")[2].partition(":")
+    if not re.fullmatch(r"[0-9a-f-]{36}", original) or not re.fullmatch(
         r"data-design/review/[0-9a-f-]{36}/model/[0-9a-f]{64}\.json", key
     ):
         return None
-    return key if blocked_model_reference(request, version, key) == reference else None
+    if (
+        blocked_model_reference(request, version, key, original_flow=original)
+        != reference
+    ):
+        return None
+    return BlockedModel(key, original)
 
 
 def restore_bindings(
@@ -233,7 +302,8 @@ def structural_sources(
     """Supply the approved contracts and flow operations for the rejected tables."""
     entities = issue.entities
     if (
-        not entities
+        isinstance(issue, FieldContractError)
+        or not entities
         or draft.mapping_blockers
         or any(record.entity_id in entities for record in draft.recovery_records)
         or not entities <= {e.entity_id for e in draft.entities}

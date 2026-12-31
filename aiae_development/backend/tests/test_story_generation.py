@@ -220,6 +220,28 @@ class StoryGenerationTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(provider.generate.await_count, 3)
 
+    async def test_private_plan_hints_do_not_change_the_fallback_checkpoint(self):
+        provider = StoryProvider()
+        request = replace(self.closed_request(), response_schema=StoryPlan)
+        hinted = replace(
+            request,
+            messages=(*request.messages, AIMessage("user", "Private starter")),
+        )
+        fallback = (replace(request.sources[0], content="Full citations"),)
+        options = dict(storage=MemoryArtifactStorage(), checkpoint_scope="same-version")
+        await generate_chunk(
+            provider,
+            hinted,
+            checkpoint_request=request,
+            fallback_sources=fallback,
+            **options,
+        )
+        await generate_chunk(provider, request, fallback_sources=fallback, **options)
+        self.assertEqual(len(provider.requests), 1)
+        changed = (replace(fallback[0], content="Different citations"),)
+        await generate_chunk(provider, request, fallback_sources=changed, **options)
+        self.assertEqual(len(provider.requests), 2)
+
     async def test_one_stalled_story_retries_once_with_the_same_evidence(self):
         request = replace(self.request(), response_schema=RequirementOutput)
         provider = AsyncMock()
@@ -1569,6 +1591,24 @@ class StoryGenerationTests(unittest.IsolatedAsyncioTestCase):
             _validate_plan(
                 plan, decisions={"saved": ("Who?", "Owner")}, closed_context=False
             )
+
+    async def test_open_decisions_do_not_expose_temporary_answer_keys(self):
+        request = replace(self.request(), response_schema=StoryPlan)
+        plan = (await StoryProvider().generate(request)).output
+        answer = str(uuid4())
+        plan.stories[0].answer_ids = ["ANS1"]
+        question = "Keep the deadline from ANS1, TD-03 and AC-01 for TASK-ANS1?"
+        plan.open_questions = [question]
+        plan.stories[0].unresolved_decisions = [question]
+        _validate_plan(
+            plan,
+            decisions={answer: ("When?", "Future deadline.")},
+            answer_keys={"ANS1": answer},
+            closed_context=False,
+        )
+        expected = [f"Keep the deadline from {answer}, TD-03 and AC-01 for TASK-ANS1?"]
+        self.assertEqual(plan.open_questions, expected)
+        self.assertEqual(plan.stories[0].unresolved_decisions, expected)
 
     async def test_short_keys_expand_before_review_and_reject_unknown_or_mixed_ids(
         self,

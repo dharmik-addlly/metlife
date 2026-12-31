@@ -39,13 +39,16 @@ from core.v1.services.data_design.mapping_batches import (
     QualifiedPlan,
     QualifiedRoute,
     RouteDecisions,
+    _assessment_groups,
     _balanced_groups,
     _entity_batches,
     _entity_groups,
     _expand_mapping_sets,
     _MappingRun,
     _merge_plan,
+    _plan_key,
     _repair_groups,
+    _target_request,
     generate_mapping,
     prepare_plan,
 )
@@ -874,7 +877,28 @@ class MappingBatchTests(unittest.IsolatedAsyncioTestCase):
         await prepare_plan(provider, request, result.output, {"REQ-001"}, storage)
         self.assertEqual(len(calls), 4)
 
-    async def test_mixed_catalog_defers_planning_until_approved_mapping(self):
+    def test_assessment_groups_keep_shared_bindings_across_story_numbers(self):
+        row = mapping_result().output.mappings[0]
+        owners = {f"REQ-{i:03}" for i in range(1, 7)}
+        mappings = [
+            row.model_copy(
+                update={
+                    "source_id": f"SRC-{i:03}",
+                    "target_entity_id": f"ENT-{i:03}",
+                    "requirement_ids": [f"REQ-{i:03}"],
+                }
+            )
+            for i in range(1, 7)
+        ]
+        mappings[3].source_id = mappings[0].source_id
+        mappings[4].target_entity_id = mappings[1].target_entity_id
+        groups = _assessment_groups(mappings, owners)
+        self.assertEqual(
+            groups,
+            [{"REQ-001", "REQ-004"}, {"REQ-002", "REQ-005", "REQ-003"}, {"REQ-006"}],
+        )
+
+    async def test_mixed_catalog_plans_only_when_publication_can_reuse_it(self):
         catalog = data_sources_result().output
         first = catalog.sources[0]
         first.origin = "application_created"
@@ -927,6 +951,75 @@ class MappingBatchTests(unittest.IsolatedAsyncioTestCase):
             )
         review.assert_awaited_once()
         plan.assert_not_awaited()
+
+        # The published catalog gains an index and a new inventory entry.
+        # The same plan must survive that transition, scoped to this version.
+        storage = MemoryArtifactStorage()
+
+        async def indexed(source):
+            checksum = hashlib.sha256(source.content.encode()).hexdigest()
+            source = await index_source(
+                storage, evidence.system_version_id, source, uuid4(), checksum
+            )
+            return EvidenceItem(
+                source.artifact_id, source.evidence_index.object_id, checksum, source
+            )
+
+        ctx = AISource(uuid4(), "ctx", "context_package", "text/markdown", "Approved.")
+        shared = (await indexed(ctx), await indexed(baseline))
+        catalog.unresolved_questions = []
+        preview = replace(evidence, inputs=shared, output_artifact_id=uuid4())
+        item = await indexed(
+            AISource(
+                preview.output_artifact_id,
+                "catalog.json",
+                "data_source_catalog",
+                "application/json",
+                catalog.model_dump_json(),
+            )
+        )
+        published = replace(preview, inputs=(*shared, item))
+        source_request = _design_request(SOURCES_SPEC, preview, (), None)
+        inputs = _DesignInputs(source_request, SOURCES_SPEC, preview, {"REQ-001"}, None)
+        provider = SimpleNamespace(concurrency_limit=2)
+        with (
+            patch(
+                "core.v1.services.data_design.generation.review_artifact",
+                return_value=_agent_result(catalog, "ok"),
+            ),
+            patch("core.v1.services.data_design.generation.prepare_plan") as plan,
+            patch.object(agent_run_config, "AIAE_AGENT_TOKEN_LIMIT", None),
+        ):
+            await inputs.review(
+                provider,
+                catalog,
+                attempt=0,
+                recovery=False,
+                repair=None,
+                model_repair=None,
+                retrying_flow=False,
+                validation_error=None,
+                progress=None,
+                storage=storage,
+            )
+        plan.assert_awaited_once()
+        mapping = _DesignInputs(
+            _design_request(MAPPING_SPEC, published, (), None),
+            MAPPING_SPEC,
+            published,
+            {"REQ-001"},
+            None,
+        ).initial_request()
+        before = _target_request(plan.await_args.args[1], catalog)
+        after = _target_request(mapping, catalog)
+        key = _plan_key(before, provider, {"REQ-001"})
+        self.assertEqual(key, _plan_key(after, provider, {"REQ-001"}))
+        self.assertNotEqual(key, _plan_key(after, provider, {"REQ-002"}))
+        revised = catalog.model_copy(deep=True)
+        revised.sources[-1].access = "missing"
+        self.assertNotEqual(
+            key, _plan_key(_target_request(mapping, revised), provider, {"REQ-001"})
+        )
 
     async def test_small_catalog_overlaps_mapping_once_and_checks_the_published_inputs(
         self,

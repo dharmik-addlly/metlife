@@ -66,6 +66,7 @@ from core.v1.services.data_design.catalog_repair import (
     catalog_draft_request,
     repair_authorities,
     restore_catalog_references,
+    validate_catalog_preflight,
 )
 from core.v1.services.data_design.complexity import simple_design
 from core.v1.services.data_design.evidence import (
@@ -78,7 +79,10 @@ from core.v1.services.data_design.evidence import (
     flow_prompt_sources,
     pack_rows,
 )
-from core.v1.services.data_design.flow_draft import draft_sections
+from core.v1.services.data_design.flow_draft import (
+    complete_scenario_owners,
+    draft_sections,
+)
 from core.v1.services.data_design.flow_review import (
     LARGE_FLOW_EDIT_STEPS,
     FlowChecks,
@@ -143,12 +147,12 @@ from core.v1.services.data_design.model_integrity import (
     FlowRevisionRequired,
     VerifiedERWrite,
     apply_generated_write,
-    creation_issues,
-    deletion_gaps,
     needs_deletion_question_review,
+    prepare_model_review,
 )
 from core.v1.services.data_design.model_inventory import MappingInventory
 from core.v1.services.data_design.model_repair import (
+    BlockedModel,
     ModelRepair,
     blocked_model_key,
     model_edit_context,
@@ -343,9 +347,11 @@ def _mapping_review(
     options: dict,
     repair: MappingRepair,
     output: MappingFeasibilityDesign,
+    *,
+    original: AISource | None = None,
 ) -> tuple[AIRequest, dict]:
     """Narrow the next pass only after a validated, traceable local repair."""
-    scope = repair.review_scope(output, request.sources)
+    scope = repair.review_scope(output, request.sources, original=original)
     if scope is None:
         return request, options
     owners, sources, rows = scope
@@ -726,12 +732,17 @@ def _unique_questions(result: AIResult, inherited: list[str]) -> AIResult:
 
 def _reconcile_flow_questions(
     result: AIResult,
-    prior: DataFlowDesign,
+    prior: DataFlowDesign | None,
     answers: tuple[tuple[str, str], ...],
 ) -> AIResult:
-    """Drop stale copies only. The reviewer still sees the actual decisions."""
+    """Remove repeats on fresh drafts and inherited questions on targeted edits."""
+    if not answers or not result.output.unresolved_questions:
+        return result
     answered = {question_key(q) for q, a in answers if substantive_answer(a)}
-    answered.intersection_update(question_key(q) for q in prior.unresolved_questions)
+    if prior is not None:
+        answered.intersection_update(
+            question_key(q) for q in prior.unresolved_questions
+        )
     if not answered:
         return result
     return _with_questions(
@@ -1006,25 +1017,69 @@ def _refresh_mapping_citations(
     """Rebind exact, unchanged mapping rows on a private copy before full review."""
 
     def index(source: AISource) -> dict:
-        """Look up each entity and field mapping by its stable ID."""
+        """Index only unambiguous rows and nonempty sections."""
         mapping = MappingFeasibilityDesign.model_validate_json(source.content)
-        return {e.entity_id: e for e in mapping.target_entities} | {
-            m.mapping_id: m for m in mapping.mappings
+        sections = {
+            "target_entities": mapping.target_entities,
+            "mappings": mapping.mappings,
+            "feature_feasibility": mapping.feature_feasibility,
         }
+        rows = (
+            {e.entity_id: e for e in mapping.target_entities}
+            | {m.mapping_id: m for m in mapping.mappings}
+            | {f.requirement_id: f for f in mapping.feature_feasibility}
+        )
+        if len(rows) != sum(map(len, sections.values())):
+            return {}
+        return rows | {key: value for key, value in sections.items() if value}
 
     before, after = index(previous), index(current)
+    unchanged = {key for key, row in before.items() if row == after.get(key)}
+    prefixes = {
+        "target_entities": "ENT-",
+        "mappings": "MAP-",
+        "feature_feasibility": "REQ-",
+    }
+
+    def verified(locator: str) -> bool:
+        """Require every ID in a list or inclusive range to be unchanged."""
+        if locator in prefixes:
+            return locator in unchanged
+        entity = before.get(locator.partition(" ")[0])
+        if isinstance(entity, TargetEntity) and locator == (
+            f"{entity.entity_id} {entity.name}"
+        ):
+            return entity.entity_id in unchanged
+        section = re.match(
+            r"(target_entities|mappings|feature_feasibility)(?:\s*(?:->|·|:)\s*|\s+)",
+            locator,
+        )
+        allowed = ("ENT-", "MAP-")
+        if section:
+            allowed = (prefixes[section[1]],)
+            locator = locator[section.end() :]
+        for part in locator.split(","):
+            key = part.strip()
+            if not key.startswith(allowed):
+                return False
+            if key in unchanged:
+                continue
+            span = re.fullmatch(r"MAP-([0-9]{3})(?: to |\.\.)MAP-([0-9]{3})", key)
+            if not span:
+                return False
+            first, last = map(int, span.groups())
+            if first > last or any(
+                f"MAP-{i:03}" not in unchanged for i in range(first, last + 1)
+            ):
+                return False
+        return True
+
     updated = graph.model_copy(deep=True)
     for step in updated.steps:
         for citation in step.evidence:
-            if citation.artifact_id != previous.artifact_id:
-                continue
-            keys = [s.strip() for s in citation.locator.split(",")]
-            entity = before.get(keys[0].split(" ", 1)[0])
-            if isinstance(entity, TargetEntity) and citation.locator == (
-                f"{entity.entity_id} {entity.name}"
+            if citation.artifact_id == previous.artifact_id and verified(
+                citation.locator
             ):
-                keys = [entity.entity_id]
-            if all(k in before and before[k] == after.get(k) for k in keys):
                 citation.artifact_id = current.artifact_id
     return updated
 
@@ -1250,17 +1305,21 @@ async def _resume_blocked_model(
     evidence: DataDesignEvidence,
     storage: ArtifactStorage | None,
     spec: DataDesignSpec,
-    key: str | None,
+    checkpoint: BlockedModel | None,
     previous: AIResult | None,
 ) -> tuple[AIRequest, EntityRelationshipDesign | None]:
     """Reassess a blocked draft on retry or after an upstream revision."""
     if evidence.prior or evidence.review_messages or storage is None:
         return request, None
-    if previous is None and key:
-        previous, _, _ = await _resume_draft(storage, key, spec, False)
+    if previous is not None:
+        checkpoint = None
+    elif checkpoint is not None:
+        previous, _, _ = await _resume_draft(storage, checkpoint.key, spec, False)
     if not previous or not previous.output.mapping_blockers:
         return request, None
     draft = previous.output
+    if checkpoint is not None:
+        draft = checkpoint.refresh_flow(draft, request.sources)
     correction = render_prompt(
         "data_design/generation_messages", "reconcile_model_mapping"
     )
@@ -1609,6 +1668,23 @@ class _FlowReviewRecovery:
             rendered,
         )
 
+    def can_continue(
+        self,
+        budget: FlowRepairBudget,
+        scoped_repair: tuple[DataFlowDesign, tuple[AISource, ...]] | None,
+        result: AIResult | None,
+    ) -> bool:
+        """Reserve one last scoped edit when the unresolved set is shrinking."""
+        if self.passes < _MAX_FLOW_REVIEW_PASSES:
+            return True
+        return (
+            self.passes == _MAX_FLOW_REVIEW_PASSES
+            and budget.allow_last
+            and scoped_repair is not None
+            and result is not None
+            and scoped_repair[0] is not result.output
+        )
+
     def recover(
         self, error: BaseException
     ) -> tuple[AIResult, RenderedDataDesign] | None:
@@ -1785,7 +1861,7 @@ class _DesignInputs:
         provider: AIProvider,
         request: AIRequest,
         storage: ArtifactStorage | None,
-        blocked_checkpoint: str | None,
+        blocked_checkpoint: BlockedModel | None,
         resume: AIResult | None,
         saved: dict | None,
         progress: ProgressReporter | None,
@@ -1949,7 +2025,7 @@ class _DesignInputs:
     ) -> tuple[AIResult, dict | None]:
         """Discard a checkpoint whenever its pending questions have changed."""
         original = result
-        if isinstance(self.prior, DataFlowDesign):
+        if self.step is DataDesignStep.FLOW:
             result = _reconcile_flow_questions(
                 result, self.prior, self.evidence.catalog_answers
             )
@@ -1961,6 +2037,15 @@ class _DesignInputs:
                 else [],
             )
         return result, saved if result is original else None
+
+    def complete_routes(self, graph: DataFlowDesign, *, fresh: bool) -> DataFlowDesign:
+        """Apply only verifiable route corrections before review."""
+        graph = complete_required_decisions(graph)
+        if fresh:
+            graph = complete_router_journey(graph)
+        if not self.evidence.review_messages:
+            graph = complete_scenario_owners(graph, self.evidence_sources)
+        return graph
 
     def validate_graph(self, output: DataFlowDesign, revising_flow: bool) -> None:
         """Check the graph and combine route problems before selecting views."""
@@ -2122,7 +2207,18 @@ class _DesignInputs:
                 options = _mapping_review_options(options, owners, rows)
         if self.step is DataDesignStep.MAPPING and repair:
             active_review, options = _mapping_review(
-                self.review_request, options, repair, output
+                self.review_request,
+                options,
+                repair,
+                output,
+                original=next(
+                    (
+                        s
+                        for s in self.original_sources
+                        if s.category == "requirement_baseline"
+                    ),
+                    None,
+                ),
             )
         if (
             self.step is DataDesignStep.MODEL
@@ -2201,10 +2297,20 @@ class _DesignInputs:
             and storage is not None
             and validation_error is None
             and can_plan_entities(output)
-            # Mixed catalogs still need independent checks of imported
-            # fields and their authority. Their approved mapping entry
-            # point plans once against the final catalog, including edits.
-            and all(source.origin == "application_created" for source in output.sources)
+            and (
+                all(source.origin == "application_created" for source in output.sources)
+                or (
+                    self.evidence.output_artifact_id is not None
+                    and self.evidence.prior is None
+                    and not self.evidence.review_messages
+                    and not self.evidence.decision_messages
+                    and not output.unresolved_questions
+                    and provider.concurrency_limit >= 2
+                    and agent_run_config.AIAE_AGENT_TOKEN_LIMIT is None
+                    and self.evidence.system_version_id
+                    not in agent_run_config.AIAE_SMALL_BUDGET_VERSION_IDS
+                )
+            )
             and any(
                 s.category == "requirement_baseline"
                 for s in self.review_request.sources
@@ -2909,7 +3015,7 @@ class DataDesignGenerationService:
         correlation_id: UUID | None = None,
         review_checkpoint: str | None = None,
         group_history: list[dict] | None = None,
-        blocked_checkpoint: str | None = None,
+        blocked_checkpoint: BlockedModel | None = None,
         allow_question_draft: bool = False,
         approved_write: VerifiedERWrite | None = None,
         flow_recovery: _FlowReviewRecovery | None = None,
@@ -3082,6 +3188,12 @@ class DataDesignGenerationService:
                         reviewed_sources,
                         workbook_profiles_checked=bool(tabular_profiles),
                     )
+                if (
+                    step is DataDesignStep.SOURCES
+                    and not repairing_catalog
+                    and evidence.prior is None
+                ):
+                    validate_catalog_preflight(result.output, inputs.evidence_sources)
                 report_progress(
                     progress,
                     stage=stage,
@@ -3091,10 +3203,7 @@ class DataDesignGenerationService:
                 validation_error = None
                 rendered = None
                 try:
-                    if (
-                        step is DataDesignStep.MODEL
-                        and not result.output.mapping_blockers
-                    ):
+                    if step is DataDesignStep.MODEL:
                         flow = (
                             inputs.approved_flow
                             or DataFlowDesign.model_validate_json(
@@ -3106,25 +3215,11 @@ class DataDesignGenerationService:
                             )
                         )
                         inputs.approved_flow = flow
-                        gaps = creation_issues(
-                            result.output,
-                            flow,
-                            {
-                                e.entity_id: {f.name for f in e.fields}
-                                for e in inputs.approved_mapping.target_entities
-                            },
-                            require_model_fields=True,
+                        updated, gaps, questions = prepare_model_review(
+                            result.output, inputs.approved_mapping, flow
                         )
-                        questions = deletion_gaps(result.output, flow)
-                        if questions:
-                            pending = list(
-                                dict.fromkeys(
-                                    [*result.output.unresolved_questions, *questions]
-                                )
-                            )
-                            updated = result.output.model_copy(
-                                update={"unresolved_questions": pending}
-                            )
+                        if updated is not result.output:
+                            saved = None
                             result = replace(
                                 result,
                                 output=updated,
@@ -3133,9 +3228,10 @@ class DataDesignGenerationService:
                                 ).hexdigest(),
                             )
                     if split_flow:
-                        completed = complete_required_decisions(result.output)
-                        if attempt == 0 and prior is None and not saved:
-                            completed = complete_router_journey(completed)
+                        completed = inputs.complete_routes(
+                            result.output,
+                            fresh=attempt == 0 and prior is None and not saved,
+                        )
                         if completed is not result.output:
                             saved = None
                             result = replace(
@@ -3417,10 +3513,6 @@ class DataDesignGenerationService:
                     exc.error_code != "provider_invalid_response"
                     or exc.retry_stopped
                     or attempt >= _MAX_ATTEMPTS
-                    or (
-                        flow_recovery is not None
-                        and flow_recovery.passes >= _MAX_FLOW_REVIEW_PASSES
-                    )
                     or isinstance(exc, InvalidReviewResponseError)
                 ):
                     raise
@@ -3468,6 +3560,10 @@ class DataDesignGenerationService:
                         exc,
                         inputs.original_sources,
                     )
+                if flow_recovery is not None and not flow_recovery.can_continue(
+                    flow_budget, scoped_repair, result
+                ):
+                    raise
                 if step is DataDesignStep.MODEL and isinstance(
                     exc, ModelValidationError
                 ):

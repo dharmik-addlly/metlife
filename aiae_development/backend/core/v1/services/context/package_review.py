@@ -171,6 +171,13 @@ class ContextChange:
     changed_paths: list[str]
     removed: list[tuple[str, str, str]]
 
+    def proof_paths(self) -> dict[str, str]:
+        """Keep the whole-request verdict and bind a distinct citation to each edit."""
+        return {
+            "CONTEXT-CHANGE" if index == 1 else f"CONTEXT-CHANGE-{index}": path
+            for index, path in enumerate(self.changed_paths, 1)
+        }
+
     @classmethod
     def between(
         cls, before: ContextPackageOutput | None, after: ContextPackageOutput

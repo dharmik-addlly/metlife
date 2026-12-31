@@ -4,6 +4,7 @@ Keep source coverage complete across domain reviewers and verify that each
 worksheet citation points to behavior in the associated acceptance scenario.
 """
 
+import asyncio
 import json
 import re
 from collections import defaultdict
@@ -37,7 +38,10 @@ from core.v1.services.agents.runtime.quality_review_models import (
     CoverageCheck,
     ReviewFinding,
 )
-from core.v1.services.agents.runtime.schemas import RequirementsBaselineOutput
+from core.v1.services.agents.runtime.schemas import (
+    RequirementOutput,
+    RequirementsBaselineOutput,
+)
 from utils.v1.errors import ProviderUnavailableError
 
 _LABEL = re.compile(r"(?: \[CHECK_\d+_\d+[^\]]*\])? \[(CHECK_\d+)\]$")
@@ -284,7 +288,7 @@ def _domain_batches(
     capacity: int,
     lines: list[str],
     readers: dict[int, set[int]],
-    stories: list[str],
+    sizes: list[int],
 ) -> list[tuple[dict[int, set[str]], set[int]]]:
     """Keep a rule's readers together and charge for each visible story once."""
     groups = defaultdict(dict)
@@ -292,7 +296,6 @@ def _domain_batches(
         groups[frozenset(readers[number])][number] = keys
     batches = [({}, set()) for _ in range(min(capacity, len(groups)))]
     weights = [0] * len(batches)
-    sizes = [len(story.encode()) for story in stories]
     for owners, group in sorted(
         groups.items(), key=lambda item: -sum(sizes[i] for i in item[0])
     ):
@@ -316,7 +319,7 @@ def _merge_overlapping_domains(
     stories: list[str],
 ) -> None:
     """Share repeated readers without turning a local review into a global one."""
-    sizes = [len(story.encode()) for story in stories]
+    sizes = [len(row.encode()) for row in stories]
     options = []
     for i, j in combinations(range(len(partitions)), 2):
         left, a = partitions[i]
@@ -834,31 +837,12 @@ async def _resolve_unowned_gaps(
     return [*accepted, proof]
 
 
-async def review_domains(
-    review: Callable[..., Awaitable[AIResult]],
-    request: AIRequest,
-    candidate: RequirementsBaselineOutput,
-    required: set[str],
-    owners: tuple[tuple[int, str], ...],
-    *,
-    previous: tuple[AIRequest, ArtifactQualityReview] | None = None,
-    before: RequirementsBaselineOutput | None = None,
-) -> AIResult:
-    """Partition assigned evidence. Keep unresolved ownership in the global pass."""
-    if (
-        len(request.sources) != 1
-        or len(required) < 64
-        or candidate.assumptions
-        or candidate.open_questions
-        or gemini_config.GEMINI_EVIDENCE_MAX_CONCURRENCY < 3
-        or not isinstance(request.sources[0].content, str)
-    ):
-        return await review(request, candidate)
+def _domain_layout(request, candidate, owners, ids, previous, stable):
+    """Group readers by approved ownership before the last writer finishes."""
     source = request.sources[0]
     lines = source.content.splitlines(keepends=True)
     inventory = source_need_inventory(request.sources)
-    check_source_inventory(candidate, candidate.model_dump_json(), inventory)
-    positions = {r.requirement_id: i for i, r in enumerate(candidate.requirements)}
+    positions = {key: i for i, key in enumerate(ids)}
     readers = defaultdict(set)
     for line, story in owners:
         if story in positions:
@@ -889,15 +873,16 @@ async def review_domains(
         elif readers[number]:
             domains[number] = keys
     if len(worksheets) + len(domains) < 16:
-        return await review(request, candidate)
+        return None
     capacity = min(6, gemini_config.GEMINI_EVIDENCE_MAX_CONCURRENCY - 2)
     if capacity == 1 and domains and worksheets:
-        return await review(request, candidate)
+        return None
     width = min(3, len(domains), capacity - bool(worksheets))
+    weights = [8000] * len(ids) if stable else [len(row.encode()) for row in stories]
     partitions = [
         (batch, visible)
-        for batch, visible in _domain_batches(domains, width, lines, readers, stories)
-        if len(visible) < len(stories)
+        for batch, visible in _domain_batches(domains, width, lines, readers, weights)
+        if len(visible) < len(ids)
     ]
     # Whole-baseline assignments already have an appropriate reviewer. Keep
     # those rules with the global pass, avoiding a second full projection.
@@ -906,62 +891,33 @@ async def review_domains(
     }
     assigned = domains.keys() | worksheets.keys()
     if not assigned:
-        return await review(request, candidate)
-    all_keys = required | set(inventory) | set(positions)
-    remaining = all_keys.copy()
-    passed = set()
-    if previous:
-        # Only a clean partition can reuse its original prompt. The review
-        # cache still checks the complete projected evidence and candidate.
-        passed = {
-            match[1]
-            for proof in previous[1].coverage
-            if proof.status == "covered"
-            and (match := COVERAGE_ID.match(proof.evidence))
-        }
-        passed.difference_update(
-            match[1]
-            for finding in previous[1].findings
-            if (match := COVERAGE_ID.match(finding.evidence))
-        )
-    reusable = _unchanged_case_proofs(
-        previous, request, before, candidate, worksheets, lines, passed, readers=readers
-    )
-    jobs = []
+        return None
     width = len(partitions)
-    _merge_overlapping_domains(partitions, lines, stories)
-    case_bindings = {
-        key: lines[n - 1].removeprefix("- **Supported:** ").partition(": ")[0]
-        for n, keys in worksheets.items()
-        for key in keys
-    }
-    exact = (
-        _worksheet_checks(candidate, case_bindings, inventory)
-        if len(candidate.requirements) > 1
-        else {}
+    if not stable:
+        _merge_overlapping_domains(partitions, lines, stories)
+    return (
+        lines,
+        inventory,
+        readers,
+        stories,
+        domains,
+        worksheets,
+        partitions,
+        capacity - width,
     )
-    # Count actual obligations after retaining proofs and deriving literal
-    # fields. Never move a cell away from its required whole-row verdict.
-    remaining_rows = {n: keys for n, keys in worksheets.items() if n not in reusable}
-    for n in reusable:
-        remaining.difference_update(worksheets[n])
-    case_slots = capacity - width
-    batches = _balanced_batches(remaining_rows, case_slots, lines)
-    if exact and len(batches) > 1:
-        smaller = _balanced_batches(remaining_rows, len(batches) - 1, lines)
-        if all(
-            sum(len(keys - exact.keys()) for keys in batch.values()) <= 96
-            for batch in smaller
-        ):
-            batches = smaller
-    partitions.extend((batch, set()) for batch in batches if batch)
+
+
+def _project_domains(request, layout):
+    """Keep the evidence and story coordinates identical for early and final checks."""
+    lines, inventory, readers, stories, domains, worksheets, partitions, _ = layout
+    assigned = domains.keys() | worksheets.keys()
+    source = request.sources[0]
     for rows, owners_in_batch in partitions:
         selected = set(rows)
         keys = set().union(*rows.values())
-        if not keys <= remaining:
-            return await review(request, candidate)
-        remaining -= keys
         case_only = not owners_in_batch
+        if not case_only and max(owners_in_batch) >= len(stories):
+            continue
         if case_only:
             visible = set().union(*(readers[n] for n in selected))
             relevant = selected
@@ -1003,7 +959,190 @@ async def review_domains(
                 line = lines[number - 1].rstrip()
                 case = line.removeprefix("- **Supported:** ").partition(": ")[0]
                 case_keys.update(dict.fromkeys((case, *_case_labels(line)), case))
-        jobs.append((scoped, keys, {"requirements": visible}, case_keys))
+        yield scoped, keys, {"requirements": visible}, case_keys
+
+
+class EarlyDomainReviews:
+    """Review completed groups and match their final inputs before reuse."""
+
+    def __init__(self, review: Callable, request: AIRequest, required: set[str]):
+        self.review = review
+        self.request = request
+        self.required = required
+        self.jobs: dict[tuple, asyncio.Task] = {}
+
+    def offer(
+        self,
+        ids: tuple[str, ...],
+        owners: tuple[tuple[int, str], ...],
+        ready: dict[str, RequirementOutput],
+    ) -> None:
+        """Keep original row coordinates. Only complete groups can enter a review."""
+        if not owners or len(self.required) < 64 or len(ready) < 2:
+            return
+        prefix = []
+        for key in ids:
+            if key not in ready:
+                break
+            prefix.append(ready[key])
+        if len(prefix) < 2:
+            return
+        candidate = RequirementsBaselineOutput(requirements=prefix)
+        layout = _domain_layout(self.request, candidate, owners, ids, None, True)
+        if layout is None:
+            return
+        for job in _project_domains(self.request, layout):
+            part, keys, rows, _ = job
+            part = replace(part, split_on_first_frame_timeout=len(keys) > 16)
+            key = self.key(part, keys, rows, candidate)
+            if key not in self.jobs:
+                self.jobs[key] = asyncio.create_task(
+                    self._run(part, keys, rows, candidate)
+                )
+
+    @staticmethod
+    def key(
+        part: AIRequest,
+        keys: set[str],
+        rows: dict,
+        candidate: RequirementsBaselineOutput,
+    ) -> tuple:
+        """Bind the exact source projection and the full text of every visible story."""
+        return (
+            part.work_key(),
+            frozenset(keys),
+            tuple(
+                (i, candidate.requirements[i].model_dump_json())
+                for i in sorted(rows["requirements"])
+            ),
+        )
+
+    async def _run(
+        self,
+        part: AIRequest,
+        keys: set[str],
+        rows: dict,
+        candidate: RequirementsBaselineOutput,
+    ):
+        try:
+            return await _domain_review(self.review, part, candidate, keys, rows, None)
+        except ProviderUnavailableError as error:
+            return error
+
+    async def aclose(self) -> None:
+        """Drain unused work on cancellation, error or a different final scope."""
+        tasks = list(self.jobs.values())
+        self.jobs.clear()
+        for task in tasks:
+            task.cancel()
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
+
+
+async def _domain_review(review, part, candidate, keys, rows, cases):
+    return await review(
+        part,
+        candidate,
+        required_coverage_ids=keys,
+        review_rows=rows,
+        enforce_source_inventory=False,
+        story_partition=True,
+        story_case_keys=cases,
+        review_instruction=render_prompt(
+            "requirements/story_generation_messages", "domain_instruction"
+        ),
+    )
+
+
+async def review_domains(
+    review: Callable[..., Awaitable[AIResult]],
+    request: AIRequest,
+    candidate: RequirementsBaselineOutput,
+    required: set[str],
+    owners: tuple[tuple[int, str], ...],
+    *,
+    previous: tuple[AIRequest, ArtifactQualityReview] | None = None,
+    before: RequirementsBaselineOutput | None = None,
+    early: EarlyDomainReviews | None = None,
+) -> AIResult:
+    """Partition assigned evidence. Keep unresolved ownership in the global pass."""
+    if (
+        len(request.sources) != 1
+        or len(required) < 64
+        or candidate.assumptions
+        or candidate.open_questions
+        or gemini_config.GEMINI_EVIDENCE_MAX_CONCURRENCY < 3
+        or not isinstance(request.sources[0].content, str)
+    ):
+        return await review(request, candidate)
+    if len({r.requirement_id for r in candidate.requirements}) != len(
+        candidate.requirements
+    ):
+        return await review(request, candidate)
+    ids = tuple(r.requirement_id for r in candidate.requirements)
+    layout = _domain_layout(
+        request, candidate, owners, ids, previous, early is not None
+    )
+    if layout is None:
+        return await review(request, candidate)
+    lines, inventory, readers, _stories, domains, worksheets, partitions, case_slots = (
+        layout
+    )
+    source = request.sources[0]
+    check_source_inventory(candidate, candidate.model_dump_json(), inventory)
+    assigned = domains.keys() | worksheets.keys()
+    positions = set(ids)
+    all_keys = required | set(inventory) | set(positions)
+    remaining = all_keys.copy()
+    passed = set()
+    if previous:
+        # Only a clean partition can reuse its original prompt. The review
+        # cache still checks the complete projected evidence and candidate.
+        passed = {
+            match[1]
+            for proof in previous[1].coverage
+            if proof.status == "covered"
+            and (match := COVERAGE_ID.match(proof.evidence))
+        }
+        passed.difference_update(
+            match[1]
+            for finding in previous[1].findings
+            if (match := COVERAGE_ID.match(finding.evidence))
+        )
+    reusable = _unchanged_case_proofs(
+        previous, request, before, candidate, worksheets, lines, passed, readers=readers
+    )
+    jobs = []
+    case_bindings = {
+        key: lines[n - 1].removeprefix("- **Supported:** ").partition(": ")[0]
+        for n, keys in worksheets.items()
+        for key in keys
+    }
+    exact = (
+        _worksheet_checks(candidate, case_bindings, inventory)
+        if len(candidate.requirements) > 1
+        else {}
+    )
+    # Count actual obligations after retaining proofs and deriving literal
+    # fields. Never move a cell away from its required whole-row verdict.
+    remaining_rows = {n: keys for n, keys in worksheets.items() if n not in reusable}
+    for n in reusable:
+        remaining.difference_update(worksheets[n])
+    batches = _balanced_batches(remaining_rows, case_slots, lines)
+    if exact and len(batches) > 1:
+        smaller = _balanced_batches(remaining_rows, len(batches) - 1, lines)
+        if all(
+            sum(len(keys - exact.keys()) for keys in batch.values()) <= 96
+            for batch in smaller
+        ):
+            batches = smaller
+    partitions.extend((batch, set()) for batch in batches if batch)
+    for job in _project_domains(request, layout):
+        keys = job[1]
+        if not keys <= remaining:
+            return await review(request, candidate)
+        remaining -= keys
+        jobs.append(job)
     # The global reviewer owns the formal answer IDs. Keep every claim citing
     # those answers even when a domain owns the claim's CHECK label.
     answer_citations = re.findall(
@@ -1037,18 +1176,18 @@ async def review_domains(
         # all visible stories. Worksheet cells need their original grouping.
         split = bool(not cases and len(keys) > 16 and not part.recovery)
         try:
-            result = await review(
-                replace(part, messages=messages, split_on_first_frame_timeout=split),
-                candidate,
-                required_coverage_ids=keys,
-                review_rows=rows,
-                enforce_source_inventory=False,
-                story_partition=True,
-                story_case_keys=cases,
-                review_instruction=render_prompt(
-                    "requirements/story_generation_messages", "domain_instruction"
-                ),
-            )
+            part = replace(part, messages=messages, split_on_first_frame_timeout=split)
+            task = None
+            if early and rows and not cases:
+                task = early.jobs.pop(early.key(part, keys, rows, candidate), None)
+            if task:
+                result = await task
+                if isinstance(result, ProviderUnavailableError):
+                    raise result
+            else:
+                result = await _domain_review(
+                    review, part, candidate, keys, rows, cases
+                )
         except QualityReviewError as error:
             result = error
         except InvalidReviewResponseError as error:

@@ -69,6 +69,38 @@ def _document_signoff(text: str) -> bool:
     )
 
 
+_CONTEXT_CITATIONS = re.compile(
+    r"(?:[ \t]+\[(?:source \d+|(?:[^\[\]\\\r\n]|\\.)+ \| "
+    r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\])+$"
+)
+
+
+def _context_questions(content: str) -> list[str]:
+    """Read the same open items and literal bracket escapes as Context revisions."""
+    from core.v1.services.context.package_revision import (
+        saved_package,
+        statement_citations,
+    )
+
+    try:
+        package = saved_package(content)
+    except ValueError:
+        # Older permission rows can predate the current Context schema.
+        package = None
+    if package is not None:
+        return [
+            row.text
+            for section in package.sections
+            for row in section.statements
+            if row.classification == "open_item"
+        ]
+    # Legacy documents may lack a register. Strip only trailing evidence labels.
+    return [
+        statement_citations(_CONTEXT_CITATIONS.sub("", item.rstrip()), restore=True)
+        for item in re.findall(r"^- \*\*Open item:\*\* (.+)$", content, re.M)
+    ]
+
+
 def saved_questions(
     kind: str, revision: int, raw: bytes, *, include_status: bool = False
 ) -> tuple[ReviewQuestion, ...]:
@@ -78,12 +110,7 @@ def saved_questions(
         return ()
     content = raw.decode("utf-8", errors="replace")
     if kind == "context_package":
-        groups = {
-            "Question": [
-                re.sub(r"\s+\[[^\n]+?\s\|\s[0-9a-f-]{36}\]", "", item).strip()
-                for item in re.findall(r"^- \*\*Open item:\*\* (.+)$", content, re.M)
-            ]
-        }
+        groups = {"Question": _context_questions(content)}
     elif kind == "requirement_baseline":
         items: list[str] = []
         for section in re.split(r"^## ", content, flags=re.M)[1:]:
@@ -136,10 +163,15 @@ def has_recorded_answer(question: ReviewQuestion, answers: list[dict]) -> bool:
     for answer in answers:
         context = answer["body"].partition(RESPONSE_SEPARATOR)[0]
         header = REVIEW_HEADER.match(context)
+        if not header or header["item"] != question.label.split()[0]:
+            continue
+        text = context[header.end() :].strip()
+        if text == question.text:
+            return True
+        # Previously saved Context replies could retain compact citation labels.
         if (
-            header
-            and header["item"] == question.label.split()[0]
-            and context[header.end() :].strip() == question.text
+            header["artifact"] == question.title == REVIEW_TITLES["context_package"]
+            and re.sub(r"(?: \[source \d+\])+$", "", text) == question.text
         ):
             return True
     return False

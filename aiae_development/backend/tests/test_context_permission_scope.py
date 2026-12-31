@@ -21,6 +21,7 @@ from core.v1.services.agents.runtime.schemas import (
     ContextPermission,
     SourceInventoryItem,
 )
+from core.v1.services.context.context_evidence import ContextEvidence, GroundingRecord
 from core.v1.services.context.context_package_service import (
     ContextPackageService,
     ContextStatementError,
@@ -43,7 +44,7 @@ from model.database.v1 import Approval, Execution, Message
 from tests.agent_lifecycle_fixture import AgentLifecycleCase
 from tests.agent_stream_fakes import MemoryArtifactStorage, parse_sse
 from tests.agent_stream_results import _agent_result, _package_result
-from utils.v1.enum import MessageKind, QuestionAnswerMode
+from utils.v1.enum import MessageKind, MessageSenderType, QuestionAnswerMode
 
 
 def _grant(scope, reference="CONTEXT_EVIDENCE"):
@@ -133,6 +134,77 @@ class PermissionScopeRenderTests(IsolatedAsyncioTestCase):
             permission_scope=mode,
             storage=storage,
         )
+
+    async def test_permission_follow_up_rejects_stale_or_missing_working_drafts(self):
+        storage = MemoryArtifactStorage()
+        old = Message(
+            id=uuid4(), sequence_no=2, body="Team scope.", answer_not_sure=False
+        )
+        previous = ContextEvidence._answer_record(old, "What is in scope?")
+        batch, question = uuid4(), uuid4()
+        answer = Message(
+            id=uuid4(),
+            sequence_no=4,
+            body="Assigned teams only.",
+            answer_not_sure=False,
+            reply_to_message_id=question,
+            question_batch_id=batch,
+        )
+        history = (
+            previous,
+            GroundingRecord(question, 3, QUESTION, MessageSenderType.AGENT),
+            ContextEvidence._answer_record(answer, QUESTION),
+        )
+        self.provider.generate.side_effect = [
+            _agent_result(self.package, "draft"),
+            _agent_result(PermissionReview(decisions=[self.gap]), "access"),
+        ]
+        with self.assertRaises(PermissionClarificationRequired):
+            await ContextPackageService._generate_markdown(
+                self.provider,
+                self.sources,
+                self.sources,
+                (old,),
+                grounding=(previous,),
+                checkpoint_scope="project",
+                storage=storage,
+                permission_scope="clarify",
+            )
+        self.provider.generate.reset_mock()
+        key = next(k for k in storage.values if k.startswith("context-review/"))
+        original = storage.values[key]
+        for kind in ("earlier answer", "source", "missing", "invalid"):
+            with self.subTest(kind=kind):
+                records, sources = history, self.sources
+                storage.values[key] = original
+                if kind == "earlier answer":
+                    records = (
+                        replace(previous, body="A different policy."),
+                        *history[1:],
+                    )
+                elif kind == "source":
+                    sources = replace(self.sources, state_hash="new source version")
+                elif kind == "missing":
+                    del storage.values[key]
+                else:
+                    storage.values[key] = b"{}"
+                result = await ContextPackageService._resume_permission(
+                    self.provider,
+                    storage,
+                    "project",
+                    batch,
+                    sources,
+                    sources,
+                    (old, answer),
+                    records,
+                    ContextPackageService._provider_request(
+                        sources, (old, answer), records
+                    ),
+                    lambda result: self.fail("The draft was stale."),
+                    None,
+                )
+                self.assertEqual(result, (None, None))
+        self.provider.generate.assert_not_awaited()
 
     async def test_reviewed_owner_question_is_bound_and_repeatable_on_resume(self):
         storage = MemoryArtifactStorage()
@@ -623,6 +695,78 @@ class PermissionScopeStreamTests(AgentLifecycleCase):
             select(Approval).where(Approval.subject_id == UUID(str(previous)))
         )
         self.assertEqual(str(prior.superseded_by_id), replacement["approval_id"])
+
+    async def test_permission_answer_reuses_interrupted_draft_and_checks_new_grant(
+        self,
+    ):
+        started = await self._stream({"action": "start_context"})
+        self._plan_permission_review()
+        paused = await self._answer(
+            await self._question(started), "India only. " + POLICY
+        )
+        question = await self._question(paused)
+        generate = self.provider.generate
+        calls = []
+
+        async def resume(request):
+            calls.append(request.response_schema)
+            if request.response_schema is PackageRevision:
+                reply = next(
+                    key
+                    for message in request.messages
+                    for key, text, _ in message.decision_records
+                    if text == QUESTION
+                )
+                row = _grant("assigned teams only", reply)
+                return _agent_result(
+                    PackageRevision(
+                        edits=[
+                            StatementEdit(
+                                heading="Rules",
+                                old_text=_grant("all tasks").text,
+                                statement=row,
+                            )
+                        ]
+                    ),
+                    "edited",
+                )
+            if request.response_schema is PermissionReview:
+                candidate = json.loads(request.sources[-1].content)
+                rule = next(s for s in candidate["sections"] if s["heading"] == "Rules")
+                grant = rule["statements"][0]
+                self.assertEqual(grant["permission"]["scope"], "assigned teams only")
+                return _agent_result(
+                    PermissionReview(
+                        decisions=[
+                            dict(
+                                grant_id=grant["grant_id"],
+                                status="supported",
+                                reason="Only assigned teams are in scope.",
+                                evidence=grant["source_references"],
+                            )
+                        ]
+                    ),
+                    "checked",
+                )
+            self.assertIsNot(request.response_schema, ContextPackageOutput)
+            return await generate(request)
+
+        self.provider.generate = resume
+        resumed = await self._answer(
+            question, "Employees may update assigned teams only."
+        )
+        self.assertIn("waiting_for_approval", resumed.text)
+        self.assertEqual(calls.count(PackageRevision), 1)
+        self.assertEqual(calls.count(PermissionReview), 1)
+        self.assertIn(ArtifactQualityReview, calls)
+        markdown = next(
+            v.decode()
+            for v in self.storage.values.values()
+            if b"# Context Package" in v
+        )
+        self.assertIn("assigned teams only", markdown)
+        self.assertNotIn("all tasks", markdown)
+        self.assertIn("Confirm goal before review.", markdown)
 
     async def test_ambiguous_scope_asks_once_then_defers_an_unsure_answer(self):
         started = await self._stream({"action": "start_context"})

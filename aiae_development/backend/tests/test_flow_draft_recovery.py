@@ -27,6 +27,7 @@ from core.v1.services.data_design.flow_draft import (
     StepDetails,
     WriteCorrections,
     _compact_flow,
+    complete_scenario_owners,
     draft_sections,
 )
 from core.v1.services.data_design.flow_outline import CompactFlowOutline
@@ -101,7 +102,7 @@ class FlowDraftRecoveryTests(unittest.IsolatedAsyncioTestCase):
         if request.response_schema is FlowOutline:
             return _agent_result(self.outline, "o")
         if request.response_schema is FlowPart:
-            if self.cases[-1] in request.sources[0].content:
+            if self.cases[-1] in request.messages[-1].text:
                 return _agent_result(self.parts[1], "b")
             if not self.replies:
                 return _agent_result(self.parts[0], "a")
@@ -549,6 +550,77 @@ class FlowDraftRecoveryTests(unittest.IsolatedAsyncioTestCase):
             await self.draft()
         self.assertEqual([r.response_schema for r in self.calls], [FlowOutline] * 2)
 
+    async def test_path_preflight_checks_only_suspect_routes_and_reuses_result(self):
+        source = self.request.sources[0]
+        key = self.cases[0]
+        baseline = source.content.replace(
+            f"### {key} · Check consent\n",
+            f"### {key} · Check consent\n\n"
+            "- **Coverage status:** covered\n"
+            "- **Coverage rationale:** Explicit permission test.\n"
+            "- **Given:** A reviewer and a manager.\n"
+            "- **When:** The manager assigns a review and the reviewer attempts it.\n"
+            "- **Then:** The reviewer is denied access.\n\n",
+        )
+        self.request = replace(
+            self.request, sources=(replace(source, content=baseline),)
+        )
+        decision = self.outline.steps[0]
+        decision.kind = "decision"
+        decision.transitions.append(
+            decision.transitions[0].model_copy(
+                update={"condition": "Unauthorized", "to_step_id": "STEP-003"}
+            )
+        )
+        self.outline.steps.append(
+            self.outline.steps[1].model_copy(
+                update={"step_id": "STEP-003", "name": "Access denied"}
+            )
+        )
+        self.outline.sections[1].step_ids.append("STEP-003")
+        self.parts[1].steps.append(
+            self.parts[1].steps[0].model_copy(update={"step_id": "STEP-003"})
+        )
+        bad = self.parts[0].model_copy(deep=True)
+        bad.scenario_paths[0].result_step_ids = ["STEP-001"]
+        # Use a separate entry so the decision is reachable but is not the trigger.
+        entry = self.outline.steps[0].model_copy(
+            update={
+                "step_id": "STEP-004",
+                "kind": "action",
+                "transitions": [
+                    decision.transitions[0].model_copy(
+                        update={"to_step_id": "STEP-001"}
+                    )
+                ],
+            }
+        )
+        self.outline.steps.append(entry)
+        self.outline.start_step_id = entry.step_id
+        self.outline.sections[1].step_ids.append(entry.step_id)
+        self.parts[1].steps.append(
+            self.parts[0].steps[0].model_copy(update={"step_id": entry.step_id})
+        )
+        bad.scenario_paths[0].trigger_step_id = entry.step_id
+        fixed = bad.scenario_paths[0].model_copy(
+            update={"required_step_ids": ["STEP-001"], "result_step_ids": ["STEP-003"]}
+        )
+        self.replies = [bad, PathCorrections(scenario_paths=[fixed])]
+        result = await self.draft()
+        self.assertEqual(result.output.scenario_paths[0], fixed)
+        self.assertEqual(
+            result.output.scenario_paths[1:], self.graph.scenario_paths[1:]
+        )
+        (repair,) = [r for r in self.calls if r.response_schema is PathCorrections]
+        self.assertIn("Unauthorized", repair.messages[-1].text)
+        self.assertIn("Check the assignment operation", repair.messages[-1].text)
+        self.assertIn("Check that the denied operation", repair.messages[-1].text)
+        self.assertIn("The reviewer is denied access", repair.sources[0].content)
+        self.assertNotIn(self.cases[1], repair.messages[-1].text)
+        self.calls.clear()
+        self.assertEqual((await self.draft()).output, result.output)
+        self.assertEqual(self.calls, [])
+
     async def test_invalid_run_repairs_only_its_writer_before_checkpoint(self):
         bad = self.parts[0].model_copy(deep=True)
         bad.scenario_paths[0].result_step_ids = ["STEP-990"]
@@ -567,6 +639,117 @@ class FlowDraftRecoveryTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("STEP-990", retry.messages[-1].text)
         self.assertIn(self.cases[0], retry.sources[0].content)
         self.assertNotIn(self.cases[1], retry.sources[0].content)
+
+    async def test_second_writer_can_repair_only_the_remaining_invalid_route(self):
+        bad = self.parts[0].model_copy(deep=True)
+        bad.scenario_paths[0].result_step_ids = ["STEP-990"]
+        reply = self.parts[0].model_copy(deep=True)
+        reply.scenario_paths[1].trigger_step_id = "STEP-999"
+        self.replies = [
+            bad,
+            PathCorrections(scenario_paths=self.parts[0].scenario_paths[:2]),
+            reply,
+            PathCorrections(scenario_paths=[self.parts[0].scenario_paths[1]]),
+        ]
+        result = await self.draft()
+        self.assertEqual(result.output.scenario_paths, self.graph.scenario_paths)
+        self.assertEqual(result.output.steps, self.graph.steps)
+        self.assertEqual(
+            sum(r.response_schema is PathCorrections for r in self.calls), 2
+        )
+        retry = [r for r in self.calls if r.response_schema is PathCorrections][-1]
+        self.assertIn(self.cases[1], retry.messages[-1].text)
+        self.assertNotIn(self.cases[0], retry.messages[-1].text)
+        self.calls.clear()
+        self.assertEqual((await self.draft()).output, result.output)
+        self.assertEqual(self.calls, [])
+
+    async def test_retry_resumes_only_the_unfinished_path_patch(self):
+        bad = self.parts[0].model_copy(deep=True)
+        bad.scenario_paths[0].result_step_ids = ["STEP-990"]
+        invalid = PathCorrections(scenario_paths=self.parts[0].scenario_paths[:2])
+        self.replies = [bad, invalid, bad, invalid]
+        with self.assertRaises(DataDesignValidationError):
+            await self.draft()
+        self.calls.clear()
+        self.replies = [
+            PathCorrections(scenario_paths=[self.parts[0].scenario_paths[0]])
+        ]
+        graph = (await self.draft()).output
+        self.assertEqual(graph.scenario_paths, self.graph.scenario_paths)
+        self.assertEqual([r.response_schema for r in self.calls], [PathCorrections])
+        self.calls.clear()
+        self.assertEqual((await self.draft()).output, graph)
+        self.assertEqual(self.calls, [])
+
+    async def test_repair_with_prerequisite_scenarios_keeps_linked_evidence(self):
+        baseline = self.request.sources[0]
+        self.request = replace(
+            self.request,
+            sources=(
+                replace(
+                    baseline,
+                    content=baseline.content.replace(
+                        "## REQ-001 · Contact\n",
+                        "## REQ-001 · Contact\nDepends on REQ-002.\n",
+                    ),
+                ),
+            ),
+        )
+        bad = self.parts[0].model_copy(deep=True)
+        bad.scenario_paths[0].result_step_ids = ["STEP-990"]
+        self.replies = [
+            bad,
+            PathCorrections(scenario_paths=[self.parts[0].scenario_paths[0]]),
+        ]
+        result = await self.draft()
+        self.assertEqual(result.output.scenario_paths, self.graph.scenario_paths)
+        (retry,) = [r for r in self.calls if r.response_schema is PathCorrections]
+        self.assertIn("Depends on REQ-002", retry.sources[0].content)
+        self.assertIn(self.cases[0], retry.sources[0].content)
+        self.assertIn(self.cases[-1], retry.sources[0].content)
+        self.assertNotIn(self.cases[1], retry.messages[-1].text)
+
+    def test_approved_scenario_citations_restore_only_the_named_route_owner(self):
+        source = self.request.sources[0]
+        case = self.cases[0]
+        graph = self.graph.model_copy(deep=True)
+        step = graph.steps[0]
+        step.requirement_ids = ["REQ-002"]
+        citation = step.evidence[0]
+        citation.locator = f"REQ-001 -> Acceptance scenarios -> {case}"
+        original = graph.model_dump_json()
+        repaired = complete_scenario_owners(graph, (source,))
+        self.assertEqual(repaired.steps[0].requirement_ids, ["REQ-001", "REQ-002"])
+        self.assertEqual(graph.model_dump_json(), original)
+        self.assertIs(complete_scenario_owners(repaired, (source,)), repaired)
+        for locator in (
+            "REQ-002 -> Acceptance scenarios -> REQ-001-SC-01",
+            "REQ-001 -> Acceptance scenarios -> REQ-001-SC-999",
+            "REQ-001 -> Acceptance scenarios -> REQ-001-SC-01 and REQ-001-SC-02",
+            "REQ-001",
+        ):
+            citation.locator = locator
+            self.assertIs(complete_scenario_owners(graph, (source,)), graph)
+        citation.locator = case
+        self.assertIs(complete_scenario_owners(graph, (source, source)), graph)
+        citation.artifact_id = uuid4()
+        self.assertIs(complete_scenario_owners(graph, (source,)), graph)
+
+    async def test_actor_labels_are_recovered_from_reachable_approved_citations(self):
+        for i, step in enumerate(self.outline.steps):
+            details = self.parts[i].steps[0]
+            step.requirement_ids = [details.actor]
+            details.evidence[0].artifact_id = self.request.sources[0].artifact_id
+            details.evidence[0].locator = f"## REQ-{i + 1:03} · Contact"
+        graph = (await self.draft()).output
+        self.assertEqual(graph.steps[0].requirement_ids, ["REQ-001"])
+        self.assertEqual(graph.steps[1].requirement_ids, ["REQ-002"])
+        self.assertEqual(graph.steps[0].actor, self.parts[0].steps[0].actor)
+        check_route_plan(graph, set(self.cases))
+        self.calls.clear()
+        self.assertEqual((await self.draft()).output, graph)
+        self.assertFalse(self.calls)
 
     async def test_path_patch_cannot_replace_a_valid_sibling(self):
         bad = self.parts[0].model_copy(deep=True)

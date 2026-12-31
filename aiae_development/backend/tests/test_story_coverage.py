@@ -1,5 +1,6 @@
 """Verify independent worksheet obligations and scoped proof completeness."""
 
+import asyncio
 from dataclasses import replace
 from functools import partial
 from hashlib import sha256
@@ -19,6 +20,7 @@ from core.v1.services.agents.runtime.quality_review_models import (
 )
 from core.v1.services.requirements.generation_service import _consequence_checks
 from core.v1.services.requirements.story_coverage import (
+    EarlyDomainReviews,
     _merge_overlapping_domains,
     _resolve_unowned_gaps,
     _restore_checks,
@@ -52,6 +54,68 @@ class StoryCoverageTests(IsolatedAsyncioTestCase):
         )
         self.original = request
         self.request, self.keys = _consequence_checks(request, set())
+
+    async def test_early_groups_reuse_exact_owners_and_recheck_changed_stories(self):
+        story = self.candidate.requirements[0]
+        for n in range(2, 9):
+            self.candidate.requirements.append(
+                story.model_copy(update={"requirement_id": f"REQ-{n:03}"}, deep=True)
+            )
+        rows = self.candidate.requirements
+        rows[7].acceptance_scenarios[0].given = "T09 begins."
+        ids = tuple(row.requirement_id for row in rows)
+        owners = tuple((n, ids[0]) for n in range(4, 32)) + tuple(
+            (n, ids[7]) for n in range(32, 70)
+        )
+        seen = []
+
+        async def reviewer(part, candidate, **kwargs):
+            visible = kwargs["review_rows"]
+            seen.append(visible)
+            keys = kwargs["required_coverage_ids"]
+            i = min(visible["requirements"]) if visible else 0
+            if kwargs["story_case_keys"]:
+                scenario = candidate.requirements[i].acceptance_scenarios[0]
+                return verdict(
+                    *(
+                        proof(
+                            k,
+                            f"/requirements/{i}/acceptance_scenarios/0/given",
+                            scenario.given,
+                        )
+                        for k in keys
+                    )
+                )
+            return verdict(
+                *(
+                    proof(
+                        k,
+                        f"/requirements/{i}/description",
+                        candidate.requirements[i].description,
+                    )
+                    for k in keys
+                )
+            )
+
+        for changed in (False, True):
+            seen.clear()
+            early = EarlyDomainReviews(reviewer, self.request, self.keys)
+            self.addAsyncCleanup(early.aclose)
+            early.offer(ids, owners, {row.requirement_id: row for row in rows[:4]})
+            await asyncio.sleep(0)
+            self.assertEqual(seen, [{"requirements": {0}}])
+            final = self.candidate.model_copy(deep=True)
+            if changed:
+                final.requirements[0].description += " A new condition."
+            checked = await review_domains(
+                reviewer, self.request, final, self.keys, owners, early=early
+            )
+            self.assertEqual(seen.count({"requirements": {0}}), 1 + changed)
+            self.assertIn(None, seen)
+            self.assertEqual(
+                {row.evidence for row in checked.output.coverage},
+                self.keys | set(ids) | {"T09"},
+            )
 
     def test_individual_cells_and_timed_sequence(self):
         self.assertEqual(len(self.keys), 67)

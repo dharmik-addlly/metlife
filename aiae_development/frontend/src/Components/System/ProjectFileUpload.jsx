@@ -13,7 +13,7 @@ import { getErrorMessage, unwrapApi } from "../../features/auth/authUtils";
 
 const MAX_PARALLEL_UPLOADS = 3;
 
-export default function ProjectFileUpload({ systemId, systemVersionId, pickerRef, replacementRef, onUploaded, onQueueChange, categoryKeys, categoryChoice, readOnly = false }) {
+export default function ProjectFileUpload({ systemId, systemVersionId, pickerRef, onUploaded, onQueueChange, categoryKeys, categoryChoice, readOnly = false }) {
   const user = useSelector(selectAuthUser);
   const { system } = useSystem(systemId);
   const allowed = !readOnly && canEditSection(system, user, "context_package");
@@ -53,7 +53,6 @@ export default function ProjectFileUpload({ systemId, systemVersionId, pickerRef
             systemVersionId: source.versionId,
             file: source.file,
             sourceCategoryKey: source.category,
-            replacesArtifactId: source.replacesArtifactId,
           }).unwrap();
           completed[index] = unwrapApi(response);
           dismiss(source.id);
@@ -82,17 +81,14 @@ export default function ProjectFileUpload({ systemId, systemVersionId, pickerRef
     const files = Array.from(event.target.files);
     event.target.value = "";
     if (!allowed || !files.length || inFlight.current) return;
-    const replacement = replacementRef?.current;
-    if (replacementRef) replacementRef.current = null;
-    const keys = replacement?.categoryKey ? [replacement.categoryKey] : categoryChoice?.current ? [categoryChoice.current] : categoryKeys;
+    const keys = categoryChoice?.current ? [categoryChoice.current] : categoryKeys;
     const picked = files.map((file) => {
       const screening = screenFile(file, extensions ?? undefined);
       const category = keys
         ? uploadCategoryOptions(keys, categories, file.name)[0]?.category_key
         : inferSourceCategory(file.name, categories);
       const blocked = screening.reason || (!category ? "This file type is not supported for this document category." : "");
-      return { id: createUuid(), file, category, blocked, replacesArtifactId: replacement?.id,
-        versionId: systemVersionId ?? system.workingVersionId };
+      return { id: createUuid(), file, category, blocked, versionId: systemVersionId ?? system.workingVersionId };
     });
     setPending((items) => [...items, ...picked]);
     void upload(picked.filter((source) => !source.blocked), picked.filter((source) => source.blocked).length);

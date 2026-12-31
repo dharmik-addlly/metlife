@@ -95,6 +95,12 @@ keeps the existing catalog and checks it again after applying the updates.
 ## Coverage and output
 
 - Include inbound, outbound, and reference sources required by supported behavior.
+  Trace each lookup back to the input the application reads. When a workflow fills
+  approved templates, identify the template collection or its missing content and
+  access in a gap. A saved draft's template ID only identifies what was used.
+  When a decision requires separate authorization and assignment, identify the
+  authorization input independently of the role and assignment. Keep shared
+  settings separate from per-user permissions unless a supplied schema combines them.
   Requirements with no operational data dependency belong in non_data_requirements
   with their exact REQ ID and an evidence-based reason. Do not create a missing source
   for documentation, packaging, layout or other work merely to fill the catalog.

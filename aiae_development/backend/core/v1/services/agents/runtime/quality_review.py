@@ -567,6 +567,52 @@ class ReviewFieldIndex:
     eligible: dict[str, set[str]]
     prompt_content: str | None = None
     flow_case_ids: frozenset[str] | None = None
+    grouped_case_sources: Callable[[set[str]], tuple[AISource, ...]] | None = None
+
+    def grouped_claims(self, review: ArtifactQualityReview) -> dict[int, set[str]]:
+        """Recheck ambiguous global claims without treating them as route proofs."""
+        if not self.grouped_case_sources:
+            return {}
+        # State and permission checks omit runtime paths, but still index each
+        # external scenario's own reason. Only the full inventory can bind a
+        # group of runtime cases to its parent.
+        external = {
+            key
+            for key, paths in self.eligible.items()
+            if (self.flow_case_ids is None or key in self.flow_case_ids)
+            and any(path.startswith("/non_flow_scenarios/") for path in paths)
+        }
+        groups = {}
+        for i, row in enumerate(review.coverage):
+            if row.status != "covered":
+                continue
+            heading = row.evidence.partition(":")[0].strip()
+            if (parent := _FLOW_CASE_HEADING.match(heading)) and (
+                _qualified_flow_case(heading) == ""
+            ):
+                owner = parent[1]
+                cases = set(re.findall(r"\bREQ-\d+-SC-\d+\b", heading))
+                if (
+                    self.flow_case_ids
+                    and cases <= self.flow_case_ids - external
+                    and all(key.startswith(owner + "-SC-") for key in cases)
+                ):
+                    groups[i] = {owner}
+                continue
+            fields = re.split(r"\s*(?:,|/|\band\b)\s*", heading)
+            if len(fields) < 2 or not re.fullmatch(r"REQ-\d+-SC-\d+", fields[0]):
+                continue
+            owner = fields[0].partition("-SC-")[0]
+            keys = {
+                f"{owner}-{key}" if key.startswith("SC-") else key for key in fields
+            }
+            if (
+                len(keys) == len(fields)
+                and keys <= external
+                and all(key.startswith(owner + "-SC-") for key in keys)
+            ):
+                groups[i] = keys
+        return groups
 
     def scoped_references(self, keys: set[str]) -> dict[str, str]:
         """Expose only the fields eligible for this batch of coverage IDs."""
@@ -1192,6 +1238,50 @@ def _review_owners(
     }
 
 
+def _flow_quote_reference(
+    check: CoverageCheck,
+    references: dict[str, str],
+    locations: dict[str, object],
+    index: ReviewFieldIndex,
+    required_ids: set[str],
+) -> str | None:
+    """Recover a missing field coordinate only from one complete, eligible quote."""
+    subject = COVERAGE_ID.match(check.evidence)
+    quote = check.candidate_quote
+    if not quote or check.candidate_location != "ref" or not subject:
+        return None
+    case = _qualified_flow_case(check.evidence)
+    owner = case if case is not None else subject[1]
+    if owner not in required_ids or not (allowed := index.eligible.get(owner)):
+        return None
+    # A supplied digest must still match the active step. A real but different
+    # field is a conflicting citation and must go back to the reviewer.
+    ref = check.candidate_reference
+    if ref and _indexed_field_path(ref, references):
+        return None
+    matches = [
+        key
+        for key, path in references.items()
+        if path in allowed
+        and path.startswith("/steps/")
+        and locations.get(path) == quote
+    ]
+    if len(matches) != 1:
+        return None
+    key = matches[0]
+    if not ref or ref == key.partition("@")[0]:
+        return key
+    # A lost list index may be restored only within the named array on the
+    # same current step. Never substitute another branch or another step.
+    field, _, digest = key.partition("@")
+    if (
+        re.fullmatch(r"STEP-\d{3}/(?:rules|failure_handling)/\d+", field)
+        and ref == f"{field.rpartition('/')[0]}@{digest}"
+    ):
+        return key
+    return None
+
+
 def _resolve_field_reference(
     check: CoverageCheck,
     references: dict[str, str],
@@ -1399,7 +1489,11 @@ class _CoverageValidation:
                 # the usual quote, owner and selected-branch checks.
                 key, sep, digest = check.candidate_location.partition("@")
                 if sep and "/" not in key:
-                    full = f"{key}/{check.candidate_reference}@{digest}"
+                    ref = check.candidate_reference
+                    # Some reviewers return the complete key in addition to
+                    # the grouped header. Both halves must name the same step.
+                    field = ref.removeprefix(key + "/").removesuffix("@" + digest)
+                    full = f"{key}/{field}@{digest}"
                     if full in field_refs:
                         check.candidate_location = "ref"
                         check.candidate_reference = full
@@ -1637,6 +1731,17 @@ class _CoverageValidation:
         if requirements and (path := _requirement_quote_path(check, locations, owners)):
             # Recovered fields still need the normal owner and scope checks.
             check.candidate_location = path
+        if (
+            repair_review_citations
+            and type(output).__name__ == "DataFlowDesign"
+            and field_index
+            and (
+                ref := _flow_quote_reference(
+                    check, field_refs, locations, field_index, required_ids
+                )
+            )
+        ):
+            check.candidate_reference = ref
         if check.candidate_reference is not None and not _resolve_field_reference(
             check, field_refs, locations, owners, requirements=requirements
         ):
@@ -2961,6 +3066,24 @@ def _review_response_diagnostic(
     return detail, diagnostic
 
 
+def _record_review_diagnostic(
+    diagnostics: dict, diagnostic: dict, *, grouped_recheck: bool = False
+) -> None:
+    """Retain every attempt and distinguish routine rechecks from failed reviews."""
+    diagnostics["attempts"].append(diagnostic)
+    if grouped_recheck:
+        logger.info(
+            "Rechecking grouped Data Flow claims individually: diagnostic=%s",
+            json.dumps(diagnostic),
+        )
+        return
+    logger.warning(
+        "Artifact review validation failed: candidate_type=%s diagnostic=%s",
+        diagnostics["candidate_type"],
+        json.dumps(diagnostic),
+    )
+
+
 async def _pending_review(storage: ArtifactStorage, key: str) -> dict | None:
     """Restore the full review. Recompute stale row positions during validation."""
     pending = await read_json(storage, key, 5_000_000)
@@ -3209,6 +3332,71 @@ def _restore_retained_inventory(
             }
         )
     return review
+
+
+@dataclass
+class _GroupedFlowClaims:
+    """Recheck grouped claims without assigning another case's evidence."""
+
+    index: ReviewFieldIndex | None
+    headings: list[str] = field(default_factory=list)
+    requested: set[str] = field(default_factory=set)
+
+    def preflight(
+        self, review: ArtifactQualityReview, can_patch: bool, bound: set[str]
+    ) -> tuple[ArtifactQualityReview, ArtifactQualityReview]:
+        """Keep original grouped claims intact for checkpoint replay."""
+        self.requested.clear()
+        if not can_patch:
+            return review, review
+        if bound:
+            review = _preflight_coverage(review, bound)
+        if not self.index or not (groups := self.index.grouped_claims(review)):
+            return review, review
+        self.requested.update(*groups.values())
+        self.headings.extend(review.coverage[i].evidence for i in groups)
+        remaining = review.model_copy(
+            update={
+                "coverage": [
+                    row for i, row in enumerate(review.coverage) if i not in groups
+                ]
+            }
+        )
+        return remaining, review
+
+    def patch(
+        self,
+        request: AIRequest,
+        indices: set[int],
+        missing: set[str],
+        locations: dict[str, object],
+    ) -> tuple[tuple[AISource, ...], tuple[AIMessage, ...]] | None:
+        """Send only the selected rules and candidate fields for this recheck."""
+        if indices or not missing or not self.headings or not self.index:
+            return None
+        select = self.index.grouped_case_sources
+        if not select:
+            return None
+        cases = set(re.findall(r"\bREQ-\d+-SC-\d+\b", " ".join(self.headings)))
+        sources = select(missing | cases)
+        bindings = {
+            ref: locations[path]
+            for ref, path in self.index.scoped_references(missing).items()
+        }
+        messages = (
+            *(message for message in request.messages if message.role == "user"),
+            AIMessage(
+                "user",
+                render_prompt(
+                    "data_design/generation_messages",
+                    "flow_group_recheck",
+                    ids=json.dumps(sorted(missing)),
+                    claims=json.dumps(self.headings, ensure_ascii=False),
+                    fields=json.dumps(bindings, ensure_ascii=False),
+                ),
+            ),
+        )
+        return sources, messages
 
 
 async def review_artifact(
@@ -3611,6 +3799,7 @@ async def review_artifact(
     patch_ids = (
         required_ids | set(coverage_subjects or ()) | set(coverage_citations or ())
     )
+    grouped = _GroupedFlowClaims(field_index)
     retrying_citation = False
     scoped_fields: dict[str, str] = {}
     pending_exists = False
@@ -3688,6 +3877,8 @@ async def review_artifact(
                     ),
                 ),
             )
+        elif scoped := grouped.patch(request, indices, missing_ids, locations):
+            sources, messages = scoped
         elif fields and patch_index:
             messages = (
                 patch_index.citation_message(
@@ -4078,12 +4269,7 @@ async def review_artifact(
                 worksheet=bool(story_case_keys),
                 patch=partial_review is not None,
             )
-            diagnostics["attempts"].append(diagnostic)
-            logger.warning(
-                "Artifact review validation failed: candidate_type=%s diagnostic=%s",
-                type(output).__name__,
-                json.dumps(diagnostic),
-            )
+            _record_review_diagnostic(diagnostics, diagnostic)
             if attempt == 2:
                 raise incomplete_review() from exc
             if partial_review is not None:
@@ -4136,10 +4322,11 @@ async def review_artifact(
             or coverage_citations
         ):
             break
-        if can_patch and (coverage_subjects or coverage_citations):
-            review = _preflight_coverage(
-                review, set(coverage_subjects or ()) | set(coverage_citations or ())
-            )
+        review, pending_review = grouped.preflight(
+            review,
+            can_patch,
+            set(coverage_subjects or ()) | set(coverage_citations or ()),
+        )
         if story_pointers:
             # Coverage checks normalize escaped field paths. Normalize their
             # paired findings too so a single gap cannot create two repairs.
@@ -4196,7 +4383,9 @@ async def review_artifact(
             if catalog:
                 validation.check_catalog(review, required_ids, locations)
         missing_review_ids = sorted(
-            (patch_ids - validation.by_subject.keys()) | missing_anchors
+            (patch_ids - validation.by_subject.keys())
+            | missing_anchors
+            | grouped.requested
         )
         incomplete_index = indexed and validation.missing_statements(review, field_refs)
         if not validation.invalid and not missing_review_ids:
@@ -4227,11 +4416,12 @@ async def review_artifact(
                 "missing_required_ids": missing_review_ids[:40],
                 "coverage_count": len(review.coverage),
             }
-            diagnostics["attempts"].append(diagnostic)
-            logger.warning(
-                "Artifact review validation failed: candidate_type=%s diagnostic=%s",
-                type(output).__name__,
-                json.dumps(diagnostic),
+            _record_review_diagnostic(
+                diagnostics,
+                diagnostic,
+                grouped_recheck=attempt == 0
+                and not validation.invalid
+                and grouped.requested == set(missing_review_ids),
             )
         if (
             can_patch
@@ -4257,7 +4447,7 @@ async def review_artifact(
             partial_review = review
             failed_indices = validation.invalid_indices
             missing_ids = set(missing_review_ids)
-            await save_pending(review, failed_indices)
+            await save_pending(pending_review, failed_indices)
             if attempt == 2:
                 raise incomplete_review()
             review_request = coverage_patch_request()

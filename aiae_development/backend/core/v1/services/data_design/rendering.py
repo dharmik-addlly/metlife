@@ -21,6 +21,7 @@ from core.v1.services.data_design.schemas import (
     DataFlowStep,
     DataSourceCatalog,
     Entity,
+    EntityField,
     EntityRelationshipDesign,
     FieldMapping,
     FlowViewTarget,
@@ -98,6 +99,27 @@ class ModelValidationError(DataDesignValidationError):
         """Record the affected entities alongside the structural defect."""
         super().__init__(detail)
         self.entities = entities
+
+
+class FieldContractError(ModelValidationError):
+    """A proposed change to an approved field may need an upstream decision."""
+
+
+def field_contract_changes(
+    model: EntityRelationshipDesign,
+    approved: dict[tuple[str, str], tuple[str, bool]],
+) -> list[tuple[str, EntityField]]:
+    """Identify all type and requiredness changes to existing mapped fields."""
+    changes = []
+    for entity in model.entities:
+        for field in entity.fields:
+            original = approved.get((entity.entity_id, field.name))
+            if original is not None and (
+                field.data_type.casefold() != original[0].casefold()
+                or field.required != original[1]
+            ):
+                changes.append((entity.entity_id, field))
+    return changes
 
 
 class MappingValidationError(DataDesignValidationError):
@@ -1269,28 +1291,23 @@ class DataDesignRenderer:
     ) -> None:
         """Return all field contract differences together for a single model patch."""
         approved = {
-            (entity["entity_id"], field["name"]): field
+            (entity["entity_id"], field["name"]): (
+                field["data_type"],
+                field["required"],
+            )
             for entity in targets
             for field in entity["fields"]
         }
         issues = []
         affected = set()
-        for entity in output.entities:
-            for field in entity.fields:
-                original = approved.get((entity.entity_id, field.name))
-                if original is None:
-                    continue  # Flow-backed additions are reviewed separately.
-                if (
-                    field.data_type.casefold() != original["data_type"].casefold()
-                    or field.required != original["required"]
-                ):
-                    affected.add(entity.entity_id)
-                    issues.append(
-                        f"{entity.entity_id}.{field.name} must keep "
-                        f"{original['data_type']}, required={original['required']}."
-                    )
+        for entity_id, field in field_contract_changes(output, approved):
+            data_type, required = approved[entity_id, field.name]
+            affected.add(entity_id)
+            issues.append(
+                f"{entity_id}.{field.name} must keep {data_type}, required={required}."
+            )
         if issues:
-            raise ModelValidationError(
+            raise FieldContractError(
                 "Restore approved fields or identify a necessary mapping change "
                 "with its flow step in mapping_blockers.\n" + "\n".join(issues),
                 affected,

@@ -52,7 +52,7 @@ import ProjectFileUpload from "./ProjectFileUpload";
 import ConversationReviewNotes, { ReviewNoteAttachments } from "./ConversationReviewNotes";
 import { reviewNoteTitles, supportsReviewNotes } from "./Lifecycle/reviewNotes";
 import { useReviewQuestions } from "../../features/context/useReviewQuestions";
-import { useReviewRuns } from "../../features/context/useReviewRuns";
+import { savedSuggestions, useReviewRuns } from "../../features/context/useReviewRuns";
 import { composeReviewReply, reviewChatItems, reviewChatTurn, reviewCounts } from "./Lifecycle/reviewNoteAnswers";
 import { reviewNoteContext } from "./Lifecycle/requirementNotes";
 import ApprovalAction from "./Lifecycle/ApprovalAction";
@@ -153,6 +153,7 @@ export default function ConversationPanel({
   const usingQuestions = Boolean(notesArtifact && surface === "questions");
   const change = scoped.findLast((job) => job.changeRunId);
   const openQuestionCount = review.error || review.loading ? 0 : reviewCounts(review.groups).open;
+  const reviewTab = notesArtifact?.kind === "context_package" ? "Decisions" : "Questions";
   useEffect(() => {
     if (!reviewNotesTarget) return;
     const frame = requestAnimationFrame(() => setSurface("questions"));
@@ -222,7 +223,7 @@ export default function ConversationPanel({
   const threadId = run?.conversation_id || conversationId || (mode === "project" ? defaultThread?.id : undefined);
   const { currentData: thread, isError: threadError, refetch } = useGetConversationQuery(
     { systemId, conversationId: threadId },
-    { skip: !threadId },
+    { skip: !threadId, refetchOnFocus: usingQuestions, refetchOnMountOrArgChange: true },
   );
   const messages = thread?.messages.items;
   const lastMessage = messages?.at(-1);
@@ -329,7 +330,7 @@ export default function ConversationPanel({
       setReplyId(null);
       setMessageId(null);
       setStopped(run.status === "cancelled");
-      if (run.status === "failed") {
+      if (run.status === "failed" && !reviewResult) {
         setError(run.current_message || "AIAE could not finish this reply. You can ask again.");
       }
     };
@@ -562,19 +563,20 @@ export default function ConversationPanel({
       </header>
       <PaneSwitcher />
       {notesArtifact && <div role="group" aria-label="Conversation view" className="flex shrink-0 items-center gap-5 border-b border-line px-4">
-        {[["chat", "Chat"], ["questions", openQuestionCount ? `Questions (${openQuestionCount})` : "Questions"]].map(([key, label]) =>
+        {[["chat", "Chat"], ["questions", openQuestionCount ? `${reviewTab} (${openQuestionCount})` : reviewTab]].map(([key, label]) =>
           <button key={key} type="button" aria-pressed={surface === key} onClick={() => setSurface(key)}
             className={`min-h-10 border-b-2 px-0.5 text-ui font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary ${surface === key ? "border-primary text-primary" : "border-transparent text-ink-2 hover:text-ink"}`}>{label}</button>
         )}
       </div>}
       {notesArtifact && <div className={usingQuestions ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
         <ConversationReviewNotes key={`${notesArtifact.artifact_id}:${notesArtifact.revision}:${notesArtifact.draft}`}
-          systemId={systemId} artifact={notesArtifact} review={review} openTarget={reviewNotesTarget} visible={usingQuestions}
+          systemId={systemId} artifact={notesArtifact} review={review} visible={usingQuestions}
+          openTarget={reviewNotesTarget?.artifactId === notesArtifact.artifact_id ? reviewNotesTarget : undefined}
           busy={waitingForChat(chatRunId, loadingThread, threadError, busy, threadId, mode)}
           disabled={notesReadOnly} selectedNotes={selectedNotes}
           onToggleNote={requestNotesLocked || request?.readOnly || notesReadOnly ? null : toggleNote}
           onViewAnswer={(answer) => { setSurface("chat"); onViewAnswer?.(answer); }}
-          onSubmit={sendReviewAnswer} jobs={scoped} active={reviewResult}
+          onSubmit={sendReviewAnswer} jobs={[...scoped, ...savedSuggestions(notesArtifact, review.groups, messages, scoped)]} active={reviewResult}
           changeStatus={usingQuestions && change &&
             <ChatChangeStatus system={system} runId={change.changeRunId} state={workflowState} requirement={change.requirement} />} />
       </div>}

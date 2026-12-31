@@ -448,11 +448,11 @@ function SystemLayoutContent({ visible }) {
             showDockPane("chat");
           }}
           onRequestChanges={openChangeRequest} onReviewNotes={setReviewNotesSource}
-          onOpenReviewNotes={({ stage, artifactId, group }) => {
+          onOpenReviewNotes={({ stage, artifactId, group, noteId }) => {
             setPanel((current) => {
               const existing = current?.kind === "chat" && (!current.stage || current.stage === stage) ? current : {};
               const compatible = existing.request && existing.request.artifactId !== artifactId ? removeChangeRequest(existing) : existing;
-              return { ...compatible, kind: "chat", stage, reviewNotesTarget: { artifactId, group } };
+              return { ...compatible, kind: "chat", stage, reviewNotesTarget: { artifactId, group, noteId } };
             });
             showDockPane("chat");
           }}

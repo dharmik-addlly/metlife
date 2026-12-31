@@ -16,6 +16,7 @@ from core.v1.services.agents.runtime.quality_review import (
     ArtifactQualityReview,
     QualityReviewError,
 )
+from core.v1.services.agents.runtime.quality_review_models import ReviewCoveragePatch
 from core.v1.services.data_design.evidence import DataDesignEvidence, EvidenceItem
 from core.v1.services.data_design.flow_review import (
     FlowChecks,
@@ -26,6 +27,7 @@ from core.v1.services.data_design.flow_review import (
 from core.v1.services.data_design.flow_views import FlowSelections, select_views
 from core.v1.services.data_design.generation import (
     DataDesignGenerationService,
+    _design_request,
     _DesignInputs,
     _FlowReviewRecovery,
 )
@@ -130,29 +132,31 @@ class FlowReviewSchedulingTests(unittest.IsolatedAsyncioTestCase):
             )
             for key in keys
         ]
-        for exclusion in self.graph.non_flow_scenarios:
+        for i, exclusion in enumerate(self.graph.non_flow_scenarios):
             for row in rows:
                 if row["evidence"] == exclusion.scenario_id:
-                    row["candidate_location"] = "/non_flow_scenarios/0/reason"
+                    row["candidate_location"] = f"/non_flow_scenarios/{i}/reason"
                     row["candidate_quote"] = exclusion.reason
         return _agent_result(
             dict(coverage=rows, findings=findings, decision_checks=[]), "r"
         )
 
-    async def review(self, width, messages=(), **options):
+    def baseline_source(self):
         # The third batch is shorter in characters but larger in UTF-8 bytes.
         baseline = "## REQ-001 · Contact\n" + "".join(
             f"### {key} · {'界' if i >= 32 else 'AB'}\n"
             for i, key in enumerate(self.cases)
         )
         baseline += "## REQ-002 · Record consent\n"
-        source = AISource(
+        return AISource(
             UUID(int=1), "stories.md", "requirement_baseline", "text/markdown", baseline
         )
+
+    async def review(self, width, messages=(), **options):
         request = AIRequest(
             "Flow",
             messages,
-            (source, *self.extra_sources),
+            (self.baseline_source(), *self.extra_sources),
             DataFlowDesign,
             "fake",
             "v1",
@@ -657,6 +661,147 @@ class FlowReviewSchedulingTests(unittest.IsolatedAsyncioTestCase):
             sum(reason in r.sources[-1].content for r in self.requests[3:]), 1
         )
 
+    def exclude_cases(self, *numbers):
+        selected = [self.cases[i - 1] for i in numbers]
+        self.graph.scenario_paths = [
+            p for p in self.graph.scenario_paths if p.scenario_id not in selected
+        ]
+        self.graph.non_flow_scenarios = [
+            DataFlowScenarioExclusion(
+                scenario_id=key, reason=f"External audit for {key}"
+            )
+            for key in selected
+        ]
+        self.graph.unresolved_questions = []
+        return selected
+
+    def exclusion_verdicts(self, request, selected):
+        text = request.messages[-1].text
+        self.assertIn("Candidate keys and field text: ", text)
+        refs = json.loads(text.partition("Candidate keys and field text: ")[2])
+        self.assertCountEqual([ref.partition("/")[0] for ref in refs], selected)
+        self.assertCountEqual(
+            refs.values(), [r.reason for r in self.graph.non_flow_scenarios]
+        )
+        self.assertEqual(
+            [s.category for s in request.sources], ["requirement_baseline"]
+        )
+        self.assertTrue(all(k in request.sources[0].content for k in selected))
+        self.assertNotIn(self.cases[-1], request.sources[0].content)
+        return [
+            dict(
+                evidence=key.partition("/")[0],
+                candidate_location="ref",
+                candidate_reference=key,
+                status="covered",
+                explanation="Verified against its own approved case.",
+            )
+            for key in refs
+        ]
+
+    async def test_graph_checks_resume_grouped_exclusions_without_losing_runtime_rows(
+        self,
+    ):
+        selected = self.exclude_cases(1, 3, 4, 5, 6, 8)
+        generate = self.generate
+        patches = []
+        runtime = f"{self.cases[1]}: Verify the runtime guard"
+        grouped = "REQ-001-SC-01, SC-03, SC-04, SC-05, SC-06, SC-08: External checks"
+
+        async def review(request):
+            if request.response_schema is ReviewCoveragePatch:
+                patches.append(request)
+                if len(patches) == 1:
+                    raise ProviderUnavailableError("provider_timeout")
+                self.assertIn(grouped, request.messages[-1].text)
+                rows = self.exclusion_verdicts(request, selected)
+                return _agent_result(dict(corrections=[], missing_coverage=rows), "r")
+            result = await generate(request)
+            if "Required coverage IDs: " not in request.messages[-1].text:
+                # State and permission checks see the graph without case paths.
+                rows = result.output["coverage"]
+                rows[0]["evidence"] = runtime
+                rows.append(
+                    dict(
+                        evidence=grouped,
+                        candidate_location="/non_flow_scenarios/0/reason",
+                        candidate_quote=self.graph.non_flow_scenarios[0].reason,
+                        status="covered",
+                        explanation="All six are external.",
+                    )
+                )
+            return result
+
+        self.generate = review
+        with self.assertRaises(ProviderUnavailableError) as interrupted:
+            await self.review(1, repair_review_citations=True)
+        self.assertEqual(interrupted.exception.error_code, "provider_timeout")
+        with self.assertNoLogs(
+            "core.v1.services.agents.runtime.quality_review", level="WARNING"
+        ):
+            result = await self.review(1, repair_review_citations=True)
+        self.assertEqual(len(patches), 3)
+        self.assertEqual(patches[0], patches[1])
+        self.assertEqual(self.calls.count(["shared control"]), 2)
+        evidence = [row.evidence for row in result.output.coverage]
+        self.assertNotIn(grouped, evidence)
+        self.assertEqual(evidence.count(runtime), 2)
+        for key in selected:
+            self.assertEqual(evidence.count(key), 3)
+
+    async def test_grouped_exclusions_recheck_each_case_and_preserve_other_verdicts(
+        self,
+    ):
+        selected = self.exclude_cases(3, 4, 5, 6, 8)
+        generate = self.generate
+        patches = []
+        reject = False
+
+        async def grouped(request):
+            if request.response_schema is ReviewCoveragePatch:
+                patches.append(request)
+                rows = self.exclusion_verdicts(request, selected)
+                if reject:
+                    rows[1].update(
+                        status="conflict",
+                        candidate_location="/non_flow_scenarios/1/reason",
+                        candidate_reference=None,
+                        explanation="This case requires an application action.",
+                    )
+                return _agent_result(dict(corrections=[], missing_coverage=rows), "r")
+            result = await generate(request)
+            if (
+                "Required coverage IDs: " in request.messages[-1].text
+                and '"REQ-002"' in request.messages[-1].text
+            ):
+                self.assertIn("Never combine IDs", request.system_instruction)
+                result.output["coverage"].append(
+                    dict(
+                        evidence="REQ-001-SC-03, SC-04, SC-05, SC-06, SC-08",
+                        candidate_location="/non_flow_scenarios/4/reason",
+                        candidate_quote=self.graph.non_flow_scenarios[-1].reason,
+                        status="covered",
+                        explanation="These are external cases.",
+                    )
+                )
+            return result
+
+        self.generate = grouped
+        result = await self.review(6, repair_review_citations=True)
+        self.assertEqual(len(patches), 1)
+        self.assertEqual(len(self.calls), 6)
+        self.assertEqual(len(result.output.coverage), len(self.cases) + 5 + 4)
+        for row in result.output.coverage:
+            if row.evidence in selected:
+                self.assertEqual(
+                    row.candidate_quote, "External audit for " + row.evidence
+                )
+        reject = True
+        self.storage = MemoryArtifactStorage()
+        with self.assertRaises(QualityReviewError) as exc:
+            await self.review(6, repair_review_citations=True)
+        self.assertIn("requires an application action", exc.exception.detail)
+
     async def test_approved_permission_or_state_changes_invalidate_path_verdicts(self):
         self.graph.unresolved_questions = ["Who signs off before release?"]
         for role in ("Reviewer", "Manager"):
@@ -719,6 +864,106 @@ class FlowReviewSchedulingTests(unittest.IsolatedAsyncioTestCase):
         self.assertCountEqual(
             [row.evidence for row in result.output.coverage if "-SC-" in row.evidence],
             self.cases,
+        )
+
+    async def test_saved_draft_recheck_keeps_verified_cases_and_rechecks_controls(self):
+        source = self.baseline_source()
+        baseline = EvidenceItem(source.artifact_id, UUID(int=2), "baseline", source)
+        evidence = DataDesignEvidence(
+            UUID(int=3),
+            ArtifactClassification.INTERNAL,
+            "initial",
+            (baseline,),
+            None,
+            (),
+            None,
+        )
+
+        def saved(number):
+            flow = AISource(
+                UUID(int=number),
+                FLOW_SPEC.filename,
+                FLOW_SPEC.kind,
+                "application/json",
+                self.graph.model_dump_json(indent=2),
+            )
+            return EvidenceItem(flow.artifact_id, UUID(int=number + 100), "flow", flow)
+
+        async def audit(current, *, omitted=()):
+            inputs = _DesignInputs(
+                _design_request(FLOW_SPEC, current, omitted, None),
+                FLOW_SPEC,
+                current,
+                {"REQ-001", "REQ-002"},
+                set(self.cases),
+            )
+            request = inputs.review_request
+            if omitted:
+                request = replace(request, sources=(source,))
+            with patch.object(gemini_config, "GEMINI_EVIDENCE_MAX_CONCURRENCY", 1):
+                return await review_flow(
+                    SimpleNamespace(generate=self.generate),
+                    request,
+                    self.graph,
+                    focus="Check consent",
+                    storage=self.storage,
+                    review_evidence=current,
+                    **inputs.review_options,
+                )
+
+        generate = self.generate
+
+        async def interrupt(request):
+            if self.cases[16] in request.messages[-1].text:
+                raise ProviderUnavailableError("provider_timeout")
+            return await generate(request)
+
+        self.generate = interrupt
+        with self.assertRaises(ProviderUnavailableError):
+            await audit(evidence)
+        self.assertEqual(self.calls[3:], [self.cases[32:], self.cases[:16]])
+        self.generate = generate
+        self.calls.clear()
+        result = await audit(replace(evidence, prior=saved(10)))
+        self.assertEqual(
+            self.calls[:3],
+            [["REQ-001", "REQ-002"], ["shared control"], ["shared control"]],
+        )
+        self.assertEqual(self.calls[3:], [self.cases[16:32]])
+        self.assertTrue(
+            set(self.cases) <= {row.evidence for row in result.output.coverage}
+        )
+
+        # A changed path must still be reviewed across another draft identity.
+        self.calls.clear()
+        prior = saved(11)
+        self.graph.scenario_paths[0].additional_runs = [
+            ScenarioRun(trigger_step_id="STEP-001", result_step_ids=["STEP-002"])
+        ]
+        await audit(replace(evidence, prior=prior))
+        self.assertEqual(self.calls[3:], [[self.cases[0]]])
+
+        # A different approved object cannot inherit a prior review of identical text.
+        self.calls.clear()
+        await audit(
+            replace(
+                evidence,
+                prior=saved(12),
+                inputs=(replace(baseline, object_id=UUID(int=4)),),
+            )
+        )
+        self.assertCountEqual(
+            [key for group in self.calls[3:] for key in group], self.cases
+        )
+
+        # No other omitted input may silently disappear with the edit base.
+        self.calls.clear()
+        supplemental = AISource(
+            UUID(int=5), "rule.md", "business_rules", "text/markdown", "New rule"
+        )
+        await audit(replace(evidence, prior=saved(13)), omitted=(supplemental,))
+        self.assertCountEqual(
+            [key for group in self.calls[3:] for key in group], self.cases
         )
 
     async def test_mapping_revision_rechecks_global_controls_and_changed_path(self):

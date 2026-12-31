@@ -25,6 +25,12 @@ Keep proposed, rejected and accepted versions and pre-approval data distinct
 when the rules require it. Store the selected value alongside its confidence.
 Cover every destination of an override, each actor role and the observations
 needed for time-window calculations when specified.
+Trace each filter, grouping and export back to the record that must retain its
+membership. When a batch filter must reconcile detail lists and exported IDs,
+make the grouping key available from the earliest applicable write. If no
+source supplies it, use an application-created key only where authorized.
+Keep it distinct from the individual record ID and preserve any explicit
+source or lifecycle constraints.
 For each shared destination, check one record from each producer. Put the
 common rule for absent inputs, source-specific defaults and generated values
 in the field meaning so independent batches agree. If a required value cannot

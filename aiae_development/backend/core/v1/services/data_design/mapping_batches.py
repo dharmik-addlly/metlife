@@ -11,7 +11,7 @@ import logging
 import re
 from collections import Counter
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 from dataclasses import field as dataclass_field
 from functools import partial
 from itertools import batched
@@ -48,6 +48,10 @@ from core.v1.services.data_design.evidence import (
     pack_rows,
 )
 from core.v1.services.data_design.group_receipts import GroupReceipt
+from core.v1.services.data_design.mapping_preflight import (
+    mapping_writer_sources,
+    repair_grouping_keys,
+)
 from core.v1.services.data_design.mapping_repair import (
     MappingRepair,
     TargetFieldsPatch,
@@ -565,6 +569,35 @@ class AssessmentRevision(StructuredOutput):
         )
 
 
+def _assessment_groups(
+    mappings: list[FieldMapping], required: set[str]
+) -> list[set[str]]:
+    """Keep shared sources and targets together even across nonadjacent stories."""
+    links = {key: set() for key in required}
+    bindings: dict[tuple[str, str], set[str]] = {}
+    for row in mappings:
+        for binding in (("source", row.source_id), ("target", row.target_entity_id)):
+            bindings.setdefault(binding, set()).update(row.requirement_ids)
+    for owners in bindings.values():
+        for key in owners & required:
+            links[key].update(owners & required)
+    groups = []
+    remaining = set(required)
+    while remaining:
+        group = set()
+        pending = {min(remaining)}
+        while pending:
+            key = pending.pop()
+            group.add(key)
+            pending.update(links[key] - group)
+        remaining.difference_update(group)
+        if groups and len(groups[-1]) + len(group) <= 3:
+            groups[-1].update(group)
+        else:
+            groups.append(group)
+    return groups
+
+
 def _independent_assessments(
     groups: list[set[str]],
     catalog: DataSourceCatalog,
@@ -776,7 +809,29 @@ def _target_request(request: AIRequest, catalog: DataSourceCatalog) -> AIRequest
 
 def _plan_key(request: AIRequest, provider: AIProvider, required: set[str]) -> str:
     """Key a mapping plan by its request, provider and required coverage."""
-    digest = request_digest(request, provider, required=sorted(required))
+    selection = request.evidence_selection
+    if (
+        selection
+        and not selection.authority_identity
+        and all(row.availability == "eligible" for row in selection.inventory)
+    ):
+        # The plan consumes only the two approved documents and the catalog
+        # bytes in _target_request. Publication adds an index to the latter.
+        shared = [
+            asdict(row)
+            for row in selection.inventory
+            if row.kind in {"requirement_baseline", "context_package"}
+        ]
+        digest = request_digest(
+            replace(request, evidence_selection=None),
+            provider,
+            required=sorted(required),
+            version=selection.version,
+            shared=shared,
+            decisions=selection.decision_inventory,
+        )
+    else:
+        digest = request_digest(request, provider, required=sorted(required))
     return f"evidence/mapping/{digest}.json"
 
 
@@ -1081,6 +1136,30 @@ class _MappingRun:
         init=False,
     )
 
+    async def initial_plan(
+        self,
+        by_entity: bool,
+        evidence_sources: tuple[AISource, ...],
+        initial_draft: bool,
+    ) -> MappingPlan:
+        """Validate the shared plan before applying local, evidence-backed additions."""
+        planning = (
+            _target_request(self.request, self.catalog)
+            if by_entity
+            else self.batch_request(
+                MappingPlan,
+                render_prompt("data_design/mapping_batch_messages", "plan"),
+                compact_flow_sources(self.request.sources, index_citations=True),
+            )
+        )
+        plan = await self.checked(
+            planning,
+            lambda draft: _validate_plan(draft, self.catalog, self.requirement_ids),
+        )
+        if initial_draft:
+            plan = repair_grouping_keys(plan, self.catalog, evidence_sources)
+        return plan
+
     async def repair_plan(
         self, repair: MappingRepair, progress: ProgressReporter | None
     ) -> tuple[MappingPlan, MappingRepair]:
@@ -1156,14 +1235,18 @@ class _MappingRun:
         groups = [
             set(ids) for ids in batched(sorted(self.requirement_ids), 3, strict=False)
         ]
-        if mixed and (
-            has_exclusions
-            or gemini_config.GEMINI_EVIDENCE_MAX_CONCURRENCY <= 1
-            or not _independent_assessments(
+        if mixed:
+            if (
+                has_exclusions
+                or gemini_config.GEMINI_EVIDENCE_MAX_CONCURRENCY <= 1
+                or getattr(self.provider, "concurrency_limit", 2) <= 1
+            ):
+                return [], None
+            groups = _assessment_groups(mappings, self.requirement_ids)
+            if len(groups) < 2 or not _independent_assessments(
                 groups, self.catalog, mappings, common, self.requirement_ids
-            )
-        ):
-            return [], None
+            ):
+                return [], None
         parallel = [(group, scoped(group)) for group in groups]
         if not mixed:
             return parallel, None
@@ -1189,6 +1272,14 @@ class _MappingRun:
             request,
             response_schema=schema,
             sources=sources,
+            thinking_level=(
+                "low"
+                if schema is TargetFieldsPatch
+                and self.repair
+                and self.repair.simple_target_addition
+                and request.thinking_level != "high"
+                else request.thinking_level
+            ),
             system_instruction=_phase_instruction(
                 request.system_instruction, assessment=assessment
             )
@@ -1430,6 +1521,7 @@ def _route_context(
     )
     if not repair:
         context = tuple(pack_review_scenarios(s) for s in context)
+        context = mapping_writer_sources(context, original, ids)
     entities = {r.target_entity_id for r in routes}
     target_plan = replace(
         shared_plan,
@@ -1526,25 +1618,10 @@ async def generate_mapping(
         provider, request, catalog, requirement_ids, repair, storage, checkpoint_scope
     )
 
-    def check_plan(plan: MappingPlan) -> MappingPlan:
-        """Validate target definitions and routes against this catalog."""
-        return _validate_plan(plan, catalog, requirement_ids)
-
     if repair:
         plan, repair = await run.repair_plan(repair, progress)
     else:
-        planning = (
-            _target_request(request, catalog)
-            if by_entity
-            else run.batch_request(
-                MappingPlan,
-                render_prompt("data_design/mapping_batch_messages", "plan"),
-                # The plan defines targets only. Its reader can resolve local
-                # citation keys without returning aliases in a field mapping.
-                compact_flow_sources(request.sources, index_citations=True),
-            )
-        )
-        plan = await run.checked(planning, check_plan)
+        plan = await run.initial_plan(by_entity, evidence_sources, initial_draft)
     groups, mixed_plan = _writer_groups(catalog, plan, requirement_ids, repair)
     # Keep approved context and stories together with a slice of the catalog.
     # The complete original evidence remains available at planning and review.
@@ -1805,7 +1882,9 @@ async def generate_mapping(
     )
 
     assessment_ids = (
-        repair.affected_requirements(plan.target_entities, mappings, excluded)
+        repair.affected_requirements(
+            plan.target_entities, mappings, excluded, sources=(*common, catalog_source)
+        )
         if repair and not repair.whole_assessment
         else requirement_ids
     )

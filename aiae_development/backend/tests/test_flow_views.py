@@ -88,6 +88,7 @@ from core.v1.services.data_design.generation import (
     _design_request,
     _DesignInputs,
     _edit_context,
+    _FlowReviewRecovery,
     _only_view_titles_changed,
     _reconcile_flow_questions,
     _refresh_mapping_citations,
@@ -407,6 +408,64 @@ class FlowViewTests(unittest.IsolatedAsyncioTestCase):
         data["mappings"][0]["transformation"] = "A changed rule."
         new = replace(new, content=json.dumps(data))
         self.assertEqual(_refresh_mapping_citations(graph, source, new), graph)
+
+    def test_mapping_refresh_checks_whole_sections_lists_and_ranges(self):
+        mapping = mapping_result().output
+        mapping.target_entities.append(
+            mapping.target_entities[0].model_copy(
+                deep=True, update={"entity_id": "ENT-002"}
+            )
+        )
+        mapping.mappings.extend(
+            mapping.mappings[0].model_copy(update={"mapping_id": key})
+            for key in ("MAP-002", "MAP-003")
+        )
+        old = replace(self.request.sources[2], content=mapping.model_dump_json())
+        mapping.target_entities[0].fields[0].required = False
+        new = replace(old, artifact_id=uuid4(), content=mapping.model_dump_json())
+        current = [
+            "target_entities -> ENT-002",
+            "mappings",
+            "mappings · MAP-001 to MAP-003",
+            "mappings MAP-001, MAP-002..MAP-003",
+            "mappings: MAP-001, MAP-003",
+            "feature_feasibility REQ-001",
+        ]
+        stale = [
+            "target_entities",
+            "target_entities · ENT-001, ENT-002",
+            "mappings -> ENT-002",
+            "mappings MAP-001..MAP-004",
+            "mappings MAP-003 to MAP-001",
+            "mappings MAP-001, pending",
+        ]
+        step = self.graph.steps[0]
+        step.evidence = [
+            step.evidence[0].model_copy(
+                update={"artifact_id": old.artifact_id, "locator": locator}
+            )
+            for locator in current + stale
+        ]
+        patched = _refresh_mapping_citations(self.graph, old, new)
+        self.assertEqual(
+            [c.artifact_id for c in patched.steps[0].evidence],
+            [new.artifact_id] * len(current) + [old.artifact_id] * len(stale),
+        )
+
+        # A changed interior row invalidates both ranges, but not a disjoint list.
+        mapping.mappings[1].transformation = "Use the recorded decision."
+        mapping.feature_feasibility[0].status = "needs_information"
+        new = replace(new, content=mapping.model_dump_json())
+        patched = _refresh_mapping_citations(self.graph, old, new)
+        self.assertEqual(
+            [
+                c.locator
+                for c in patched.steps[0].evidence
+                if c.artifact_id == new.artifact_id
+            ],
+            ["target_entities -> ENT-002", "mappings: MAP-001, MAP-003"],
+        )
+        self.assertTrue(all(c.artifact_id == old.artifact_id for c in step.evidence))
 
     async def test_shared_classifier_is_repaired_before_any_writer(self):
         graph = self.graph
@@ -2259,6 +2318,68 @@ class FlowViewTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(full, self.request.sources)
 
+    def test_linked_cases_are_evidence_not_edit_targets(self):
+        target, linked, unrelated = self.cases[:3]
+        source, *others = self.request.sources
+        baseline = replace(
+            source,
+            content=source.content.replace(
+                f"input {target}", f"input {target} after {linked}"
+            )
+            + "\n## REQ-002 · Access\n- **Type:** control\n"
+            "### REQ-002-SC-01 · Deny revoked permission\n",
+        )
+        context = replace(
+            source,
+            artifact_id=uuid4(),
+            category="context_package",
+            content="## Access\n- **Supported:** Permission · Viewer · read\n"
+            "Deny revoked permission.\n## Background\nUnrelated detail.\n",
+        )
+        inputs = (baseline, context, *others)
+        error = ScenarioReviewError(
+            ArtifactQualityReview(
+                coverage=[
+                    dict(
+                        evidence=target,
+                        candidate_location=f"/scenario_paths/{target}",
+                        status="missing",
+                        explanation="Missing denial branch",
+                    )
+                ],
+                decision_checks=[],
+                findings=[
+                    dict(
+                        item_key=target,
+                        location=f"/scenario_paths/{target}",
+                        issue="Missing denial branch",
+                        correction="Include the rejection result",
+                        evidence=target,
+                        severity="material",
+                        confidence="high",
+                    )
+                ],
+            )
+        )
+        original = self.graph.model_dump_json()
+        candidate, evidence = FlowRepairBudget().plan(self.graph, inputs, error)
+        self.assertEqual([p.scenario_id for p in candidate.scenario_paths], [target])
+        self.assertEqual(required_route_ids(self.graph, error), {target})
+        self.assertIn(linked, evidence[0].content)
+        self.assertIn("REQ-002-SC-01", evidence[0].content)
+        self.assertNotIn(unrelated, evidence[0].content)
+        self.assertIn("Deny revoked permission.", evidence[1].content)
+        self.assertNotIn("Unrelated detail.", evidence[1].content)
+        self.assertEqual(self.graph.model_dump_json(), original)
+        for text in (
+            baseline.content.replace(linked, "REQ-999-SC-01", 1),
+            baseline.content + f"### {target} · Ambiguous\n",
+        ):
+            ambiguous = (replace(baseline, content=text), *inputs[1:])
+            candidate, evidence = flow_repair_context(self.graph, ambiguous, error)
+            self.assertIs(candidate, self.graph)
+            self.assertEqual(evidence, ambiguous)
+
     def test_anchored_decision_and_coverage_do_not_expand_repair(self):
         extra = "REQ-002-SC-01"
         source, *others = self.request.sources
@@ -3381,6 +3502,77 @@ class FlowViewTests(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaises(ProviderUnavailableError):
                     await review()
 
+    async def test_flow_review_recovers_only_unambiguous_current_route_citations(self):
+        graph = flow_result().output
+        step = graph.steps[0]
+        step.transitions.append(
+            step.transitions[0].model_copy(update={"condition": "Other"})
+        )
+        graph.steps[1].rules.append("A rule shared by both steps.")
+        step.rules.append(graph.steps[1].rules[-1])
+        fields = flow_fields(graph)
+        refs = {path: key for key, path in fields.references.items()}
+        path = "/steps/0/rules/0"
+        key = refs[path]
+        digest = key.partition("@")[2]
+        quote = step.rules[0]
+
+        async def review(location, ref, text, *, repair=True):
+            row = dict(
+                evidence=self.cases[0],
+                candidate_location=location,
+                candidate_reference=ref,
+                candidate_quote=text,
+                status="covered",
+                explanation="Apply the contact rule.",
+            )
+            generate = AsyncMock(
+                return_value=_agent_result(
+                    dict(coverage=[row], findings=[], decision_checks=[]), "r"
+                )
+            )
+            result = await review_artifact(
+                SimpleNamespace(generate=generate),
+                self.request,
+                graph,
+                require_candidate_quotes=True,
+                repair_review_citations=repair,
+                field_index=fields,
+                required_coverage_ids={self.cases[0]},
+                enforce_source_inventory=False,
+                retry_invalid_response=False,
+            )
+            generate.assert_awaited_once()
+            return result.output.coverage[0]
+
+        for args in (
+            (f"STEP-001@{digest}", key, None),
+            (f"STEP-001@{digest}", "STEP-001/rules/0", None),
+            ("ref", None, quote),
+            ("ref", "STEP-001/rules/0", quote),
+            ("ref", f"STEP-001/rules@{digest}", quote),
+        ):
+            with self.subTest(args=args):
+                row = await review(*args)
+                self.assertEqual(row.candidate_reference, key)
+                self.assertEqual(row.candidate_location, path)
+                self.assertEqual(row.candidate_quote, quote)
+        for args in (
+            ("ref", None, step.rules[-1]),
+            ("ref", None, quote[:5]),
+            ("ref", "STEP-002/rules/0", quote),
+            ("ref", "STEP-001/rules@0000000000", quote),
+            ("ref", refs["/steps/0/description"], quote),
+            ("ref", None, "Other"),
+            ("ref", "unknown", quote),
+            ("STEP-002@" + digest, key, quote),
+            ("/steps/1/rules/0", "STEP-001/rules/0", quote),
+        ):
+            with self.subTest(args=args), self.assertRaises(InvalidReviewResponseError):
+                await review(*args)
+        with self.assertRaises(InvalidReviewResponseError):
+            await review("ref", None, quote, repair=False)
+
     async def test_nine_wrong_references_repair_only_the_visible_fields(self):
         graph = flow_result().output
         graph.steps.append(
@@ -4036,6 +4228,44 @@ class FlowViewTests(unittest.IsolatedAsyncioTestCase):
         result = await review()
         self.assertCountEqual(requested, self.cases[:16])
         self.assertEqual(len(result.output.coverage), 24)
+
+    def test_first_flow_and_repair_apply_only_exact_substantive_replies(self):
+        question = "Where are the email templates stored?"
+        answers = ((question, "In the approved local template folder."),)
+        decision = AIMessage(
+            "user",
+            answers[0][1],
+            questions_with_replies=(question,),
+            decision_records=(("reply-1", *answers[0]),),
+        )
+        evidence = replace(
+            self.evidence, catalog_answers=answers, decision_messages=(decision,)
+        )
+        inputs = _DesignInputs(
+            self.request, FLOW_SPEC, evidence, {"REQ-001"}, set(self.cases)
+        )
+        self.assertIsNone(inputs.prior)
+        self.assertIn(decision, inputs.review_request.messages)
+        pending = ["Which template version is approved?", "Who may edit it?"]
+        for repeated in (question, "WHERE  are the email templates stored."):
+            draft = flow_result()
+            draft.output.unresolved_questions = [repeated, *pending]
+            updated, saved = inputs.reconcile_questions(draft, {"output": "stale"})
+            self.assertIsNone(saved)
+            self.assertEqual(updated.output.unresolved_questions, pending)
+            self.assertEqual(updated.output.steps, draft.output.steps)
+            self.assertEqual(
+                updated.response_hash,
+                hashlib.sha256(updated.output.model_dump_json().encode()).hexdigest(),
+            )
+            self.assertEqual(draft.output.unresolved_questions, [repeated, *pending])
+            self.assertEqual(
+                inputs.reconcile_questions(updated, {"output": "current"}),
+                (updated, {"output": "current"}),
+            )
+        self.assertIs(
+            _reconcile_flow_questions(draft, None, ((question, "Not sure"),)), draft
+        )
 
     def test_revised_flow_reconciles_only_inherited_questions_with_saved_answers(self):
         draft = flow_result()
@@ -4979,6 +5209,77 @@ class FlowViewTests(unittest.IsolatedAsyncioTestCase):
         result = _apply_design_revision(draft, patch)
         self.assertEqual([e.scenario_id for e in result.non_flow_scenarios], [first])
         self.assertIn(second, [p.scenario_id for p in result.scenario_paths])
+
+    async def test_improving_scoped_flow_repairs_finish_without_user_resubmission(self):
+        snapshot = _FlowReviewRecovery(recovered=False)
+        reviews = []
+
+        async def review(provider, request, graph, **options):
+            reviews.append(graph.steps[0].description)
+            if len(reviews) == 4:
+                return _agent_result(graph, "passed")
+            case = self.cases[0]
+            pointer = f"/scenario_paths/{case}"
+            raise ScenarioReviewError(
+                ArtifactQualityReview(
+                    coverage=[
+                        dict(
+                            evidence=case,
+                            candidate_location=pointer,
+                            status="missing",
+                            explanation="Missing check",
+                        )
+                    ],
+                    decision_checks=[],
+                    findings=[
+                        dict(
+                            item_key=case,
+                            location=pointer,
+                            issue=issue,
+                            correction="Apply the approved condition.",
+                            evidence=case,
+                            severity="material",
+                            confidence="high",
+                        )
+                        for issue in ("Check consent", "Record actor", "Check scope")[
+                            : 4 - len(reviews)
+                        ]
+                    ],
+                )
+            )
+
+        async def revise(provider, request, draft, *args, **kwargs):
+            updated = draft.model_copy(deep=True)
+            updated.steps[0].description = f"Correction {len(reviews)}"
+            return _agent_result(updated, "p")
+
+        with (
+            patch(
+                "core.v1.services.data_design.generation.review_flow",
+                side_effect=review,
+            ),
+            patch(
+                "core.v1.services.data_design.generation._revise_design",
+                side_effect=revise,
+            ),
+        ):
+            result, _ = await DataDesignGenerationService._draft(
+                SimpleNamespace(generate=self.generate),
+                self.request,
+                self.evidence,
+                FLOW_SPEC,
+                {"REQ-001"},
+                (),
+                None,
+                self.events.append,
+                scenario_ids=set(self.cases),
+                storage=self.storage,
+                correlation_id=self.scope,
+                flow_recovery=snapshot,
+            )
+        self.assertEqual(len(reviews), 4)
+        self.assertEqual(result.output.steps[0].description, "Correction 3")
+        self.assertEqual(self.calls["FlowGraph"], 1)
 
     async def test_repeated_defect_stops_before_whole_graph_regeneration(self):
         async def generate(req):

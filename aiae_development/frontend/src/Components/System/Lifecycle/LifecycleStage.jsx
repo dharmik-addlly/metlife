@@ -324,21 +324,26 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
   }, [isRequirements, showWorkingDraft, workingDraft.currentData?.content, saved?.data, artifact?.requirement_titles]);
 
   const connectedId = useConnectedRun(system.id);
+  const reviewable = supportsReviewNotes(view.kind) && !(view.kind === "context_package" && historical);
   const reviewAnswers = useGetReviewAnswersQuery({ systemId: system.id, artifactId }, {
-    skip: !artifactId || !supportsReviewNotes(view.kind),
+    skip: !artifactId || !reviewable,
     pollingInterval: streamInterval(state.runs.filter(isActiveRun), connectedId, 1800),
     refetchOnMountOrArgChange: true,
   });
   const reviewRevision = artifact?.revision;
   const reviewSources = saved?.sources;
-  const reviewGroups = useMemo(() => reviewContent != null && supportsReviewNotes(view.kind)
+  const reviewGroups = useMemo(() => reviewContent != null && reviewable
     ? applyReviewAnswers(reviewNoteGroups(reviewContent, view.kind, reviewSources), reviewAnswers.currentData ?? [], {
       kind: view.kind, title: view.title, revision: reviewRevision, draft: showWorkingDraft,
-    }) : undefined, [reviewContent, view.kind, view.title, reviewSources, reviewAnswers.currentData, reviewRevision, showWorkingDraft]);
+    }) : undefined, [reviewable, reviewContent, view.kind, view.title, reviewSources, reviewAnswers.currentData, reviewRevision, showWorkingDraft]);
   const submission = reviewSubmission(review, artifact?.review_incomplete, reviewGroups, reviewAnswers.isSuccess);
 
   useEffect(() => {
     if (!supportsReviewNotes(view.kind) || !onReviewNotes) return;
+    if (view.kind === "context_package" && !reviewGroups?.some((group) => group.notes.length)) {
+      onReviewNotes(null);
+      return;
+    }
     onReviewNotes({ systemId: system.id, artifact_id: artifactId, revision: artifact?.revision,
       kind: view.kind, stage: view.stage, title: reviewNoteTitles[view.kind],
       draft: showWorkingDraft,
@@ -512,8 +517,8 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
     }
   };
 
-  const reviewNotesSummary = !showLoader && <ReviewNotesSummary groups={reviewGroups}
-    onOpen={onOpenReviewNotes ? (group) => onOpenReviewNotes({ stage: view.stage, artifactId, group }) : undefined} />;
+  const openNotes = onOpenReviewNotes && ((group, noteId) => onOpenReviewNotes({ stage: view.stage, artifactId, group, noteId }));
+  const reviewNotesSummary = !showLoader && <ReviewNotesSummary groups={reviewGroups} onOpen={openNotes} />;
 
   const showingCurrent = Boolean(saved && retained?.artifactId === artifactId);
   const requestCurrent = showingCurrent && canRequestChanges ? openFeedback : undefined;
@@ -555,6 +560,8 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
         onRequestChanges={showWorkingDraft ? undefined : requestCurrent} />;
     } else if (typeof data === "string" && view.stage === "context") {
       output = <ContextReviewDocument key={retained.artifactId} value={data} files={files} onOpenFile={onOpenFile}
+        decisions={showingCurrent ? reviewGroups?.[0]?.notes : undefined}
+        onOpenDecision={openNotes && ((note) => openNotes(note.answer ? "answered" : note.section, note.id))}
         systemId={system.id} conversationId={retained.artifactId === artifactId ? artifact?.conversation_id : undefined}
         understandingId={state.artifacts.understanding?.artifact_id}
         understandingPath={`${base}/context/understanding`} />;

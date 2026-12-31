@@ -1,5 +1,6 @@
 """Protect cache identities and owner boundaries across repeated story repairs."""
 
+import hashlib
 import json
 from dataclasses import replace
 from types import SimpleNamespace
@@ -10,11 +11,13 @@ from uuid import uuid4
 from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.runtime.contracts import AIMessage, AISource
 from core.v1.services.agents.runtime.quality_review_models import IndexedReview
+from core.v1.services.lifecycle.evidence_index import index_source
 from core.v1.services.lifecycle.evidence_service import ApprovedEvidence, PriorEvidence
 from core.v1.services.lifecycle.review_draft import RECHECK_REQUIREMENTS
 from core.v1.services.requirements import generation_service as generation
 from core.v1.services.requirements.story_generation import (
     ScenarioRecheck,
+    StoryAppendPatch,
     StoryCounterexamples,
     StoryDetailPatch,
     detail_patch_targets,
@@ -142,6 +145,168 @@ class StoryRepairReuseTests(IsolatedAsyncioTestCase):
         self.assertIn(edit, checker.messages)
         self.assertIs(checker.response_schema, IndexedReview)
         self.assertEqual(result.output, previous.output)
+
+    async def test_recheck_of_preview_after_indexing_only_appends_missing_examples(
+        self,
+    ):
+        storage = MemoryArtifactStorage()
+        provider = AsyncMock()
+        system, conversation, version, artifact = (uuid4() for _ in range(4))
+        source = AISource(
+            uuid4(), "context.md", "context_package", "text/markdown", "Review consent."
+        )
+        checksum = hashlib.sha256(source.content.encode()).hexdigest()
+        preview = ApprovedEvidence(
+            version,
+            source.artifact_id,
+            uuid4(),
+            checksum,
+            ArtifactClassification.INTERNAL,
+            checksum,
+            source,
+            (),
+            None,
+        )
+        before = requirements_result(source.artifact_id).output
+        for number in (2, 3):
+            story = before.requirements[0].model_copy(deep=True)
+            story.requirement_id = f"REQ-{number:03}"
+            for row in story.acceptance_scenarios:
+                row.scenario_id = row.scenario_id.replace(
+                    "REQ-001", story.requirement_id
+                )
+            before.requirements.append(story)
+        # A multiline field cannot be parsed losslessly from the rendered text.
+        before.requirements[2].description += "\nPreserve the history."
+        text = generation.RequirementsRenderer.requirements(before, preview).markdown
+        prior = PriorEvidence(
+            artifact,
+            uuid4(),
+            hashlib.sha256(text.encode()).hexdigest(),
+            preview.classification,
+            AISource(
+                artifact, "req.md", "prior_requirement_baseline", "text/markdown", text
+            ),
+        )
+        gaps = []
+        additions = []
+        for i, story in enumerate(before.requirements[:2]):
+            collection = f"/requirements/{i}/acceptance_scenarios"
+            correction = (
+                f"Add an acceptance scenario to {collection} for missing consent."
+            )
+            if i:
+                correction = (
+                    f"Extend {collection}/0 or add a scenario in {collection}"
+                    " for expiry."
+                )
+            gaps.append(
+                dict(
+                    item_key=story.requirement_id,
+                    location=f"/requirements/{i}/implementation_details/0",
+                    correction=correction,
+                    issue="Missing scenario proof",
+                    evidence=story.title,
+                    confidence="high",
+                    severity="material",
+                    status="missing",
+                )
+            )
+            additions.append(
+                dict(
+                    requirement_id=story.requirement_id,
+                    finding_number=i + 1,
+                    title="Consent expired",
+                    scenario_type="boundary",
+                    coverage_rationale="Check expiry.",
+                    given="Consent expires today.",
+                    when="The user submits a request.",
+                    then="The request is held.",
+                )
+            )
+        rejection = IndexedReview(gaps=gaps, matches=[], decision_checks=[]).expand()
+        pending = dict(
+            key="preview",
+            verified=False,
+            feedback=[],
+            draft=before.model_dump(mode="json"),
+            rejection=rejection.model_dump(mode="json"),
+        )
+        pending["digest"] = generation._checkpoint_digest(pending)
+        identity = generation._held_input_identity(
+            preview, provider, system, conversation, ()
+        )
+        await generation._retain_rejection(
+            storage,
+            artifact,
+            preview.object_id,
+            dict(checkpoint=pending, initial_comment_count=0, held_inputs=identity),
+            text,
+        )
+        indexed = await index_source(
+            storage, version, source, preview.object_id, checksum
+        )
+        self.assertIsNotNone(indexed.evidence_index)
+        evidence = replace(
+            preview,
+            prior=prior,
+            source=indexed,
+            review_messages=(AIMessage("user", RECHECK_REQUIREMENTS),),
+        )
+        self.assertIsNone(generation.saved_stories(evidence))
+        session = AsyncMock()
+        session.execute.return_value = []
+        session.scalar.return_value = json.dumps(
+            dict(
+                review_status="needs_revision",
+                review_incomplete=False,
+                review_findings=gaps,
+            )
+        )
+        provider.generate.side_effect = [
+            _agent_result(
+                StoryAppendPatch(edits=[], append_scenarios=additions), "patch"
+            ),
+            _agent_result(
+                generation.ArtifactQualityReview(
+                    findings=[],
+                    decision_checks=[],
+                    coverage=[
+                        dict(
+                            evidence=row.requirement_id,
+                            candidate_location=f"/requirements/{i}/description",
+                            candidate_quote=row.description,
+                            status="covered",
+                            explanation="Confirmed.",
+                        )
+                        for i, row in enumerate(before.requirements)
+                    ],
+                ),
+                "review",
+            ),
+        ]
+        with patch.object(
+            generation, "_approved_rule_index", return_value=((1, "Rules", 1),)
+        ):
+            _, result, _, _ = await generation.RequirementsGenerationService._compose(
+                system,
+                conversation,
+                provider,
+                storage,
+                uuid4(),
+                evidence,
+                generation.REQUIREMENTS_SPEC,
+                session=session,
+            )
+        writer, reviewer = (call.args[0] for call in provider.generate.await_args_list)
+        self.assertIs(writer.response_schema, StoryAppendPatch)
+        self.assertIs(reviewer.response_schema, generation.ArtifactQualityReview)
+        self.assertEqual(reviewer.context_rules, ((1, "Rules", 1),))
+        self.assertNotIn(before.requirements[2].description, str(writer.messages))
+        expected = result.output.model_copy(deep=True)
+        for row in expected.requirements[:2]:
+            self.assertEqual(row.acceptance_scenarios.pop().title, "Consent expired")
+        self.assertEqual(expected, before)
 
     def test_bound_row_repair_does_not_invalidate_other_field_edits(self):
         baseline = requirements_result(uuid4()).output
