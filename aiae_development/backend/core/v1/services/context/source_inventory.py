@@ -157,12 +157,15 @@ def owning_paths(
                         f"/sections/{i}/statements/{j}/text"
                     )
                 continue
-            text = statement.text.strip()
+            raw = statement.text.strip()
+            table_row = raw.startswith("|")
+            text = raw[1:].strip() if table_row else raw
+            delimiters = ":：|" if table_row else ":："
             for key in ordered:
                 if text.startswith(key) and (
                     len(text) == len(key)
                     or text[len(key)].isspace()
-                    or text[len(key)] in ":："
+                    or text[len(key)] in delimiters
                 ):
                     found.setdefault(key, set()).add(
                         f"/sections/{i}/statements/{j}/text"

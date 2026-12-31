@@ -509,3 +509,37 @@ class OwnerReviewTests(IsolatedAsyncioTestCase):
         self.sources = replace(self.sources, sources=(changed,))
         await self.revise()
         self.assertCountEqual(self.calls, ["edit", "coverage", "access"])
+
+    def test_owning_paths_matches_markdown_table_row_identifiers(self):
+        from core.v1.services.context.source_inventory import owning_paths
+
+        pkg = ContextPackageOutput(
+            sections=[
+                ContextPackageSectionOutput(
+                    heading="Account Access",
+                    statements=[
+                        self.row(
+                            "| TD-01 | **Account access.** Sign up and sign in. |"
+                        ),
+                        self.row("TD-02: Privacy rules apply to every task."),
+                        self.row("See TD-03 for deadline rules."),
+                        self.row(
+                            "Permission",
+                            permission=ContextPermission(
+                                role="User",
+                                action="sign in",
+                                scope="own account",
+                                rule_id="TD-01",
+                            ),
+                        ),
+                    ],
+                )
+            ]
+        )
+        paths = owning_paths(pkg, {"TD-01", "TD-02", "TD-03"})
+        self.assertEqual(
+            paths["TD-01"],
+            {"/sections/0/statements/0/text", "/sections/0/statements/3/text"},
+        )
+        self.assertEqual(paths["TD-02"], {"/sections/0/statements/1/text"})
+        self.assertNotIn("TD-03", paths)

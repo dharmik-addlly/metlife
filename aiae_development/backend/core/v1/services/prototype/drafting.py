@@ -253,7 +253,9 @@ def _inventory_request(
         response_schema=PrototypePlan,
         model=gemini_config.GEMINI_MODEL,
         prompt_version=gemini_config.GEMINI_PROTOTYPE_PROMPT_VERSION,
-        thinking_level=gemini_config.GEMINI_THINKING_LEVEL,
+        thinking_level="low"
+        if gemini_config.GEMINI_PROTOTYPE_THINKING_LEVEL in {"low", "adaptive"}
+        else gemini_config.GEMINI_THINKING_LEVEL,
     )
     simple = not (
         evidence.prior or tasks or evidence.review_messages
@@ -913,6 +915,14 @@ async def draft_prototype(
                         plan, base.html if base else ""
                     ),
                     response_schema=PrototypeApplication,
+                    thinking_level="low"
+                    if gemini_config.GEMINI_PROTOTYPE_THINKING_LEVEL == "low"
+                    or (
+                        gemini_config.GEMINI_PROTOTYPE_THINKING_LEVEL == "adaptive"
+                        and not evidence.review_messages
+                        and len(plan.screens) <= 5
+                    )
+                    else request.thinking_level,
                     owner_patch_target=appearance_target,
                     messages=evidence.generation_messages,
                     sources=(

@@ -766,6 +766,18 @@ def _application_repair(
     )
 
 
+def _adaptive_prototype_repair(request: AIRequest) -> AIRequest:
+    """Escalate adaptive low-budget prototype drafts for non-local repairs."""
+    if (
+        gemini_config.GEMINI_PROTOTYPE_THINKING_LEVEL == "adaptive"
+        and request.thinking_level == "low"
+    ):
+        return replace(
+            request, thinking_level=gemini_config.GEMINI_COMPLEX_THINKING_LEVEL
+        )
+    return request
+
+
 def _draft_repair(
     request: AIRequest,
     candidate: BaseModel | None,
@@ -795,6 +807,7 @@ def _draft_repair(
         repair_input, _ = _prototype_patch_scope(
             request, feedback, repair_plan=candidate
         )
+        repair_input = _adaptive_prototype_repair(repair_input)
         corrections, locations = _current_review_edits(notes)
         return plan_revision_request(
             repair_input,
@@ -806,7 +819,11 @@ def _draft_repair(
         )
     if isinstance(candidate, PrototypeApplication):
         return _application_repair(
-            request, candidate, feedback, browser_finding, layout
+            _adaptive_prototype_repair(request),
+            candidate,
+            feedback,
+            browser_finding,
+            layout,
         )
     if isinstance(candidate, PlanningObligations):
         return obligation_revision_request(request, candidate, notes)
@@ -1596,11 +1613,24 @@ def _initial_draft_request(
             request, original_documents, planning_inputs
         )
     if first_application and request.response_schema is PrototypeApplication:
-        return _implementation_request(
+        draft = _implementation_request(
             current,
             simple=light_first_review
             and current.response_schema is PrototypeApplication,
         )
+        categories = {s.category for s in draft.sources}
+        if {"prototype_screen_plan", "data_mapping_feasibility"} <= categories:
+            # Draft UI against the reviewed plan and mappings; keep architecture
+            # and raw source catalogs on the full request for independent review.
+            draft = replace(
+                draft,
+                sources=tuple(
+                    s
+                    for s in draft.sources
+                    if s.category not in {"data_source_catalog", "architecture_design"}
+                ),
+            )
+        return draft
     return current
 
 

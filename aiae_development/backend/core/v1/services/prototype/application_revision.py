@@ -17,6 +17,7 @@ from pydantic_core import from_json
 from tree_sitter import Language, Parser
 from tree_sitter_typescript import language_typescript
 
+from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.prompts import render_prompt
 from core.v1.services.agents.runtime.contracts import (
     AIMessage,
@@ -288,7 +289,12 @@ def plan_revision_request(
     findings = feedback[:-1] if retrying_cutoff else feedback
     routing_only = bool(findings) and all(
         line.startswith(
-            ("Invalid screen routes for ", "Fix browser check limits.")
+            (
+                "Invalid screen routes for ",
+                "Fix browser check limits.",
+                "Select a unique record by stable ID",
+                "Each check starts signed out",
+            )
         )
         or (line.startswith("Journey ") and "has no planned transition" in line)
         for line in findings[-1].splitlines()
@@ -319,12 +325,16 @@ def plan_revision_request(
         limit *= 2
     if request.max_output_tokens is not None:
         limit = min(limit, request.max_output_tokens)
+    use_low = routing_only or (
+        bool(local_fields)
+        and gemini_config.GEMINI_PROTOTYPE_THINKING_LEVEL in {"low", "adaptive"}
+    )
     return replace(
         request,
         response_schema=PrototypePlanRevision,
         max_output_tokens=limit,
         revision_binding=("plan_sha256", digest),
-        thinking_level="low" if routing_only else request.thinking_level,
+        thinking_level="low" if use_low else request.thinking_level,
         sources=()
         if routing_only
         else tuple(s for s in request.sources if s.category != "prior_html_prototype"),

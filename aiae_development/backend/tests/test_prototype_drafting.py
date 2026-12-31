@@ -1429,7 +1429,8 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
                 json.loads(sent[3].content)["evidence"], {"steps": ["permission"]}
             )
             self.assertEqual(json.loads(sent[4].content), {"data_controls": ["read"]})
-            self.assertEqual(sent[5], sources[5])
+            self.assertEqual(len(sent), 5)
+            self.assertNotIn("architecture_design", {s.category for s in sent})
             self.assertEqual(reviewer.await_args.args[1].sources, sources)
 
     async def test_business_checks_run_even_without_unverified_links(self):
@@ -3776,3 +3777,24 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(repair.response_schema, PrototypeAnchorChoice)
         self.assertIn(actual, repair.messages[0].text)
         self.assertFalse(repair.sources)
+
+    def test_adaptive_prototype_repair_escalates_low_budget_requests(self):
+        from config.v1.metiq_config import gemini_config
+        from core.v1.services.prototype.draft_cache import _adaptive_prototype_repair
+
+        low_req = AIRequest(
+            "Preview", (), (), PrototypeApplication, "fixture", "v1", "low"
+        )
+        med_req = replace(low_req, thinking_level="medium")
+        with (
+            patch.object(gemini_config, "GEMINI_PROTOTYPE_THINKING_LEVEL", "adaptive"),
+            patch.object(gemini_config, "GEMINI_COMPLEX_THINKING_LEVEL", "medium"),
+        ):
+                self.assertEqual(
+                    _adaptive_prototype_repair(low_req).thinking_level, "medium"
+                )
+                self.assertEqual(
+                    _adaptive_prototype_repair(med_req).thinking_level, "medium"
+                )
+        with patch.object(gemini_config, "GEMINI_PROTOTYPE_THINKING_LEVEL", "inherit"):
+            self.assertEqual(_adaptive_prototype_repair(low_req).thinking_level, "low")
