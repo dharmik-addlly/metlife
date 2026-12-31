@@ -839,8 +839,12 @@ async def _draft_contract(
         )
 
     writer = contract_message(cases)
-    review_width = min(
-        4, gemini_config.GEMINI_EVIDENCE_MAX_CONCURRENCY, len(cases) // 12
+    # Keep small/medium contracts in one review pass to avoid duplicating the
+    # full ~70K-token evidence prefix across multiple reviewers.
+    review_width = (
+        1
+        if len(cases) <= 48
+        else min(4, gemini_config.GEMINI_EVIDENCE_MAX_CONCURRENCY, len(cases) // 12)
     )
 
     # Keep reviewer feedback in its original partition. Generation still receives

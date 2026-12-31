@@ -129,6 +129,32 @@ class VerificationBatchTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(request.messages[-1].text.count(finding), 1)
         self.assertFalse(any(finding in m.text for m in request.messages[:-1]))
 
+    async def test_medium_contract_uses_single_review_pass(self):
+        cases = {f"TC-{i:03d}": "REQ-001: Case" for i in range(1, 37)}
+        profile = native_profile("python")
+        profile.verification_batch_size = 12
+        contract = VerificationContract(contract="Shared API", **CONTRACT_DETAILS)
+        provider = SimpleNamespace(
+            generate=AsyncMock(return_value=_agent_result(contract, "contract"))
+        )
+
+        class _StopAfterReview(Exception):
+            pass
+
+        self.contract_review.side_effect = _StopAfterReview()
+        with self.assertRaises(_StopAfterReview):
+            await draft_verification(
+                provider,
+                initial_request(build_evidence(cases=cases)),
+                set(cases),
+                {"REQ-001"},
+                profile,
+            )
+        self.assertEqual(self.contract_review.await_count, 1)
+        self.assertEqual(
+            self.contract_review.await_args.kwargs["required_coverage_ids"], set(cases)
+        )
+
     async def test_large_contract_reviews_overlap_and_combine_all_findings(self):
         await self._contract_review_capacity(4)
 
