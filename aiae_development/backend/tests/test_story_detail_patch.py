@@ -1,5 +1,6 @@
 """Exercise batched, field-scoped corrections using only local fixtures."""
 
+import asyncio
 import json
 import unittest
 from dataclasses import replace
@@ -104,6 +105,40 @@ class StoryDetailPatchTests(unittest.IsolatedAsyncioTestCase):
             self.prior,
             self.findings,
             **options,
+        )
+
+    async def test_independent_scenario_repairs_overlap_and_merge_both_edits(self):
+        first = "/requirements/0/acceptance_scenarios/0/then"
+        self.findings = {
+            "REQ-001": review("REQ-001", first, "Limit retries."),
+            "REQ-002": review("REQ-002", WHEN, "Recheck consent."),
+        }
+        entered = asyncio.Event()
+        calls = []
+
+        async def generate(request):
+            calls.append(request)
+            if len(calls) == 2:
+                entered.set()
+            await entered.wait()
+            edit = (
+                self.edits[0]
+                if WHEN in request.messages[-1].text
+                else dict(requirement_id="REQ-001", location=first, text="Retry once.")
+            )
+            return _agent_result(StoryDetailPatch(edits=[edit]), "patch")
+
+        self.provider.generate.side_effect = generate
+        async with asyncio.timeout(2):
+            result = await self.repair(
+                detail_targets={first: "REQ-001", WHEN: "REQ-002"}
+            )
+        self.assertEqual(
+            result.output.requirements[0].acceptance_scenarios[0].then, "Retry once."
+        )
+        self.assertEqual(
+            result.output.requirements[1].acceptance_scenarios[2].when,
+            self.edits[0]["text"],
         )
 
     async def test_one_request_for_repeated_findings_and_related_scenario(self):

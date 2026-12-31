@@ -30,11 +30,22 @@ from core.v1.services.context.context_records import context_fingerprint
 from core.v1.services.context.package_draft import generate_draft
 from core.v1.services.context.source_context_builder import SourceContext
 from core.v1.storage.artifact_storage import ArtifactStorage
+from model.database.v1 import Message
 from utils.v1.connections import DatabaseManager
+from utils.v1.enum import MessageKind
 from utils.v1.errors import DomainError
 
 logger = logging.getLogger(__name__)
 _LIFETIME_SECONDS = 1800
+
+
+@dataclass(frozen=True)
+class AnswerRevision:
+    """A private edit bound to the exact submitted answers and source snapshot."""
+
+    draft: AIResult
+    sources: SourceContext
+    storage: ArtifactStorage | None
 
 
 @dataclass(frozen=True)
@@ -46,6 +57,7 @@ class Brief:
     fingerprint: str
     questions: dict[UUID, str]
     request: AIRequest
+    revision: AnswerRevision | None = None
     starters: dict[str, tuple[str, str]] = field(
         default_factory=dict, compare=False, repr=False
     )
@@ -115,6 +127,87 @@ class EarlyDrafts:
             ],
         ] = {}
 
+        self.revisions: dict[Key, tuple[str, asyncio.Task[AIResult | None]]] = {}
+
+    def prepare_answers(
+        self,
+        key: Key,
+        correlation_id: UUID,
+        sources: SourceContext,
+        batch_id: UUID,
+        messages: list[Message],
+    ) -> bool:
+        """Overlap a private answer edit with verification for the initial batch."""
+        job = self.jobs.get(key)
+        if not job or not _eligible(key[1]) or key in self.revisions:
+            return False
+        brief, draft, _ = job
+        questions = {
+            m.id: m.body
+            for m in messages
+            if m.message_kind == MessageKind.CLARIFICATION_QUESTION
+        }
+        answers = tuple(
+            m for m in messages if m.message_kind == MessageKind.CLARIFICATION_ANSWER
+        )
+        if (
+            not questions
+            or questions != brief.questions
+            or context_fingerprint(sources) != brief.fingerprint
+            or any(m.question_batch_id != batch_id for m in messages)
+            or len(answers) != len(questions)
+            or {m.reply_to_message_id for m in answers} != questions.keys()
+            or any(m.answer_not_sure is not False for m in answers)
+        ):
+            return False
+        from core.v1.services.context.clarification_follow_up import ATTACHED_ANSWER
+        from core.v1.services.context.context_evidence import ContextEvidence
+        from core.v1.services.context.context_package_service import (
+            ContextPackageService,
+            draft_with_cases,
+        )
+        from core.v1.services.context.package_revision import acceptance_cases
+
+        if any(m.body == ATTACHED_ANSWER for m in answers):
+            return False
+        grounding = tuple(
+            ContextEvidence._answer_record(m, questions[m.reply_to_message_id])
+            for m in answers
+        )
+        try:
+            request = ContextPackageService._provider_request(
+                sources, answers, grounding
+            )
+            request = draft_with_cases(request, acceptance_cases(request.sources))
+        except DomainError, ValueError:
+            return False
+
+        async def revise() -> AIResult | None:
+            """Keep failed speculative edits independent of the original draft."""
+            try:
+                original = await draft
+                if not isinstance(original, AIResult):
+                    return None
+                return await self.compose(
+                    replace(
+                        brief,
+                        correlation_id=correlation_id,
+                        request=request,
+                        revision=AnswerRevision(original, sources, self.storage),
+                    )
+                )
+            except Exception as exc:
+                logger.info("Early answer revision deferred (%s)", type(exc).__name__)
+                return None
+
+        self.revisions[key] = (
+            request_digest(request, None),
+            self.group.create_task(
+                revise(), name="prepare_context_answers", context=Context()
+            ),
+        )
+        return True
+
     def start(self, brief: Brief) -> None:
         """Replace superseded work without inheriting the request's claim or session."""
         if previous := self.jobs.get(brief.key):
@@ -162,6 +255,8 @@ class EarlyDrafts:
 
     def discard(self, key: Key) -> None:
         """Revoke one version on expiry or replacement."""
+        if revision := self.revisions.pop(key, None):
+            revision[1].cancel()
         if entry := self.jobs.pop(key, None):
             entry[2].cancel()
             entry[1].cancel()
@@ -174,6 +269,7 @@ class EarlyDrafts:
         *,
         starters: dict[str, tuple[str, str]] | None = None,
         expected: AIRequest | None = None,
+        revised: list[AIResult] | None = None,
     ) -> AIResult | None:
         """Reject changed sources, questions and budgets on consumption."""
         entry = self.jobs.pop(key, None)
@@ -198,6 +294,7 @@ class EarlyDrafts:
                         await self.storage.delete(checkpoint)
                     return saved
             return None
+        revision = self.revisions.pop(key, None)
         brief, task, timer = entry
         timer.cancel()
         if (
@@ -213,8 +310,17 @@ class EarlyDrafts:
             )
             or context_fingerprint(sources) != brief.fingerprint
         ):
+            if revision:
+                revision[1].cancel()
             task.cancel()
             return None
+        if revision and (
+            revised is None
+            or expected is None
+            or revision[0] != request_digest(expected, None)
+        ):
+            revision[1].cancel()
+            revision = None
         try:
             result = await task
             if isinstance(result, StructuredResponseError):
@@ -230,6 +336,10 @@ class EarlyDrafts:
                             key, brief.fingerprint, brief.questions, brief.request
                         )
                     )
+            if revision and revised is not None:
+                candidate = await revision[1]
+                if candidate is not None:
+                    revised.append(candidate)
             return result
         except asyncio.CancelledError:
             if asyncio.current_task().cancelling():
@@ -298,8 +408,44 @@ async def compose_early(
     try:
         async with provider_factory() as provider:
             with workflow_slots.set(slots), preparation_scope.set("prepare_context"):
+                observed = ObservedProvider(provider, journal)
+                if brief.revision:
+                    from core.v1.services.context.context_package_service import (
+                        ContextPackageService,
+                        _validate_traceability,
+                    )
+                    from core.v1.services.context.package_revision import (
+                        answer_revision_request,
+                        revise_package,
+                    )
+
+                    original = brief.revision
+                    draft = ContextPackageService._expand_draft_references(
+                        original.draft, original.sources, (), ()
+                    )
+                    _validate_traceability(brief.request, draft.output)
+                    request = await answer_revision_request(
+                        brief.request,
+                        draft.output,
+                        original.storage,
+                        original.sources,
+                        brief.questions,
+                    )
+                    return await revise_package(
+                        observed,
+                        request,
+                        draft.output,
+                        render_prompt(
+                            "context/context_package_service_messages",
+                            "apply_formal_answers",
+                        ),
+                        lambda result: _validate_traceability(
+                            brief.request, result.output
+                        ),
+                        single_attempt=True,
+                    )
                 return await generate_draft(
-                    ObservedProvider(provider, journal),
+                    observed,
                     brief.request,
                     (),
                     starters=brief.starters if brief.questions else None,

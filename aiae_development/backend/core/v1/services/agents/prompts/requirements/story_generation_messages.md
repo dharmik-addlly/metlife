@@ -179,8 +179,10 @@ Keep all question and answer bindings. Never invent a key.
 Decision citations in the Context: {markers}
 Read every bullet carrying the indicated citation. In each affected outcome
 retain who acts, when, in what scope and with what result, including what
-staff can see. A reference alone cannot describe the decision. Split distinct
-triggers within one bullet and route their conditions and effects to each
+staff can see. Check the default when no assignment exists, every restricted
+view and export, and the next action when a run ends or eligibility changes
+where the cited rules specify them. A reference alone cannot describe the decision.
+Split distinct triggers within one bullet and route their conditions and effects to each
 responsible story. Preserve the order when checks compete.
 <!-- /prompt -->
 

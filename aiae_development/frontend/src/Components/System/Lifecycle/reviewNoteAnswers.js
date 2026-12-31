@@ -102,13 +102,19 @@ export function applyReviewAnswers(groups, records) {
     const context = body.slice(0, split);
     const headers = [...context.matchAll(header)];
     return headers.map((match, index) => ({
-      ...record, answer, type: match[1],
+      ...record, answer, type: match[1], title: match[2],
       text: normalize(context.slice(match.index + match[0].length, headers[index + 1]?.index ?? context.length)),
     }));
   });
   return groups?.map((group) => ({ ...group, notes: group.notes.map((note) => {
     const type = note.label.replace(/ \d+$/, "");
-    const response = responses.find((record) => record.type === type && record.text === normalize(note.text));
+    const text = normalize(note.text);
+    const response = responses.find((record) => record.type === type && (
+      record.text === text ||
+      // Older Context replies retained compact aliases after the question.
+      (note.section === "Open decisions" && record.title === "Context review" &&
+        record.text.replace(/(?: \[source \d+\])+$/, "") === text)
+    ));
     const answer = response && !unresolved.test(response.answer) ? {
       text: response.answer, savedAt: response.created_at, id: response.id,
       conversationId: response.conversation_id, stage: response.stage_key,

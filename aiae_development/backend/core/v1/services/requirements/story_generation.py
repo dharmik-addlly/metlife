@@ -10,7 +10,15 @@ import json
 import logging
 import re
 from collections import defaultdict
-from collections.abc import Awaitable, Callable, Coroutine, Iterable, Mapping
+from collections.abc import (
+    AsyncIterator,
+    Awaitable,
+    Callable,
+    Coroutine,
+    Iterable,
+    Mapping,
+)
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import dataclass, replace
 from functools import cache, partial
 from time import perf_counter
@@ -41,6 +49,7 @@ from core.v1.services.agents.runtime.contracts import (
 from core.v1.services.agents.runtime.draft_groups import read_draft, save_draft
 from core.v1.services.agents.runtime.evidence_scope import (
     SUPPLEMENTAL_DOCUMENTS,
+    RequestEvidenceSelection,
     draft_sources,
     scoped_evidence_request,
 )
@@ -122,7 +131,11 @@ from core.v1.services.requirements.story_checks import (
     scoped_messages,
 )
 from core.v1.services.requirements.story_checks import validate_story as check_story
-from core.v1.services.requirements.story_coverage import _case_labels, case_fields
+from core.v1.services.requirements.story_coverage import (
+    EarlyDomainReviews,
+    _case_labels,
+    case_fields,
+)
 from core.v1.services.requirements.story_handoffs import (
     SharedDecision,
     StoryEvidence,
@@ -130,6 +143,7 @@ from core.v1.services.requirements.story_handoffs import (
 )
 from core.v1.services.requirements.story_review import (
     review_story_patch,
+    scenario_addition_target,
     scenario_recheck_rows,
     story_review_instruction,
     story_review_request,
@@ -842,13 +856,16 @@ async def generate_chunk(
     initial = _routine_draft(request) if routine else request
     if storage is not None and checkpoint_scope is not None:
         scope = checkpoint_scope
-        if fallback_sources is not None and request.sources != fallback_sources:
+        # Private hints may guide the initial plan, but the full fallback must
+        # be bound to the same canonical evidence as the primary checkpoint.
+        canonical = checkpoint_request or request
+        if fallback_sources is not None and canonical.sources != fallback_sources:
             scope = request_digest(
-                replace(request, sources=fallback_sources), provider, scope=scope
+                replace(canonical, sources=fallback_sources), provider, scope=scope
             )
         if initial != request:
             scope = request_digest(initial, provider, scope=scope)
-        digest = request_digest(checkpoint_request or request, provider, scope=scope)
+        digest = request_digest(canonical, provider, scope=scope)
         checkpoint = f"baseline-chunks/{digest}.json"
         saved = await read_draft(storage, checkpoint, request, validate)
         if saved is not None:
@@ -1082,6 +1099,7 @@ async def review_story_consistency(
     changed_rows: tuple[str, ...] = (),
     previous: RequirementsBaselineOutput | None = None,
     failure: QualityReviewError | None = None,
+    preview_selection: RequestEvidenceSelection | None = None,
 ) -> AIResult:
     """Check the executable examples while the primary reviewer checks coverage."""
     started = perf_counter()
@@ -1110,13 +1128,21 @@ async def review_story_consistency(
     # The primary coverage check may need to start over even after the independent
     # probe finished. Reuse that probe only for the same evidence and decisions.
     scope = request_digest(challenge, provider)
-    if (
-        previous is not None
-        and failure is not None
-        and not changed_rows
-        and getattr(failure, "challenge_scope", None) == scope
-    ):
-        changed_rows = scenario_recheck_rows(previous, candidate, failure)
+    if failure is not None:
+        previous_scope = getattr(failure, "challenge_scope", None)
+        # An approved context can gain an index after a preview. Match the
+        # original prompt, model, decisions and bytes before reusing its verdict.
+        same_scope = previous_scope == scope or (
+            preview_selection is not None
+            and previous_scope
+            == request_digest(
+                replace(challenge, evidence_selection=preview_selection), provider
+            )
+        )
+        if not same_scope:
+            changed_rows = ()
+        elif previous is not None and not changed_rows:
+            changed_rows = scenario_recheck_rows(previous, candidate, failure)
     index = authority_index(request.sources, candidate)
     if cases := index.candidates(set(index.cases)):
         decisions += (
@@ -1620,6 +1646,7 @@ async def _review_story(
     storage: ArtifactStorage | None,
     checkpoint_scope: str | None,
     *,
+    plan: StoryPlan | None = None,
     propose_scenarios: bool = False,
     progress: ProgressReporter | None = None,
 ) -> AIResult:
@@ -1675,7 +1702,13 @@ async def _review_story(
             audit = await review_artifact(
                 provider,
                 review_request,
-                RequirementsBaselineOutput(requirements=[draft.output]),
+                # A story repair can only edit the story. Keep the same shared
+                # decisions the writer saw and the final baseline will publish.
+                RequirementsBaselineOutput(
+                    requirements=[draft.output],
+                    assumptions=plan.assumptions if plan else [],
+                    open_questions=plan.open_questions if plan else [],
+                ),
                 review_instruction=instruction,
                 propose_scenarios=propose,
                 # Only a complete, scenario-only proposal can reuse rule checks.
@@ -1847,9 +1880,22 @@ def _validate_plan(
             for row in unbound:
                 row.answer_ids = []
     elif answer_keys:
+        # The planner sometimes repeats its temporary answer keys in an open
+        # decision. Expand only whole keys, preserving IDs such as TASK-ANS1.
+        def expand_decision(text: str) -> str:
+            return re.sub(
+                r"(?<![\w-])ANS\d+(?![\w-])",
+                lambda match: answer_keys.get(match[0], match[0]),
+                text,
+            )
+
+        plan.open_questions = [expand_decision(q) for q in plan.open_questions]
         # Expand labels before checking for alias plus original duplicates.
         for row in plan.stories:
             row.answer_ids = [answer_keys.get(key, key) for key in row.answer_ids]
+            row.unresolved_decisions = [
+                expand_decision(q) for q in row.unresolved_decisions
+            ]
     if any(
         story.requirement_id != f"REQ-{number:03d}"
         for number, story in enumerate(plan.stories, 1)
@@ -2034,6 +2080,74 @@ def _initial_writers(
     return eligible
 
 
+class _WriterSlots:
+    """Keep disputed assignments out of the provider queue during plan repairs."""
+
+    def __init__(self, slots: asyncio.Semaphore):
+        self.slots = slots
+        self.blocked: set[str] = set()
+        self.repaired = asyncio.Event()
+
+    def pause(self, plan: StoryPlan, scope: set[str]) -> None:
+        """Changes to shared assumptions or questions affect every writer."""
+        self.blocked = (
+            {row.requirement_id for row in plan.stories}
+            if scope & {"assumptions", "open_questions"}
+            else scope
+        )
+        self.repaired.clear()
+
+    def resume(self) -> None:
+        """Release only surviving requests after obsolete tasks have drained."""
+        self.blocked.clear()
+        self.repaired.set()
+
+    @asynccontextmanager
+    async def acquire(self, *owners: str) -> AsyncIterator[None]:
+        """Leave capacity for stable peers, including a surviving paired writer."""
+        while True:
+            async with self.slots:
+                if not self.blocked.issuperset(owners):
+                    yield
+                    return
+            await self.repaired.wait()
+
+
+EarlyStoryReview = Callable[
+    [tuple[str, ...], tuple[tuple[int, str], ...], dict[str, RequirementOutput]],
+    None,
+]
+
+
+async def _gather_writers(
+    plan: StoryPlan,
+    active: list[asyncio.Task[AIResult | None]],
+    request: AIRequest,
+    early_review: EarlyStoryReview | None,
+) -> list[AIResult | None]:
+    """Expose finished writers only after the final plan has selected their tasks."""
+    if early_review is None or len(active) < 8:
+        return await asyncio.gather(*active)
+    ids = tuple(story.requirement_id for story in plan.stories)
+    owners = review_owners(request, plan)
+    pending = set(active)
+    completed = {}
+    by_task = dict(zip(active, plan.stories, strict=True))
+    while pending:
+        done, pending = await asyncio.wait(pending, return_when=asyncio.FIRST_COMPLETED)
+        for task in done:
+            result = task.result()
+            if result is None:
+                return await asyncio.gather(*active)
+            story = by_task[task]
+            completed[story.requirement_id] = _assembled_story(
+                story, result
+            ).model_copy(deep=True)
+        if pending:
+            early_review(ids, owners, completed.copy())
+    return [task.result() for task in active]
+
+
 async def _collect_parallel_writers(
     initial_plan: StoryPlan,
     writers: Callable,
@@ -2042,6 +2156,8 @@ async def _collect_parallel_writers(
     approved: asyncio.Event | None,
     jobs: dict[tuple, asyncio.Task],
     shared_writers: dict[asyncio.Task, set[tuple]],
+    request: AIRequest,
+    early_review: EarlyStoryReview | None,
 ) -> tuple[StoryPlan, list[AIResult | None]]:
     """Keep the review slot available and discard superseded tasks on every exit."""
     try:
@@ -2057,7 +2173,7 @@ async def _collect_parallel_writers(
             active = await writers(plan, verified=True)
         if approved is not None and plan is not initial_plan:
             approved.set()
-        results = await asyncio.gather(*active)
+        results = await _gather_writers(plan, active, request, early_review)
     finally:
         remaining = {*jobs.values(), *shared_writers}
         for job in remaining:
@@ -2242,18 +2358,23 @@ class _LinkedStoryReviews:
         return [self.updated.get(r.output.requirement_id, r) for r in results]
 
 
+def _assembled_story(story: PlannedStory, result: AIResult) -> RequirementOutput:
+    """Apply the reviewed priority consistently to partial and final candidates."""
+    return result.output.model_copy(
+        update={
+            "priority": story.priority,
+            "priority_recommendation": story.priority_recommendation,
+        }
+    )
+
+
 def _assemble_stories(
     snapshot: StoryPlan, results: list[AIResult]
 ) -> RequirementsBaselineOutput:
     """Combine drafted stories in plan order with the reviewed priorities."""
     return RequirementsBaselineOutput(
         requirements=[
-            result.output.model_copy(
-                update={
-                    "priority": story.priority,
-                    "priority_recommendation": story.priority_recommendation,
-                }
-            )
+            _assembled_story(story, result)
             for story, result in zip(snapshot.stories, results, strict=True)
         ],
         assumptions=snapshot.assumptions,
@@ -2454,7 +2575,7 @@ async def _draft_pair(
     paired: AIRequest,
     *,
     batch: _StoryBatch,
-    slots: asyncio.Semaphore,
+    writer_slot: Callable[..., AbstractAsyncContextManager[None]],
     validate: Callable[..., None],
     storage: ArtifactStorage | None,
     checkpoint_scope: str | None,
@@ -2463,7 +2584,7 @@ async def _draft_pair(
     """Keep a valid sibling when one story needs a separate correction."""
     expected = {first.requirement_id: first, second.requirement_id: second}
 
-    async with slots:
+    async with writer_slot(first.requirement_id, second.requirement_id):
         try:
             result = await generate_chunk(
                 batch,
@@ -2513,6 +2634,7 @@ async def generate_stories(
     baseline_review: bool = False,
     dual_review: bool = False,
     review_notes: tuple[AIMessage, ...] = (),
+    early_review: EarlyStoryReview | None = None,
 ) -> AIResult:
     """Plan all capabilities and expand their stories concurrently."""
     started = perf_counter()
@@ -2729,6 +2851,7 @@ async def generate_stories(
                 ):
                     raise
                 edited.update(scope)
+                writer_slots.pause(plan, scope)
                 report_progress(
                     progress,
                     stage="requirements",
@@ -2864,13 +2987,14 @@ async def generate_stories(
     )
     initial_plan = plan
     jobs: dict[tuple, asyncio.Task[AIResult | None]] = {}
+    slots = asyncio.Semaphore(limit)
+    writer_slots = _WriterSlots(slots)
     if not parallel:
         plan = await verify_plan()
+        writer_slots.resume()
     completed: set[str] = set()
     count = len(plan.stories)
     announced = False
-
-    slots = asyncio.Semaphore(limit)
 
     writer_instruction = _writer_instruction(request, evidence_contract, context_id)
     routing_fields = {"context_statement_ids", "related_story_ids", "shared_decisions"}
@@ -3024,7 +3148,7 @@ async def generate_stories(
     draft_pair = partial(
         _draft_pair,
         batch=batch,
-        slots=slots,
+        writer_slot=writer_slots.acquire,
         validate=partial(
             _validate_expanded_story,
             request=request,
@@ -3090,7 +3214,7 @@ async def generate_stories(
             (await asyncio.shield(shared)).get(story.requirement_id) if shared else None
         )
         if result is None:
-            async with slots:
+            async with writer_slots.acquire(story.requirement_id):
                 result = await generate_chunk(
                     batch,
                     replace(
@@ -3137,6 +3261,7 @@ async def generate_stories(
                         validate,
                         storage,
                         checkpoint_scope,
+                        plan=plan,
                         progress=progress,
                         propose_scenarios=baseline_review
                         and closed_context
@@ -3205,6 +3330,8 @@ async def generate_stories(
             await _discard_obsolete_writers(
                 requests, jobs, shared_writers, planning_results
             )
+            # Resume only the queued requests whose exact inputs survived.
+            writer_slots.resume()
             if not can_start or (not verified and not assigned(snapshot)):
                 return []
             unresolved = any(row.unresolved_decisions for row in snapshot.stories)
@@ -3254,7 +3381,15 @@ async def generate_stories(
             ]
 
         plan, results = await _collect_parallel_writers(
-            initial_plan, writers, verify_plan, slots, approved, jobs, shared_writers
+            initial_plan,
+            writers,
+            verify_plan,
+            slots,
+            approved,
+            jobs,
+            shared_writers,
+            request,
+            early_review if combined else None,
         )
     else:
         # Queue one more wave of drafts ahead of returning reviewers. Only
@@ -3580,11 +3715,22 @@ def _case_review_key(
 
 
 class EarlyCaseReviews:
-    """Own first-draft reviews until the final baseline consumes them or exits."""
+    """Own early reviews until the final baseline consumes them or exits."""
 
     def __init__(self) -> None:
         """Start with an empty private inventory of in-flight case reviews."""
+        self.domains: EarlyDomainReviews | None = None
         self.jobs: dict[str, tuple[tuple, asyncio.Task]] = {}
+
+    def offer_domains(
+        self,
+        ids: tuple[str, ...],
+        owners: tuple[tuple[int, str], ...],
+        ready: dict[str, RequirementOutput],
+    ) -> None:
+        """Offer completed stories only when the first review supports partitioning."""
+        if self.domains:
+            self.domains.offer(ids, owners, ready)
 
     def start(self, owner: str, key: tuple, review: Coroutine) -> None:
         """Start the review under its exact numbered owner rows."""
@@ -3604,7 +3750,10 @@ class EarlyCaseReviews:
         return None
 
     async def aclose(self) -> None:
-        """Cancel and join unused speculative case reviews."""
+        """Cancel and join unused speculative reviews."""
+        if self.domains:
+            await self.domains.aclose()
+            self.domains = None
         tasks = [task for _, task in self.jobs.values()]
         self.jobs.clear()
         for task in tasks:
@@ -5389,6 +5538,37 @@ def _worksheet_case(finding: ReviewFinding, cases: dict[str, str]) -> str | None
     return cases.get(subject[1]) if subject else None
 
 
+def _scenario_additions(
+    review: ScopedRepairReview, rows: dict[str, tuple[str, BaseModel, str]]
+) -> ScopedRepairReview:
+    """Bind the edit to the scenario collection while preserving the cited rule."""
+    findings = []
+    moved = {}
+    for finding in review.findings:
+        target = scenario_addition_target(finding, review.coverage)
+        path = finding.location.removesuffix("/detail") + "/detail"
+        if target and path in rows and rows[path][0] == finding.item_key:
+            moved[finding.location, finding.evidence] = target
+            finding = finding.model_copy(
+                update={
+                    "location": target,
+                    "correction": re.sub(
+                        r"^extend [^ ]+ or ", "", finding.correction, flags=re.I
+                    ),
+                }
+            )
+        findings.append(finding)
+    if not moved:
+        return review
+    coverage = []
+    for check in review.coverage:
+        target = moved.get((check.candidate_location, check.evidence))
+        if target and check.status == "missing":
+            check = check.model_copy(update={"candidate_location": target})
+        coverage.append(check)
+    return review.model_copy(update={"findings": findings, "coverage": coverage})
+
+
 def detail_patch_targets(
     baseline: RequirementsBaselineOutput,
     findings: dict[str, BaseModel],
@@ -5423,6 +5603,7 @@ def detail_patch_targets(
             # A location-only finding can be routed to its story, but lacks
             # the independent owner confirmation needed for a field edit.
             continue
+        review = _scenario_additions(review, rows)
         # Worksheet reviewers can cite the owner when the entire example is
         # absent. Require a bound case and an explicit request for a scenario.
         collection = f"{owners[key]}/acceptance_scenarios"
@@ -5567,8 +5748,17 @@ async def _repair_detail_fields(
     # a separate finding or an occurrence on another row.
     obligations: dict[tuple[int, str], set[str]] = {}
     issues = {
-        f.model_dump_json(): f for review in findings.values() for f in review.findings
+        f.model_dump_json(): f
+        for review in findings.values()
+        for f in _scenario_additions(review, rows).findings
     }
+    for review in findings.values():
+        for finding in review.findings:
+            target = scenario_addition_target(finding, review.coverage)
+            path = finding.location.removesuffix("/detail") + "/detail"
+            if target in fields and path in rows and rows[path][0] == finding.item_key:
+                rule = rows[path][1]
+                fields[target].setdefault("rules", []).append(rule.model_dump())
     cases = _worksheet_cases(review_sources or request.sources)
     collections = {owner: path for path, owner in targets.items() if path not in rows}
     feedback = {}
@@ -5913,6 +6103,45 @@ async def _reconcile_story_owners(
     )
 
 
+def _scenario_repair_groups(
+    baseline: RequirementsBaselineOutput,
+    targets: dict[str, str],
+    findings: dict[str, BaseModel],
+    sources: tuple[AISource, ...],
+) -> list[dict[str, str]]:
+    """Separate independent example edits. Keep shared cases and rule changes atomic."""
+    owners = set(targets.values())
+    if (
+        len(owners) < 2
+        or len(owners) > 3
+        or len(owners) > gemini_config.GEMINI_EVIDENCE_MAX_CONCURRENCY
+        or any("/acceptance_scenarios/" not in path for path in targets)
+    ):
+        return [targets]
+    rows = _editable_rows(baseline)
+    cases = _worksheet_cases(sources)
+    references: set[str] = set()
+    for owner in sorted(owners):
+        review = findings[owner]
+        if not isinstance(review, ScopedRepairReview):
+            return [targets]
+        text = review.model_dump_json()
+        if any(peer in text for peer in owners - {owner}):
+            return [targets]
+        links = set(_CLAIM_ID.findall(text))
+        for path, key in targets.items():
+            if key == owner:
+                links.update(_CLAIM_ID.findall(rows[path][1].model_dump_json()))
+        links.update(cases.get(link, link) for link in tuple(links))
+        if references & links:
+            return [targets]
+        references.update(links)
+    return [
+        {path: key for path, key in targets.items() if key == owner}
+        for owner in sorted(owners)
+    ]
+
+
 async def repair_baseline(
     provider: AIProvider,
     request: AIRequest,
@@ -5993,6 +6222,7 @@ async def repair_baseline(
             # A single ambiguous location must not force unrelated owners to
             # rewrite their stories. Both paths work on the same snapshot.
             field_owners = set((detail_targets or {}).values())
+            original_items = items.copy()
             jobs = [
                 partial(
                     _reconcile_story_owners,
@@ -6009,19 +6239,27 @@ async def repair_baseline(
                 if key not in field_owners
             ]
             if detail_targets:
-                jobs.append(
-                    partial(
-                        _repair_detail_fields,
-                        provider,
-                        replace(request, sources=full_sources),
-                        baseline,
-                        {key: r for key, r in findings.items() if key in field_owners},
-                        detail_targets,
-                        storage,
-                        checkpoint_scope,
-                        review_sources,
-                    )
+                groups = _scenario_repair_groups(
+                    baseline, detail_targets, findings, review_sources or full_sources
                 )
+                for group in groups:
+                    jobs.append(
+                        partial(
+                            _repair_detail_fields,
+                            provider,
+                            replace(request, sources=full_sources),
+                            baseline,
+                            {
+                                key: review
+                                for key, review in findings.items()
+                                if key in group.values()
+                            },
+                            group,
+                            storage,
+                            checkpoint_scope,
+                            review_sources,
+                        )
+                    )
             patches = await run_independent(jobs)
             for patch in patches:
                 if isinstance(patch.output, StoryRevision):
@@ -6034,6 +6272,7 @@ async def repair_baseline(
                         (story.requirement_id, story)
                         for story in patch.output.requirements
                         if story.requirement_id in field_owners
+                        and story != original_items[story.requirement_id]
                     )
                 else:
                     items[patch.output.requirement_id] = patch.output

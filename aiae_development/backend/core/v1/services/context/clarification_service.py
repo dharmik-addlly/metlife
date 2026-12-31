@@ -357,6 +357,20 @@ class ClarificationService:
                         step="drafting",
                         message="Finding questions that need your input",
                     )
+                    if after_batch_id is not None and (pool := early_drafts.get()):
+                        key = (
+                            system_id,
+                            conversation.system_version_id,
+                            conversation_id,
+                        )
+                        if pool.prepare_answers(
+                            key,
+                            correlation_id,
+                            prepared_sources,
+                            after_batch_id,
+                            messages,
+                        ):
+                            provisional_key = key
                     result = await ClarificationService._generate_batch(
                         provider,
                         model_request,
@@ -376,6 +390,9 @@ class ClarificationService:
                     step="checking",
                     message="Checking the questions for accuracy",
                 )
+                if after_batch_id is not None and output.questions and provisional_key:
+                    early_drafts.get().discard(provisional_key)
+                    provisional_key = None
                 if after_batch_id is None and not output.questions:
                     if claim and not messages and not decisions and early_drafts.get():
                         provisional_key = (

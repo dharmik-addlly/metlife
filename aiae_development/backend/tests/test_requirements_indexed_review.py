@@ -1,6 +1,7 @@
 """Long requirements reviews must validate each pointer against the current story."""
 
 import asyncio
+import hashlib
 import json
 import unittest
 from dataclasses import replace
@@ -9,6 +10,7 @@ from uuid import uuid4
 
 from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.runtime.contracts import AIRequest, AISource
+from core.v1.services.agents.runtime.evidence_scope import bind_evidence_selection
 from core.v1.services.agents.runtime.quality_review import (
     ArtifactQualityReview,
     InvalidReviewResponseError,
@@ -23,6 +25,7 @@ from core.v1.services.agents.runtime.quality_review_models import (
     ReviewCoveragePatch,
     ReviewGap,
 )
+from core.v1.services.lifecycle.evidence_index import index_source
 from core.v1.services.requirements import story_generation
 from core.v1.services.requirements.story_review import story_review_instruction
 from tests.agent_stream_fakes import MemoryArtifactStorage
@@ -992,6 +995,13 @@ class IndexedRequirementsReviewTests(unittest.IsolatedAsyncioTestCase):
         )
 
     async def test_recheck_keeps_untouched_gaps_and_requires_the_same_evidence(self):
+        context = AISource(
+            uuid4(), "ctx", "context_package", "text/plain", "Check consent."
+        )
+        version = uuid4()
+        self.request = bind_evidence_selection(
+            replace(self.request, sources=(context,)), (context,), version=version
+        )
         rows = [f"/requirements/{i}/acceptance_scenarios/0" for i in range(2)]
         primary, disputed = self.gap(), self.gap(1)
         primary.location = rows[0] + "/given"
@@ -1010,7 +1020,7 @@ class IndexedRequirementsReviewTests(unittest.IsolatedAsyncioTestCase):
         updated = self.draft.model_copy(deep=True)
         updated.requirements[0].acceptance_scenarios[0].given = "Consent confirmed."
 
-        async def recheck(request):
+        async def recheck(request, preview_selection=None):
             return await story_generation.review_story_consistency(
                 counter,
                 request,
@@ -1020,6 +1030,7 @@ class IndexedRequirementsReviewTests(unittest.IsolatedAsyncioTestCase):
                 None,
                 previous=self.draft,
                 failure=first.exception,
+                preview_selection=preview_selection,
             )
 
         counter.generate.return_value = _agent_result(
@@ -1039,6 +1050,42 @@ class IndexedRequirementsReviewTests(unittest.IsolatedAsyncioTestCase):
         )
         changed = AISource(uuid4(), "ctx", "context_package", "text/plain", "New rule.")
         await recheck(replace(self.request, sources=(changed,)))
+        self.assertIs(
+            counter.generate.await_args.args[0].response_schema,
+            story_generation.StoryCounterexamples,
+        )
+        # A preview receipt can match the original only when the exact inputs
+        # and model contract still match.
+        approved = await index_source(
+            MemoryArtifactStorage(),
+            version,
+            context,
+            uuid4(),
+            hashlib.sha256(context.content.encode()).hexdigest(),
+        )
+        indexed = bind_evidence_selection(
+            replace(self.request, sources=(approved,)), (approved,), version=version
+        )
+        self.assertIsNotNone(indexed.evidence_selection)
+        await recheck(indexed)
+        self.assertIs(
+            counter.generate.await_args.args[0].response_schema,
+            story_generation.StoryCounterexamples,
+        )
+        counter.generate.return_value = _agent_result(
+            story_generation.ScenarioRecheck(gaps=[], checked_rows=rows), "scoped"
+        )
+        await recheck(indexed, self.request.evidence_selection)
+        self.assertIs(
+            counter.generate.await_args.args[0].response_schema,
+            story_generation.ScenarioRecheck,
+        )
+        counter.generate.return_value = _agent_result(
+            story_generation.StoryCounterexamples(gaps=[]), "full"
+        )
+        await recheck(
+            replace(indexed, sources=(changed,)), self.request.evidence_selection
+        )
         self.assertIs(
             counter.generate.await_args.args[0].response_schema,
             story_generation.StoryCounterexamples,

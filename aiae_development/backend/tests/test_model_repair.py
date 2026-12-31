@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
 from core.v1.services.agents.runtime.contracts import AIMessage, AIRequest, AISource
+from core.v1.services.agents.runtime.evidence_scope import bind_evidence_selection
 from core.v1.services.agents.runtime.quality_review import (
     QualityReviewError,
     _candidate_locations,
@@ -46,6 +47,7 @@ from core.v1.services.data_design.model_integrity import (
     creation_gaps,
     creation_issues,
     deletion_gaps,
+    parent_mapping_blocker,
 )
 from core.v1.services.data_design.model_repair import (
     ModelRepair,
@@ -82,6 +84,7 @@ from tests.test_data_design_lifecycle import (
     model_result,
 )
 from utils.v1.enum import ArtifactClassification
+from utils.v1.errors import MappingRevisionRequired
 
 
 class ModelRepairTests(unittest.IsolatedAsyncioTestCase):
@@ -486,6 +489,109 @@ class ModelRepairTests(unittest.IsolatedAsyncioTestCase):
         await audit()
         self.assertEqual(len(seen), 3)
 
+    async def test_entity_reviews_share_only_identical_approved_prefixes(self):
+        from core.v1.integrations.gemini.prompt_cache import GeminiPromptCache
+        from core.v1.integrations.gemini.provider import GeminiAIProvider
+
+        self.model.entities = [
+            self.model.entities[0].model_copy(update={"entity_id": f"ENT-{i:03}"})
+            for i in range(1, 13)
+        ]
+        self.mapping.mappings = [
+            self.mapping.mappings[0].model_copy(
+                update={
+                    "target_entity_id": f"ENT-{i:03}",
+                    "mapping_id": f"MAP-{i:03}",
+                    "requirement_ids": ["REQ-001" if i <= 8 else "REQ-002"],
+                }
+            )
+            for i in range(1, 13)
+        ]
+        sources = (
+            AISource(
+                uuid4(),
+                "mapping",
+                "data_mapping_feasibility",
+                "application/json",
+                self.mapping.model_dump_json(),
+            ),
+            AISource(
+                uuid4(), "context", "context_package", "text/plain", "Shared rules"
+            ),
+            AISource(
+                uuid4(),
+                "rules",
+                "requirement_baseline",
+                "text/markdown",
+                "## REQ-001 Consent\n\n## REQ-002 Review\n",
+            ),
+        )
+        request = AIRequest(
+            "ER", (), sources, EntityRelationshipDesign, "model", "v1", "medium"
+        )
+        required = {"REQ-001", "REQ-002"}
+        local = []
+
+        async def check(sent):
+            candidate = json.loads(sent.sources[-1].content)
+            visible = [e["entity_id"] for e in candidate["entities"] if e]
+            if len(visible) == len(self.model.entities):
+                self.assertIn("shortest exact source clause", sent.system_instruction)
+                keys = required
+            else:
+                local.append(sent)
+                keys = visible
+            rows = [
+                dict(
+                    evidence=key,
+                    candidate_location="/design_rationale",
+                    candidate_quote=self.model.design_rationale,
+                    status="covered",
+                    explanation="Checked",
+                )
+                for key in keys
+            ]
+            return _agent_result(
+                dict(coverage=rows, findings=[], decision_checks=[]), "r"
+            )
+
+        async def audit(current):
+            local.clear()
+            await review_model(
+                SimpleNamespace(generate=check),
+                current,
+                self.model,
+                mapping=self.mapping,
+                required_coverage_ids=required,
+                focus="Review",
+                require_candidate_quotes=True,
+                enforce_source_inventory=False,
+                include_generation_contract=False,
+            )
+            self.assertEqual(len(local), 3)
+
+        await audit(request)
+        first, second, other = local
+        self.assertEqual(first.sources[:2], second.sources[:2])
+        self.assertNotEqual(first.sources[2], second.sources[2])
+        self.assertNotIn("REQ-002", second.sources[1].content)
+        self.assertIn("REQ-002", other.sources[1].content)
+        cache = GeminiPromptCache()
+        api = SimpleNamespace(
+            create=AsyncMock(return_value=SimpleNamespace(name="cache/1"))
+        )
+        client = SimpleNamespace(aio=SimpleNamespace(caches=api))
+        render = GeminiAIProvider._source_content
+        self.assertEqual(await cache.get(client, first, render), (None, 2))
+        self.assertEqual(await cache.get(client, second, render), ("cache/1", 2))
+        self.assertEqual(await cache.get(client, other, render), (None, 2))
+        await audit(
+            replace(
+                request, sources=(*sources[:2], replace(sources[2], cacheable=False))
+            )
+        )
+        self.assertEqual(await cache.get(client, local[0], render), (None, 1))
+
     async def test_unmapped_entity_review_keeps_writers_and_linked_scenarios(self):
         self.mapping.mappings = []
         self.model.entities[0].fields[0].mapping_ids = []
@@ -586,8 +692,24 @@ class ModelRepairTests(unittest.IsolatedAsyncioTestCase):
             first.record_writes[0].fields = names
             self.assertEqual((await evaluate())["requirement_baseline"], baseline)
 
-    async def _draft_model_with_questions(self, answers=(), *, approved_write=None):
-        sources = tuple(
+        self.model.mapping_blockers = [
+            MappingBlocker(
+                flow_step_id="STEP-001",
+                reason="Check the parent key created by STEP-002 on REQ-002-SC-01.",
+            )
+        ]
+        excerpt = json.loads((await evaluate())["data_flow_design"])
+        self.assertEqual(
+            [s["step_id"] for s in excerpt["steps"]], ["STEP-001", "STEP-002"]
+        )
+        self.assertEqual(
+            [p["scenario_id"] for p in excerpt["scenario_paths"]], ["REQ-002-SC-01"]
+        )
+        self.model.mapping_blockers[0].flow_step_id = "STEP-002"
+        self.assertNotIn("data_flow_design", await evaluate())
+
+    def _model_sources(self):
+        return tuple(
             AISource(uuid4(), kind, kind, "application/json", json.dumps(data))
             for kind, data in (
                 ("data_source_catalog", self.catalog),
@@ -595,6 +717,9 @@ class ModelRepairTests(unittest.IsolatedAsyncioTestCase):
                 ("data_flow_design", self.flow.model_dump(mode="json")),
             )
         )
+
+    async def _draft_model_with_questions(self, answers=(), *, approved_write=None):
+        sources = self._model_sources()
         evidence = SimpleNamespace(
             inputs=[SimpleNamespace(source=s) for s in sources],
             prior=None,
@@ -906,15 +1031,178 @@ class ModelRepairTests(unittest.IsolatedAsyncioTestCase):
             self.assertNotIsInstance(result, QuestionDraft)
             check.assert_awaited_once()
 
-    async def test_mapping_update_patches_blocked_model_but_rechecks_all_entities(self):
-        sources = tuple(
-            AISource(uuid4(), kind, kind, "application/json", json.dumps(data))
-            for kind, data in (
-                ("data_source_catalog", self.catalog),
-                ("data_mapping_feasibility", self.mapping.model_dump(mode="json")),
-                ("data_flow_design", self.flow.model_dump(mode="json")),
+    def _child_before_parent(self):
+        parent = self.model.entities[0]
+        parent.fields[0].primary_key = parent.fields[0].unique = True
+        child = parent.model_copy(deep=True)
+        child.entity_id, child.name = "ENT-002", "History"
+        field = child.fields[0]
+        field.name, field.mapping_ids = "lead_ref", []
+        field.primary_key = field.unique = field.required = False
+        field.evidence_status = "proposed"
+        field.rationale = "Linked after intake when the lead exists."
+        self.model.entities.append(child)
+        target = self.mapping.target_entities[0].model_copy(deep=True)
+        target.entity_id, target.name = child.entity_id, child.name
+        target.fields[0].name = field.name
+        self.mapping.target_entities.append(target)
+        self.model.relationships = [
+            Relationship(
+                relationship_id="REL-001",
+                from_entity_id=parent.entity_id,
+                from_field=parent.fields[0].name,
+                to_entity_id=child.entity_id,
+                to_field=field.name,
+                cardinality="one_to_many",
+                from_minimum=0,
+                to_minimum=0,
+            )
+        ]
+        for step, entity in zip(self.flow.steps, [child, parent], strict=True):
+            step.input_ids = []
+            step.output_ids = [entity.entity_id]
+            step.record_writes = [
+                RecordWrite(
+                    entity_id=entity.entity_id,
+                    operation="create",
+                    fields=[entity.fields[0].name],
+                )
+            ]
+
+    def test_parent_mapping_change_needs_one_supported_conflict_and_ordered_writes(
+        self,
+    ):
+        self._child_before_parent()
+        self.assertIsNotNone(
+            parent_mapping_blocker(self.model, self.mapping, self.flow)
+        )
+        field = self.model.entities[1].fields[0]
+        link = self.model.relationships[0]
+        first, last = self.flow.steps
+        for obj, key, value in (
+            (link, "from_minimum", 1),
+            (link, "status", "proposed"),
+            (field, "evidence_status", "unresolved"),
+            (field, "data_type", "integer"),
+            (field, "mapping_ids", ["MAP-002"]),
+            (
+                self.mapping,
+                "mappings",
+                [
+                    self.mapping.mappings[0].model_copy(
+                        update={
+                            "target_entity_id": "ENT-002",
+                            "target_field": "lead_ref",
+                        }
+                    )
+                ],
+            ),
+            (self.model.entities[0].fields[0], "required", False),
+            (first, "input_ids", ["ENT-001"]),
+            (first, "input_ids", ["MAP-001"]),
+            (first, "record_writes", [*first.record_writes, *last.record_writes]),
+            (last.record_writes[0], "operation", "update"),
+            (self.flow, "scenario_paths", []),
+        ):
+            with self.subTest(key=key, value=value), patch.object(obj, key, value):
+                self.assertIsNone(
+                    parent_mapping_blocker(self.model, self.mapping, self.flow)
+                )
+                with self.assertRaises(ModelValidationError):
+                    DataDesignRenderer.check_field_contract(
+                        self.model, self.mapping.model_dump()["target_entities"]
+                    )
+
+    def test_field_contract_repair_can_request_mapping_changes(self):
+        self.catalog["sources"][0]["creation_authority"] = (
+            "Users may create their own accounts."
+        )
+        field = self.model.entities[0].fields[0]
+        field.required = False
+        field.evidence_status = "proposed"
+        with self.assertRaises(ModelValidationError) as issue:
+            DataDesignRenderer.check_field_contract(
+                self.model, self.mapping.model_dump()["target_entities"]
+            )
+        sources = (
+            *self._model_sources(),
+            AISource(
+                uuid4(),
+                "baseline",
+                "requirement_baseline",
+                "text/plain",
+                "## REQ-001 Consent",
+            ),
+        )
+        self.assertIsNotNone(
+            structural_sources(
+                ModelValidationError("Invalid key", {"ENT-001"}),
+                self.model,
+                sources,
+                {"REQ-001"},
+                self.mapping,
             )
         )
+        self.assertIsNone(
+            structural_sources(
+                issue.exception, self.model, sources, {"REQ-001"}, self.mapping
+            )
+        )
+
+    async def test_checkpoint_proposing_nullable_parent_goes_to_mapping_review(self):
+        self._child_before_parent()
+        sources = self._model_sources()
+        request = AIRequest(
+            "generate", (), sources, EntityRelationshipDesign, "model", "v1", "high"
+        )
+        evidence = SimpleNamespace(
+            inputs=[SimpleNamespace(source=s) for s in sources],
+            prior=None,
+            raw_context=None,
+            generation_messages=(),
+            decision_messages=(),
+            review_messages=(),
+            catalog_answers=(),
+        )
+        storage = MemoryArtifactStorage()
+        saved = asdict(_agent_result(self.model, "a"))
+        saved["output"] = self.model.model_dump(mode="json")
+        storage.values["checkpoint"] = json.dumps(saved).encode()
+        provider = SimpleNamespace(generate=AsyncMock(side_effect=AssertionError))
+        with (
+            patch(
+                "core.v1.services.data_design.generation.review_artifact",
+                return_value=_agent_result(self.model, "r"),
+            ) as review,
+            self.assertRaises(MappingRevisionRequired) as blocked,
+        ):
+            await DataDesignGenerationService._draft(
+                provider,
+                request,
+                evidence,
+                MODEL_SPEC,
+                {"REQ-001"},
+                (),
+                None,
+                None,
+                storage=storage,
+                review_checkpoint="checkpoint",
+            )
+        provider.generate.assert_not_awaited()
+        review.assert_awaited_once()
+        reviewed = review.await_args.args[2]
+        (blocker,) = reviewed.mapping_blockers
+        self.assertEqual(blocker.flow_step_id, "STEP-001")
+        for fact in ("ENT-002.lead_ref", "STEP-002", "REQ-001-SC-01"):
+            self.assertIn(fact, blocked.exception.message)
+        persisted = json.loads(storage.values["checkpoint"])
+        self.assertEqual(persisted["output"], reviewed.model_dump(mode="json"))
+        self.assertNotEqual(persisted["response_hash"], saved["response_hash"])
+        self.assertTrue(self.mapping.target_entities[1].fields[0].required)
+        self.assertFalse(self.model.mapping_blockers)
+
+    async def test_mapping_update_patches_blocked_model_but_rechecks_all_entities(self):
+        sources = self._model_sources()
         request = AIRequest(
             "generate", (), sources, EntityRelationshipDesign, "model", "v1", "high"
         )
@@ -928,7 +1216,35 @@ class ModelRepairTests(unittest.IsolatedAsyncioTestCase):
                 replace(sources[2], artifact_id=uuid4()),
             ),
         )
-        self.assertEqual(blocked_model_key(updated, "v1", reference), key)
+        checkpoint = blocked_model_key(updated, "v1", reference)
+        self.assertEqual(checkpoint.key, key)
+        self.assertEqual(checkpoint.original_flow, str(sources[2].artifact_id))
+        self.assertIsNone(
+            blocked_model_key(
+                updated, "v1", reference.replace(checkpoint.original_flow, str(uuid4()))
+            )
+        )
+        version = uuid4()
+        bound = bind_evidence_selection(request, sources, version=version)
+        rebound = bind_evidence_selection(updated, updated.sources, version=version)
+        bound_ref = blocked_model_reference(bound, str(version), key)
+        self.assertEqual(
+            blocked_model_key(rebound, str(version), bound_ref), checkpoint
+        )
+        self.assertIsNone(
+            blocked_model_key(
+                replace(rebound, messages=(AIMessage("user", "New decision"),)),
+                str(version),
+                bound_ref,
+            )
+        )
+        self.assertIsNone(
+            blocked_model_key(
+                bind_evidence_selection(updated, updated.sources, version=uuid4()),
+                str(version),
+                bound_ref,
+            )
+        )
         self.assertIsNone(blocked_model_key(updated, "v2", reference))
         self.assertIsNone(blocked_model_key(updated, "v1", reference + "../"))
         self.flow.steps[0].rules.append("Require consent")
@@ -947,8 +1263,6 @@ class ModelRepairTests(unittest.IsolatedAsyncioTestCase):
                 ]
             }
         )
-        saved = asdict(_agent_result(blocked, "a"))
-        saved["output"] = blocked.model_dump(mode="json")
         self.patch.mapping_blockers = []
         provider = SimpleNamespace(
             generate=AsyncMock(return_value=_agent_result(self.patch, "b"))
@@ -962,6 +1276,14 @@ class ModelRepairTests(unittest.IsolatedAsyncioTestCase):
             review_messages=(),
         )
         for same_run in (False, True):
+            source_id = str((updated.sources if same_run else sources)[2].artifact_id)
+            blocked = blocked.model_copy(deep=True)
+            blocked.entities[0].fields[0].source_references = [source_id]
+            saved = asdict(_agent_result(blocked, "a"))
+            saved["output"] = blocked.model_dump(mode="json")
+            self.changed.entities[0].fields[0].source_references = [
+                str(updated.sources[2].artifact_id)
+            ]
             provider.generate.reset_mock()
             with (
                 patch(
@@ -983,7 +1305,7 @@ class ModelRepairTests(unittest.IsolatedAsyncioTestCase):
                     None,
                     None,
                     storage=AsyncMock(),
-                    blocked_checkpoint=None if same_run else key,
+                    blocked_checkpoint=None if same_run else checkpoint,
                     review_checkpoint=key if same_run else None,
                 )
             provider.generate.assert_awaited_once()
@@ -997,6 +1319,28 @@ class ModelRepairTests(unittest.IsolatedAsyncioTestCase):
                 "previous ER draft reported mapping blockers",
                 provider.generate.await_args.args[0].messages[-1].text,
             )
+
+    def test_flow_refresh_only_changes_exact_verified_citations(self):
+        self._child_before_parent()
+        sources = self._model_sources()
+        request = AIRequest(
+            "generate", (), sources, EntityRelationshipDesign, "model", "v1", "high"
+        )
+        key = f"data-design/review/{uuid4()}/model/{'b' * 64}.json"
+        reference = blocked_model_reference(request, "v1", key)
+        updated = (*sources[:2], replace(sources[2], artifact_id=uuid4()))
+        checkpoint = blocked_model_key(
+            replace(request, sources=updated), "v1", reference
+        )
+        link = self.model.relationships[0]
+        other = [str(uuid4()), "REQ-001", checkpoint.original_flow + "#/steps/1"]
+        link.source_references = [checkpoint.original_flow, *other]
+        copy = checkpoint.refresh_flow(self.model, updated)
+        self.assertEqual(
+            copy.relationships[0].source_references,
+            [str(updated[2].artifact_id), *other],
+        )
+        self.assertEqual(link.source_references[0], checkpoint.original_flow)
 
     def test_mapping_reference_must_resolve_to_an_offered_field_of_the_owner(self):
         from core.v1.services.agents.runtime.quality_review_models import CoverageCheck

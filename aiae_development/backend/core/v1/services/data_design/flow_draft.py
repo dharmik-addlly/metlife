@@ -80,8 +80,15 @@ from core.v1.services.data_design.schemas import (
     RecordWrite,
     ScenarioPath,
 )
-from core.v1.services.requirements.baseline_contract import pack_review_scenarios
-from core.v1.services.requirements.scenario_evidence import authority_index
+from core.v1.services.requirements.baseline_contract import (
+    pack_review_scenarios,
+    scenario_conditions,
+    scope_scenarios,
+)
+from core.v1.services.requirements.scenario_evidence import (
+    AuthorityIndex,
+    authority_index,
+)
 from core.v1.storage.artifact_storage import ArtifactStorage
 from core.v1.storage.json_cache import read_json
 from utils.v1.constant import DEFAULT_MAX_ARTIFACT_SIZE_BYTES
@@ -475,11 +482,123 @@ def _distinct_exits(path: ScenarioPath, terminal: set[str]) -> ScenarioPath:
     return path
 
 
+def complete_scenario_owners(
+    graph: DataFlowDesign, sources: tuple[AISource, ...]
+) -> DataFlowDesign:
+    """Restore ownership only from a named case on the step's actual route."""
+    baselines = [
+        s
+        for s in sources
+        if s.category == "requirement_baseline" and isinstance(s.content, str)
+    ]
+    if len(baselines) != 1:
+        return graph
+    source = baselines[0]
+    cases = FLOW_SCENARIO_SECTIONS.findall(source.content)
+    if len(set(cases)) != len(cases):
+        return graph
+    approved = set(cases)
+    excluded = {row.requirement_id for row in graph.non_data_requirements}
+    claims = {}
+    for step in graph.steps:
+        if step.kind not in {"action", "decision"}:
+            continue
+        for cite in step.evidence:
+            if cite.artifact_id != source.artifact_id:
+                continue
+            match = re.fullmatch(
+                r"(?:#{2,3}\s*)?(?:(REQ-\d+)\s*->\s*Acceptance scenarios\s*->\s*)?"
+                r"(REQ-\d+-SC-\d+)",
+                cite.locator.strip(),
+            )
+            if not match or match[2] not in approved:
+                continue
+            owner = match[2].partition("-SC-")[0]
+            if (
+                match[1] not in (None, owner)
+                or owner in excluded
+                or owner in step.requirement_ids
+            ):
+                continue
+            claims.setdefault(match[2], set()).add(step.step_id)
+    if not claims:
+        return graph
+    additions = {}
+    for run, forward, backward in scenario_regions(graph):
+        if run.scenario_id not in claims:
+            continue
+        landmarks = {run.trigger_step_id, *run.required_step_ids, *run.result_step_ids}
+        for key in claims[run.scenario_id] & landmarks & forward & backward:
+            additions.setdefault(key, set()).add(run.scenario_id.partition("-SC-")[0])
+    if not additions:
+        return graph
+    return graph.model_copy(
+        update={
+            "steps": [
+                step.model_copy(
+                    update={
+                        "requirement_ids": sorted(
+                            set(step.requirement_ids) | additions[step.step_id]
+                        )
+                    }
+                )
+                if step.step_id in additions
+                else step
+                for step in graph.steps
+            ]
+        }
+    )
+
+
+def _recover_actor_owners(graph: DataFlowDesign, sources: tuple[AISource, ...]) -> bool:
+    """Recover legacy actor-valued owners from approved, reachable step citations."""
+    baselines = [s for s in sources if s.category == "requirement_baseline"]
+    if len(baselines) != 1 or not isinstance(baselines[0].content, str):
+        return False
+    baseline = baselines[0]
+    approved = set(re.findall(r"(?m)^## (REQ-\d+)\b", baseline.content))
+    if not approved:
+        return False
+    affected = {
+        step.step_id: step
+        for step in graph.steps
+        if step.actor
+        and step.requirement_ids == [step.actor]
+        and step.actor not in approved
+        and not step.actor.startswith("REQ-")
+    }
+    if not affected:
+        return False
+    # Match exact requirement headings or explicit scenario citations only on
+    # the approved baseline. A role or a nearby route alone proves no ownership.
+    reachable = {key: set() for key in affected}
+    for path, forward, backward in scenario_regions(graph):
+        owner = path.scenario_id.partition("-SC-")[0]
+        if owner not in approved:
+            continue
+        for key in affected.keys() & forward & backward:
+            reachable[key].add(owner)
+    for key, step in affected.items():
+        cited = set()
+        for evidence in step.evidence:
+            if evidence.artifact_id != baseline.artifact_id:
+                continue
+            match = re.match(
+                r"^(?:#{2,3}\s*)?(REQ-\d+)(?:-SC-\d+)?\b", evidence.locator
+            )
+            if match and match[1] in approved:
+                cited.add(match[1])
+        step.requirement_ids = sorted(cited & reachable[key])
+    return True
+
+
 def _link_scenarios(
     graph: DataFlowDesign,
     outline: FlowOutline,
     parts: list[FlowPart],
     repairs: list[ScenarioLink] | None = None,
+    *,
+    recovered_owners: bool = False,
 ) -> dict[str, list[list[str]]]:
     """Apply only explicit, reachable attributions before normal graph review."""
     proposals: dict[str, set[str]] = {}
@@ -490,10 +609,22 @@ def _link_scenarios(
         owners = {case.partition("-SC-")[0] for case in cases}
         shown = _section_steps(planned, set(section.step_ids), owners)
         available = {s["step_id"] for s in shown if s["kind"] in {"action", "decision"}}
+        if recovered_owners:
+            # The legacy role labels cannot identify other sections. The
+            # mandatory, reachable step intersection below remains binding.
+            available = {
+                step.step_id
+                for step in graph.steps
+                if step.kind in {"action", "decision"}
+            }
         visible.update({case: available for case in cases})
         for link in part.scenario_links:
             if link.scenario_id in cases and link.step_id in available:
                 proposals.setdefault(link.scenario_id, set()).add(link.step_id)
+    for link in repairs or ():
+        if recovered_owners:
+            # A correction supersedes disputed links for the affected case.
+            proposals[link.scenario_id] = set()
     for link in repairs or ():
         proposals.setdefault(link.scenario_id, set()).add(link.step_id)
 
@@ -511,10 +642,19 @@ def _link_scenarios(
             continue
         mandatory = {run.trigger_step_id, *run.required_step_ids}
         choices = region & mandatory & visible[run.scenario_id]
+        if recovered_owners:
+            # An expressly cited handoff can be the last operation in this
+            # run. A terminal outcome alone cannot substantiate a requirement.
+            choices.update(
+                key
+                for key in region & set(run.result_step_ids) & visible[run.scenario_id]
+                if steps[key].transitions
+                and key in proposals.get(run.scenario_id, set())
+            )
         links = proposals.get(run.scenario_id, set()) & choices
-        if len(links) != 1:
+        if len(links) != 1 and not (recovered_owners and links):
             blocked.add(owner)
-            if choices and not proposals.get(run.scenario_id):
+            if choices and (recovered_owners or not proposals.get(run.scenario_id)):
                 missing.setdefault(run.scenario_id, []).append(sorted(choices))
             else:
                 ineligible.add(owner)
@@ -541,7 +681,9 @@ async def _repair_links(
     scope: str | None,
 ) -> None:
     """Ask only for missing attributions before a full route correction."""
-    missing = _link_scenarios(graph, outline, parts)
+    recovered = _recover_actor_owners(graph, request.sources)
+    graph.steps = complete_scenario_owners(graph, request.sources).steps
+    missing = _link_scenarios(graph, outline, parts, recovered_owners=recovered)
     if not missing:
         return
     baselines = [
@@ -554,10 +696,10 @@ async def _repair_links(
     baseline = baselines[0]
     if not baseline.content.startswith("# Requirement Story Baseline\n"):
         return
-    scoped = scope_flow_baseline(baseline.content, set(missing))
-    headings = FLOW_SCENARIO_SECTIONS.findall(scoped)
-    if len(headings) != len(missing) or set(headings) != missing.keys():
+    sources = _path_evidence((baseline,), set(missing))
+    if not sources:
         return
+    scoped = sources[0].content
     steps = {key for runs in missing.values() for choices in runs for key in choices}
     prompt = render_prompt(
         "data_design/generation_messages",
@@ -620,7 +762,9 @@ async def _repair_links(
         or any(selected[case] - set().union(*runs) for case, runs in missing.items())
     ):
         return
-    _link_scenarios(graph, outline, parts, response.scenario_links)
+    _link_scenarios(
+        graph, outline, parts, response.scenario_links, recovered_owners=recovered
+    )
     if key and saved is None:
         await _save(storage, key, response.model_dump(mode="json"))
 
@@ -698,7 +842,7 @@ class PathCorrections(StructuredOutput):
 
 
 def _check_section_paths(
-    part: FlowPart, steps: dict[str, PlannedStep]
+    part: FlowPart | PathCorrections, steps: dict[str, PlannedStep]
 ) -> dict[str, str]:
     """Catch unreachable results in their owning section before caching it."""
     outgoing = {
@@ -711,12 +855,184 @@ def _check_section_paths(
             incoming[target].append(key)
     issues = {}
     for path in part.scenario_paths:
-        for run in path.runs():
+        defects = []
+        for index, run in enumerate(path.runs(), start=1):
+            required = {run.trigger_step_id, *run.required_step_ids}
+            if overlap := required.intersection(run.result_step_ids):
+                defects.append(
+                    f"run {index} uses {sorted(overlap)} as both steps and exits"
+                )
             if gaps := DataDesignRenderer._missing_landmarks(run, outgoing, incoming):
-                issues[path.scenario_id] = f"unreachable or missing {sorted(gaps)}"
+                defects.append(
+                    f"run {index} has unreachable or missing {sorted(gaps)} "
+                    f"from {run.trigger_step_id} stopping at {run.result_step_ids}"
+                )
             elif all(steps[key].kind == "router" for key in run.result_step_ids):
-                issues[path.scenario_id] = "ends at routing without a result"
+                defects.append(f"run {index} ends at routing without a result")
+        if defects:
+            issues[path.scenario_id] = ". ".join(defects)
     return issues
+
+
+def _path_evidence(
+    sources: tuple[AISource, ...], cases: set[str]
+) -> tuple[AISource, ...]:
+    """Retain the requested cases and their approved prerequisites and controls."""
+    baselines = [
+        s
+        for s in sources
+        if s.category == "requirement_baseline" and isinstance(s.content, str)
+    ]
+    if len(baselines) != 1:
+        return ()
+    baseline = baselines[0]
+    ids = FLOW_SCENARIO_SECTIONS.findall(baseline.content)
+    if len(ids) != len(set(ids)) or not cases <= set(ids):
+        return ()
+    scoped = scope_flow_baseline(baseline.content, cases)
+    if set(FLOW_SCENARIO_SECTIONS.findall(scoped)) != cases:
+        # Linked stories can legitimately introduce additional scenarios.
+        # Preserve the approved clauses and shorten only eligible siblings.
+        owners = {case.partition("-SC-")[0] for case in cases}
+        (local,) = scope_scenarios((baseline,), owners, assigned=cases)
+        if cases <= set(FLOW_SCENARIO_SECTIONS.findall(local.content)):
+            scoped = local.content
+    return (replace(baseline, content=scoped, cacheable=False, evidence_index=None),)
+
+
+def _coverage_hints(
+    graph: DataFlowDesign, baseline: str, authority: AuthorityIndex
+) -> dict[str, list[str]]:
+    """Identify paths needing a second look, without inferring a business rule."""
+    cases = {key: (when, then) for key, _, when, then in scenario_conditions(baseline)}
+    denial = re.compile(r"\b(?:denied|denies|denial|forbidden|unauthori[sz]ed)\b", re.I)
+    steps = {s.step_id: s for s in graph.steps}
+    hints = {}
+    for path in graph.scenario_paths:
+        if path.scenario_id not in cases:
+            continue
+        when, then = cases[path.scenario_id]
+        runs = path.runs()
+        exits = {key for run in runs for key in run.result_step_ids}
+        decisions = sorted(key for key in exits if steps[key].kind == "decision")
+        issues = []
+        if decisions:
+            issues.append(f"Check the observable result after {decisions}.")
+        signatures = {run.model_dump_json() for run in runs}
+        if len(signatures) < len(runs):
+            issues.append("Repeated landmarks. Check each distinct trigger and denial.")
+        if denial.search(then) and not any(
+            denial.search(steps[key].name) for key in exits
+        ):
+            issues.append("Check that the denied operation has an observable result.")
+        evidence = authority.cases.get(path.scenario_id)
+        if (
+            evidence
+            and len(evidence.actors) > 1
+            and len(runs) == 1
+            and re.search(r"\b(?:and|then)\b|;", when, re.I)
+        ):
+            issues.append("Check each actor’s operation and any independent start.")
+        if re.search(r"\bassigns?\b", when, re.I):
+            landmarks = {
+                key
+                for run in runs
+                for key in (
+                    run.trigger_step_id,
+                    *run.required_step_ids,
+                    *run.result_step_ids,
+                )
+            }
+            if not any(
+                re.search(r"\bassign(?:s|ment)?\b", steps[key].name, re.I)
+                for key in landmarks
+            ):
+                issues.append(
+                    "Check the assignment operation separately from subsequent actions."
+                )
+        if issues:
+            hints[path.scenario_id] = issues
+    return hints
+
+
+async def _complete_paths(
+    provider: AIProvider,
+    request: AIRequest,
+    graph: DataFlowDesign,
+    steps: dict[str, PlannedStep],
+    storage: ArtifactStorage | None,
+    scope: str | None,
+    approved: tuple[AISource, ...],
+    authority: AuthorityIndex,
+) -> None:
+    """Check suspect paths together after all writers have supplied their steps."""
+    baselines = [
+        s
+        for s in approved
+        if s.category == "requirement_baseline" and isinstance(s.content, str)
+    ]
+    if len(baselines) != 1:
+        return
+    hints = _coverage_hints(graph, baselines[0].content, authority)
+    if not hints or not (sources := _path_evidence(tuple(baselines), set(hints))):
+        return
+    paths = [p for p in graph.scenario_paths if p.scenario_id in hints]
+    # Other writers may own the permission check or continuation. Supply the
+    # transition index and the approved cases with their linked dependencies.
+    prompt = render_prompt(
+        "data_design/generation_messages",
+        "flow_path_coverage",
+        issues=json.dumps(hints, separators=(",", ":")),
+        steps=json.dumps(
+            pack_rows([s.model_dump() for s in steps.values()]),
+            ensure_ascii=False,
+            separators=(",", ":"),
+        ),
+        paths=json.dumps([p.model_dump() for p in paths], separators=(",", ":")),
+    )
+    correction = replace(
+        request,
+        response_schema=PathCorrections,
+        system_instruction=load_agent_prompt(AgentPromptName.SHARED_EVIDENCE_CONTRACT),
+        messages=(*request.messages, AIMessage("user", prompt)),
+        sources=(
+            *map(pack_review_scenarios, sources),
+            *(s for s in approved if s.category == "context_package"),
+        ),
+        recovery=True,
+        prompt_version=request.prompt_version + "-coverage",
+    )
+    key = None
+    saved = None
+    if storage and scope:
+        digest = request_digest(correction, provider, scope=scope)
+        key = f"evidence/flow/{digest}.json"
+        saved = await read_json(storage, key, DEFAULT_MAX_ARTIFACT_SIZE_BYTES)
+    try:
+        raw = (
+            saved if saved is not None else (await provider.generate(correction)).output
+        )
+        patch = PathCorrections.model_validate(raw)
+    except ValidationError:
+        return
+    except ProviderUnavailableError as exc:
+        if exc.retry_stopped or exc.error_code != "provider_invalid_response":
+            raise
+        return
+    edits = {p.scenario_id: p for p in patch.scenario_paths}
+    if len(edits) != len(patch.scenario_paths) or edits.keys() - hints.keys():
+        return
+    if _check_section_paths(patch, steps):
+        return
+    if any(
+        len(edits[p.scenario_id].runs()) < len(p.runs())
+        for p in paths
+        if p.scenario_id in edits
+    ):
+        return
+    graph.scenario_paths = [edits.get(p.scenario_id, p) for p in graph.scenario_paths]
+    if key and saved is None:
+        await _save(storage, key, patch.model_dump(mode="json"))
 
 
 async def _repair_paths(
@@ -724,23 +1040,21 @@ async def _repair_paths(
     request: AIRequest,
     part: FlowPart,
     steps: dict[str, PlannedStep],
+    *,
+    originals: tuple[AISource, ...] = (),
+    final_attempt: bool = False,
 ) -> FlowPart:
     """Keep verified steps and other paths when just a few landmarks are wrong."""
     issues = _check_section_paths(part, steps)
     if not issues:
         return part
     detail = "\n".join(f"{key} {issue}" for key, issue in issues.items())
-    if len(part.scenario_paths) < 8 or len(issues) * 2 > len(part.scenario_paths):
-        raise DataDesignValidationError(detail)
-    sources = tuple(
-        replace(s, content=scope_flow_baseline(s.content, set(issues)), cacheable=False)
-        for s in request.sources
-        if s.category == "requirement_baseline" and isinstance(s.content, str)
-    )
-    if (
-        len(sources) != 1
-        or set(FLOW_SCENARIO_SECTIONS.findall(sources[0].content)) != issues.keys()
+    if not final_attempt and (
+        len(part.scenario_paths) < 8 or len(issues) * 2 > len(part.scenario_paths)
     ):
+        raise DataDesignValidationError(detail)
+    sources = _path_evidence(originals or request.sources, set(issues))
+    if not sources:
         raise DataDesignValidationError(detail)
     prompt = render_prompt(
         "data_design/generation_messages",
@@ -1231,7 +1545,13 @@ async def draft_sections(
                 )
         if receipt and cached is None:
             cached = await receipt.load(storage)
+        # A pending path patch is never a validated section. Recheck its
+        # assignments, citations and writes before resuming the route editor.
+        pending_paths = bool(cached and "pending_paths" in cached)
+        if pending_paths:
+            cached = cached["pending_paths"]
         for attempt in range(2):
+            editing_paths = False
             try:
                 if cached:
                     part = FlowPart.model_validate(cached)
@@ -1280,18 +1600,41 @@ async def draft_sections(
                     if issues:
                         raise DataDesignValidationError("\n".join(issues))
                     inventory.check_required(fragment)
-                if not cached and attempt == 0:
-                    part = await _repair_paths(provider, request, part, steps)
+                if not cached or pending_paths:
+                    editing_paths = True
+                    try:
+                        part = await _repair_paths(
+                            provider,
+                            request,
+                            part,
+                            steps,
+                            originals=originals or approved_sources,
+                            final_attempt=bool(attempt or pending_paths),
+                        )
+                    except (ValidationError, ProviderUnavailableError) as error:
+                        if (
+                            attempt
+                            or pending_paths
+                            or getattr(error, "retry_stopped", False)
+                        ):
+                            await _save(
+                                storage,
+                                part_key,
+                                {"pending_paths": part.model_dump(mode="json")},
+                            )
+                        raise
                 elif invalid := _check_section_paths(part, steps):
                     raise DataDesignValidationError(str(invalid))
-                if part_key and not cached:
+                if part_key and (not cached or pending_paths):
                     await _save(storage, part_key, part.model_dump(mode="json"))
                 if receipt and not attempt:
-                    if not cached:
+                    if not cached or pending_paths:
                         await receipt.save(
                             storage, part.model_dump(mode="json"), owners
                         )
-                    receipt.note(owners, bool(cached), group_history)
+                    receipt.note(
+                        owners, bool(cached) and not pending_paths, group_history
+                    )
                 return position, part
             except (ValidationError, ProviderUnavailableError) as error:
                 failure = (
@@ -1304,13 +1647,14 @@ async def draft_sections(
                     "provider_output_truncated",
                 }:
                     raise
-                if attempt:
+                if attempt or (pending_paths and editing_paths):
                     # A section fault cannot justify replaying the entire outline.
                     failure.retry_stopped = True
                     if failure is error:
                         raise
                     raise failure from error
                 cached = None
+                pending_paths = False
                 part_request = replace(
                     part_request,
                     recovery=True,
@@ -1339,6 +1683,16 @@ async def draft_sections(
     )
     parts = [part for _, part in sorted(completed, key=lambda item: item[0])]
     graph = _merge(outline, parts)
+    await _complete_paths(
+        provider,
+        request,
+        graph,
+        steps,
+        storage,
+        scope,
+        approved_sources or originals or request.sources,
+        index,
+    )
     await _repair_links(provider, request, graph, outline, parts, storage, scope)
     return AIResult(
         graph,

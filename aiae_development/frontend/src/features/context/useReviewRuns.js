@@ -9,6 +9,38 @@ function forArtifact(job, artifact) {
     && job.draft === Boolean(artifact.draft);
 }
 
+function suggestionRequest(note) {
+  return composeReviewReply(reviewNoteContext([note]), "Suggest one answer to this question.");
+}
+
+// A completed suggestion can arrive while the panel is closed. Match the
+// original request and its linked reply before offering it as a draft.
+export function savedSuggestions(artifact, groups = [], messages, jobs) {
+  if (artifact?.kind !== "context_package" || !messages?.length) return [];
+  const requests = new Map();
+  const replies = new Map();
+  for (const message of messages) {
+    if (message.sender_type === "user") requests.set(message.body, message);
+    if (message.sender_type === "agent" && message.reply_to_message_id) {
+      replies.set(message.reply_to_message_id, message);
+    }
+  }
+  const suggestions = [];
+  for (const note of groups.flatMap((group) => group.notes)) {
+    if (note.answer) continue;
+    const request = suggestionRequest({ ...note, artifactTitle: artifact.title, revision: artifact.revision });
+    const sent = requests.get(request);
+    const reply = sent && replies.get(sent.id);
+    if (!reply) continue;
+    const local = jobs.findLast((job) => job.intent === "suggest" && job.noteIds[0] === note.id);
+    // A retry in another session can supersede an earlier error in this panel.
+    // Keep pending requests and errors from attempts newer than the saved reply.
+    if (local && (!local.error || !(Date.parse(sent.created_at) > Date.parse(local.createdAt)))) continue;
+    suggestions.push({ key: reply.id, intent: "suggest", noteIds: [note.id], body: reply.body });
+  }
+  return suggestions;
+}
+
 function reviewOutcome(job, run, turns, messageId, replyId) {
   if (run.status !== "completed") {
     return { error: run.status === "cancelled" ? "Request stopped." : run.current_message || "The request could not finish. Try again." };
@@ -45,9 +77,9 @@ export function useReviewRuns(artifact) {
   async function submit(entries, intent, startChat) {
     const [{ note }] = entries;
     const noteIds = entries.map((item) => item.note.id);
-    const items = entries.map(({ note: item, text }) => composeReviewReply(
-      reviewNoteContext([item]), intent === "suggest" ? "Suggest one answer to this question." : text.trim(),
-    ));
+    const items = entries.map(({ note: item, text }) => intent === "suggest"
+      ? suggestionRequest(item)
+      : composeReviewReply(reviewNoteContext([item]), text.trim()));
     const key = createUuid();
     const bodySent = composeReviewBatch(items);
     const job = {
@@ -67,7 +99,7 @@ export function useReviewRuns(artifact) {
     }
     try {
       const run = await startChat(bodySent, intent, note.draft ? undefined : note.artifactId, artifact.kind);
-      update(key, { runId: run.id });
+      update(key, { runId: run.id, createdAt: run.created_at });
     } catch (err) {
       update(key, { pending: false, error: getErrorMessage(err, "Could not send this request. Try again.") });
     }

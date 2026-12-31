@@ -207,6 +207,11 @@ def scope_flow_baseline(baseline: str, keys: set[str]) -> str:
     return scope_flow_baselines(baseline, [keys])[0]
 
 
+def verified_flow_baseline(baseline: str, keys: set[str]) -> str | None:
+    """Distinguish a complete dependency closure from an unsafe scope fallback."""
+    return _flow_baseline_scopes(baseline, [keys])[0]
+
+
 _FLOW_RULE_ID = re.compile(r"\bREQ-\d+(?:-SC-\d+)?\b")
 
 
@@ -269,6 +274,14 @@ def _flow_evidence_ids(
 
 def scope_flow_baselines(baseline: str, groups: list[set[str]]) -> list[str]:
     """Index approved stories once across batches and preserve shared sections."""
+    return [
+        baseline if scoped is None else scoped
+        for scoped in _flow_baseline_scopes(baseline, groups)
+    ]
+
+
+def _flow_baseline_scopes(baseline: str, groups: list[set[str]]) -> list[str | None]:
+    """Return no projection for unknown owners, ambiguous IDs or dangling links."""
     if not groups:
         return []
     sections = []
@@ -277,13 +290,13 @@ def scope_flow_baselines(baseline: str, groups: list[set[str]]) -> list[str]:
         sections.append((match[1] if match else None, section))
     index = _flow_dependencies(sections)
     if index is None:
-        return [baseline] * len(groups)
+        return [None] * len(groups)
     dependencies, children, shared = index
     result = []
     for keys in groups:
         visible = _flow_evidence_ids(keys, shared, dependencies, children)
         if visible is None:
-            result.append(baseline)
+            result.append(None)
             continue
         scoped = "".join(
             s for owner, s in sections if owner is None or owner in visible

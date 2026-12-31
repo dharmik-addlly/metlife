@@ -234,6 +234,17 @@ citations or changing a verdict. Use authority only for a genuinely narrower
 permission and question only for an unresolved policy choice.
 <!-- /prompt -->
 
+<!-- Purpose: Confirm retained authority against changed evidence. -->
+<!-- prompt: access_revision_challenge -->
+Every previous_grant_id has a verified source citation. Independently compare
+each grant with the complete evidence and new note. List every checked ID
+exactly once in checked_grants. Required IDs are {targets}.
+Return a decision with fresh citations for every changed, disputed or uncertain
+grant. Omit only grants whose original role, action, scope, conditions,
+exclusions and citations still hold. Use decisions=[] if all remain valid.
+Check unassigned actions as in the original instruction.
+<!-- /prompt -->
+
 <!-- Purpose: Recheck grants affected by an owner revision during a permission review retry. -->
 <!-- prompt: access_revision_retry -->
 For any previous_grant_id affected by this request, return its fresh verdict under grant_id as well. Check all previous limits and unresolved actions against the complete source and new note.
@@ -282,6 +293,14 @@ other required IDs individually. Cite each changed statement below with a
 covered verdict on its own path. An existing required ID can supply this proof.
 The CONTEXT-CHANGE verdict must cover the entire request.
 {changed}
+<!-- /prompt -->
+
+<!-- Purpose: Bind each owner edit to its exact statement. -->
+<!-- prompt: verify_change_paths -->
+Use each ID below once with a quote or field reference at its assigned path.
+For CONTEXT-CHANGE review the entire request. For each additional ID check
+the corresponding edit against the request and the original evidence.
+{paths}
 <!-- /prompt -->
 
 <!-- Purpose: Verify the requested change against the exact edits or existing statements. -->
@@ -383,6 +402,19 @@ Keep non-secret example
 settings, their variable names, model identifiers, placeholder paths and
 conditions of use. Never include actual credentials or key material.
 {questions}
+<!-- /prompt -->
+
+<!-- Purpose: Apply the focused permission decision to an interrupted working draft. -->
+<!-- prompt: apply_permission_answers -->
+Apply only the new formal answers with these IDs to the interrupted draft.
+{answers}
+Use the questions paired with these replies to identify the affected actions.
+For each confirmed authority, add a structured permission or narrow the
+affected grant. Cite the new answer and any governing source, preserving
+existing limits and obligations. For a still disputed action, record a cited
+open item and withhold the disputed authority. Do not repeat earlier answers.
+Keep all other statements, examples and citations. Return source_inventory=[].
+The visible sections show only possible edit anchors. Omitted rows are retained.
 <!-- /prompt -->
 
 <!-- Purpose: Apply verified replies to an unapproved working copy before full review. -->

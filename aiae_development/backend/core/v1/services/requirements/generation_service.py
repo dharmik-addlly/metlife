@@ -37,6 +37,7 @@ from core.v1.services.agents.runtime.contracts import (
     single_revision_target,
 )
 from core.v1.services.agents.runtime.evidence_scope import (
+    RequestEvidenceSelection,
     bind_evidence_selection,
     compact_context_citations,
 )
@@ -49,6 +50,7 @@ from core.v1.services.agents.runtime.quality_review import (
     InvalidReviewResponseError,
     QualityReviewError,
     _group_item_findings,
+    check_source_inventory,
     review_artifact,
     source_need_inventory,
 )
@@ -62,6 +64,7 @@ from core.v1.services.agents.runtime.schemas import (
     TestCaseRevisionOutput,
 )
 from core.v1.services.context.context_records import ContextRecord, read_context_record
+from core.v1.services.context.package_review import ContextChange
 from core.v1.services.context.package_revision import saved_package
 from core.v1.services.context.source_context_builder import SourceContext
 from core.v1.services.lifecycle.approved_source_documents import (
@@ -126,6 +129,7 @@ from core.v1.services.requirements.generation_specs import (
 )
 from core.v1.services.requirements.rendering import RequirementsRenderer
 from core.v1.services.requirements.story_coverage import (
+    EarlyDomainReviews,
     case_fields,
     review_domains,
     verify_worksheet_review,
@@ -367,20 +371,32 @@ def _reviewed_change(record: ContextRecord, markdown: str) -> bool:
         for j, statement in enumerate(section.statements)
     }
     paths = set(owner.changed_paths)
-    if not paths <= edits.keys() or not any(
-        str(owner.feedback_id) in edits[path].source_references for path in paths
+    if (
+        len(paths) != len(owner.changed_paths)
+        or not paths <= edits.keys()
+        or not any(
+            str(owner.feedback_id) in edits[path].source_references for path in paths
+        )
     ):
         return False
-    verified = {
-        check.candidate_location
-        for check in review.coverage
-        if (match := COVERAGE_ID.match(check.evidence))
-        and match[1] == "CONTEXT-CHANGE"
-        and check.candidate_location in paths
-        and check.candidate_quote
-        and check.candidate_quote in edits[check.candidate_location].text
-    }
-    return verified == paths
+    assignments = ContextChange(owner.changed_paths, owner.removed).proof_paths()
+    verified = set()
+    for check in review.coverage:
+        match = COVERAGE_ID.match(check.evidence)
+        if not match or not re.fullmatch(r"CONTEXT-CHANGE(?:-\d+)?", match[1]):
+            continue
+        key = match[1]
+        if key not in assignments or key in verified:
+            return False
+        path = assignments[key]
+        if (
+            check.candidate_location != path
+            or not check.candidate_quote
+            or check.candidate_quote not in edits[path].text
+        ):
+            return False
+        verified.add(key)
+    return verified == assignments.keys()
 
 
 async def _legacy_note_matches(
@@ -568,6 +584,46 @@ def _consequence_checks(
     )
 
 
+def _early_domains(
+    early: EarlyCaseReviews | None,
+    provider: AIProvider,
+    request: AIRequest,
+    storage: ArtifactStorage,
+    eligible: bool,
+):
+    """Use the first-pass reviewer and the approved checklist for completed groups."""
+    if not early or not eligible:
+        return
+    limit = getattr(provider, "concurrency_limit", 8)
+    if (
+        gemini_config.GEMINI_EVIDENCE_MAX_CONCURRENCY < 4
+        or not isinstance(limit, int)
+        or limit < 4
+    ):
+        return
+    answers = {
+        key for message in request.messages for key, _, _ in message.decision_records
+    }
+    labelled, required = _consequence_checks(story_review_request(request), answers)
+    if not required or len(required) < 64:
+        return
+    review = partial(
+        review_artifact,
+        provider,
+        focus=None,
+        include_generation_contract=False,
+        parallel_story_check=True,
+        thinking_level=gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
+        require_candidate_quotes=True,
+        retry_invalid_response=True,
+        resume_coverage=True,
+        storage=storage,
+    )
+    early.domains = EarlyDomainReviews(
+        review, replace(labelled, recovery_task="story-coverage"), required
+    )
+
+
 async def _review_checklist(
     review: Callable[..., Awaitable[AIResult]],
     request: AIRequest,
@@ -577,6 +633,7 @@ async def _review_checklist(
     initial: AIRequest | None,
     failure: QualityReviewError | None,
     before: AIResult | None,
+    early: EarlyDomainReviews | None = None,
 ) -> AIResult:
     """Keep the same evidence partition on recovery, including full fallback."""
     if isinstance(candidate, RequirementsBaselineOutput) and owners:
@@ -587,6 +644,7 @@ async def _review_checklist(
             checklist or set(),
             owners,
             previous=(initial, failure.review) if initial and failure else None,
+            early=early,
             before=before.output
             if before and isinstance(before.output, RequirementsBaselineOutput)
             else None,
@@ -917,6 +975,7 @@ def _stop_story_repairs(
     reviewing_stories: bool,
     *,
     large_baseline: bool = False,
+    candidate: RequirementsBaselineOutput | None = None,
 ) -> bool:
     """Bound semantic repairs independently of transport and format retries."""
     if not reviewing_stories or not isinstance(error, QualityReviewError):
@@ -944,6 +1003,21 @@ def _stop_story_repairs(
             )
         )
     )
+    if (
+        broad_recheck
+        and candidate is not None
+        and getattr(error, "verified_primary", None)
+    ):
+        # A reviewer can point to a valid rule to explain a missing example.
+        # Only a fully bound scenario patch may use the last automatic pass.
+        targets = detail_patch_targets(candidate, error.item_reviews)
+        if (
+            targets
+            and set(targets.values()) == set(error.item_reviews)
+            and all(path.endswith("/acceptance_scenarios") for path in targets)
+            and all(f.severity != "blocker" for f in error.review.findings)
+        ):
+            broad_recheck = False
     if repeated or broad_recheck or attempt >= _MAX_BASELINE_REPAIRS:
         error.retry_stopped = True
         return True
@@ -1194,6 +1268,21 @@ def _held_input_identity(
     )
 
 
+def _preview_selection(
+    held: dict | None, evidence: ApprovedEvidence, request: AIRequest
+) -> RequestEvidenceSelection | None:
+    """Reconstruct the original scope solely to compare a saved review digest."""
+    if not held or evidence.source.evidence_index is None:
+        return None
+    preview_source = replace(evidence.source, evidence_index=None)
+    return bind_evidence_selection(
+        request,
+        (preview_source,),
+        decisions=evidence.decision_messages,
+        version=evidence.system_version_id,
+    ).evidence_selection
+
+
 async def _published_rejection(
     session: AsyncSession,
     storage: ArtifactStorage,
@@ -1230,10 +1319,19 @@ async def _published_rejection(
         await session.commit()
     evidence = replace(evidence, review_messages=notes)
     rules = await _approved_rule_index(storage, replace(evidence, prior=None), True)
-    if published.get("held_inputs") != _held_input_identity(
+    identity = published.get("held_inputs")
+    if identity != _held_input_identity(
         evidence, provider, system_id, conversation_id, rules
     ):
-        return None, (), ()
+        # A prepared draft can precede publication of the derived source index.
+        # Match the original contract exactly, then review with the current index.
+        preview = replace(
+            evidence, source=replace(evidence.source, evidence_index=None)
+        )
+        if identity != _held_input_identity(
+            preview, provider, system_id, conversation_id, ()
+        ):
+            return None, (), ()
     pending = published["checkpoint"]
     if (
         not isinstance(pending.get("key"), str)
@@ -1365,7 +1463,11 @@ def _story_repair_targets(
     # evidence. It stays in the writer and both checks. Only a revision
     # of an existing Requirements baseline changes the editing contract.
     targets = detail_patch_targets(candidate, feedback, sources=sources)
-    if followup and len(targets) != 1:
+    if (
+        followup
+        and len(targets) != 1
+        and not all(path.endswith("/acceptance_scenarios") for path in targets)
+    ):
         return None
     return targets
 
@@ -1387,8 +1489,8 @@ async def _check_story_corrections(
         != hashlib.sha256(candidate.model_dump_json().encode()).hexdigest()
     ):
         return None
-    # All answers and edits need fresh proofs. Leave out only previously
-    # verified, disconnected owners and exact source proofs.
+    # Answers and edits always need fresh proofs. Check the full source inventory
+    # locally before omitting exact, independently verified worksheet verdicts.
     focused, pending_ids = _consequence_checks(
         original_review,
         answer_ids,
@@ -1408,12 +1510,18 @@ async def _check_story_corrections(
         else {r.requirement_id for r in candidate.requirements}
     )
     required = set(pending_ids or ()) | corrections.edits.keys() | owners
+    inventory = source_need_inventory(focused.sources)
+    reuse_inventory = bool(inventory.keys() & corrections.retained.keys())
+    if reuse_inventory:
+        check_source_inventory(candidate, candidate.model_dump_json(), inventory)
+        required.update(inventory.keys() - corrections.retained.keys())
     try:
         reviewed = await run_review(
             focused,
             candidate,
             required_coverage_ids=required,
             review_rows={"requirements": set(visible.values())} if visible else None,
+            enforce_source_inventory=not reuse_inventory,
             thinking_level=checklist_level,
         )
     except InvalidReviewResponseError as exc:
@@ -2227,9 +2335,10 @@ class RequirementsGenerationService:
             (evidence.source,)
         )
         original_messages = request.messages
+        preview_selection = _preview_selection(held, evidence, request)
         generation_started = perf_counter()
         rejected_usage: list[AIResult] = []
-        if (
+        if requirement_ids is not None and (
             len(scenario_ids or ()) <= 32
             or len(requirement_ids or ()) < 2
             or evidence.prior
@@ -2351,6 +2460,7 @@ class RequirementsGenerationService:
             # A new worker can lose the repair call before it has its own draft.
             # Revalidate the saved baseline against the current local contract.
             previous = scoped_candidate.output
+            story_base = previous
             require_acyclic_story_dependencies(previous.requirements)
             saved = _render_baseline(
                 previous,
@@ -2469,6 +2579,13 @@ class RequirementsGenerationService:
                         replace(writer, recovery=attempt > 0)
                     )
                 elif requirement_ids is None:
+                    _early_domains(
+                        early,
+                        provider,
+                        review_request,
+                        storage,
+                        dual_review and not evidence.prior,
+                    )
                     result = await generate_stories(
                         provider,
                         request,
@@ -2479,6 +2596,7 @@ class RequirementsGenerationService:
                         allow_speculation=allow_overlap,
                         dual_review=dual_review and attempt == 0,
                         review_notes=evidence.review_messages,
+                        early_review=early.offer_domains if early else None,
                     )
                 else:
                     result = await generate_cases(
@@ -2771,6 +2889,7 @@ class RequirementsGenerationService:
                         initial=initial_checklist,
                         failure=review_failure,
                         before=scoped_candidate,
+                        early=early.domains if early else None,
                     )
                     rule_owners = rule_owners or result.rule_owners
                     primary_review = partial(
@@ -2814,6 +2933,7 @@ class RequirementsGenerationService:
                             if scoped_candidate and review_failure
                             else None,
                             failure=review_failure,
+                            preview_selection=preview_selection,
                         )
                     elif review_result is None:
                         review_result = await primary_review()
@@ -2870,6 +2990,7 @@ class RequirementsGenerationService:
                         reviewing_stories,
                         large_baseline=reviewing_stories
                         and _large_story_set(candidate),
+                        candidate=candidate if reviewing_stories else None,
                     )
                     or isinstance(exc, InvalidReviewResponseError)
                     # Each planned story, case group and scoped repair has

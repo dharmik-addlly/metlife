@@ -23,12 +23,14 @@ from core.v1.services.context.source_context_builder import (
 )
 from core.v1.services.data_design.catalog_repair import (
     AuthorityRevision,
+    CatalogPreflightError,
     CatalogRepair,
     CatalogRevision,
     catalog_draft_request,
     compact_catalog_sources,
     repair_authorities,
     restore_catalog_references,
+    validate_catalog_preflight,
 )
 from core.v1.services.data_design.evidence import DataDesignEvidence
 from core.v1.services.data_design.generation import DataDesignGenerationService
@@ -146,6 +148,50 @@ class ChunkInventoryProvider(InventoryProvider):
 
 
 class DataDesignSourceInventoryTests(unittest.IsolatedAsyncioTestCase):
+    def test_preflight_targets_only_missing_operational_inputs(self):
+        baseline = AISource(
+            uuid4(),
+            "approved.md",
+            "requirement_baseline",
+            "text/markdown",
+            "# Requirement Story Baseline\n"
+            "## REQ-001 · Access\n"
+            "- **Identity Security (specified):** A manager may decide a review "
+            "only when separately authorized and assigned. Administrators manage "
+            "users, roles and shared test settings.\n"
+            "## REQ-002 · Drafts\n"
+            "- **Business Rule (specified):** Fill the approved template locally.\n",
+        )
+        staff = draft("Staff roles", "role").sources[0]
+        staff.origin = "application_created"
+        staff.fields.extend(draft("settings", "test_mode").sources[0].fields)
+        unrelated = draft("Intake", "permission_history").sources[0]
+        unrelated.source_id = "SRC-002"
+        unrelated.fields.extend(draft("draft", "template").sources[0].fields)
+        catalog = DataSourceCatalog(sources=[staff, unrelated], unresolved_questions=[])
+        with self.assertRaises(CatalogPreflightError) as raised:
+            validate_catalog_preflight(catalog, (baseline,))
+        repair = CatalogRepair.from_failure(raised.exception, catalog)
+        self.assertEqual(repair.targets, {"SRC-001"})
+        self.assertTrue(repair.append)
+        self.assertIn("REQ-002", raised.exception.detail)
+        self.assertIn("separate authorization", raised.exception.detail)
+        self.assertIn("shared test settings", raised.exception.detail)
+        staff.fields.pop()
+        staff.fields.extend(draft("roles", "review_authorized").sources[0].fields)
+        unrelated.gaps = ["Approved template content has not been supplied."]
+        validate_catalog_preflight(catalog, (baseline,))
+        # Scope comes from approved operational rules, not narrative examples.
+        unrelated.gaps.clear()
+        examples = replace(
+            baseline,
+            content=baseline.content.replace(
+                "- **Business Rule (specified):**",
+                "### Acceptance scenarios\n- **Then:**",
+            ),
+        )
+        validate_catalog_preflight(catalog, (examples,))
+
     def test_catalog_draft_compacts_only_prompt_copies_and_restores_exact_ids(self):
         citation = f"[policy.md | {uuid4()}]"
         context = AISource(

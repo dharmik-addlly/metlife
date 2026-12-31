@@ -11,6 +11,49 @@ const groups = [{ title: "Open questions", notes: [{ label: "Question 1", text: 
 const record = { id: "answer", conversation_id: "thread", stage_key: "requirements", created_at: "2026-12-09T08:00:00Z",
   body: "Question 3 · Field mapping version 2\nWho approves it?\n\nResponse:\nThe Data Owner." };
 
+test("Context open items appear as decisions with their saved question identity", () => {
+  const kind = "context_package";
+  const conflict = "Unresolved conflict: Can a task have no deadline [TD-03]?";
+  const citation = "[Conversation answer | 00000000-0000-4000-8000-000000000003]";
+  const markdown = [
+    "# Context Package", "", "## Tasks", "",
+    "- **Supported:** The deadline must be in the future. [source 1]",
+    "- **Assumption:** Use the project time zone.",
+    `- **Open item:** ${conflict} [source 3] ${citation} [source 1] [source 2]`,
+    "", "## Alerts", "", `- **Open item:** ${conflict} [source 1]`,
+    "- **Open item:** What happens to alerts? [source 2]",
+    "", "## Source register", "", `- Formal answer: ${citation}`,
+  ].join("\r\n");
+  assert.ok(supportsReviewNotes(kind));
+  const decisions = reviewNoteGroups(markdown, kind);
+  assert.equal(decisions.length, 1);
+  assert.equal(decisions[0].title, "Open decisions");
+  const [first, second] = decisions[0].notes;
+  assert.deepEqual(decisions[0].notes.map((item) => item.text), [conflict, "What happens to alerts?"]);
+  assert.equal(second.label, "Question 2");
+  const context = reviewNoteContext([{ ...first, revision: 2, artifactTitle: "Context review" }]);
+  assert.equal(context, `Question 1 · Context review version 2\n${conflict}\n\nResponse:\n`);
+  const answered = applyReviewAnswers(decisions, [{ body: context + "Require a deadline." }]);
+  assert.deepEqual(reviewCounts(answered), { open: 1, answered: 1, notes: 0 });
+  const legacy = context.replace(conflict, conflict + " [source 1] [source 2]") + "Keep the deadline.";
+  assert.equal(applyReviewAnswers(decisions, [{ body: legacy }])[0].notes[0].answer.text, "Keep the deadline.");
+  const unrelated = legacy.replace("Context review", "Field mapping");
+  assert.equal(reviewCounts(applyReviewAnswers(decisions, [{ body: unrelated }])).open, 2);
+  assert.deepEqual(reviewNoteGroups("## Scope\n- **Supported:** Only tasks.", kind), []);
+});
+
+test("Context decisions preserve literal brackets and quoted text while dropping source references", () => {
+  const source = "[Todo\\_rules.md | 00000000-0000-4000-8000-000000000003]";
+  const [{ notes }] = reviewNoteGroups([
+    "## Tasks", `- **Open item:** Use [source 1] in instructions? ${source} [source 2]`,
+    `- **Open item:** Display the label &#x5B;source 1] ${source}`,
+    "- **Open item:** None recorded",
+  ].join("\n"), "context_package");
+  assert.deepEqual(notes.map((note) => note.text), [
+    "Use [source 1] in instructions?", "Display the label [source 1]",
+  ]);
+});
+
 test("Approval requires the current project, revision, and complete review content", () => {
   const artifact = { artifact_id: "a", revision: 1 };
   const document = { artifactId: "a", kind: "requirement_baseline", systemId: "project",

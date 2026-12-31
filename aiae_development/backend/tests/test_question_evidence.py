@@ -152,6 +152,39 @@ class QuestionEvidenceTests(IsolatedAsyncioTestCase):
         small = AISource(uuid4(), "Rules", "policy", "text/plain", "Read this")
         self.assertIs(evidence.focus(small), small)
 
+    async def test_context_suggestion_matches_question_without_source_labels(self):
+        key = uuid4()
+        question = "Should task creation allow a nullable deadline?"
+        raw = (
+            f"- **Open item:** {question} [source 3] "
+            f"[Conversation answer | {uuid4()}] [source 1] [source 2]\n"
+        ).encode()
+        artifact = SimpleNamespace(
+            id=key, artifact_revision=2, scan_status=ArtifactScanStatus.CLEAN
+        )
+        stored = SimpleNamespace(storage_status=ArtifactStorageStatus.AVAILABLE)
+        args = AsyncMock(), object(), uuid4(), uuid4(), "context_package", key
+        reply = (
+            f"Question 1 · Context review version 2\n{question}"
+            "\n\nResponse:\nSuggest one answer to this question."
+        )
+        with (
+            patch.object(
+                chat, "latest_artifact_object", return_value=(artifact, stored)
+            ),
+            patch.object(
+                chat.ArtifactEvidenceService, "read_verified", return_value=raw
+            ),
+        ):
+            evidence = await chat._verified_review_evidence(*args, [reply], "suggest")
+            self.assertEqual(evidence.queries, (question,))
+            for changed in (
+                reply.replace("version 2", "version 1"),
+                reply.replace("nullable", "mandatory"),
+            ):
+                with self.assertRaises(ConflictError):
+                    await chat._verified_review_evidence(*args, [changed], "suggest")
+
     async def test_verified_revision_read_once_and_related_evidence_retained(self):
         kind = "entity_relationship_design"
         primary, related = uuid4(), uuid4()

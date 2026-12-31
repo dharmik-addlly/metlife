@@ -471,6 +471,7 @@ async def compose_private(
         REQUIREMENTS_SPEC,
         RequirementsGenerationService,
     )
+    from core.v1.services.requirements.story_generation import EarlyCaseReviews
     from core.v1.services.telemetry.observations import (
         ObservedProvider,
         WorkflowObservations,
@@ -478,6 +479,7 @@ async def compose_private(
     )
 
     journal = WorkflowObservations()
+    early = EarlyCaseReviews()
     prepared = False
     try:
         async with provider_factory() as provider:
@@ -499,6 +501,7 @@ async def compose_private(
                     package.evidence,
                     REQUIREMENTS_SPEC,
                     package.milestone,
+                    early=early,
                 )
                 if not rendered.approval_blocker:
                     prepared = True
@@ -512,6 +515,7 @@ async def compose_private(
                     row["preparation_cancelled_before_approval"] = True
         raise
     finally:
+        await early.aclose()
         if not prepared:
             journal.discard_preparation()
         if journal.rows:

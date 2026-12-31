@@ -2,6 +2,7 @@ import { requirementNoteGroups } from "./requirementNotes.js";
 import { mappingOpenItems } from "./mappingPresentation.js";
 
 export const reviewNoteTitles = {
+  context_package: "Context review",
   requirement_baseline: "Business requirements",
   data_mapping_feasibility: "Field mapping",
   data_flow_design: "Data flow",
@@ -25,7 +26,33 @@ export function architectureQuestions(inputs) {
     .filter((text) => text && text !== "None recorded");
 }
 
+// Context appends full citations and compact aliases in any order. An escaped
+// opening bracket marks literal text that belongs to the saved question.
+const contextCitation = / (\[|&(?:amp;)*#x5B;)(?:source \d+|(?:[^[\]\\]|\\.)+ \| [\da-f-]{36})\]/g;
+
+export function contextDecisionText(line) {
+  const body = line.replace(/^- \*\*Open item:\*\* /, "").trim();
+  let end = body.length;
+  let literal = "";
+  for (const match of [...body.matchAll(contextCitation)].reverse()) {
+    if (match.index + match[0].length !== end) break;
+    if (match[1] !== "[") {
+      literal = match[0].replace(/^ &#x5B;/, " [").replace(/^ &amp;/, " &") + literal;
+    } else if (literal) break;
+    end = match.index;
+  }
+  return (body.slice(0, end) + literal).trim();
+}
+
 export function reviewNoteGroups(value, kind, sources = []) {
+  if (kind === "context_package" && typeof value === "string") {
+    const items = value.split(/^## Source register\s*$/m, 1)[0].split(/\r?\n/)
+      .filter((line) => line.startsWith("- **Open item:** "))
+      .map(contextDecisionText)
+      .filter((text) => text && text !== "None recorded");
+    // The saved Context review contract identifies decisions as Question N.
+    return items.length ? [group("Open decisions", "Question", "question", [...new Set(items)])] : [];
+  }
   if (kind === "requirement_baseline") return requirementNoteGroups(value);
   if (!value || typeof value !== "object") return [];
   const questions = kind === "architecture_design"

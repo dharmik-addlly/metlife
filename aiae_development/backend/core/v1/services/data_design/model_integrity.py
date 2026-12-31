@@ -10,12 +10,17 @@ from typing import Self
 
 from pydantic import BaseModel, ConfigDict
 
-from core.v1.services.data_design.rendering import ModelValidationError
+from core.v1.services.data_design.rendering import (
+    ModelValidationError,
+    field_contract_changes,
+)
 from core.v1.services.data_design.schemas import (
     DataFlowDesign,
     Entity,
     EntityField,
     EntityRelationshipDesign,
+    MappingBlocker,
+    MappingFeasibilityDesign,
     UniqueRule,
 )
 from utils.v1.errors import ConflictError
@@ -214,6 +219,123 @@ def apply_generated_write(
         return None
     writes[0].fields.append(change.field)
     return proposal
+
+
+def prepare_model_review(
+    model: EntityRelationshipDesign,
+    mapping: MappingFeasibilityDesign,
+    flow: DataFlowDesign,
+) -> tuple[EntityRelationshipDesign, list[CreationGap], list[str]]:
+    """Reconcile an ER draft with approved writes before rendering and review."""
+    if model.mapping_blockers:
+        return model, [], []
+    gaps = creation_issues(
+        model,
+        flow,
+        {e.entity_id: {f.name for f in e.fields} for e in mapping.target_entities},
+        require_model_fields=True,
+    )
+    questions = deletion_gaps(model, flow)
+    if questions:
+        pending = list(dict.fromkeys([*model.unresolved_questions, *questions]))
+        if pending != model.unresolved_questions:
+            model = model.model_copy(update={"unresolved_questions": pending})
+    elif not gaps and (blocker := parent_mapping_blocker(model, mapping, flow)):
+        model = model.model_copy(update={"mapping_blockers": [blocker]})
+    return model, gaps, questions
+
+
+def parent_mapping_blocker(
+    model: EntityRelationshipDesign,
+    mapping: MappingFeasibilityDesign,
+    flow: DataFlowDesign,
+) -> MappingBlocker | None:
+    """Send a proposed nullable parent link to independent review with its writer."""
+    approved = {
+        (entity.entity_id, field.name): (field.data_type, field.required)
+        for entity in mapping.target_entities
+        for field in entity.fields
+    }
+    changes = field_contract_changes(model, approved)
+    # A blocker suspends the contract check for the whole draft. Never use one
+    # to hide a second discrepancy or an unsupported change of type.
+    if len(changes) != 1:
+        return None
+    child, field = changes[0]
+    data_type, required = approved[child, field.name]
+    if (
+        not required
+        or field.required is not False
+        or field.evidence_status != "proposed"
+        or field.generated_by
+        or field.primary_key
+        or field.mapping_ids
+        or any(
+            m.target_entity_id == child and m.target_field == field.name
+            for m in mapping.mappings
+        )
+        or data_type.casefold() != field.data_type.casefold()
+    ):
+        return None
+    links = [
+        r
+        for r in model.relationships
+        if r.to_entity_id == child and r.to_field == field.name
+    ]
+    if len(links) != 1:
+        return None
+    link = links[0]
+    parent = link.from_entity_id
+    if (
+        parent == child
+        or link.status != "supported"
+        or link.cardinality not in {"one_to_many", "one_to_one"}
+        or link.from_minimum != 0
+    ):
+        return None
+    inputs = {parent} | {
+        m.mapping_id
+        for m in mapping.mappings
+        if m.target_entity_id == parent and m.target_field == link.from_field
+    }
+    parent_writers, key_writers, child_writers = set(), set(), set()
+    for step in flow.steps:
+        for write in step.record_writes:
+            if write.operation != "create":
+                continue
+            if write.entity_id == parent:
+                parent_writers.add(step.step_id)
+                if link.from_field in write.fields:
+                    key_writers.add(step.step_id)
+            elif (
+                write.entity_id == child
+                and field.name in write.fields
+                and not inputs.intersection(step.input_ids)
+            ):
+                child_writers.add(step.step_id)
+    # Required landmarks precede a sole result. Their order relative to each
+    # other cannot be inferred from the list or from step numbers.
+    for run in flow.scenario_runs():
+        if len(run.result_step_ids) != 1 or not re.fullmatch(
+            r"REQ-\d{3,6}-SC-\d{2,6}", run.scenario_id
+        ):
+            continue
+        outcome = run.result_step_ids[0]
+        earlier = [run.trigger_step_id, *run.required_step_ids]
+        if outcome not in key_writers or parent_writers.intersection(earlier):
+            continue
+        for writer in earlier:
+            if writer in child_writers:
+                return MappingBlocker(
+                    flow_step_id=writer,
+                    reason=(
+                        f"Field Mapping requires {child}.{field.name}. "
+                        f"{run.scenario_id} creates {child} at {writer} before "
+                        f"{parent} creation at {outcome}. Review allowing null "
+                        f"until the parent is linked under {link.relationship_id}."
+                    ),
+                )
+    return None
 
 
 def _deleted_entities(flow: DataFlowDesign) -> set[str]:

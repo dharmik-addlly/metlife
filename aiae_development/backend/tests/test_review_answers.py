@@ -7,12 +7,58 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
-from core.v1.services.conversation.review_questions import saved_questions
+from core.v1.services.conversation.review_questions import (
+    has_recorded_answer,
+    saved_questions,
+)
 from core.v1.services.lifecycle import decision_context, review_answers
 from utils.v1.errors import NotFoundError, ProviderUnavailableError
 
 
 class ReviewAnswerTests(unittest.IsolatedAsyncioTestCase):
+    def test_context_conflict_keeps_wording_and_drops_only_evidence_suffix(self):
+        issue = "Unresolved conflict: Can [deadline] be blank under TD-03?"
+        answer = f"[Conversation answer | {uuid4()}]"
+        markdown = (
+            "# Context Package\n\n## Task management\n\n"
+            "- **Supported:** The field is required. [source 1]\n"
+            f"- **Open item:** {issue} [source 2] {answer} [source 1]\n"
+            "- **Open item:** Which label &#x5B;source 1] [source 2]\n\n"
+            "## Source register\n\n"
+            f"- Source: [source 1] [Rules | {uuid4()}]\n"
+            f"- Formal answer: {answer}\n"
+            f"- Project note: [source 2] [Conversation note | {uuid4()}]"
+        )
+        first, second = saved_questions("context_package", 4, markdown.encode())
+        self.assertEqual(
+            first.bind("Keep the rule."),
+            f"Question 1 · Context review version 4\n{issue}\n\nDiscussion:\n"
+            "Keep the rule.",
+        )
+        self.assertEqual(second.label, "Question 2")
+        self.assertEqual(second.text, "Which label [source 1]")
+
+    def test_legacy_context_questions_and_answers_preserve_bracketed_text(self):
+        issue = "Keep [source 7] in [notes] or use [UTC]?"
+        raw = (
+            f"- **Open item:** {issue} [source 1] [Rules | {uuid4()}] [source 2]\n"
+            "- **Open item:** Confirm the display value [UTC]\n"
+        ).encode()
+        first, second = saved_questions("context_package", 2, raw)
+        self.assertEqual(first.text, issue)
+        self.assertEqual(second.text, "Confirm the display value [UTC]")
+
+        def recorded(text, title="Context review"):
+            body = f"Question 1 · {title} version 1\n{text}\n\nResponse:\nUTC"
+            return [{"body": body}]
+
+        self.assertTrue(has_recorded_answer(first, recorded(issue)))
+        self.assertTrue(has_recorded_answer(first, recorded(issue + " [source 2]")))
+        self.assertFalse(has_recorded_answer(first, recorded(issue + " [other]")))
+        self.assertFalse(
+            has_recorded_answer(first, recorded(issue + " [source 2]", "Data flow"))
+        )
+
     def test_document_signoff_is_not_an_open_application_decision(self):
         status = (
             "Has the draft Todo_Application_BRD.docx received formal approval "

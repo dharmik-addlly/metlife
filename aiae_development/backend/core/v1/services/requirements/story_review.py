@@ -7,7 +7,7 @@ Return to full review when a change crosses the verified scope.
 import hashlib
 import json
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
@@ -36,6 +36,7 @@ from core.v1.services.agents.runtime.quality_review import (
 from core.v1.services.agents.runtime.quality_review_models import (
     ArtifactQualityReview,
     CoverageCheck,
+    ReviewFinding,
 )
 from core.v1.services.agents.runtime.schemas import (
     RequirementOutput,
@@ -154,12 +155,14 @@ class StoryCorrections:
         retained = self.retained.copy()
         seen = set()
         for row in review.coverage:
+            if row.status != "covered":
+                return None
             subject = COVERAGE_ID.match(row.evidence)
             if not subject:
                 continue
             key = subject[1]
             if required and key in required:
-                if key in seen or row.status != "covered":
+                if key in seen:
                     return None
                 seen.add(key)
             if (
@@ -293,6 +296,42 @@ def _correction_scope(
     }
 
 
+def scenario_addition_target(
+    finding: ReviewFinding, coverage: list[CoverageCheck]
+) -> str | None:
+    """A missing example may cite the rule it proves as its evidence location."""
+    rule = re.fullmatch(
+        r"(/requirements/\d{1,6})/implementation_details/\d{1,6}(?:/detail)?",
+        finding.location,
+    )
+    if (
+        not rule
+        or not finding.item_key
+        or finding.severity == "blocker"
+        or finding.confidence != "high"
+        or not any(
+            check.status == "missing"
+            and check.evidence == finding.evidence
+            and check.candidate_location == finding.location
+            for check in coverage
+        )
+    ):
+        return None
+    collection = f"{rule[1]}/acceptance_scenarios"
+    correction = finding.correction.replace(r"\/", "/")
+    # An explicit choice between extending an example and adding one lets us
+    # preserve the existing example. Reject additional or foreign edit paths.
+    match = re.match(
+        rf"(?:extend {collection}/\d+ or )?(?:add|append|create) "
+        rf"(?:an? )?(?:acceptance )?scenario (?:to|in) {collection}(?![\w/-])",
+        correction,
+        re.I,
+    )
+    if not match or re.search(r"(?<![\w/])/?requirements/", correction[match.end() :]):
+        return None
+    return collection
+
+
 def scenario_recheck_rows(
     before: RequirementsBaselineOutput,
     after: RequirementsBaselineOutput,
@@ -313,29 +352,47 @@ def scenario_recheck_rows(
         return ()
     changed = set()
     owners = {}
+    additions = Counter()
     for i, (old, new) in enumerate(
         zip(before.requirements, after.requirements, strict=True)
     ):
         # Any change to rules, dependencies or assignments merits a fresh search.
-        if old != new and (
-            old.model_copy(update={"acceptance_scenarios": new.acceptance_scenarios})
-            != new
-            or len(old.acceptance_scenarios) != len(new.acceptance_scenarios)
-            or not _stable(old, new)
-        ):
-            return ()
+        count = len(old.acceptance_scenarios)
+        if old != new:
+            existing = new.model_copy(
+                update={"acceptance_scenarios": new.acceptance_scenarios[:count]}
+            )
+            if (
+                old.model_copy(
+                    update={"acceptance_scenarios": new.acceptance_scenarios}
+                )
+                != new
+                or not _stable(old, existing)
+                or len({s.scenario_id for s in new.acceptance_scenarios})
+                != len(new.acceptance_scenarios)
+            ):
+                return ()
         for j, scenario in enumerate(new.acceptance_scenarios):
             path = f"/requirements/{i}/acceptance_scenarios/{j}"
             if scenario.coverage_status == "specified":
                 owners[path] = new.requirement_id
-            if scenario != old.acceptance_scenarios[j]:
-                if path not in owners:
+            if j >= count:
+                if not scenario.scenario_id.startswith(new.requirement_id + "-SC-"):
                     return ()
-                changed.add(path)
+                additions[new.requirement_id, path.rpartition("/")[0]] += 1
+            elif scenario == old.acceptance_scenarios[j]:
+                continue
+            if path not in owners:
+                return ()
+            changed.add(path)
     if not changed:
         return ()
     # A writer can leave a finding untouched. It still needs a fresh verdict.
     for finding in failure.review.findings:
+        collection = scenario_addition_target(finding, failure.review.coverage)
+        if collection:
+            additions[finding.item_key, collection] -= 1
+            continue
         row, _, field = finding.location.rpartition("/")
         if (
             not finding.item_key
@@ -344,7 +401,7 @@ def scenario_recheck_rows(
         ):
             return ()
         changed.add(row)
-    return tuple(sorted(changed))
+    return () if any(additions.values()) else tuple(sorted(changed))
 
 
 def counterexample_corrections(
@@ -382,6 +439,11 @@ def counterexample_corrections(
     changed = set()
     edits = {}
     rule_changed = False
+    changed_rows = scenario_recheck_rows(before, after, failure)
+    # Only the independent scenario challenge can cover the effect of an
+    # example change on other stories. Keep the policy and ownership proofs
+    # when those fields are identical, even across connected stories.
+    scenario_only = bool(changed_rows and getattr(failure, "challenge_scope", None))
     for i, (old, new) in enumerate(
         zip(before.requirements, after.requirements, strict=True)
     ):
@@ -451,12 +513,15 @@ def counterexample_corrections(
         return None
     fields = _candidate_locations(before.model_dump())
     if any(
-        not re.fullmatch(
-            rf"/requirements/{owners[f.item_key]}/(?:implementation_details/\d+/detail|acceptance_scenarios(?:/\d+/(?:given|when|then|coverage_rationale))?)",
-            f.location,
+        not (scenario_only and scenario_addition_target(f, failure.review.coverage))
+        and (
+            not re.fullmatch(
+                rf"/requirements/{owners[f.item_key]}/(?:implementation_details/\d+/detail|acceptance_scenarios(?:/\d+/(?:given|when|then|coverage_rationale))?)",
+                f.location,
+            )
+            or f.severity == "blocker"
+            or f.location not in fields
         )
-        or f.severity == "blocker"
-        or f.location not in fields
         for f in failure.review.findings
     ):
         return None
@@ -492,8 +557,14 @@ def counterexample_corrections(
         expected.remove(key[1])
         if key[1] in owners and owners[key[1]] != int(path[1]):
             return None
-        if key[1].startswith("CHECK_") and int(path[1]) not in affected:
-            retained[key[1]] = row.model_copy(update={"candidate_reference": None})
+        if not key[1].startswith("CHECK_"):
+            continue
+        if scenario_only:
+            if "/acceptance_scenarios/" in row.candidate_location:
+                continue
+        elif int(path[1]) in affected:
+            continue
+        retained[key[1]] = row.model_copy(update={"candidate_reference": None})
     if expected:
         return None
     if labelled and len(labelled.sources) == 1:
@@ -532,7 +603,7 @@ def counterexample_corrections(
         return None
     # Include earlier disputes even when a different row of the same story
     # changed. A rule finding needs a full challenge regardless of the repair.
-    changed_rows = set()
+    changed_rows = set(changed_rows)
     if not rule_changed and all(
         "/acceptance_scenarios" in f.location for f in failure.review.findings
     ):

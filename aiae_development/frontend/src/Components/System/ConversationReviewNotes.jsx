@@ -60,6 +60,15 @@ export default function ConversationReviewNotes({
   const openedTarget = useRef(null);
   const artifactHref = Object.entries(lifecycleViews).find(([, view]) => view.kind === artifact.kind)?.[0];
   const label = artifact.title ?? "Business requirements";
+  const copy = artifact.kind === "context_package" ? {
+    heading: "Open decisions",
+    empty: "No open decisions for this version.",
+    answered: "Requirements use the approved Context package. Review and approve any changes to include them.",
+  } : {
+    heading: "Open questions",
+    empty: "No open questions for this version.",
+    answered: "Later stages use these answers when generating new versions. Saved versions stay unchanged.",
+  };
   const version = artifact.revision == null ? "" : artifact.draft
     ? `Working draft · Based on version ${artifact.revision}` : `Version ${artifact.revision}`;
   const sourceLabel = [label, version].filter(Boolean).join(" · ");
@@ -164,7 +173,7 @@ export default function ConversationReviewNotes({
   return <>
   <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-5">
     <header className="py-4">
-      <h2 ref={heading} id={listId} tabIndex={-1} className="type-section-title">Open questions</h2>
+      <h2 ref={heading} id={listId} tabIndex={-1} className="type-section-title">{copy.heading}</h2>
       {source ? <Link className="link mt-1 inline-block text-xs" to={source}>{sourceLabel}</Link>
         : <p className="mt-1 text-xs text-ink-2">{sourceLabel}</p>}
     </header>
@@ -179,7 +188,9 @@ export default function ConversationReviewNotes({
     {success && result?.saved && result.body && !/^Answers? saved\.$/.test(result.body) &&
       <p className="mb-2 text-ui text-ink-2">{result.body.replace(/^Answers? saved\.\s*/, "")}</p>}
     {changeStatus}
-    {!review.loading && !review.error && !openRows.length && <p className="border-t border-line py-5 text-ui text-ink-2">No open questions for this version.</p>}
+    {!review.loading && !review.error && !openRows.length && <p className="border-t border-line py-5 text-ui text-ink-2">
+      {copy.empty}
+    </p>}
     <ul className="divide-y divide-line border-b border-line">
       {openRows.map((note) => {
         const expanded = note.id === selectedId;
@@ -203,7 +214,7 @@ export default function ConversationReviewNotes({
     </ul>
     {answered.length > 0 && <details className="mt-3" open={openTarget?.group === "answered" ? true : undefined}>
       <summary className="cursor-pointer py-2 text-ui font-medium text-ink">Answered ({answered.length})</summary>
-      <p className="pb-2 text-xs leading-5 text-ink-2">Later stages use these answers when generating new versions. Saved versions stay unchanged.</p>
+      <p className="pb-2 text-xs leading-5 text-ink-2">{copy.answered}</p>
       <ul className="divide-y divide-line">
         {answered.map((note) => <li key={note.id} className="space-y-2 py-3 text-ui">
           <p className="whitespace-pre-wrap break-words font-medium text-ink">{note.text}</p>

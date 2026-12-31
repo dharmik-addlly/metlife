@@ -72,6 +72,138 @@ class CatalogRevision(StructuredOutput):
     sources: list[DataSource] = Field(min_length=1)
 
 
+class CatalogPreflightError(DataDesignValidationError):
+    """Carry only the affected source IDs and explicitly requested additions."""
+
+    def __init__(self, issues: list[str], targets: set[str], append: bool) -> None:
+        super().__init__("\n".join(issues))
+        self.targets = targets
+        self.append = append
+
+
+def _catalog_obligations(sources: tuple[AISource, ...]) -> dict[str, str]:
+    """Locate explicit operational inputs in approved rules, excluding example text."""
+    baselines = [s.content for s in sources if s.category == "requirement_baseline"]
+    if len(baselines) != 1 or not isinstance(baselines[0], str):
+        return {}
+    baseline = baselines[0]
+    if not baseline.startswith("# Requirement Story Baseline\n"):
+        return {}
+    obligations = {}
+    for section in re.split(r"(?m)^## (?=REQ-\d+ · )", baseline)[1:]:
+        owner = section.partition(" · ")[0]
+        for rule in re.findall(
+            r"(?m)^- \*\*(?:Business Rule|Data|Identity Security) "
+            r"\(specified\):\*\* (.+)$",
+            section.partition("### Acceptance scenarios")[0],
+        ):
+            if re.search(
+                r"\b(?:fill|load|read|select|retrieve|use) (?:an? |the )?"
+                r"approved (?:email |wording )?templates?\b",
+                rule,
+                re.I,
+            ):
+                obligations.setdefault("template", owner)
+            if re.search(
+                r"\breviews?\b.*\bseparately authori[sz]ed and assigned\b",
+                rule,
+                re.I,
+            ):
+                obligations.setdefault("authorization", owner)
+            if re.search(r"\b(?:users?|roles?)\b", rule, re.I) and re.search(
+                r"\b(?:global|pilot|shared) test settings\b", rule, re.I
+            ):
+                obligations.setdefault("settings", owner)
+    return obligations
+
+
+def _source_terms(source: DataSource) -> str:
+    """Use only the record identity and field names to classify its scope."""
+    names = [source.name, source.object_name or "", *(f.name for f in source.fields)]
+    return re.sub(r"[_-]+", " ", " ".join(names)).casefold()
+
+
+def _has_review_authority(source: DataSource) -> bool:
+    """Require the decision and its authority on the same field or gap."""
+    for text in [
+        source.name,
+        *source.gaps,
+        *(f"{field.name} {field.business_meaning}" for field in source.fields),
+    ]:
+        text = re.sub(r"[_-]+", " ", text).casefold()
+        if re.search(r"\b(?:review\w*|decid\w*|decision)\b", text) and re.search(
+            r"\b(?:authori[sz]\w*|permissions?|grants?|entitlements?)\b", text
+        ):
+            return True
+    return False
+
+
+def validate_catalog_preflight(
+    catalog: DataSourceCatalog, evidence: tuple[AISource, ...]
+) -> None:
+    """Route recognizable missing inputs into one scoped edit before review."""
+    obligations = _catalog_obligations(evidence)
+    if not obligations:
+        return
+    issues = []
+    targets = set()
+    append = False
+    terms = {s.source_id: _source_terms(s) for s in catalog.sources}
+    if "template" in obligations:
+        gaps = [
+            *catalog.unresolved_questions,
+            *(g for s in catalog.sources for g in s.gaps),
+        ]
+        if not any(
+            re.search(r"\btemplates?\b", text, re.I)
+            for text in [
+                *gaps,
+                *(
+                    terms[s.source_id]
+                    for s in catalog.sources
+                    if s.direction == "reference"
+                ),
+            ]
+        ):
+            issues.append(
+                f"{obligations['template']} reads approved templates. Identify the "
+                "reference source or record its missing content and access as a gap. "
+                "Check the supplied evidence before claiming availability."
+            )
+            append = True
+    # Only narrow an edit to a single recognizable application-owned staff store.
+    staff = [
+        s
+        for s in catalog.sources
+        if s.origin == "application_created"
+        and re.search(r"\b(?:staff|user|users|account|accounts)\b", terms[s.source_id])
+        and re.search(r"\broles?\b", terms[s.source_id])
+    ]
+    if len(staff) == 1:
+        row = staff[0]
+        if "settings" in obligations and re.search(
+            r"\btest (?:settings?|mode|clock)\b", terms[row.source_id]
+        ):
+            issues.append(
+                f"{obligations['settings']} distinguishes shared test settings from "
+                f"user access. Check {row.source_id} and separate the two record "
+                "scopes unless a supplied schema combines them."
+            )
+            targets.add(row.source_id)
+            append = True
+        if "authorization" in obligations and not any(
+            _has_review_authority(s) for s in catalog.sources
+        ):
+            issues.append(
+                f"{obligations['authorization']} requires separate authorization "
+                f"and assignment. Identify the review authorization input for "
+                f"{row.source_id} or record the evidenced gap."
+            )
+            targets.add(row.source_id)
+    if issues:
+        raise CatalogPreflightError(issues, targets, append)
+
+
 def _merged(
     result: AIResult, catalog: DataSourceCatalog, sources: list[DataSource]
 ) -> AIResult:
@@ -332,6 +464,10 @@ class CatalogRepair:
     @classmethod
     def from_failure(cls, error: Exception, output: object) -> CatalogRepair | None:
         """Scope a repair only when all findings resolve and decisions agree."""
+        if isinstance(error, CatalogPreflightError) and isinstance(
+            output, DataSourceCatalog
+        ):
+            return cls(output, error.targets, error.append)
         if not isinstance(error, QualityReviewError) or not isinstance(
             output, DataSourceCatalog
         ):

@@ -37,7 +37,10 @@ from core.v1.services.agents.runtime.contracts import (
     request_digest,
     source_identity,
 )
-from core.v1.services.agents.runtime.evidence_scope import repair_sources
+from core.v1.services.agents.runtime.evidence_scope import (
+    bind_evidence_selection,
+    repair_sources,
+)
 from core.v1.services.agents.runtime.progress import ProgressReporter, report_progress
 from core.v1.services.agents.runtime.quality_review import (
     ARTIFACT_REVIEW_VERSION,
@@ -62,6 +65,7 @@ from core.v1.services.data_design.evidence import (
     indexed_flow_prompt,
     scope_flow_baseline,
     scope_flow_baselines,
+    verified_flow_baseline,
 )
 from core.v1.services.data_design.flow_scope import flow_section_evidence
 from core.v1.services.data_design.flow_views import (
@@ -624,13 +628,15 @@ def flow_repair_context(
             or any(row.status != "consistent" for row in error.review.decision_checks)
         ):
             return graph, sources
-        scoped = scope_flow_baseline(source.content, keys)
-        if (
-            not keys
-            or set(re.findall(r"^### (REQ-\d+-SC-\d+)\b", scoped, re.M)) != keys
-        ):
+        # A linked requirement or shared control can legitimately introduce
+        # more evidence rows. Keep them in the prompt without turning them
+        # into editable paths. Ambiguous or unrecognized input stays global.
+        scoped = verified_flow_baseline(source.content, keys)
+        if scoped is None or not keys <= set(FLOW_SCENARIO_SECTIONS.findall(scoped)):
             return graph, sources
-        repair_sources = (replace(source, content=scoped, cacheable=False),)
+        repair_sources = (
+            replace(source, content=scoped, cacheable=False, evidence_index=None),
+        )
         if local_scenario:
             repair_sources += _permission_sections(sources)
     elif isinstance(error, QualityReviewError):
@@ -1544,6 +1550,17 @@ def _referenced_cases(baseline: AISource, selected: set[str]) -> AISource:
     )
 
 
+def _external_focus(graph: DataFlowDesign) -> str:
+    """Include the exact scenario inventory for independent external claims."""
+    if not graph.non_flow_scenarios:
+        return ""
+    return "\n\n" + render_prompt(
+        "data_design/generation_messages",
+        "flow_external_cases",
+        cases=", ".join(row.scenario_id for row in graph.non_flow_scenarios),
+    )
+
+
 def _consistency_request(
     request: AIRequest,
     baseline: AISource,
@@ -1608,6 +1625,38 @@ def _dimension_instructions(contract: str) -> dict[str, str]:
     }
 
 
+def _graph_fields(
+    graph: DataFlowDesign,
+    baseline: AISource,
+    sources: tuple[AISource, ...],
+    *,
+    tables: bool,
+    generated_write: GeneratedCreationField | None,
+    cases: set[str] | None = None,
+) -> ReviewFieldIndex:
+    """Share external case rechecks across consistency, state and permissions."""
+
+    def grouped_sources(keys: set[str]) -> tuple[AISource, ...]:
+        """Keep the approved cases, linked controls and decisions for rechecking."""
+        scoped = replace(
+            baseline,
+            content=scope_flow_baseline(baseline.content, keys),
+            cacheable=False,
+            evidence_index=None,
+        )
+        return (
+            _global_baseline(scoped),
+            *(s for s in sources if s.category == "context_package"),
+        )
+
+    return replace(
+        flow_fields(graph, for_prompt=False, generated_write=generated_write),
+        prompt_content=indexed_flow_prompt(graph, tables=tables),
+        flow_case_ids=frozenset(cases) if cases and graph.non_flow_scenarios else None,
+        grouped_case_sources=grouped_sources if graph.non_flow_scenarios else None,
+    )
+
+
 @dataclass(frozen=True)
 class _GraphChecks:
     """Bind both checks to the exact graph and evidence outside workflow views."""
@@ -1625,11 +1674,12 @@ class _GraphChecks:
     @cached_property
     def index(self) -> ReviewFieldIndex:
         """Share the immutable graph projection between state and permission checks."""
-        return replace(
-            flow_fields(
-                self.candidate, for_prompt=False, generated_write=self.generated_write
-            ),
-            prompt_content=indexed_flow_prompt(self.candidate, tables=True),
+        return _graph_fields(
+            self.candidate,
+            self.baseline,
+            self.request.sources,
+            tables=True,
+            generated_write=self.generated_write,
         )
 
     async def check(self, name: str) -> AIResult | QualityReviewError:
@@ -1904,6 +1954,53 @@ def _scenario_plan(
             batch(keys, excerpt, pointers, source, fields, size, routine_reasoning)
         )
     return batches, split_batch
+
+
+def _scenario_checkpoint_scope(
+    scope: _ScenarioScope, evidence: DataDesignEvidence | None
+) -> _ScenarioScope:
+    """Keep interrupted case checks when the saved draft becomes the edit base."""
+    request = scope.request
+    selection = request.evidence_selection
+    if (
+        not scope.separate_questions
+        or not selection
+        or not evidence
+        or not evidence.prior
+        or evidence.prior_reviewed
+        or evidence.review_messages
+        or evidence.flow_repair_messages
+        or evidence.generated_write
+    ):
+        return scope
+    prior = evidence.prior.source
+    if not any(
+        row.artifact_id == str(prior.artifact_id)
+        and row.kind == "data_flow_design"
+        and row.state == "excluded"
+        and row.reason == "outside_assignment"
+        for row in selection.selected
+    ):
+        return scope
+
+    def project(originals: tuple[AISource, ...]) -> AIRequest:
+        """Reproduce the stage's inventory before applying the review projection."""
+        bound = bind_evidence_selection(
+            replace(request, sources=originals, evidence_selection=None),
+            originals,
+            decisions=evidence.decision_messages,
+            version=evidence.system_version_id,
+        )
+        return replace(bound, sources=request.sources)
+
+    # Reconstruct the complete receipt first. Unrecognized projections,
+    # authorities or extra omissions must retain their original identity.
+    inputs = tuple(item.source for item in evidence.inputs)
+    raw = request.sources[len(inputs) :]
+    if project((*inputs, prior, *raw)).evidence_selection != selection:
+        return scope
+    approved = project((*inputs, *raw))
+    return replace(scope, request=approved) if approved.evidence_selection else scope
 
 
 def _scenario_checkpoint(
@@ -2263,14 +2360,7 @@ async def review_flow(
             "data_design/generation_messages", "flow_links_review"
         )
         dimensions_by_name = _dimension_instructions(write_contract)
-    if consistency_graph.non_flow_scenarios:
-        consistency_focus += "\n\n" + render_prompt(
-            "data_design/generation_messages",
-            "flow_external_cases",
-            cases=", ".join(
-                row.scenario_id for row in consistency_graph.non_flow_scenarios
-            ),
-        )
+    consistency_focus += _external_focus(consistency_graph)
     if scope.separate_questions and graph.unresolved_questions:
         consistency_focus += "\n\n" + render_prompt(
             "data_design/generation_messages", "flow_pending_decisions"
@@ -2308,14 +2398,23 @@ async def review_flow(
                 exact_write,
                 "field-reference-v1",
             )
+        # Only per-case checkpoints can cross the draft handoff. The global
+        # reviews, failure records and published proofs keep the exact request.
+        checkpoint_scope = _scenario_checkpoint_scope(scope, review_evidence)
         checkpoint, case_contract = _scenario_checkpoint(
-            scope,
+            checkpoint_scope,
             provider,
             required_coverage_ids,
             review_evidence,
             write_scope,
         )
         saved = await read_json(storage, checkpoint, 5_000_000)
+        if saved is None and checkpoint_scope is not scope:
+            # Resume checkpoints written before draft handoff was supported.
+            legacy, _ = _scenario_checkpoint(
+                scope, provider, required_coverage_ids, review_evidence, write_scope
+            )
+            saved = await read_json(storage, legacy, 5_000_000)
         if saved and saved.pop("checksum", None) != _checksum(saved):
             saved = None
         if decision_messages is not None and split_checks:
@@ -2551,16 +2650,13 @@ async def review_flow(
             consistency_request,
             consistency_graph,
             required_coverage_ids - cases,
-            replace(
-                flow_fields(
-                    consistency_graph, for_prompt=False, generated_write=change
-                ),
-                prompt_content=indexed_flow_prompt(
-                    consistency_graph, tables=pack_tables
-                ),
-                flow_case_ids=frozenset(cases)
-                if consistency_graph.non_flow_scenarios
-                else None,
+            _graph_fields(
+                consistency_graph,
+                baseline_source,
+                consistency_sources,
+                tables=pack_tables,
+                generated_write=change,
+                cases=cases,
             ),
             review_instruction=instruction,
             focus=consistency_focus,

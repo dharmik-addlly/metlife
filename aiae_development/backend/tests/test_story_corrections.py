@@ -109,6 +109,56 @@ class StoryCorrectionTests(TestCase):
             _saved_story_repair(pending, self.before, "review"), (None, None)
         )
 
+    def test_rule_citation_rechecks_only_the_new_example_with_fresh_outcome_proof(self):
+        failure = self.failure
+        failure.rejected_candidate_hash = hashlib.sha256(
+            self.before.model_dump_json().encode()
+        ).hexdigest()
+        failure.challenge_scope = "same-context"
+        primary = failure.review.model_copy(update={"findings": []}, deep=True)
+        for index, story in enumerate(self.before.requirements):
+            primary.coverage.append(
+                CoverageCheck(
+                    evidence=story.requirement_id,
+                    candidate_location=f"/requirements/{index}/description",
+                    candidate_quote=story.description,
+                    status="covered",
+                    explanation="Confirmed.",
+                )
+            )
+        failure.verified_primary = primary
+        rule = "/requirements/0/implementation_details/0"
+        target = "/requirements/0/acceptance_scenarios"
+        finding = failure.review.findings[0]
+        finding.location = rule
+        finding.correction = f"Add a scenario in {target} for missing consent."
+        finding.severity = "material"
+        failure.review.coverage.append(
+            CoverageCheck(
+                evidence=finding.evidence,
+                candidate_location=rule,
+                status="missing",
+                explanation="Missing example.",
+            )
+        )
+        self.after = self.before.model_copy(deep=True)
+        cases = self.after.requirements[0].acceptance_scenarios
+        path = f"{target}/{len(cases)}"
+        new = cases[0].model_copy(
+            update={"scenario_id": "REQ-001-SC-99", "then": "Keep the request pending."}
+        )
+        cases.append(new)
+        delta = self.plan()
+        self.assertEqual(delta.challenge_rows, (path,))
+        self.assertEqual(delta.edits, {new.scenario_id: (path + "/then", "")})
+        self.assertEqual(len(delta.retained), len(self.required))
+        for bad in (
+            f"Add a scenario in {target} and change /requirements/1/description.",
+            "Add a scenario in /requirements/1/acceptance_scenarios.",
+        ):
+            finding.correction = bad
+            self.assertIsNone(self.plan())
+
     def test_resumed_counterexample_keeps_only_verified_unchanged_proofs(self):
         self.failure.rejected_candidate_hash = hashlib.sha256(
             self.before.model_dump_json().encode()

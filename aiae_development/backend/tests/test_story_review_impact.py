@@ -282,6 +282,22 @@ class CorrectionImpactTests(IsolatedAsyncioTestCase):
             incomplete = AsyncMock(return_value=verdict(*invalid, *patches))
             self.assertIsNone(await self.review(incomplete, work))
 
+    def test_scenario_recheck_retains_exact_rules_but_reopens_affected_examples(self):
+        self.error.verified_primary = self.error.review.model_copy(
+            update={"findings": []}, deep=True
+        )
+        self.error.challenge_scope = "verified"
+        row = self.error.verified_primary.coverage[1]
+        row.candidate_location = "/requirements/0/acceptance_scenarios/0/then"
+        row.candidate_quote = self.before.requirements[0].acceptance_scenarios[0].then
+        changes = self.corrections()
+        self.assertIn("CHECK_2", changes.retained)
+        self.assertNotIn("CHECK_1", changes.retained)
+        self.assertFalse(self.answers & changes.retained.keys())
+        self.assertEqual(len(changes.challenge_rows), 4)
+        row.candidate_quote = "stale"
+        self.assertIsNone(self.corrections())
+
     def test_counterexample_rechecks_linked_owners_after_rule_change(self):
         self.after = self.before.model_copy(deep=True)
         self.after.requirements[0].implementation_details[0].detail = "New condition."
