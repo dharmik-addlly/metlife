@@ -90,30 +90,7 @@ and show who acts next.
   Label both scopes and verify each with an empty reporting period.
 - Make search, filter and sort controls change the same data shown in queues and
   any export preview. Show the scoped rows and fields before export. Keep audit
-  display separate where the evidence does. For required uploads, include the
-  actual file control and show captured file metadata, checklist outcomes and retry
-  feedback without pretending to upload or persist a file in a real store.
-  When a workflow imports records, read the selected file in its declared
-  format before validating headers. For XLSX, read binary data with
-  file.arrayBuffer(), locate the worksheet through the ZIP central directory
-  and workbook relationships, and parse XML cells including shared strings,
-  inline strings, sparse columns and numbers. Use browser-native APIs such as
-  DecompressionStream('deflate-raw') and DOMParser offline. Bound decompressed
-  size and reject malformed files explicitly. Await parsing, discard stale
-  results on reselection, and never substitute fixtures for a failed upload.
-- For repeat/conflict intake, share the current demo's intake between forms and
-  imports. If recovery fixtures are needed, use both runtime and intake controls.
-  Start with empty records and history for clean intake. Populate the recovery
-  records and linked state only after explicit setup selection. Reset all of it
-  together, including the identity index. Preserve real repeats in one demo.
-  Wire the selected setup into the record list, details, actions and metrics.
-  A recovery record must be reachable by the intended actor through the
-  reviewed steps. Keep its writes and history isolated from normal imports.
-  Never let a prior failure seed override a normal import of the same ID.
-  Compare all declared input fields before applying defaults or editing state,
-  using only approved normalization. Preserve original and conflicting evidence.
-  A withdrawal must take precedence over a conflict or repeat where required.
-  Cancel outstanding work for the verified subject and retain earlier receipts.
+  display separate where the evidence does.
 - Explain the demo boundaries where they affect the journey. Demo sign-in selects
   a sample identity. Mock decisions and writes affect preview data. For a reviewed browser check with a reload step, use the host's
   window.prototypeFixture API. At startup await prototypeFixture.read() and
@@ -285,14 +262,16 @@ menus. Pair each fill with readable ink in EACH theme (4.5:1, large 3:1).
 Show status text and hover, pressed, selected, busy (transitional pending
 feedback on simulated actions) and disabled states.
 
-When language switching is required, use one translation key for each UI string
-with a value in every supported language. For flat catalogs use a top-level I18N
-object keyed by locale and data-i18n on labels so the browser can check for
-missing translations. Route option text, placeholders,
-accessible labels, validation, feedback, status badges, counts, chart labels
-and both populated and empty views through the same lookup on every render.
-Keep internal values, source text, emails, selections, decisions and drafts intact.
-Set the document language and show language names in their own language.
+## Conditional capabilities
+
+### file-import
+For required uploads, include the actual file control and show captured file metadata, checklist outcomes and retry feedback without pretending to upload or persist a file in a real store. When importing records, read the selected file in its declared format before validating headers. For XLSX, read binary data with `file.arrayBuffer()`, locate the worksheet through the ZIP central directory and workbook relationships, and parse XML cells (shared/inline strings, sparse columns, numbers) offline via `DecompressionStream('deflate-raw')` and `DOMParser`. Bound decompressed size, reject malformed files explicitly, await parsing, discard stale results on reselection, and never substitute fixtures for a failed upload.
+
+### intake-rules
+For repeat/conflict intake, share the current demo's intake between forms and imports. If recovery fixtures are needed, use both runtime and intake controls. Start with empty records and history for clean intake; populate recovery records and linked state only after explicit setup selection and reset everything together (including the identity index). Preserve real repeats in one demo, keep recovery writes isolated from normal imports, and never let a prior failure seed override a normal import of the same ID. Compare all declared input fields before applying defaults or editing state, preserve conflicting evidence, and apply withdrawals before repeats/conflicts where required (cancelling outstanding work while retaining earlier receipts).
+
+### i18n
+When language switching is required, use one translation key for each UI string with a value in every supported language. For flat catalogs use a top-level `I18N` object keyed by locale and `data-i18n` on labels so the browser can check missing translations. Route options, placeholders, accessible labels, validation, feedback, badges, counts, chart labels and populated/empty views through the same lookup on every render. Keep internal values, source text, emails, selections, decisions and drafts intact. Set document language and show language names in their own language.
 
 ## One standalone application
 

@@ -235,6 +235,63 @@ class AgentPromptTests(unittest.TestCase):
             " ".join(prompt.split()),
         )
 
+    def test_application_instruction_includes_conditional_blocks_only_when_needed(
+        self,
+    ) -> None:
+        from core.v1.services.prototype.controls import application_instruction
+        from core.v1.services.prototype.schemas import (
+            PrototypeCoverage,
+            PrototypePlan,
+            PrototypeScreenSpec,
+        )
+
+        plain = PrototypePlan(
+            title="Notes",
+            summary="Lightweight note editor.",
+            design_guidance="Clean editorial editor.",
+            screens=[
+                PrototypeScreenSpec(
+                    screen_id="SCR-001",
+                    title="Notes",
+                    route="/notes",
+                    purpose="Write notes.",
+                    roles=["Author"],
+                    requirement_ids=["REQ-001"],
+                    fields=[],
+                    interactions=[],
+                    states=["normal"],
+                    open_decisions=[],
+                )
+            ],
+            journeys=[],
+            coverage=[
+                PrototypeCoverage(
+                    requirement_id="REQ-001",
+                    disposition="screens",
+                    rationale="Editor covers note writing.",
+                )
+            ],
+            open_decisions=[],
+            browser_checks=[],
+        )
+        plain_text = application_instruction(plain)
+        self.assertNotIn("DecompressionStream('deflate-raw')", plain_text)
+        self.assertNotIn("repeat/conflict intake", plain_text)
+        self.assertNotIn("top-level `I18N` object", plain_text)
+
+        rich = plain.model_copy(
+            update={
+                "title": "Bilingual Excel Intake",
+                "design_guidance": (
+                    "Upload XLSX workbook, deduplicate conflicts, switch language."
+                ),
+            }
+        )
+        rich_text = application_instruction(rich)
+        self.assertIn("DecompressionStream('deflate-raw')", rich_text)
+        self.assertIn("repeat/conflict intake", rich_text)
+        self.assertIn("top-level `I18N` object", rich_text)
+
     def test_prompt_content_is_cached(self) -> None:
         load_agent_prompt.cache_clear()
 

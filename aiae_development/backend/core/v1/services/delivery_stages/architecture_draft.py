@@ -130,8 +130,18 @@ def _view_instruction(request: AIRequest, kind: str, required: set[str]) -> str:
     return (
         _deployment_instruction(instruction, split=True)
         if kind == "infrastructure"
-        else instruction
+        else _strip_azure_defaults(instruction)
     )
+
+
+def _strip_azure_defaults(instruction: str) -> str:
+    """Omit hosting-only Azure service lists from the AI view writer."""
+    start = "### Default Azure services"
+    end = "### Workload services"
+    before, marker, rest = instruction.partition(start)
+    if not marker or end not in rest:
+        return instruction
+    return before + end + rest.partition(end)[2]
 
 
 def _deployment_instruction(instruction: str, *, split: bool) -> str:
@@ -244,13 +254,17 @@ def view_requests(
     if len(sources) != len(core) or by_kind.keys() != core:
         return []
     try:
-        paths = approved_paths(by_kind["data_flow_design"])
+        raw_flow = by_kind["data_flow_design"]
+        packed_flow = pack_scenario_routes(raw_flow)
+        paths = approved_paths(raw_flow)
         parts = [
             replace(
                 request,
                 sources=tuple(
                     scoped_path_baseline(s, required, paths)
                     if s.category == "requirement_baseline"
+                    else packed_flow
+                    if s.category == "data_flow_design"
                     else s
                     for s in request.sources
                 ),

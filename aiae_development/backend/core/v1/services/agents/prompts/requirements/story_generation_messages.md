@@ -332,44 +332,11 @@ Outstanding findings
 
 <!-- Purpose: Keep the evidence, detail and acceptance rules needed after inventory planning. -->
 <!-- prompt: story_writer -->
-For the RequirementOutput, use a plain title of at most 100 characters.
-Keep trace IDs in the relevant details and scenarios, never list them in
-the title or invent ranges. Describe the capability
-as “As a <actor>, I want <single capability>, so that <value>”. Classify it by
-purpose. Cite the approved Context Package in source_references. Keep source
-need IDs with the relevant details and acceptance IDs with their proving scenarios.
-List unique direct prerequisites by REQ ID or precise external name. Prefer
-earlier stories and avoid cycles. Clients depend on shared controls. Describe
-runtime transitions, return paths and later consumers as behavior.
+Use a plain `title` (<=100 chars; keep trace IDs in details/scenarios, never ranges). Describe the capability as "As a <actor>, I want <single capability>, so that <value>", classify by purpose, cite the approved Context Package in `source_references`, and attach source need/acceptance IDs to their details/scenarios. List unique direct prerequisites (REQ ID or exact external name; avoid cycles). Treat clients as depending on shared controls.
 
-Test defaults without overrides. A grant alone cannot establish an account default.
+Preserve all decision branches, answers, exclusions, defaults (never inferred from grants), pilot limits, and re-entry/replay checks (distinguishing retry/transfer initiators from admins). Mark evidenced details `specified`; use `decision_required` only when blocked by an explicit open Context item—never invent access, auth, deletion or retention policy, or escalate routine design choices.
 
-Distinguish retry and transfer initiators from administrators. Recheck
-all guards and pending effects on re-entry. Distinguish replay from edits.
-
-For each area give inputs, guards, action, effects and failures. Preserve
-all decision branches, answers, exclusions and pilot scope limits.
-Use specified for evidenced details and scenarios. Use decision_required only
-when blocked by an explicit, still unresolved Context open item. Identify the
-missing decision and keep the outcome conditional. Never invent access,
-authentication, deletion or retention policy, or escalate routine design choices.
-
-Give each distinct outcome an executable scenario with sequential IDs from
-the assigned REQ ID followed by -SC-01, a short title, concrete Given and When,
-and an observable Then. Choose types by risk without quotas. In coverage_rationale
-name the rule, boundary or unresolved decision briefly. Exercise each evidenced
-direction of a change, session establishment and denial, uniqueness across
-creates, device transitions and restart recovery where applicable.
-Check the result holds for every input allowed by the written setup. Explicitly
-exclude higher-priority matches when testing later branches. Vary independent
-conditions separately. When an outcome requires a value or a decision, name
-the exact prerequisite in Given or When. Do not promise the outcome for every
-decision or for absent data. Trace the success path through every required
-gate. Check that each title, rule and example agrees on the same trigger.
-Keep each scenario self-contained and omit commentary.
-Check each fixture's first stop and the actor's field visibility. Test every
-fallback, tie-breaker, trigger and denial. Include timing, grants and state
-in each success example.
+Give each distinct outcome a self-contained scenario (`<REQ-ID>-SC-01`, short title, concrete Given/When, observable Then) chosen by risk with no quotas, brief `coverage_rationale`, and explicit preconditions/timing/grants. Exercise both directions of changes, uniqueness, device transitions, fallback/tie-breakers and restart recovery where applicable; verify the title, rule and example share the same trigger.
 <!-- /prompt -->
 
 <!-- Purpose: Restricts a model call to one preassigned story and preserves its exact requirement ID. -->

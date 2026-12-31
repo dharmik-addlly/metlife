@@ -21,8 +21,13 @@ def application_instruction(plan: PrototypePlan, prior_html: str = "") -> str:
     """Select helper documentation from the reviewed screens and existing UI."""
     instruction = load_agent_prompt(AgentPromptName.PROTOTYPE_APPLICATION)
     controls = {"runtime"}
+    capabilities: set[str] = set()
     if prior_html:
         controls.update(_SLOT.findall(compact_controls(prior_html)))
+    plan_text = " ".join(
+        [plan.title, plan.design_guidance]
+        + [f"{j.goal} {j.success_signal}" for j in plan.journeys]
+    )
     for screen in plan.screens:
         if screen.fields or "invalid" in screen.states:
             controls.add("errors")
@@ -30,10 +35,12 @@ def application_instruction(plan: PrototypePlan, prior_html: str = "") -> str:
             controls.add("table")
         actions = " ".join(
             [screen.title, screen.purpose]
+            + [f"{f.label} {f.data_reference}" for f in screen.fields]
             + [f"{action.label} {action.behavior}" for action in screen.interactions]
         )
+        plan_text += " " + actions
         if re.search(
-            r"\b(table|grid|rows?|lists?|records?|queues?|reports?)\b", actions, re.I
+            r"\b(table|grid|rows?|lists?|queues?|reports?|dashboard)\b", actions, re.I
         ):
             controls.add("table")
         if re.search(
@@ -43,11 +50,44 @@ def application_instruction(plan: PrototypePlan, prior_html: str = "") -> str:
         ):
             controls.add("decision")
         if re.search(
-            r"\b(intake|import\w*|submi\w*|duplicat\w*|conflict\w*|withdraw\w*|repeat\w*)\b",
+            r"\b(intake|import\w*|duplicat\w*|conflict\w*|withdraw\w*|repeat\w*|dedup\w*)\b",
             actions,
             re.I,
         ):
             controls.add("intake")
+            capabilities.add("intake-rules")
+    if re.search(
+        r"\b(xlsx|excel|workbook|spreadsheet|csv|upload\w*|import\w*)\b",
+        plan_text,
+        re.I,
+    ):
+        capabilities.add("file-import")
+    if re.search(
+        r"\b(intake|duplicat\w*|conflict\w*|withdraw\w*|repeat\w*|dedup\w*|reconcil\w*)\b",
+        plan_text,
+        re.I,
+    ):
+        capabilities.add("intake-rules")
+    if re.search(
+        r"\b(i18n|locale|language\w*|translat\w*|bilingual|multilingual)\b",
+        plan_text,
+        re.I,
+    ):
+        capabilities.add("i18n")
+    # Filter optional capability blocks before filtering native control API docs.
+    cap_marker = "## Conditional capabilities"
+    if cap_marker in instruction:
+        before_cap, _, cap_rest = instruction.partition(cap_marker)
+        cap_body, _, after_cap = cap_rest.partition("## One standalone application")
+        if cap_body and after_cap:
+            kept = []
+            for block in re.split(r"(?m)(?=^### )", cap_body):
+                heading = re.match(r"^###\s+([a-z0-9-]+)\b", block.strip())
+                if not heading or heading[1] in capabilities:
+                    kept.append(block)
+            instruction = (
+                before_cap + "".join(kept) + "## One standalone application" + after_cap
+            )
     # The shared behavior and safety rules are outside the optional API reference.
     start, _, rest = instruction.partition("## Optional native controls")
     reference, _, end = rest.partition("## Before returning")

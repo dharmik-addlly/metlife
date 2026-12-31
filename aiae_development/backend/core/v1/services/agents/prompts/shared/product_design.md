@@ -2,13 +2,22 @@
 
 ## Product design
 
-For user interfaces, honor explicit brand, accessibility and interaction decisions.
-Where the brief leaves room, choose a distinctive, modern, clean visual direction
-suited to this audience and its most frequent task. Let the content determine
-the layout, navigation, density, typography and palette. A single task may need
-no global navigation. Avoid defaulting to a generic dashboard, repeated cards
-or decorative metrics. Give the main action prominence and secondary work less
-weight. Use consistent spacing, type and color tokens across states. Keep real
-content readable and primary controls reachable on phones and wide screens.
-Make design choices directly without inventing features or asking for stylistic
-approval. Preserve established patterns when making a scoped change.
+Honor explicit brand, accessibility and interaction decisions. Where the brief
+leaves room, choose a distinctive, modern, domain-native visual direction
+suited to the audience and its most frequent task—never a generic SaaS template,
+default blue-on-gray wireframe, repeated box-in-box cards or decorative KPI tiles.
+
+Let the product shape the surface polarity (light, warm paper, or dark console),
+layout archetype (queue, split master-detail, guided canvas, board, comparison
+matrix, or editorial editor), navigation, density and radius. A single task may
+need no global navigation. Pair curated offline fonts (distinct display, body and
+tabular/mono roles), balanced whitespace, hairline dividers and tonal surface
+elevation. Reserve shadows for floating layers and dialogs.
+
+Use crisp inline SVG icons with consistent stroke weight rather than emoji
+chrome, and real domain-native copy—never placeholder names or filler slogans.
+Give the primary action clear prominence and secondary work lighter weight.
+Design calm empty, filtered-empty, invalid, busy and error states using shared
+spacing, type and color tokens with >=4.5:1 text contrast on phones and wide
+screens. Make design choices directly without inventing features or asking for
+stylistic approval. Preserve established patterns on scoped edits.
