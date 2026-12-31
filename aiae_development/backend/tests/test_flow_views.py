@@ -4536,8 +4536,14 @@ class FlowViewTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(context_input.content, grant)
             else:
                 self.assertEqual(context_input.content, context.content)
-                if "Audit access only" in req.system_instruction:
-                    authority_inputs.append(req.sources[0].content)
+                if "Audit access only" in "\n".join(m.text for m in req.messages):
+                    authority_inputs.append(
+                        next(
+                            s
+                            for s in req.sources
+                            if s.category == "requirement_baseline"
+                        ).content
+                    )
             data = json.loads(req.sources[-1].content)["evidence"]
             columns = data["steps"]["columns"]
             first, last = data["steps"]["rows"]

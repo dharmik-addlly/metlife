@@ -482,14 +482,19 @@ async def prepare_workbooks(
                             ),
                         ),
                         sources=(
-                            replace(source, content=json.dumps(preview, default=str)),
+                            replace(
+                                source,
+                                content=json.dumps(
+                                    preview, default=str, separators=(",", ":")
+                                ),
+                            ),
                         ),
                         response_schema=WorkbookLayout if sample else DocumentLayout,
                         model=gemini_config.GEMINI_MODEL,
-                        prompt_version="workbook-layout-v2"
+                        prompt_version="workbook-layout-v3"
                         if sample
-                        else "workbook-purpose-v1",
-                        thinking_level=gemini_config.GEMINI_THINKING_LEVEL,
+                        else "workbook-purpose-v2",
+                        thinking_level="low",
                     )
                 )
                 layout = WorkbookLayout.model_validate(result.output)
@@ -516,7 +521,9 @@ async def prepare_workbooks(
             replace(
                 source,
                 category="tabular_profile",
-                content=json.dumps(profile, ensure_ascii=False),
+                content=json.dumps(
+                    profile, ensure_ascii=False, separators=(",", ":")
+                ),
             )
             if profile is not None
             else source

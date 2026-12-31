@@ -1502,8 +1502,14 @@ class CodingAgentTests(unittest.IsolatedAsyncioTestCase):
             ]
         )
         self.assertEqual(workspace.execute.await_count, 2)
-        context = json.loads(provider.requests[1].messages[-1].text)
-        self.assertEqual(context["required_finish_commands"], self.indices)
+        session_config = json.loads(
+            next(
+                s
+                for s in provider.requests[1].sources
+                if s.category == "coding_session_config"
+            ).content
+        )
+        self.assertEqual(session_config["required_finish_commands"], self.indices)
         failure = json.loads(self.saved["observations"][0]["observations_json"])
         self.assertIn("Missing command indices", failure["tool_error"])
         self.assertIn("model_latency_ms", self.saved["observations"][0])

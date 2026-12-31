@@ -350,7 +350,7 @@ class ModelRepairTests(unittest.IsolatedAsyncioTestCase):
                 groups.append(kwargs["review_rows"]["entities"])
                 self.assertEqual(len(output.entities), max(groups[-1]) + 1)
                 self.assertEqual(output.relationships, [])
-                self.assertIn("ENT-005", kwargs["review_instruction"])
+                self.assertIn("ENT-005", kwargs["focus"])
                 self.assertIn("mapping_ids", kwargs["review_instruction"])
                 if len(groups) == 2:
                     entered.set()

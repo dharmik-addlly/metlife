@@ -5,6 +5,7 @@ Retries reuse completed inventory/application drafts. Persistence still checks
 current authority.
 """
 
+import asyncio
 import hashlib
 import json
 import re
@@ -2635,23 +2636,28 @@ async def reviewed_draft(
                     "candidate": output.model_dump(mode="json"),
                     "review_scope": review_id,
                 }
-                await save_json(
-                    storage,
-                    key,
-                    output.model_dump(mode="json") if focus is None else payload,
-                )
-                if stage != "architecture" and focus is not None:
-                    await save_json(
+                writes = [
+                    save_json(
                         storage,
-                        key + ".feedback.json",
-                        {
-                            "rejected_candidates": rejected,
-                            "status": "reviewed",
-                            "candidate_sha256": hashlib.sha256(
-                                output.model_dump_json().encode()
-                            ).hexdigest(),
-                        },
+                        key,
+                        output.model_dump(mode="json") if focus is None else payload,
                     )
+                ]
+                if stage != "architecture" and focus is not None:
+                    writes.append(
+                        save_json(
+                            storage,
+                            key + ".feedback.json",
+                            {
+                                "rejected_candidates": rejected,
+                                "status": "reviewed",
+                                "candidate_sha256": hashlib.sha256(
+                                    output.model_dump_json().encode()
+                                ).hexdigest(),
+                            },
+                        )
+                    )
+                await asyncio.gather(*writes)
                 if not scoped:
                     await storage.delete(repair_key)
             return output

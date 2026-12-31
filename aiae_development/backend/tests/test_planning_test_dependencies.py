@@ -516,7 +516,9 @@ class TestDependencyAuditTests(unittest.IsolatedAsyncioTestCase):
         sizes = []
 
         async def generate(current):
-            body = current.sources[0].content
+            body = next(
+                s for s in current.sources if s.category == "test_case_baseline"
+            ).content
             batch = [c for c in cases if c.test_id in body]
             sizes.append(len(batch))
             return _agent_result(TestPrerequisites(cases=batch), "audit")
@@ -562,7 +564,12 @@ class TestDependencyAuditTests(unittest.IsolatedAsyncioTestCase):
         ready = asyncio.Event()
 
         async def generate(current):
-            body, baseline = (s.content for s in current.sources[:2])
+            body = next(
+                s for s in current.sources if s.category == "test_case_baseline"
+            ).content
+            baseline = next(
+                s for s in current.sources if s.category == "requirement_baseline"
+            ).content
             selected = [c for c in cases if c.test_id in body]
             self.assertIn(len(selected), (16, 32))
             self.assertEqual(
@@ -661,7 +668,10 @@ class TestDependencyAuditTests(unittest.IsolatedAsyncioTestCase):
         ready = asyncio.Event()
 
         async def generate(current):
-            body, baseline, tasks = (s.content for s in current.sources)
+            by_cat = {s.category: s.content for s in current.sources}
+            body = by_cat["test_case_baseline"]
+            baseline = by_cat["requirement_baseline"]
+            tasks = by_cat["implementation_task_outcomes"]
             received.append(current)
             self.assertEqual(baseline.count("The record has a saved state."), 46 * 9)
             outcomes = json.loads(tasks)[0]["acceptance_criteria"]
@@ -713,7 +723,18 @@ class TestDependencyAuditTests(unittest.IsolatedAsyncioTestCase):
             refresh_feedback="Review the assigned cases.",
         )
         self.assertEqual(len(received), 1)
-        self.assertEqual(set(case_sections(received[0].sources[0].content)), ids)
+        self.assertEqual(
+            set(
+                case_sections(
+                    next(
+                        s
+                        for s in received[0].sources
+                        if s.category == "test_case_baseline"
+                    ).content
+                )
+            ),
+            ids,
+        )
 
     async def test_large_plan_audit_limits_repeated_evidence_to_two_batches(self):
         cases = [
@@ -736,7 +757,14 @@ class TestDependencyAuditTests(unittest.IsolatedAsyncioTestCase):
         sizes = []
 
         async def generate(current):
-            batch = [c for c in cases if c.test_id in current.sources[0].content]
+            batch = [
+                c
+                for c in cases
+                if c.test_id
+                in next(
+                    s for s in current.sources if s.category == "test_case_baseline"
+                ).content
+            ]
             sizes.append(len(batch))
             return _agent_result(TestPrerequisites(cases=batch), "audit")
 
@@ -781,7 +809,9 @@ class TestDependencyAuditTests(unittest.IsolatedAsyncioTestCase):
         ready = asyncio.Event()
 
         async def generate(current):
-            body = current.sources[0].content
+            body = next(
+                s for s in current.sources if s.category == "test_case_baseline"
+            ).content
             batch = [case for case in cases if f"## {case.test_id} " in body]
             seen.append({case.test_id for case in batch})
             if len(seen) == 2:
@@ -823,7 +853,14 @@ class TestDependencyAuditTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(result.cases, cases)
         provider.generate.assert_awaited_once()
-        self.assertEqual(provider.generate.await_args.args[0].sources[0].content, text)
+        self.assertEqual(
+            next(
+                s
+                for s in provider.generate.await_args.args[0].sources
+                if s.category == "test_case_baseline"
+            ).content,
+            text,
+        )
 
     async def test_audit_excludes_assignments_and_reuses_only_matching_outcomes(self):
         source = AISource(
@@ -861,7 +898,13 @@ class TestDependencyAuditTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(result.cases, self.cases)
         audit_request = provider.generate.call_args_list[0].args[0]
-        outcomes = json.loads(audit_request.sources[-1].content)
+        outcomes = json.loads(
+            next(
+                s
+                for s in audit_request.sources
+                if s.category == "implementation_task_outcomes"
+            ).content
+        )
         self.assertTrue(all("test_ids" not in task for task in outcomes))
         fixed = self.plan.model_copy(deep=True)
         fixed.tasks[1].test_ids = ["TC-002"]

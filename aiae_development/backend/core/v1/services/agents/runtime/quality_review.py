@@ -4110,8 +4110,10 @@ async def review_artifact(
                         "shared/quality_review_messages",
                         "review_coverage_patch",
                         rows=rows,
-                        ids=json.dumps(sorted(missing_ids)),
-                        bindings=json.dumps(bindings, ensure_ascii=False),
+                        ids=json.dumps(sorted(missing_ids), separators=(",", ":")),
+                        bindings=json.dumps(
+                            bindings, ensure_ascii=False, separators=(",", ":")
+                        ),
                     ),
                 ),
             )

@@ -101,6 +101,11 @@ Assigned entities {assigned}
 Shared directory {directory}
 <!-- /prompt -->
 
+<!-- Purpose: Points setup assignment calls at the cached fixture catalog source. -->
+<!-- prompt: fixture_catalog_note -->
+Use the attached fixture-catalog.json source for all available records.
+<!-- /prompt -->
+
 <!-- Purpose: Assign test cases to records without independently creating data. -->
 <!-- prompt: case_setups -->
 Return one scenario_coverage entry per supplied test case. The catalog is fixed.

@@ -1052,6 +1052,9 @@ def fixture_revision_request(
     return replace(
         request,
         response_schema=SyntheticDatasetRevision,
+        thinking_level="low"
+        if (owner_row or selected_tables)
+        else request.thinking_level,
         prompt_version=request.prompt_version + "-fixture-repair-v6",
         fixture_case_ids=tuple(sorted(targets)),
         system_instruction=revision_instruction,

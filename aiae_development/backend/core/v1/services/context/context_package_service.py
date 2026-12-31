@@ -502,14 +502,18 @@ async def _audit_edits(
                 "review_visual_revision"
                 if owner_revision
                 else "review_changed_sections",
-                checks=json.dumps(patch.checks, ensure_ascii=False),
+                checks=json.dumps(
+                    patch.checks, ensure_ascii=False, separators=(",", ":")
+                ),
             ),
             required_coverage_ids=set(patch.checks),
             citation_paths=patch.edited_paths,
             require_candidate_quotes=True,
             enforce_source_inventory=False,
             include_generation_contract=False,
-            thinking_level=gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
+            thinking_level="low"
+            if owner_revision
+            else gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
             resume_coverage=True,
             storage=storage,
         )
@@ -715,19 +719,24 @@ async def _audit_coverage(
     instruction = _package_review_instruction(bound_grant)
     retention = grant_retention_checks(findings, package)
     required = set(retention)
+    addenda: list[str] = []
     if bound_grant:
         required.add("DIRECT-GRANT-1")
-        instruction += "\n" + render_prompt(
-            "context/context_package_service_messages",
-            "verify_direct_grant",
-            declaration=bound_grant[1],
-            location=bound_grant[0],
+        addenda.append(
+            render_prompt(
+                "context/context_package_service_messages",
+                "verify_direct_grant",
+                declaration=bound_grant[1],
+                location=bound_grant[0],
+            )
         )
     if retention:
-        instruction += "\n\n" + render_prompt(
-            "context/context_package_service_messages",
-            "verify_previous_grants",
-            grants=json.dumps(retention, ensure_ascii=False),
+        addenda.append(
+            render_prompt(
+                "context/context_package_service_messages",
+                "verify_previous_grants",
+                grants=json.dumps(retention, ensure_ascii=False, separators=(",", ":")),
+            )
         )
     coverage_request = request
     if change is not None:
@@ -735,14 +744,15 @@ async def _audit_coverage(
         if len(change.changed_paths) > 1:
             paths = change.proof_paths()
             required.update(paths)
-            instruction += "\n" + render_prompt(
-                "context/context_package_service_messages",
-                "verify_change_paths",
-                paths=json.dumps(paths, separators=(",", ":")),
+            addenda.append(
+                render_prompt(
+                    "context/context_package_service_messages",
+                    "verify_change_paths",
+                    paths=json.dumps(paths, separators=(",", ":")),
+                )
             )
-        check = AIMessage(
-            role="user",
-            text=render_prompt(
+        addenda.append(
+            render_prompt(
                 "context/context_package_service_messages",
                 "verify_requested_change",
                 changes=json.dumps(
@@ -751,21 +761,26 @@ async def _audit_coverage(
                         "removed_or_replaced": change.removed,
                     },
                     ensure_ascii=False,
+                    separators=(",", ":"),
                 ),
-            ),
-        )
-        coverage_request = replace(request, messages=(*request.messages, check))
-        require_message_budget(
-            coverage_request.messages, gemini_config.GEMINI_MAX_GROUNDING_BYTES
+            )
         )
     if retained and change is not None:
         # Keep every source and the complete candidate in view. The reviewer
         # must challenge the prior checks against the new owner instruction.
-        instruction += "\n" + render_prompt(
-            "context/context_package_service_messages",
-            "review_retained_inventory",
-            identifiers=json.dumps(sorted(retained)),
-            changed=json.dumps(change.changed_paths),
+        addenda.append(
+            render_prompt(
+                "context/context_package_service_messages",
+                "review_retained_inventory",
+                identifiers=json.dumps(sorted(retained), separators=(",", ":")),
+                changed=json.dumps(change.changed_paths, separators=(",", ":")),
+            )
+        )
+    if addenda:
+        check = AIMessage(role="user", text="\n\n".join(addenda))
+        coverage_request = replace(request, messages=(*request.messages, check))
+        require_message_budget(
+            coverage_request.messages, gemini_config.GEMINI_MAX_GROUNDING_BYTES
         )
     options = dict(
         include_generation_contract=False,

@@ -499,21 +499,26 @@ async def review_screens(
             # complete shared review retains it. Reuse still requires the exact
             # visible candidate, dependencies, user messages and contract.
             scoped = replace(scoped, messages=scoped.messages[:-1])
-        sources = tuple(
+        plan_sources = tuple(
+            s for s in request.sources if s.category == "prototype_screen_plan"
+        )
+        viewport_sources = tuple(
+            s
+            for s in request.sources
+            if s.category == "prototype_viewport"
+            and s.display_name.rpartition("-")[0] in ids
+        )
+        other_sources = tuple(
             s
             for s in scoped.sources
             if s.category
             not in {"source_document", "prototype_viewport", "prototype_screen_plan"}
             and _relevant_layout(s, ids)
         )
-        sources += tuple(
-            s
-            for s in request.sources
-            if s.category == "prototype_screen_plan"
-            or (
-                s.category == "prototype_viewport"
-                and s.display_name.rpartition("-")[0] in ids
-            )
+        sources = (
+            (*plan_sources, *other_sources, *viewport_sources)
+            if markup is not None
+            else (*other_sources, *plan_sources, *viewport_sources)
         )
         sources = tuple(
             replace(s, cacheable=(s.artifact_id, s.category) in cacheable)

@@ -257,14 +257,19 @@ async def revision_selection(
         prompt_version="build-task-revision-v3",
         thinking_level=gemini_config.GEMINI_ROUTING_THINKING_LEVEL,
         sources=tuple(
-            source
-            for source in request.sources
-            if source.category
-            in {
-                "requirement_baseline",
-                "implementation_plan",
-                "test_case_baseline",
-            }
+            sorted(
+                (
+                    source
+                    for source in request.sources
+                    if source.category
+                    in {
+                        "requirement_baseline",
+                        "implementation_plan",
+                        "test_case_baseline",
+                    }
+                ),
+                key=lambda s: s.category != "implementation_plan",
+            )
         ),
         messages=(
             *evidence.generation_messages,

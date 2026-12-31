@@ -241,7 +241,9 @@ async def _assess_catalog(
                 if deferred_cases
                 else {}
             ),
-        }
+        },
+        ensure_ascii=False,
+        separators=(",", ":"),
     )
     scoped = replace(
         request,
@@ -273,10 +275,7 @@ async def _assess_catalog(
         for line in str(source.content).splitlines():
             quote = line.strip()
             if len(quote) > 40 and not quote.startswith("#"):
-                key = (
-                    "EVI-"
-                    + hashlib.sha256((artifact_id + quote).encode()).hexdigest()[:16]
-                )
+                key = f"E{len(references) + 1}"
                 references[key] = {"artifact_id": artifact_id, "quote": quote}
                 line = f"[{key}] {line}"
             lines.append(line)

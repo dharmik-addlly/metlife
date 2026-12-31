@@ -14,6 +14,7 @@ from dataclasses import replace
 from difflib import unified_diff
 from functools import partial
 from pathlib import Path, PurePosixPath
+from uuid import NAMESPACE_URL, uuid5
 from xml.etree.ElementTree import ParseError
 
 from defusedxml.common import DefusedXmlException
@@ -27,7 +28,12 @@ from core.v1.services.agents.prompts import (
     render_prompt,
 )
 from core.v1.services.agents.runtime.concurrency import run_independent
-from core.v1.services.agents.runtime.contracts import AIMessage, AIProvider, AIRequest
+from core.v1.services.agents.runtime.contracts import (
+    AIMessage,
+    AIProvider,
+    AIRequest,
+    AISource,
+)
 from core.v1.services.build.checkpoint import save_snapshot
 from core.v1.services.build.editing import FileEdit, ProjectRepair, apply_repair
 from core.v1.services.build.model_generation import check_feedback, generate_checked
@@ -559,6 +565,21 @@ async def assess_verification(
     source_json = project.model_copy(
         update={"files": [file for file in project.files if mutation_path(file.path)]}
     ).model_dump_json()
+    names_json = json.dumps(names, ensure_ascii=False, separators=(",", ":"))
+    mutation_source = AISource(
+        uuid5(NAMESPACE_URL, "mutation-source:" + source_json),
+        "mutation-source.json",
+        "mutation_source",
+        "application/json",
+        source_json,
+    )
+    challenge_source = AISource(
+        uuid5(NAMESPACE_URL, "challenge-suite:" + challenge_json),
+        "challenge-suite.json",
+        "challenge_suite",
+        "application/json",
+        challenge_json,
+    )
     digest = hashlib.sha256(
         (
             files_hash(project.files)
@@ -636,6 +657,7 @@ async def assess_verification(
             replace(
                 request,
                 response_schema=VerificationChallenges,
+                sources=(mutation_source, challenge_source, *request.sources),
                 system_instruction=load_agent_prompt(AgentPromptName.BUILD_SENSITIVITY),
                 model=gemini_config.GEMINI_REVIEW_MODEL or request.model,
                 thinking_level=gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
@@ -646,9 +668,9 @@ async def assess_verification(
                             "build/verification_strength_messages",
                             "create_exactly",
                             count=f"{additional}",
-                            str_names=str(names),
-                            source_json=source_json,
-                            suite_model_dump_json=challenge_json,
+                            str_names=names_json,
+                            source_json="",
+                            suite_model_dump_json="",
                         ),
                     ),
                 ),
@@ -820,6 +842,7 @@ async def assess_verification(
                     replace(
                         request,
                         response_schema=VerificationControlReview,
+                        sources=(mutation_source, *request.sources),
                         system_instruction=load_agent_prompt(
                             AgentPromptName.BUILD_SENSITIVITY_REVIEW
                         ),
@@ -832,9 +855,11 @@ async def assess_verification(
                                     "build/verification_strength_messages",
                                     "baseline_source",
                                     approved=json.dumps(
-                                        mapped_cases, ensure_ascii=False
+                                        mapped_cases,
+                                        ensure_ascii=False,
+                                        separators=(",", ":"),
                                     ),
-                                    source_json=source_json,
+                                    source_json="",
                                     experiment_model_dump_json=design,
                                     selected_suite_model_dump_json=selected_suite.model_dump_json(),
                                     check_model_dump_json=check_feedback(check),
@@ -906,6 +931,7 @@ async def assess_verification(
                     replace(
                         request,
                         response_schema=VerificationChallenges,
+                        sources=(mutation_source, challenge_source, *request.sources),
                         model=gemini_config.GEMINI_REVIEW_MODEL or request.model,
                         thinking_level=gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
                         system_instruction=render_prompt(
@@ -921,8 +947,8 @@ async def assess_verification(
                                 text=render_prompt(
                                     "build/verification_strength_messages",
                                     "baseline_source_2",
-                                    source_json=source_json,
-                                    suite_model_dump_json=challenge_json,
+                                    source_json="",
+                                    suite_model_dump_json="",
                                     experiment_model_dump_json=design,
                                     check_model_dump_json=check_feedback(check),
                                     else_none=control_reviews[-1].model_dump_json()

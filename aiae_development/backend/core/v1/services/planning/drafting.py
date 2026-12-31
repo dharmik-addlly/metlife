@@ -628,6 +628,27 @@ def _prior_audit(
     return plan, audit.cases
 
 
+def _audit_review_slots(
+    provider: AIProvider,
+    test_text: str,
+    scope: set[str] | None,
+    test_ids: set[str] | list[str],
+) -> int:
+    """Reserve concurrent prerequisite-audit slots matching _audit_parts caps."""
+    target_sections = case_sections(test_text)
+    active_keys = scope or test_ids
+    structured = bool(active_keys) and all(
+        k in target_sections
+        and "- **Expected result:**" in target_sections[k]
+        and "- **Requirements:**" in target_sections[k]
+        for k in active_keys
+    )
+    audit_slots = ceil(len(active_keys) / AUDIT_BATCH_SIZE)
+    if structured:
+        audit_slots = min(4, audit_slots)
+    return review_capacity(provider) - audit_slots
+
+
 async def _draft_tasks(
     provider: AIProvider,
     evidence: ApprovedEvidence,
@@ -1016,8 +1037,8 @@ async def _draft_tasks(
                 light_first_pass=small and len(value.tasks) <= 8,
             )
             # A scoped audit can also split when its evidence fits the budget.
-            audit_slots = ceil(len(scope or test_ids) / AUDIT_BATCH_SIZE)
-            review_slots = review_capacity(provider) - audit_slots
+            # Match test_dependencies._audit_parts, which caps structured batches at 4.
+            review_slots = _audit_review_slots(provider, test_text, scope, test_ids)
             if (
                 split_reviews
                 and preparation_usage is None
@@ -1136,8 +1157,24 @@ async def _draft_tasks(
                         for case in test_dependencies
                         if scope is None or case.test_id in scope
                     ],
-                    "findings": [finding.model_dump() for finding in review.findings],
-                }
+                    "findings": [
+                        {
+                            k: v
+                            for k, v in finding.model_dump().items()
+                            if k
+                            in {
+                                "item_key",
+                                "location",
+                                "issue",
+                                "evidence",
+                                "correction",
+                            }
+                        }
+                        for finding in review.findings
+                    ],
+                },
+                ensure_ascii=False,
+                separators=(",", ":"),
             ),
         )
         repaired_audit = merge_prerequisites(patch) if scope is not None else patch

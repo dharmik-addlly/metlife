@@ -4,6 +4,7 @@ Read the approved source bytes and bind each matching generated row to its
 original input before running fixture validation and independent review.
 """
 
+import asyncio
 import csv
 import json
 from collections.abc import Iterator
@@ -55,17 +56,27 @@ async def approved_csv_snapshots(
         if source.category == "data_sample"
         and source.display_name.lower().endswith(".csv")
     }
-    snapshots: dict[str, tuple[str, dict[str, str]]] = {}
-    for identity in context.object_identities:
-        if identity.artifact_id not in samples:
-            continue
+    targets = [
+        identity
+        for identity in context.object_identities
+        if identity.artifact_id in samples
+    ]
+    if not targets:
+        return {}
+
+    async def read_csv(identity: object) -> bytes:
+        """Read and checksum-verify one approved CSV source object."""
         # Prompt extraction can normalize whitespace or replace the CSV with a digest.
         try:
-            raw = await SourceContextBuilder.verified_bytes(identity, storage)
+            return await SourceContextBuilder.verified_bytes(identity, storage)
         except SourceExtractionError as error:
             raise ConflictError(
                 "The approved CSV no longer matches its stored source."
             ) from error
+
+    payloads = await asyncio.gather(*(read_csv(identity) for identity in targets))
+    snapshots: dict[str, tuple[str, dict[str, str]]] = {}
+    for _identity, raw in zip(targets, payloads, strict=True):
         rows = _csv_rows(raw)
         header = next(rows, [])
         matches = [(entity, key) for entity, key in keys.items() if key in header]

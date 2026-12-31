@@ -376,7 +376,13 @@ def _selected_context(request: AIRequest, selected: set[str]) -> AIRequest:
 
 
 def stable_build_prefix(request: AIRequest) -> AIRequest:
-    """Keep approved shared evidence ahead of changing cases and feedback."""
+    """Order sources invariant -> task-scoped cacheable -> volatile."""
+    task_mutated = {
+        "architecture_design",
+        "html_prototype",
+        "implementation_plan",
+        "coding_inventory",
+    }
     changing = {
         "requirement_baseline",
         "test_case_baseline",
@@ -384,13 +390,15 @@ def stable_build_prefix(request: AIRequest) -> AIRequest:
         "build_task_scope",
         "original_verification_and_diagnosis",
     }
-    shared, local = [], []
+    invariant, scoped, local = [], [], []
     for source in request.sources:
         if not source.cacheable or source.category in changing:
             local.append(replace(source, cacheable=False))
+        elif source.category in task_mutated:
+            scoped.append(source)
         else:
-            shared.append(source)
-    return replace(request, sources=(*shared, *local))
+            invariant.append(source)
+    return replace(request, sources=(*invariant, *scoped, *local))
 
 
 def verification_partition(request: AIRequest, selected: set[str]) -> AIRequest:

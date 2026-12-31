@@ -632,11 +632,17 @@ class FlowReviewSchedulingTests(unittest.IsolatedAsyncioTestCase):
         self.graph.steps[0].transitions[0].condition = f"Released per {self.cases[34]}"
         await self.review(6)
         for request in self.requests[:2]:
-            self.assertTrue(all(k in request.sources[0].content for k in self.cases))
+            req_text = next(
+                s for s in request.sources if s.category == "requirement_baseline"
+            ).content
+            self.assertTrue(all(k in req_text for k in self.cases))
         state = self.requests[2]
-        self.assertIn("Trace every", state.system_instruction)
-        self.assertIn("Do not infer", state.system_instruction)
-        text = state.sources[0].content
+        state_msg = "\n".join(m.text for m in state.messages)
+        self.assertIn("Trace every", state_msg)
+        self.assertIn("Do not infer", state_msg)
+        text = next(
+            s for s in state.sources if s.category == "requirement_baseline"
+        ).content
         self.assertIn("## REQ-002", text)
         for i in (8, 17, 34):
             self.assertIn(self.cases[i], text)
@@ -1059,14 +1065,18 @@ class SelectionOverlapTests(unittest.IsolatedAsyncioTestCase):
             keys = json.loads(ids) if ids else ["shared control"]
             if not ids:
                 self.assertFalse(self.selected)
-                self.started.append(request.system_instruction)
+                identity = (
+                    request.system_instruction,
+                    "\n".join(m.text for m in request.messages),
+                )
+                self.started.append(identity)
                 if len(self.started) == 2:
                     self.ready.set()
                 try:
                     if self.fail_selection:
                         await asyncio.Event().wait()
                 finally:
-                    self.completed.add(request.system_instruction)
+                    self.completed.add(identity)
             elif all("-SC-" in key for key in keys):
                 self.scenario_groups.append((tuple(keys), self.selected))
                 if not self.selected:

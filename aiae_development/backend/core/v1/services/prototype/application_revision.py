@@ -323,6 +323,7 @@ def plan_revision_request(
         response_schema=PrototypePlanRevision,
         max_output_tokens=limit,
         revision_binding=("plan_sha256", digest),
+        thinking_level="low" if routing_only else request.thinking_level,
         sources=()
         if routing_only
         else tuple(s for s in request.sources if s.category != "prior_html_prototype"),

@@ -917,13 +917,7 @@ async def audit_test_dependencies(
                 ),
             ),
         ),
-        sources=tuple(
-            s if s.category != "test_case_baseline" else executable_cases(baseline)
-            for s in request.sources
-            if s.category
-            in {"requirement_baseline", "test_case_baseline", "planning_fixture_checks"}
-        )
-        + (
+        sources=(
             AISource(
                 uuid5(NAMESPACE_URL, outcomes),
                 "task-outcomes.json",
@@ -931,12 +925,32 @@ async def audit_test_dependencies(
                 "application/json",
                 outcomes,
             ),
+            *sorted(
+                (
+                    s
+                    if s.category != "test_case_baseline"
+                    else executable_cases(baseline)
+                    for s in request.sources
+                    if s.category
+                    in {
+                        "requirement_baseline",
+                        "test_case_baseline",
+                        "planning_fixture_checks",
+                    }
+                ),
+                key=lambda s: {
+                    "planning_fixture_checks": 0,
+                    "requirement_baseline": 1,
+                    "test_case_baseline": 2,
+                }[s.category],
+            ),
         ),
         response_schema=TestPrerequisites,
         prompt_version=request.prompt_version + "-test-prerequisites-v6",
         model=gemini_config.GEMINI_REVIEW_MODEL or request.model,
-        thinking_level=request.thinking_level
-        if light_first_pass and review_with_plan
+        thinking_level=gemini_config.GEMINI_THINKING_LEVEL
+        if (light_first_pass and review_with_plan)
+        or (refresh_feedback and len(case_ids or ()) <= AUDIT_BATCH_SIZE)
         else gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
     )
 
@@ -994,6 +1008,15 @@ async def audit_test_dependencies(
         )
 
     if refresh_feedback or len(case_ids or sections) <= AUDIT_BATCH_SIZE:
+        if case_ids and set(case_ids) < set(sections) and all(
+            re.search(r"(?m)^- \*\*Requirements:\*\* REQ-\d{3,}", sections[k])
+            for k in case_ids
+            if k in sections
+        ):
+            scoped_sources = scope_scenarios(
+                audit_request.sources, set(re.findall(r"\bREQ-\d{3,}\b", text))
+            )
+            audit_request = replace(audit_request, sources=scoped_sources)
         return await audit(audit_request, text, usage)
     # Size batches from the actual executable text, excluding the duplicate UAT copy.
     body = str(executable_cases(baseline).content)

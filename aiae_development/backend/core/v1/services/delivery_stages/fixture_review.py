@@ -789,7 +789,23 @@ async def review_fixture_batches(
                                 "synthetic_test_data/fixture_messages",
                                 "verify_prior",
                                 findings=json.dumps(
-                                    [f.model_dump() for f in catalog_findings]
+                                    [
+                                        {
+                                            k: v
+                                            for k, v in f.model_dump().items()
+                                            if k
+                                            in {
+                                                "item_key",
+                                                "location",
+                                                "issue",
+                                                "evidence",
+                                                "correction",
+                                            }
+                                        }
+                                        for f in catalog_findings
+                                    ],
+                                    ensure_ascii=False,
+                                    separators=(",", ":"),
                                 ),
                             ),
                         ),

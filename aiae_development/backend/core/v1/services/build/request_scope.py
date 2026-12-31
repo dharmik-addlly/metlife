@@ -81,6 +81,8 @@ class TurnEvidence:
         self.dependencies = frozenset(dependencies)
         self.processed = 0
         self.diagnostic: dict = {}
+        self._diagnostic_kind: str | None = None
+        self._diagnostic_commands: set[int] = set()
 
     def apply(
         self,
@@ -94,9 +96,8 @@ class TurnEvidence:
             data = json.loads(observation.observations_json)
             execution = data.get("execution") or {}
             failed = execution.get("exit_code") or execution.get("timed_out")
-            message = data.get("tool_error") or (
-                execution.get("output") if failed else None
-            )
+            tool_error = data.get("tool_error")
+            message = tool_error or (execution.get("output") if failed else None)
             if failed and not message:
                 message = (
                     "Developer check timed out."
@@ -107,6 +108,13 @@ class TurnEvidence:
                 digest = hashlib.sha256(message.encode()).hexdigest()
                 key = str(uuid5(NAMESPACE_URL, "build-diagnostic:" + digest))
                 evidence[key] = message
+                failed_cmds = [
+                    c for c in execution.get("commands", []) if c.get("exit_code")
+                ]
+                self._diagnostic_kind = "tool_error" if tool_error else "command"
+                self._diagnostic_commands = {
+                    c["index"] for c in failed_cmds if isinstance(c.get("index"), int)
+                }
                 self.diagnostic = {
                     "sequence": observation.sequence,
                     "source_sha256": observation.source_sha256,
@@ -119,11 +127,29 @@ class TurnEvidence:
                             "exit_code": c["exit_code"],
                             "output_excerpt": (c.get("output_excerpt") or "")[:700],
                         }
-                        for c in execution.get("commands", [])
-                        if c.get("exit_code")
+                        for c in failed_cmds
                     ],
                     "detail": _diagnostic_excerpt(message),
                 }
+            elif self.diagnostic:
+                if self._diagnostic_kind == "tool_error" and (
+                    observation.source_sha256 != self.diagnostic.get("source_sha256")
+                    or not execution
+                ):
+                    self.diagnostic = {}
+                    self._diagnostic_kind = None
+                    self._diagnostic_commands.clear()
+                elif self._diagnostic_kind == "command" and execution:
+                    passed = {
+                        c["index"]
+                        for c in execution.get("commands", [])
+                        if c.get("exit_code") == 0
+                        and isinstance(c.get("index"), int)
+                    }
+                    self._diagnostic_commands -= passed
+                    if self._diagnostic_commands == set() and not failed:
+                        self.diagnostic = {}
+                        self._diagnostic_kind = None
         self.processed = len(session.observations)
         if self.diagnostic:
             context["latest_diagnostic"] = self.diagnostic

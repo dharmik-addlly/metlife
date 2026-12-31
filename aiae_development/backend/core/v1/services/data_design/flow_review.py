@@ -1702,12 +1702,22 @@ class _GraphChecks:
                 else self.baseline
             )
         evidence = tuple(
-            _global_baseline(baseline)
-            if baseline is not None and source.category == "requirement_baseline"
-            else source
-            for source in self.request.sources
-            if source.category
-            in {"context_package", "requirement_baseline", "data_mapping_feasibility"}
+            sorted(
+                (
+                    _global_baseline(baseline)
+                    if baseline is not None
+                    and source.category == "requirement_baseline"
+                    else source
+                    for source in self.request.sources
+                    if source.category
+                    in {
+                        "context_package",
+                        "requirement_baseline",
+                        "data_mapping_feasibility",
+                    }
+                ),
+                key=lambda s: s.category == "requirement_baseline",
+            )
         )
         try:
             return await review_artifact(
@@ -1719,10 +1729,18 @@ class _GraphChecks:
                 storage=self.storage,
                 review_instruction=load_agent_prompt(
                     AgentPromptName.SHARED_EVIDENCE_CONTRACT
-                )
-                + "\n\n"
-                + self.instructions[name],
-                **self.options,
+                ),
+                **{
+                    **self.options,
+                    "focus": (
+                        (
+                            self.options["focus"] + "\n\n"
+                            if self.options.get("focus")
+                            else ""
+                        )
+                        + self.instructions[name]
+                    ),
+                },
             )
         except QualityReviewError as exc:
             _bind_dimension_findings(exc.review, self.index, self.candidate)
@@ -1923,7 +1941,7 @@ def _scenario_plan(
             pointers,
             replace(
                 scope.request,
-                sources=(source, *scope.permissions),
+                sources=(*scope.permissions, source),
                 recovery=scope.request.recovery or child,
             ),
             fields,
@@ -2631,12 +2649,15 @@ async def review_flow(
             ordered = [key for key in pending if key in keys]
             mid = len(ordered) // 2
             halves = [set(ordered[:mid]), set(ordered[mid:])]
-            results = []
-            for half, text in zip(
-                halves, scope_flow_baselines(baseline, halves), strict=True
-            ):
-                results.extend(await check_scenarios(split_batch(half, text)))
-            return results
+            split_results = await asyncio.gather(
+                *(
+                    check_scenarios(split_batch(half, text))
+                    for half, text in zip(
+                        halves, scope_flow_baselines(baseline, halves), strict=True
+                    )
+                )
+            )
+            return [item for group in split_results for item in group]
         review = (
             result.review if isinstance(result, QualityReviewError) else result.output
         )

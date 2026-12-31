@@ -674,6 +674,36 @@ def _coding_request(request: AIRequest, evidence: dict[str, str | dict]) -> AIRe
     )
 
 
+def _with_session_config(request: AIRequest, config: dict) -> AIRequest:
+    """Attach task-invariant session metadata once in the cacheable prefix."""
+    packed = json.dumps(config, sort_keys=True, separators=(",", ":"))
+    source = AISource(
+        uuid5(NAMESPACE_URL, "coding-session-config:" + packed),
+        "coding-session-config.json",
+        "coding_session_config",
+        "application/json",
+        packed,
+    )
+    task_mutated = {
+        "architecture_design",
+        "html_prototype",
+        "implementation_plan",
+        "coding_inventory",
+    }
+    sources = request.sources
+    end = next(
+        (
+            i
+            for i, s in enumerate(sources)
+            if not s.cacheable
+            or s.category in task_mutated
+            or s.category == "candidate_for_review"
+        ),
+        len(sources),
+    )
+    return replace(request, sources=(*sources[:end], source, *sources[end:]))
+
+
 def _inventory_base(
     request: AIRequest, paths: dict[str, int]
 ) -> tuple[AIRequest, dict[str, int]]:
@@ -957,6 +987,27 @@ def _measured_turn(
         recent = _recent_tool_results(session, project, budget=budget, history=history)
         _restore_inspected_pages(recent, session, project, budget, required=restore)
         value["recent_tool_results"] = recent
+        if "latest_diagnostic" in value and recent:
+            diag_seq = value["latest_diagnostic"].get("sequence")
+            if any(
+                isinstance(item, dict)
+                and item.get("sequence") == diag_seq
+                and not item.get("truncated")
+                and not item.get("omitted")
+                and (
+                    item.get("tool_error")
+                    or (item.get("execution") or {}).get("output")
+                )
+                for item in recent
+            ):
+                value = {
+                    **value,
+                    "latest_diagnostic": {
+                        k: value["latest_diagnostic"][k]
+                        for k in ("sequence", "artifact_id", "sha256", "retrieve_with")
+                        if k in value["latest_diagnostic"]
+                    },
+                }
         message = _turn_message(
             value, prefix_bytes=fixed_bytes, target_bytes=target, show_lines=show_lines
         )
@@ -1450,6 +1501,18 @@ async def code_with_tools(
     scoped = any(source.category == "build_task_scope" for source in request.sources)
     if scoped:
         inspection_limit = min(inspection_limit, 3)
+    request = _with_session_config(
+        request,
+        {
+            "developer_commands": catalog,
+            "diagnostic_executables": (
+                profile.allowed_executables if profile.allow_project_commands else []
+            ),
+            "required_finish_commands": sorted(required_commands),
+            "stall_limit": settings.AIAE_BUILD_AGENT_STALL_TURNS,
+        },
+    )
+    prefix_bytes = request_payload_bytes(request)
     task_deadline = perf_counter() + settings.AIAE_BUILD_AGENT_SECONDS
     while True:
         remaining_task = task_deadline - perf_counter()
@@ -1497,13 +1560,6 @@ async def code_with_tools(
                 if project
                 else [],
                 "memory": session.memory,
-                "developer_commands": catalog,
-                "diagnostic_executables": (
-                    profile.allowed_executables
-                    if profile.allow_project_commands
-                    else []
-                ),
-                "required_finish_commands": sorted(required_commands),
                 "successful_developer_commands": sorted(
                     index
                     for index, code in _latest_command_outcomes(
@@ -1513,7 +1569,6 @@ async def code_with_tools(
                 ),
                 "turns_without_progress": stalled,
                 "unchecked_edits": progress.unchecked,
-                "stall_limit": settings.AIAE_BUILD_AGENT_STALL_TURNS,
             }
             if project and (sites := _lint_context(project, executions)):
                 context["lint_sites"] = sites

@@ -315,6 +315,7 @@ def task_revision_request(
         request,
         system_instruction=instruction,
         sources=sources,
+        thinking_level="low" if requested else request.thinking_level,
         response_schema=SetupRevision if requested else TaskPlanRevision,
         messages=(
             *messages,

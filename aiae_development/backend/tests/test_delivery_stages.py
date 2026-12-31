@@ -1705,7 +1705,7 @@ class FixtureReviewTests(unittest.IsolatedAsyncioTestCase):
             if req.response_schema is FixtureDirectory:
                 return _agent_result(directory, "plan")
             self.assertIs(req.response_schema, FixtureCatalogDraft)
-            self.assertIn("shared-identity", req.messages[-1].text)
+            self.assertIn("shared-identity", req.sources[0].content)
             self.active += 1
             self.peak = max(self.peak, self.active)
             await asyncio.sleep(0)
@@ -1808,7 +1808,11 @@ class FixtureReviewTests(unittest.IsolatedAsyncioTestCase):
 
         async def generate(req):
             sent.extend(req.fixture_case_ids)
-            catalog = json.loads(req.messages[-1].text)
+            catalog = json.loads(
+                next(
+                    s for s in req.sources if s.category == "fixture_catalog"
+                ).content
+            )
             self.assertNotIn("scenario_coverage", catalog)
             products = catalog["tables"][1]
             self.assertEqual(products["row_count"], 50)
@@ -2096,7 +2100,11 @@ class FixtureReviewTests(unittest.IsolatedAsyncioTestCase):
                 return _agent_result(seed, "seed")
             if req.response_schema is FixtureSetups:
                 groups.append(req.fixture_case_ids)
-                tables = json.loads(req.messages[-1].text)["tables"]
+                tables = json.loads(
+                    next(
+                        s for s in req.sources if s.category == "fixture_catalog"
+                    ).content
+                )["tables"]
                 for table in tables:
                     count = table.pop("row_count")
                     self.assertEqual(len(table["rows"]), count)

@@ -737,12 +737,26 @@ class GeminiAIProvider:
             if source.media_type == "application/json" and "\n" in text:
                 # Remove indentation only. Preserve the original tokens, including
                 # number precision, duplicate keys and whitespace inside strings.
-                try:
-                    json.loads(text)
-                except ValueError, RecursionError:
-                    pass
+                # Unwrap BEGIN/END SOURCE DATA when SourceContextBuilder labelled JSON.
+                start_marker = "\nBEGIN SOURCE DATA\n"
+                end_marker = "\nEND SOURCE DATA"
+                if start_marker in text and text.rstrip().endswith(end_marker):
+                    head, _, rest = text.partition(start_marker)
+                    body, _, tail = rest.rpartition(end_marker)
+                    try:
+                        json.loads(body)
+                    except ValueError, RecursionError:
+                        pass
+                    else:
+                        packed = "".join(line.strip() for line in body.split("\n"))
+                        text = f"{head}{start_marker}{packed}{end_marker}{tail}"
                 else:
-                    text = "".join(line.strip() for line in text.split("\n"))
+                    try:
+                        json.loads(text)
+                    except ValueError, RecursionError:
+                        pass
+                    else:
+                        text = "".join(line.strip() for line in text.split("\n"))
             parts.append(types.Part.from_text(text=text))
         return types.Content(role="user", parts=parts)
 

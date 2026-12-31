@@ -185,7 +185,9 @@ async def review_fixture_corrections(
             ],
         }
     )
-    scope = verification_context(request, selected)
+    from core.v1.services.build.prompt_context import stable_build_prefix
+
+    scope = stable_build_prefix(verification_context(request, selected))
     quotes = [" ".join(item.feedback_quote.split()) for item in obligations]
     scope = replace(
         scope,
@@ -704,9 +706,12 @@ async def revise_verification(
         or not any(case.test_name in original[path].content for case in suite.cases)
         for path in allowed
     )
+    from core.v1.services.build.prompt_context import stable_build_prefix
+
     scoped = verification_context(request, None if shared else target_ids)
     if not shared:
         scoped = pack_build_sources(scoped, executable_only=True)
+    scoped = stable_build_prefix(scoped)
     checked_developer_tests = []
     if (
         profile

@@ -1001,7 +1001,7 @@ async def generate_chunk(
                     base,
                     sources=(),
                     response_schema=StoryTitle,
-                    thinking_level=gemini_config.GEMINI_ROUTING_THINKING_LEVEL,
+                    thinking_level="low",
                     system_instruction=render_prompt(
                         "requirements/story_generation_messages",
                         "shorten_title",
@@ -5503,19 +5503,21 @@ async def _repair_case_group(
         replace(
             request,
             recovery=True,
-            system_instruction=request.system_instruction
-            + "\n\n"
-            + render_prompt(
-                "requirements/story_generation_messages",
-                "case_repair_scope",
-                next_number=max(int(case.case_id[3:]) for case in baseline.cases) + 1,
-            ),
             sources=sources,
             messages=(
                 *(message for message in request.messages if message.role == "user"),
                 AIMessage(
                     "user",
                     render_prompt(
+                        "requirements/story_generation_messages",
+                        "case_repair_scope",
+                        next_number=max(
+                            int(case.case_id[3:]) for case in baseline.cases
+                        )
+                        + 1,
+                    )
+                    + "\n\n"
+                    + render_prompt(
                         "requirements/story_generation_messages",
                         "repair_selected_cases",
                         key=json.dumps(sorted(sorted(group) for group in ownership)),

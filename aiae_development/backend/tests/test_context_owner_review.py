@@ -365,7 +365,7 @@ class OwnerReviewTests(IsolatedAsyncioTestCase):
                     ),
                     "access",
                 )
-            self.assertIn("TC-03", sent.system_instruction)
+            self.assertIn("TC-03", "\n".join(m.text for m in sent.messages))
             self.assertIn("TC-02", sent.sources[-1].content)
             refs = {}
             for message in sent.messages:

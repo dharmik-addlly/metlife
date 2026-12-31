@@ -295,7 +295,10 @@ async def review_model(
             )
             settings.update(
                 required_coverage_ids=set(),
-                focus=None,
+                focus="Entity inventory: "
+                + json.dumps(
+                    [e.entity_id for e in output.entities], separators=(",", ":")
+                ),
                 review_rows=rows,
                 coverage_subjects={
                     output.entities[i].entity_id: (
@@ -311,7 +314,7 @@ async def review_model(
                 + render_prompt(
                     "data_design/generation_messages",
                     "model_entity_review",
-                    inventory=json.dumps([e.entity_id for e in output.entities]),
+                    inventory="supplied in focus below",
                 ),
             )
         else:

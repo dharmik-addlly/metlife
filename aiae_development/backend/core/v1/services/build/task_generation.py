@@ -13,6 +13,7 @@ import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
+from pathlib import Path
 from time import perf_counter
 from typing import Literal
 from uuid import UUID
@@ -1025,6 +1026,7 @@ async def draft_task_series(
             )
             if existing and existing[1].status == "checks_passed" and not stale_pass:
                 artifact_id, bundle = existing
+                retire_task: asyncio.Task[None] | None = None
                 assert bundle.task_execution is not None
                 if bundle.task_execution.completed_task_ids != completed:
                     raise ConflictError(
@@ -1271,128 +1273,133 @@ async def draft_task_series(
                     cache=artifact_cache,
                 )
                 artifact_id, bundle = response.artifact_id, result.output
-                await asyncio.to_thread(
-                    retire_task_handoff, settings.AIAE_BUILD_ROOT, bundle
+                retire_task = await _retire_now_or_later(
+                    settings.AIAE_BUILD_ROOT, bundle, use_git=use_git
                 )
-                await asyncio.to_thread(
-                    retire_workspace, settings.AIAE_BUILD_ROOT, bundle
-                )
-            if bundle.status != "checks_passed" or not bundle.checks[-1].passed:
-                failed_artifacts.add(str(artifact_id))
-                failure = saved_build_failure(
-                    ready.task_id, artifact_id, bundle, settings
-                )
-                review_repair = not revision and _first_review_repair(bundle, failure)
-                if ready.task_id not in retried and (
-                    review_repair
-                    or (failure.repair_key and _can_retry_source_failure(bundle))
-                ):
-                    retried.add(ready.task_id)
+            try:
+                if bundle.status != "checks_passed" or not bundle.checks[-1].passed:
+                    failed_artifacts.add(str(artifact_id))
+                    failure = saved_build_failure(
+                        ready.task_id, artifact_id, bundle, settings
+                    )
+                    review_repair = not revision and _first_review_repair(
+                        bundle, failure
+                    )
+                    if ready.task_id not in retried and (
+                        review_repair
+                        or (failure.repair_key and _can_retry_source_failure(bundle))
+                    ):
+                        retried.add(ready.task_id)
+                        records[ready.task_id] = (artifact_id, bundle)
+                        report_progress(
+                            progress,
+                            stage="build",
+                            step="task_retry",
+                            message="Addressing the first source review findings"
+                            if review_repair
+                            else "Applying the saved failure diagnosis",
+                            task_id=ready.task_id,
+                        )
+                        continue
+                    if revision:
+                        raise failure
                     records[ready.task_id] = (artifact_id, bundle)
+                    deferred[ready.task_id] = (len(delivered), failure)
                     report_progress(
                         progress,
                         stage="build",
-                        step="task_retry",
-                        message="Addressing the first source review findings"
-                        if review_repair
-                        else "Applying the saved failure diagnosis",
+                        step="task_needs_repair",
+                        message="Checks need repair. Source and results saved.",
                         task_id=ready.task_id,
                     )
                     continue
-                if revision:
-                    raise failure
-                records[ready.task_id] = (artifact_id, bundle)
-                deferred[ready.task_id] = (len(delivered), failure)
-                report_progress(
-                    progress,
-                    stage="build",
-                    step="task_needs_repair",
-                    message="Checks need repair. Source and results saved.",
-                    task_id=ready.task_id,
-                )
-                continue
-            last_delivery = summaries[-1] if revision and summaries else None
-            if (
-                use_git
-                and bound is not None
-                and last_delivery is not None
-                and last_delivery.status == "merged"
-                and last_delivery.merge_sha == bound.base_sha
-                and last_delivery.source_sha256 == files_hash(bundle.project.files)
-            ):
-                # The checked source already has a delivery receipt on this head.
-                await require_development_head(client, bound, last_delivery.merge_sha)
-                delivered.append(ready.task_id)
-                await _checkpoint_task(ready.task_id, artifact_id)
-                bundles.append(bundle)
-                previous, previous_id = bundle, str(artifact_id)
-                report_progress(
-                    progress,
-                    stage="build",
-                    step="task_completed",
-                    message=ready.task_id + ": verified on the already merged source",
-                    status="completed",
-                    task_id=ready.task_id,
-                )
-                continue
-            receipt = {"status": "not_requested"}
-            delivery: Literal["merged", "not_requested"] = "not_requested"
-            already_delivered = False
-            prepared_contract = None
-            if use_git:
-                receipt = await delivery_status(
-                    session, principal, system_id, artifact_id
-                )
-                already_delivered = receipt.get("status") == "merged"
-                if not already_delivered:
+                last_delivery = summaries[-1] if revision and summaries else None
+                if (
+                    use_git
+                    and bound is not None
+                    and last_delivery is not None
+                    and last_delivery.status == "merged"
+                    and last_delivery.merge_sha == bound.base_sha
+                    and last_delivery.source_sha256 == files_hash(bundle.project.files)
+                ):
+                    # The checked source already has a delivery receipt on this head.
+                    await require_development_head(
+                        client, bound, last_delivery.merge_sha
+                    )
+                    delivered.append(ready.task_id)
+                    await _checkpoint_task(ready.task_id, artifact_id)
+                    bundles.append(bundle)
+                    previous, previous_id = bundle, str(artifact_id)
                     report_progress(
                         progress,
                         stage="build",
-                        step="task_delivery",
-                        message="Delivering checked source to development",
+                        step="task_completed",
+                        message=ready.task_id
+                        + ": verified on the already merged source",
+                        status="completed",
                         task_id=ready.task_id,
                     )
-                    delivery_job = deliver_build(
-                        session,
-                        principal,
-                        system_id,
-                        artifact_id,
-                        storage,
-                        client,
-                        correlation_id,
-                        task=True,
-                        automated_delivery=after_plan_approval,
+                    continue
+                receipt = {"status": "not_requested"}
+                delivery: Literal["merged", "not_requested"] = "not_requested"
+                already_delivered = False
+                prepared_contract = None
+                if use_git:
+                    receipt = await delivery_status(
+                        session, principal, system_id, artifact_id
                     )
-                    successor = (
-                        next(
-                            (
-                                t
-                                for t in scheduled
-                                if ready.task_id in t.depends_on
-                                and set(t.depends_on) <= {*completed, ready.task_id}
-                                and t.task_id not in records
-                                and task_is_runnable(t)
-                            ),
-                            None,
+                    already_delivered = receipt.get("status") == "merged"
+                    if not already_delivered:
+                        report_progress(
+                            progress,
+                            stage="build",
+                            step="task_delivery",
+                            message="Delivering checked source to development",
+                            task_id=ready.task_id,
                         )
-                        if not revision
-                        else None
-                    )
-                    if successor is None:
-                        receipt = await delivery_job
-                    else:
-                        receipt, prepared_contract = await asyncio.gather(
-                            delivery_job,
-                            asyncio.to_thread(
-                                _prepare_next_contract, bundle, successor
-                            ),
+                        delivery_job = deliver_build(
+                            session,
+                            principal,
+                            system_id,
+                            artifact_id,
+                            storage,
+                            client,
+                            correlation_id,
+                            task=True,
+                            automated_delivery=after_plan_approval,
                         )
-                if receipt.get("status") != "merged":
-                    raise ConflictError(
-                        ready.task_id + " passed checks but its PR did not merge; "
-                        "later tasks remain pending. " + receipt.get("message", "")
-                    )
-                delivery = "merged"
+                        successor = (
+                            next(
+                                (
+                                    t
+                                    for t in scheduled
+                                    if ready.task_id in t.depends_on
+                                    and set(t.depends_on) <= {*completed, ready.task_id}
+                                    and t.task_id not in records
+                                    and task_is_runnable(t)
+                                ),
+                                None,
+                            )
+                            if not revision
+                            else None
+                        )
+                        if successor is None:
+                            receipt = await delivery_job
+                        else:
+                            receipt, prepared_contract = await asyncio.gather(
+                                delivery_job,
+                                asyncio.to_thread(
+                                    _prepare_next_contract, bundle, successor
+                                ),
+                            )
+                    if receipt.get("status") != "merged":
+                        raise ConflictError(
+                            ready.task_id + " passed checks but its PR did not merge; "
+                            "later tasks remain pending. " + receipt.get("message", "")
+                        )
+                    delivery = "merged"
+            finally:
+                await _drain_retire(retire_task)
             delivered.append(ready.task_id)
             await _checkpoint_task(ready.task_id, artifact_id)
             if ready.task_id not in completed:
@@ -1428,6 +1435,38 @@ async def draft_task_series(
             )
     assert previous is not None
     return _task_series_result(previous, summaries, bundles, started)
+
+
+def _start_retire_task(
+    build_root: Path, bundle: BuildBundle, *, use_git: bool
+) -> asyncio.Task[None] | None:
+    """Retire handoff and workspace sequentially; overlap with passed Git delivery."""
+
+    def _retire() -> None:
+        """Retire task handoff metadata before removing the build workspace."""
+        retire_task_handoff(build_root, bundle)
+        retire_workspace(build_root, bundle)
+
+    if use_git and bundle.status == "checks_passed" and bundle.checks[-1].passed:
+        return asyncio.create_task(asyncio.to_thread(_retire))
+    return None
+
+
+async def _retire_now_or_later(
+    build_root: Path, bundle: BuildBundle, *, use_git: bool
+) -> asyncio.Task[None] | None:
+    """Start background retirement on passed Git deliveries, else retire inline."""
+    task = _start_retire_task(build_root, bundle, use_git=use_git)
+    if task is None:
+        await asyncio.to_thread(retire_task_handoff, build_root, bundle)
+        await asyncio.to_thread(retire_workspace, build_root, bundle)
+    return task
+
+
+async def _drain_retire(task: asyncio.Task[None] | None) -> None:
+    """Wait for an in-flight workspace retirement task to complete."""
+    if task is not None:
+        await task
 
 
 def _task_series_result(

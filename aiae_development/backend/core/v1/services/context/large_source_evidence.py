@@ -12,6 +12,7 @@ import re
 from bisect import bisect_left
 from collections.abc import Awaitable, Callable, Iterator
 from dataclasses import dataclass, replace
+from functools import partial
 from typing import Literal, Self
 from uuid import UUID
 
@@ -21,7 +22,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from config.v1.metiq_config import GeminiConfig, gemini_config
 from core.v1.services.agents.prompts import render_prompt
-from core.v1.services.agents.runtime.concurrency import gather_ordered
+from core.v1.services.agents.runtime.concurrency import (
+    gather_ordered,
+    run_independent,
+)
 from core.v1.services.agents.runtime.contracts import (
     AIMessage,
     AIProvider,
@@ -398,8 +402,15 @@ class LargeSourceEvidence:
             )
             if reused:
                 try:
-                    for identity in context.object_identities:
-                        await SourceContextBuilder.verified_bytes(identity, storage)
+                    await run_independent(
+                        [
+                            partial(
+                                SourceContextBuilder.verified_bytes, identity, storage
+                            )
+                            for identity in context.object_identities
+                        ],
+                        limit=config.GEMINI_EVIDENCE_MAX_CONCURRENCY,
+                    )
                 except SourceExtractionError, NotFoundError, KeyError, OSError:
                     raise ProviderUnavailableError(
                         "source_evidence_incomplete"

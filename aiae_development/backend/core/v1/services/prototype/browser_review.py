@@ -515,17 +515,24 @@ async def _run_batch(
     message, last = _read_progress(output, token, payload, passed, verified)
     if storage is not None and cache_key:
         with suppress(DomainError, OSError):
+            writes = []
             if receipt_key and (passed or verified):
-                await save_json(
-                    storage,
-                    receipt_key,
-                    {
-                        "checks": [ids[i] for i in sorted(passed)],
-                        "routes": sorted(verified),
-                    },
+                writes.append(
+                    save_json(
+                        storage,
+                        receipt_key,
+                        {
+                            "checks": [ids[i] for i in sorted(passed)],
+                            "routes": sorted(verified),
+                        },
+                    )
                 )
             if code == 0 and not timeout:
-                await save_json(storage, cache_key, {"passed": True, "views": message})
+                writes.append(
+                    save_json(storage, cache_key, {"passed": True, "views": message})
+                )
+            if writes:
+                await asyncio.gather(*writes)
     if timeout or code not in {0, 2, 3}:
         logger.warning(
             "Prototype browser failure: exit_code=%s timeout=%s budget=%ss "

@@ -614,7 +614,9 @@ async def draft_dataset(
                     entity.entity_id: [field.name for field in entity.fields]
                     for entity in data_model.entities
                 },
-            }
+            },
+            ensure_ascii=False,
+            separators=(",", ":"),
         ),
     )
     database_totals = approved_fixture_totals(

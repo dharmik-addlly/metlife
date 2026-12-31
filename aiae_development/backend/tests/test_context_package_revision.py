@@ -420,7 +420,7 @@ class ContextPackageRevisionTests(unittest.IsolatedAsyncioTestCase):
         first, second = reviewer.await_args_list
         self.assertIsNone(first.kwargs["required_coverage_ids"])
         self.assertEqual(second.kwargs["required_coverage_ids"], {"PRIOR-GRANT-1"})
-        self.assertIn(broad.text, second.kwargs["review_instruction"])
+        self.assertIn(broad.text, second.args[1].messages[-1].text)
         self.assertEqual(result.output.sections[0].statements, [qualified])
         self.assertEqual(self.package.sections[0].statements, [broad])
         self.assertIn(qualified.text, markdown)

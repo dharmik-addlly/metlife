@@ -10,7 +10,7 @@ import json
 import re
 from collections import Counter
 from collections.abc import Awaitable, Callable
-from contextlib import AsyncExitStack
+from contextlib import AsyncExitStack, suppress
 from dataclasses import replace
 from functools import partial
 from pathlib import Path
@@ -201,6 +201,7 @@ def _source_ref_saver(source_reference: Path, resume_path: Path) -> Callable[[],
     saved = False
 
     def save_once() -> None:
+        """Write the source reference mirror once per build attempt."""
         nonlocal saved
         if not saved:
             save_source_reference(source_reference, resume_path)
@@ -1697,7 +1698,7 @@ def _readiness_request(
         if decision.disposition in {"stakeholder_answer", "engineering_choice"}
     }
     if reviewed_choices:
-        answers = json.dumps(reviewed_choices, sort_keys=True)
+        answers = json.dumps(reviewed_choices, sort_keys=True, separators=(",", ":"))
         request = replace(
             request,
             sources=(
@@ -1711,6 +1712,30 @@ def _readiness_request(
                 ),
             ),
         )
+    compact_decisions = [
+        {
+            "decision_id": d.decision_id,
+            "disposition": d.disposition,
+            **(
+                {"implementation_choice": d.implementation_choice}
+                if d.disposition not in {"stakeholder_answer", "engineering_choice"}
+                else {}
+            ),
+        }
+        for d in readiness.decisions
+    ]
+    compact_readiness = json.dumps(
+        {
+            "decisions": compact_decisions,
+            **(
+                {"open_questions": readiness.open_questions}
+                if hasattr(readiness, "open_questions") and readiness.open_questions
+                else {}
+            ),
+        },
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
     return replace(
         request,
         messages=(
@@ -1720,7 +1745,7 @@ def _readiness_request(
                 text=render_prompt(
                     "build/drafting_messages",
                     "reviewed_engineering_choices_and_scope_dispositions",
-                    readiness_model_dump_json=readiness.model_dump_json(),
+                    readiness_model_dump_json=compact_readiness,
                 ),
             ),
         ),
@@ -2190,6 +2215,110 @@ def _repair_generated_example(
     return True
 
 
+def _preload_fixed_profile_assets(
+    evidence: ApprovedEvidence, settings: BuildConfig
+) -> tuple[str | None, asyncio.Task[tuple[str, list[ProjectFile]]] | None]:
+    """Start Docker image/seed lookup early when Architecture pins a fixed profile."""
+    from core.v1.services.delivery_stages.architecture_profile import (
+        architecture_profile_id,
+    )
+
+    architecture = next(
+        (
+            row.source.content
+            for row in evidence.additional
+            if row.source.category == "architecture_design"
+        ),
+        "",
+    )
+    profile_id = architecture_profile_id(architecture)
+    if not profile_id:
+        return None, None
+    profiles = {p.id: p for p in settings.AIAE_BUILD_PROFILES}
+    profile = profiles.get(profile_id)
+    if profile is None or profile.allow_project_commands or len(profiles) != len(
+        settings.AIAE_BUILD_PROFILES
+    ):
+        return None, None
+
+    async def load() -> tuple[str, list[ProjectFile]]:
+        """Resolve the pinned image identity and projected runtime seed files."""
+        image_id = await image_identity(settings, profile.image)
+        files = await runtime_seeds(profile, image_id, settings.AIAE_BUILD_ROOT)
+        return image_id, project_runtime_seeds(profile, files, architecture)
+
+    return profile_id, asyncio.create_task(load())
+
+
+async def _finish_preload(
+    task: asyncio.Task[tuple[str, list[ProjectFile]]] | None,
+    *,
+    cancel: bool = False,
+) -> tuple[str, list[ProjectFile]] | None:
+    """Drain or cancel an early profile preload task without leaking errors."""
+    if task is None:
+        return None
+    if cancel and not task.done():
+        task.cancel()
+        with suppress(asyncio.CancelledError, Exception):
+            await task
+        return None
+    return await task
+
+
+async def _resolve_profile_and_assets(
+    provider: AIProvider,
+    request: AIRequest,
+    evidence: ApprovedEvidence,
+    settings: BuildConfig,
+    previous: BuildBundle | None,
+    task_scope: TaskBuildScope | None,
+    plan: PlanningBundle,
+    case_ids: set[str],
+    baseline: AISource,
+    baseline_project: BuildProject | None,
+    report: Callable[[str, str], None],
+    preloaded_id: str | None,
+    preload_task: asyncio.Task[tuple[str, list[ProjectFile]]] | None,
+) -> tuple[
+    PlanningBundle,
+    TaskBuildExecution | None,
+    BuildRuntimeProfile,
+    str,
+    str,
+    tuple[str, list[ProjectFile]] | None,
+]:
+    """Select the runtime profile and reuse matching preloaded Docker assets."""
+    plan, task_metadata, profile, architecture = await _build_environment(
+        provider,
+        request,
+        evidence,
+        settings,
+        previous,
+        task_scope,
+        plan,
+        case_ids,
+        baseline,
+        report,
+    )
+    if baseline_project is not None:
+        baseline_project.runtime_id = profile.id
+    report("image", "Preparing the build image; first use may take longer")
+    if preloaded_id == profile.id and preload_task is not None:
+        preloaded_assets = await _finish_preload(preload_task)
+        return (
+            plan,
+            task_metadata,
+            profile,
+            architecture,
+            preloaded_assets[0],
+            preloaded_assets,
+        )
+    await _finish_preload(preload_task, cancel=True)
+    image_id = await image_identity(settings, profile.image)
+    return plan, task_metadata, profile, architecture, image_id, None
+
+
 def _qa_build_request(request: AIRequest) -> AIRequest:
     """Apply GEMINI_BUILD_THINKING_LEVEL=low to Build verification requests."""
     return (
@@ -2265,45 +2394,57 @@ async def _draft_build(
         active_task_ids={task_scope.task.task_id} if task_scope else None,
     )
     request, baseline, deferred = _approved_cases(request, case_ids)
-    readiness = await assess_readiness(
-        provider,
-        request,
-        evidence,
-        settings.AIAE_BUILD_ROOT,
-        task=task_scope.task if task_scope else None,
-        approved_plan=plan,
-        notes=notes,
-        completed_task_ids=task_scope.completed_task_ids if task_scope else (),
-        deferred_cases=tuple(deferred),
-    )
-    request = _readiness_request(request, readiness)
-    if replacement_base_sha:
-        previous = replacement_seed
-        repository_baseline = {
-            "base_sha": replacement_base_sha,
-            "mode": "approved_replacement",
-        }
-    else:
-        previous = task_scope.previous if task_scope else previous_build(evidence)
-    full_plan = plan
-    plan, task_metadata, profile, architecture = await _build_environment(
-        provider,
-        request,
-        evidence,
-        settings,
-        previous,
-        task_scope,
-        plan,
-        case_ids,
-        baseline,
-        report,
-    )
-    if baseline_project is not None:
-        baseline_project.runtime_id = profile.id
-    if previous is not None:
-        repository_baseline = previous.repository_baseline
-    report("image", "Preparing the build image; first use may take longer")
-    image_id = await image_identity(settings, profile.image)
+    preloaded_id, preload_task = _preload_fixed_profile_assets(evidence, settings)
+    preloaded_assets: tuple[str, list[ProjectFile]] | None = None
+    try:
+        readiness = await assess_readiness(
+            provider,
+            request,
+            evidence,
+            settings.AIAE_BUILD_ROOT,
+            task=task_scope.task if task_scope else None,
+            approved_plan=plan,
+            notes=notes,
+            completed_task_ids=task_scope.completed_task_ids if task_scope else (),
+            deferred_cases=tuple(deferred),
+        )
+        request = _readiness_request(request, readiness)
+        if replacement_base_sha:
+            previous = replacement_seed
+            repository_baseline = {
+                "base_sha": replacement_base_sha,
+                "mode": "approved_replacement",
+            }
+        else:
+            previous = task_scope.previous if task_scope else previous_build(evidence)
+        full_plan = plan
+        (
+            plan,
+            task_metadata,
+            profile,
+            architecture,
+            image_id,
+            preloaded_assets,
+        ) = await _resolve_profile_and_assets(
+            provider,
+            request,
+            evidence,
+            settings,
+            previous,
+            task_scope,
+            plan,
+            case_ids,
+            baseline,
+            baseline_project,
+            report,
+            preloaded_id,
+            preload_task,
+        )
+        preload_task = None
+        if previous is not None:
+            repository_baseline = previous.repository_baseline
+    finally:
+        await _finish_preload(preload_task, cancel=True)
     if previous and not same_runtime(previous, profile):
         previous = None
         if task_metadata:
@@ -2315,6 +2456,7 @@ async def _draft_build(
         + "\n\n"
         + load_agent_prompt(AgentPromptName.BUILD_VERIFICATION),
     )
+    qa_request = _qa_build_request(request)
     requirements = {r for t in full_plan.plan.tasks for r in t.requirement_ids}
     revision_seed, qa_seed = _compatible_seeds(
         task_scope, task_metadata, previous, profile, readiness
@@ -2327,6 +2469,8 @@ async def _draft_build(
     # work, and an error in either lane drains the other before retrying.
     async def load_manifests() -> list[ProjectFile]:
         """Load only manifests from the pinned build image."""
+        if preloaded_assets is not None:
+            return preloaded_assets[1]
         files = await runtime_seeds(profile, image_id, settings.AIAE_BUILD_ROOT)
         return project_runtime_seeds(profile, files, architecture)
 
@@ -2338,7 +2482,7 @@ async def _draft_build(
             load_manifests(),
             _initial_verification(
                 provider,
-                request,
+                qa_request,
                 profile,
                 settings,
                 image_id,
@@ -2384,7 +2528,6 @@ async def _draft_build(
     )
     # The reviewed suite covers the whole plan. Keep its setup assignments
     # pinned through checkpoint recovery, repairs, handoff and inheritance.
-    qa_request = _qa_build_request(request)
     implementation = [task_scope.task] if task_scope else full_plan.plan.tasks
     request = replace(
         qa_request,

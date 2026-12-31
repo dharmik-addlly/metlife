@@ -1777,8 +1777,8 @@ class BuildEfficiencyTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.category, "unknown")
         provider.generate.assert_awaited_once()
         message = provider.generate.await_args.args[0].messages[-1].text
-        self.assertIn('"reported_test_failures": 7', message)
-        self.assertIn('"shown_test_failures": 4', message)
+        self.assertIn('"reported_test_failures":7', message)
+        self.assertIn('"shown_test_failures":4', message)
         self.assertIn("Never infer that omitted checks passed", message)
         self.assertIn("Failure number 3", message)
         self.assertNotIn("Failure number 4", message)

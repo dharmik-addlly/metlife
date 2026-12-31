@@ -3,12 +3,14 @@
 Ground review requests in real check results, approved scope, and current source.
 """
 
+import asyncio
 import base64
 import hashlib
 import json
 import re
 from dataclasses import replace
 from difflib import unified_diff
+from functools import partial
 from itertools import islice
 from pathlib import Path
 from uuid import NAMESPACE_URL, uuid5
@@ -23,6 +25,7 @@ from core.v1.services.agents.prompts import (
     render_prompt,
 )
 from core.v1.services.agents.runtime.build_profile import public_commands
+from core.v1.services.agents.runtime.concurrency import gather_ordered
 from core.v1.services.agents.runtime.contracts import (
     AIMessage,
     AIProvider,
@@ -617,6 +620,7 @@ async def review_candidate(
     revision_guidance = ""
     if correction_messages:
         from core.v1.services.build.correction_review import (
+            CorrectionCriteria,
             CorrectiveReview,
             correction_criteria,
             corrective_review_schema,
@@ -676,55 +680,11 @@ async def review_candidate(
                 root=root,
                 native_case_ids=native_ids,
             )
-    if criteria and (
-        fixture_items := [
-            item for item in criteria.criteria if item.verification_case_id
-        ]
-    ):
-        from core.v1.services.build.verification_revision import (
-            review_fixture_corrections,
-        )
-
-        if result.verification_sha256 != files_hash(verification.files):
-            raise ValueError(
-                "Fixture corrections require the exact executed native suite."
-            )
-        fixture_checks = await review_fixture_corrections(
-            provider,
-            request,
-            verification,
-            fixture_items,
-            correction_messages,
-            profile,
-            root=cache_root,
-        )
-        correction_checks.extend(
-            item
-            | (
-                {"owner_task_id": allocation.owners[item["criterion_id"]]}
-                if allocation
-                else {}
-            )
-            for item in fixture_checks
-        )
-        criteria = criteria.model_copy(
-            update={
-                "criteria": [
-                    item for item in criteria.criteria if not item.verification_case_id
-                ]
-            }
-        )
-    if criteria is not None and (
-        criteria.criteria
-        or (
-            not correction_checks
-            and allocation is None
-            and (not scope or scope.mode == "revision")
-        )
-    ):
-        correction_request = replace(
+    def _correction_request(target: CorrectionCriteria) -> AIRequest:
+        """Build a corrective review request for the given obligation subset."""
+        return replace(
             review_request,
-            response_schema=corrective_review_schema(criteria),
+            response_schema=corrective_review_schema(target),
             prompt_version=request.prompt_version + "-corrections-v4",
             system_instruction=load_agent_prompt(
                 AgentPromptName.BUILD_CORRECTION_REVIEW
@@ -760,21 +720,130 @@ async def review_candidate(
                     text=render_prompt(
                         "build/model_generation_messages",
                         "independently_extracted_correction_catalog",
-                        criteria_model_dump_json=criteria.model_dump_json(),
+                        criteria_model_dump_json=target.model_dump_json(),
                     ),
                 ),
             ),
         )
 
-        def check_corrections(assessment: CorrectiveReview) -> None:
-            """Reconcile corrective findings against the current source."""
-            check_paths(assessment)
-            reconciled = reconcile_corrections(assessment, criteria, project)
-            assessment.verdict = reconciled.verdict
-            assessment.findings = reconciled.findings
+    def _validate_corrections(
+        target: CorrectionCriteria, assessment: CorrectiveReview
+    ) -> None:
+        """Reconcile corrective findings against the current source."""
+        check_paths(assessment)
+        reconciled = reconcile_corrections(assessment, target, project)
+        assessment.verdict = reconciled.verdict
+        assessment.findings = reconciled.findings
 
+    fixture_items = (
+        [item for item in criteria.criteria if item.verification_case_id]
+        if criteria
+        else []
+    )
+    remaining_criteria = (
+        criteria.model_copy(
+            update={
+                "criteria": [
+                    item for item in criteria.criteria if not item.verification_case_id
+                ]
+            }
+        )
+        if criteria is not None
+        else None
+    )
+    fixture_coro = None
+    if fixture_items:
+        from core.v1.services.build.verification_revision import (
+            review_fixture_corrections,
+        )
+
+        if result.verification_sha256 != files_hash(verification.files):
+            raise ValueError(
+                "Fixture corrections require the exact executed native suite."
+            )
+        fixture_coro = review_fixture_corrections(
+            provider,
+            request,
+            verification,
+            fixture_items,
+            correction_messages,
+            profile,
+            root=cache_root,
+        )
+    has_source_corrections = remaining_criteria is not None and bool(
+        remaining_criteria.criteria
+    )
+    if fixture_coro is not None and has_source_corrections:
+        assert remaining_criteria is not None
+        fixture_task = asyncio.create_task(fixture_coro)
+        source_task = asyncio.create_task(
+            evidence.generate(
+                provider,
+                _correction_request(remaining_criteria),
+                partial(_validate_corrections, remaining_criteria),
+            )
+        )
+        try:
+            fixture_checks, correction = await gather_ordered(
+                (fixture_task, source_task)
+            )
+        finally:
+            for pending in (fixture_task, source_task):
+                if not pending.done():
+                    pending.cancel()
+            await asyncio.gather(fixture_task, source_task, return_exceptions=True)
+        correction_checks.extend(
+            item
+            | (
+                {"owner_task_id": allocation.owners[item["criterion_id"]]}
+                if allocation
+                else {}
+            )
+            for item in fixture_checks
+        )
+        correction_checks.extend(
+            item.model_dump()
+            | (
+                {"owner_task_id": allocation.owners[item.criterion_id]}
+                if allocation
+                else {}
+            )
+            for item in correction.correction_checks
+        )
+        if correction.verdict != "ready":
+            return BuildReview(
+                attempt=result.attempt,
+                project_sha256=result.project_sha256,
+                assessment=CodeReviewAssessment.model_validate(
+                    correction.model_dump(exclude={"correction_checks"})
+                ),
+                correction_checks=correction_checks,
+            )
+        criteria = None
+    elif fixture_coro is not None:
+        fixture_checks = await fixture_coro
+        correction_checks.extend(
+            item
+            | (
+                {"owner_task_id": allocation.owners[item["criterion_id"]]}
+                if allocation
+                else {}
+            )
+            for item in fixture_checks
+        )
+        criteria = remaining_criteria
+    if criteria is not None and (
+        criteria.criteria
+        or (
+            not correction_checks
+            and allocation is None
+            and (not scope or scope.mode == "revision")
+        )
+    ):
         correction = await evidence.generate(
-            provider, correction_request, check_corrections
+            provider,
+            _correction_request(criteria),
+            partial(_validate_corrections, criteria),
         )
         correction_checks.extend(
             item.model_dump()

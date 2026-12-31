@@ -7,6 +7,7 @@ the same source data and can be checked together before publication.
 import json
 import re
 from dataclasses import dataclass, replace
+from uuid import NAMESPACE_URL, uuid5
 
 from pydantic import BaseModel, ValidationError
 
@@ -193,13 +194,20 @@ async def draft_catalog_groups(
         (s for s in request.sources if s.category == "test_case_baseline"), None
     )
     sections = case_sections(str(baseline.content)) if baseline else {}
+    directory_source = AISource(
+        uuid5(NAMESPACE_URL, "fixture-directory:" + directory),
+        "fixture-directory.json",
+        "fixture_directory",
+        "application/json",
+        directory,
+    )
     for group, sources in zip(groups, evidence, strict=True):
         cases = {k for key in group for k in owners[key].test_ids}
         instruction = render_prompt(
             "synthetic_test_data/fixture_messages",
             "table_batch",
-            assigned=json.dumps(group),
-            directory=directory,
+            assigned=json.dumps(group, separators=(",", ":")),
+            directory="see attached fixture-directory.json source",
         )
         if cases:
             sources = _repair_sources(
@@ -212,7 +220,7 @@ async def draft_catalog_groups(
             replace(
                 request,
                 prompt_version=request.prompt_version + "-tables",
-                sources=sources,
+                sources=(directory_source, *sources),
                 messages=(*messages, AIMessage("user", instruction)),
             )
         )
@@ -404,15 +412,31 @@ async def draft_case_setups(
         requests.append(
             replace(
                 request,
-                sources=tuple(
-                    _setup_evidence(s)
-                    for s in sources
-                    if s.category
-                    in {
-                        "test_case_baseline",
-                        "requirement_baseline",
-                        "entity_relationship_design",
-                    }
+                sources=(
+                    AISource(
+                        uuid5(NAMESPACE_URL, "fixture-catalog:" + catalog),
+                        "fixture-catalog.json",
+                        "fixture_catalog",
+                        "application/json",
+                        catalog,
+                    ),
+                    *sorted(
+                        (
+                            _setup_evidence(s)
+                            for s in sources
+                            if s.category
+                            in {
+                                "test_case_baseline",
+                                "requirement_baseline",
+                                "entity_relationship_design",
+                            }
+                        ),
+                        key=lambda s: {
+                            "entity_relationship_design": 0,
+                            "requirement_baseline": 1,
+                            "test_case_baseline": 2,
+                        }[s.category],
+                    ),
                 ),
                 response_schema=FixtureSetups,
                 fixture_case_ids=tuple(group),
@@ -420,7 +444,16 @@ async def draft_case_setups(
                 system_instruction=render_prompt(
                     "synthetic_test_data/fixture_messages", "case_setups"
                 ),
-                messages=(*messages, AIMessage("user", catalog)),
+                messages=(
+                    *messages,
+                    AIMessage(
+                        "user",
+                        render_prompt(
+                            "synthetic_test_data/fixture_messages",
+                            "fixture_catalog_note",
+                        ),
+                    ),
+                ),
             )
         )
 

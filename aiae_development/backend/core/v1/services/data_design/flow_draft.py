@@ -1071,10 +1071,14 @@ async def _repair_paths(
         "flow_path_correction",
         issues=detail,
         steps=json.dumps(
-            pack_rows([s.model_dump() for s in steps.values()]), ensure_ascii=False
+            pack_rows([s.model_dump() for s in steps.values()]),
+            ensure_ascii=False,
+            separators=(",", ":"),
         ),
         paths=json.dumps(
-            [p.model_dump() for p in part.scenario_paths if p.scenario_id in issues]
+            [p.model_dump() for p in part.scenario_paths if p.scenario_id in issues],
+            ensure_ascii=False,
+            separators=(",", ":"),
         ),
     )
     correction = replace(
@@ -1083,6 +1087,7 @@ async def _repair_paths(
         system_instruction=load_agent_prompt(AgentPromptName.SHARED_EVIDENCE_CONTRACT),
         messages=(*request.messages, AIMessage("user", prompt)),
         sources=sources,
+        thinking_level=gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
         recovery=True,
         prompt_version=request.prompt_version + "-paths",
     )
@@ -1144,19 +1149,27 @@ async def _complete_creations(
     prompt = render_prompt(
         "data_design/generation_messages",
         "missing_creations",
-        targets=json.dumps(targets),
-        steps=json.dumps([s.model_dump(mode="json") for s in affected.values()]),
+        targets=json.dumps(targets, ensure_ascii=False, separators=(",", ":")),
+        steps=json.dumps(
+            [s.model_dump(mode="json") for s in affected.values()],
+            ensure_ascii=False,
+            separators=(",", ":"),
+        ),
         fields=json.dumps(
             {
                 entity: inventory.fields[entity]
                 for entities in targets.values()
                 for entity in entities
-            }
+            },
+            ensure_ascii=False,
+            separators=(",", ":"),
         ),
     )
     correction = replace(
         request,
         response_schema=WriteCorrections,
+        system_instruction=load_agent_prompt(AgentPromptName.SHARED_EVIDENCE_CONTRACT),
+        thinking_level="low",
         recovery=True,
         first_frame_retry=None,
         messages=(*request.messages, AIMessage("user", prompt)),

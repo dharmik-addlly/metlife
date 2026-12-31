@@ -8,7 +8,7 @@ import asyncio
 import hashlib
 import json
 import re
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from itertools import pairwise
 from uuid import NAMESPACE_URL, uuid5
@@ -220,7 +220,9 @@ def _inventory_request(
                                         "acceptance_criterion": value[2],
                                     }
                                     for key, value in criterion_catalog(tasks).items()
-                                ]
+                                ],
+                                ensure_ascii=False,
+                                separators=(",", ":"),
                             ),
                         ),
                     ),
@@ -313,6 +315,84 @@ async def prepare_screen_inventory(
     if await read_draft(storage, key, request) is None:
         result = await provider.generate(request)
         await save_draft(storage, key, PrototypePlan.model_validate(result.output))
+
+
+async def _run_navigation_and_shared(
+    *,
+    needs_nav: bool,
+    needs_shared: bool,
+    html: str,
+    prior_html: str | None,
+    transitions: list,
+    entry_transitions: list,
+    checks: list,
+    shared: list,
+    journeys: list,
+    screens: list,
+    plan_screens: list,
+    protected: set,
+    browser_cache: dict,
+    start_browser: Callable[[], Awaitable[str]],
+    progress: ProgressReporter | None,
+) -> tuple[AISource, ...] | None:
+    """Run independent navigation and shared-revision browser checks concurrently."""
+    browser_image = (
+        await start_browser()
+        if (needs_shared or (needs_nav and (entry_transitions or checks or shared)))
+        else None
+    )
+
+    async def _run_nav() -> tuple[AISource, ...] | None:
+        """Execute offline Chromium navigation and business checks."""
+        report_progress(
+            progress,
+            stage="prototype",
+            step="browser_checks",
+            message=f"Checking navigation and {len(checks)} browser tests",
+        )
+        if entry_transitions or checks or shared:
+            return await verify_rendered_navigation(
+                html,
+                transitions,
+                entry_transitions=entry_transitions,
+                journeys=journeys,
+                browser_image=browser_image,
+                **({"checks": checks} if checks else {}),
+                **({"shared_transitions": shared} if shared else {}),
+                **(
+                    {"screen_roles": {s.screen_id: s.roles for s in plan_screens}}
+                    if entry_transitions and transitions
+                    else {}
+                ),
+                **browser_cache,
+            )
+        return await verify_rendered_navigation(html, transitions, **browser_cache)
+
+    async def _run_shared() -> None:
+        """Verify protected screens match the prior approved prototype."""
+        assert prior_html is not None
+        await verify_shared_revision(
+            prior_html,
+            html,
+            screens,
+            protected,
+            sign_in=entry_transitions[0] if entry_transitions else None,
+            checks=checks,
+            journeys=journeys,
+            browser_image=browser_image,
+            **browser_cache,
+        )
+
+    if needs_nav and needs_shared:
+        async with asyncio.TaskGroup() as group:
+            nav_task = group.create_task(_run_nav())
+            group.create_task(_run_shared())
+        return nav_task.result() or ()
+    if needs_nav:
+        return (await _run_nav()) or ()
+    if needs_shared:
+        await _run_shared()
+    return None
 
 
 async def draft_prototype(
@@ -739,40 +819,36 @@ async def draft_prototype(
             entry_transitions = (
                 list(pairwise(journeys[0][1][:3])) if demo_login else planned_entry
             )
-            if transitions or entry_transitions or checks or appearance_target:
-                key = hashlib.sha256(value.html.encode()).digest()
-                if key not in verified_navigation:
-                    report_progress(
-                        progress,
-                        stage="prototype",
-                        step="browser_checks",
-                        message=f"Checking navigation and {len(checks)} browser tests",
-                    )
-                    if entry_transitions or checks or shared:
-                        images = await verify_rendered_navigation(
-                            value.html,
-                            transitions,
-                            entry_transitions=entry_transitions,
-                            journeys=journeys,
-                            browser_image=await start_browser(),
-                            **({"checks": checks} if checks else {}),
-                            **({"shared_transitions": shared} if shared else {}),
-                            **(
-                                {
-                                    "screen_roles": {
-                                        s.screen_id: s.roles for s in plan.screens
-                                    }
-                                }
-                                if entry_transitions and transitions
-                                else {}
-                            ),
-                            **browser_cache,
-                        )
-                    else:
-                        images = await verify_rendered_navigation(
-                            value.html, transitions, **browser_cache
-                        )
-                    verified_navigation[key] = images or ()
+            needs_shared = bool(
+                prior_application is not None
+                and affected is not None
+                and validate_markup_scope(prior_application.html, value.html, protected)
+            )
+            has_nav = bool(
+                transitions or entry_transitions or checks or appearance_target
+            )
+            key = hashlib.sha256(value.html.encode()).digest()
+            needs_nav = has_nav and key not in verified_navigation
+            nav_images = await _run_navigation_and_shared(
+                needs_nav=needs_nav,
+                needs_shared=needs_shared,
+                html=value.html,
+                prior_html=prior_application.html if prior_application else None,
+                transitions=transitions,
+                entry_transitions=entry_transitions,
+                checks=checks,
+                shared=shared,
+                journeys=journeys,
+                screens=screens,
+                plan_screens=plan.screens,
+                protected=protected,
+                browser_cache=browser_cache,
+                start_browser=start_browser,
+                progress=progress,
+            )
+            if needs_nav:
+                verified_navigation[key] = nav_images or ()
+            if has_nav:
                 report = json.dumps(
                     {
                         "html_sha256": key.hex(),
@@ -813,22 +889,6 @@ async def draft_prototype(
                     ),
                     *verified_navigation[key],
                 )
-            if (
-                prior_application is not None
-                and affected is not None
-                and validate_markup_scope(prior_application.html, value.html, protected)
-            ):
-                await verify_shared_revision(
-                    prior_application.html,
-                    value.html,
-                    screens,
-                    protected,
-                    sign_in=entry_transitions[0] if entry_transitions else None,
-                    checks=checks,
-                    journeys=journeys,
-                    browser_image=await start_browser(),
-                    **browser_cache,
-                )
 
         async def route_gap(
             value: PrototypeApplication, failure: QualityReviewError
@@ -854,7 +914,6 @@ async def draft_prototype(
                     owner_patch_target=appearance_target,
                     messages=evidence.generation_messages,
                     sources=(
-                        *sources,
                         AISource(
                             artifact_id=uuid5(NAMESPACE_URL, plan_json),
                             display_name="reviewed-screen-plan.json",
@@ -862,6 +921,7 @@ async def draft_prototype(
                             media_type="application/json",
                             content=plan_json,
                         ),
+                        *sources,
                     ),
                 ),
                 check_application,

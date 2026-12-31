@@ -7,10 +7,8 @@
 <!-- Purpose: Requests a fixed number of fault experiments mapped to known frozen assertion IDs. -->
 <!-- prompt: create_exactly -->
 Create exactly {count} experiments. expected_test_ids must use keys from this mapping and each selected case must have a real assertion for the tested behavior: {str_names}
-Current source:
-{source_json}
-Frozen suite:
-{suite_model_dump_json}
+Use the attached `mutation-source.json` and `challenge-suite.json` sources as the current source and frozen suite.
+{source_json}{suite_model_dump_json}
 <!-- /prompt -->
 
 ## Baseline source
@@ -19,9 +17,8 @@ Frozen suite:
 <!-- prompt: baseline_source -->
 Approved mapped cases:
 {approved}
-Baseline source:
-{source_json}
-Proposed mutation:
+Use the attached `mutation-source.json` source as the baseline source.
+{source_json}Proposed mutation:
 {experiment_model_dump_json}
 Mapped frozen assertions:
 {selected_suite_model_dump_json}
@@ -41,11 +38,8 @@ Return exactly ONE corrected experiment. Redesign only an experiment with a corr
 
 <!-- Purpose: Supplies the previous experiment and actual negative-control result to guide a replacement. -->
 <!-- prompt: baseline_source_2 -->
-Baseline source:
-{source_json}
-Frozen suite:
-{suite_model_dump_json}
-Previous design:
+Use the attached `mutation-source.json` and `challenge-suite.json` sources as the baseline source and frozen suite.
+{source_json}{suite_model_dump_json}Previous design:
 {experiment_model_dump_json}
 Actual negative-control outcome:
 {check_model_dump_json}

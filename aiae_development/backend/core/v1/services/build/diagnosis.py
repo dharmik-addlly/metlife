@@ -963,7 +963,16 @@ async def diagnose_failure(
             else ""
         ),
         messages=(
-            *request.messages[1:],
+            *(
+                m
+                for m in request.messages[1:]
+                if not (
+                    static_failure
+                    and m.text.startswith(
+                        "Reviewed engineering choices and scope dispositions"
+                    )
+                )
+            ),
             *revision_messages,
             AIMessage(
                 role="user",
@@ -1017,7 +1026,11 @@ async def diagnose_failure(
                         "Quote the actual failing test or runner evidence."
                     )
 
-        scoped = _scenario_rows(verification_context(request, selected or None))
+        from core.v1.services.build.prompt_context import stable_build_prefix
+
+        scoped = stable_build_prefix(
+            _scenario_rows(verification_context(request, selected or None))
+        )
         scoped = replace(
             scoped,
             response_schema=BuildDiagnosis,
@@ -1035,16 +1048,19 @@ async def diagnose_failure(
                         "build/diagnosis_messages",
                         "current_source",
                         prompt_project_project=source_context,
-                        verification_metadata=json.dumps(sorted(selected)),
+                        verification_metadata=json.dumps(
+                            sorted(selected), separators=(",", ":")
+                        ),
                         check_feedback_result=json.dumps(
                             {
                                 "exit_code": result.exit_code,
                                 "reported_test_failures": len(failures),
                                 "shown_test_failures": len(examples),
                                 "runner_tail": "\n".join(runner_lines)[-4000:],
-                            }
+                            },
+                            separators=(",", ":"),
                         ),
-                        dumps_failures=json.dumps(examples),
+                        dumps_failures=json.dumps(examples, separators=(",", ":")),
                     ),
                 ),
             ),
