@@ -1349,6 +1349,35 @@ def _session_identity(
     return epoch, epoch if targeted_requests.get() else executor_sha
 
 
+async def _normalize_if_changed(
+    project: BuildProject,
+    normalized_sha: str | None,
+    normalize: Callable[[BuildProject], Awaitable[BuildProject]],
+    observed: dict,
+    session: CodingSession,
+    journal: CodingJournal,
+    turn: CodingTurn,
+    commit: Callable[[BuildProject, object | None], Awaitable[None]],
+) -> tuple[BuildProject, str]:
+    """Skip cold Docker formatting when current project bytes are unchanged."""
+    current_sha = files_hash(project.files)
+    if current_sha == normalized_sha:
+        return project, current_sha
+    try:
+        normalized = await normalize(project)
+    except ValueError as error:
+        if excerpt := _formatter_excerpt(project, str(error)):
+            observed["reads"] = [excerpt]
+        raise
+    new_sha = files_hash(normalized.files)
+    if normalized != project:
+        project = normalized
+        if session.pending_write:
+            await _disk_io(_record_write, session, journal, project, turn)
+        await _commit_source(commit, project, None)
+    return project, new_sha
+
+
 async def code_with_tools(
     provider: AIProvider,
     request: AIRequest,
@@ -1394,6 +1423,7 @@ async def code_with_tools(
         session.progress_epoch_start = len(session.observations)
         await _disk_io(journal.save, session)
     inventory_base = None
+    normalized_sha: str | None = None
     prefix_bytes = request_payload_bytes(request)
     catalog = [
         {"index": i, **c}
@@ -1602,6 +1632,7 @@ async def code_with_tools(
                     validate_files(turn.draft.files)
                     check_changed_python(turn.draft)
                     project = await normalize(turn.draft)
+                    normalized_sha = files_hash(project.files)
                     validate_files(project.files)
                     await _disk_io(_record_write, session, journal, project, turn)
                     await _commit_source(commit, project, None)
@@ -1684,21 +1715,18 @@ async def code_with_tools(
                             "No source exists yet; create the first draft."
                         )
                     if turn.commands or turn.diagnostics:
-                        # Checks may normalize source. Observations must describe
-                        # the bytes actually retained and checked, not stale text.
-                        try:
-                            normalized = await normalize(project)
-                        except ValueError as error:
-                            if excerpt := _formatter_excerpt(project, str(error)):
-                                observed["reads"] = [excerpt]
-                            raise
-                        if normalized != project:
-                            project = normalized
-                            if session.pending_write:
-                                await _disk_io(
-                                    _record_write, session, journal, project, turn
-                                )
-                            await _commit_source(commit, project, None)
+                        # Checks may normalize source. Skip redundant formatter
+                        # runs when these exact bytes were already normalized.
+                        project, normalized_sha = await _normalize_if_changed(
+                            project,
+                            normalized_sha,
+                            normalize,
+                            observed,
+                            session,
+                            journal,
+                            turn,
+                            commit,
+                        )
                     await _read_batch(
                         project,
                         turn.reads,

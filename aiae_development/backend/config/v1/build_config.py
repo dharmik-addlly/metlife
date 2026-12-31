@@ -29,6 +29,7 @@ class BuildConfig(BaseSettingsWrapper):
     AIAE_BUILD_TASK_EXECUTION_ENABLED: bool = True
     AIAE_BUILD_TASK_DELIVERY_REQUIRED: bool = True
     AIAE_BUILD_LOCAL_SYSTEM_IDS: frozenset[UUID] = frozenset()
+    AIAE_BUILD_TARGETED_REQUESTS: bool = False
     AIAE_BUILD_TARGETED_REQUEST_SYSTEM_IDS: frozenset[UUID] = frozenset()
     AIAE_FINAL_TEST_REUSE_RECEIPT: bool = False
     AIAE_BUILD_AGENT_ENABLED: bool = True

@@ -151,7 +151,12 @@ async def _draft_in_parallel(
             with preparation_scope.set(step):
                 result = await draft(evidence, provider, storage, documents, calls)
         except Exception as error:
-            logger.warning("%s deferred: %s", step, type(error).__name__)
+            if getattr(error, "error_code", None) == "provider_invalid_response":
+                logger.info(
+                    "%s deferred for revision (draft saved for next stage)", step
+                )
+            else:
+                logger.warning("%s deferred: %s", step, type(error).__name__)
             message = f"Preparation of {label} deferred"
         else:
             message = f"Finished preparing {label}"

@@ -120,7 +120,9 @@ class BuildGenerationService:
             correlation_id=correlation_id,
         )
         token = targeted_requests.set(
-            system_id in getattr(settings, "AIAE_BUILD_TARGETED_REQUEST_SYSTEM_IDS", ())
+            bool(getattr(settings, "AIAE_BUILD_TARGETED_REQUESTS", False))
+            or system_id
+            in getattr(settings, "AIAE_BUILD_TARGETED_REQUEST_SYSTEM_IDS", ())
         )
         try:
             preflight = BuildProvider(provider, [])

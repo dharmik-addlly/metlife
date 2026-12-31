@@ -2177,6 +2177,26 @@ def _repair_generated_example(
     return True
 
 
+def _qa_build_request(request: AIRequest) -> AIRequest:
+    """Apply GEMINI_BUILD_THINKING_LEVEL=low to Build verification requests."""
+    return (
+        replace(request, thinking_level="low")
+        if gemini_config.GEMINI_BUILD_THINKING_LEVEL == "low"
+        else request
+    )
+
+
+def _build_thinking_level(request: AIRequest, implementation: list) -> str:
+    """Honor GEMINI_BUILD_THINKING_LEVEL=low while keeping default escalation."""
+    if gemini_config.GEMINI_BUILD_THINKING_LEVEL == "low":
+        return "low"
+    return (
+        gemini_config.GEMINI_COMPLEX_THINKING_LEVEL
+        if complex_implementation(implementation)
+        else request.thinking_level
+    )
+
+
 async def _draft_build(
     provider: AIProvider,
     evidence: ApprovedEvidence,
@@ -2351,15 +2371,11 @@ async def _draft_build(
     )
     # The reviewed suite covers the whole plan. Keep its setup assignments
     # pinned through checkpoint recovery, repairs, handoff and inheritance.
-    qa_request = request
+    qa_request = _qa_build_request(request)
     implementation = [task_scope.task] if task_scope else full_plan.plan.tasks
     request = replace(
-        request,
-        thinking_level=(
-            gemini_config.GEMINI_COMPLEX_THINKING_LEVEL
-            if complex_implementation(implementation)
-            else request.thinking_level
-        ),
+        qa_request,
+        thinking_level=_build_thinking_level(qa_request, implementation),
         system_instruction=render_prompt(
             "build/drafting_messages",
             "controller_authorized_delivery_scope",
@@ -2692,7 +2708,12 @@ async def _draft_build(
         state.verification_policy_sha256 = policy
     workspace = settings.AIAE_BUILD_ROOT.resolve() / state.workspace_key
     workspace.mkdir(parents=True, exist_ok=True)
-    runner = DockerBuildRunner(settings, image_id, profile, visual_review=True)
+    runner = DockerBuildRunner(
+        settings,
+        image_id,
+        profile,
+        visual_review=not (task_scope and task_scope.task.ui_impact == "no_ui"),
+    )
     coding_workspace = (
         CodingWorkspace(profile, image_id, workspace / "coding-tools")
         if settings.AIAE_BUILD_AGENT_ENABLED
