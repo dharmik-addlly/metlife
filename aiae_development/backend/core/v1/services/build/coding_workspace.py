@@ -336,9 +336,9 @@ class CodingWorkspace:
             await _disk_io(self._prepare)
             self.started = True
             code, expired, log = await run_container(
-                ProfileBuildRunner(self.profile, self.image_id, int(timeout)).command(
-                    self.root, self.name
-                ),
+                ProfileBuildRunner(
+                    self.profile, self.image_id, max(1, int(timeout))
+                ).command(self.root, self.name),
                 self.name,
                 remaining(),
                 cleanup=False,

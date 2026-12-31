@@ -93,9 +93,15 @@ def open_repair_outcomes(
                 )[:1200]
             ):
                 continue
+            # Key by path and normalized evidence so re-worded recommendations
+            # or severity changes update the same obligation instead of snowballing.
             key = (
                 "REPAIR-"
-                + hashlib.sha256(finding.model_dump_json().encode()).hexdigest()[:16]
+                + hashlib.sha256(
+                    json.dumps(
+                        [finding.path, " ".join(finding.evidence.split()).lower()]
+                    ).encode()
+                ).hexdigest()[:16]
             )
             test_finding = _developer_test_path(finding.path)
             proof = (

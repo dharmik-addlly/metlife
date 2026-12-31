@@ -93,6 +93,7 @@ _progress: ContextVar[_ProgressBatch | None] = ContextVar("run_progress", defaul
 
 logger = logging.getLogger(__name__)
 _AUTOMATIC_RETRY_LIMIT = 3
+_CONVERSATION_BUSY_RETRY_LIMIT = 20
 
 
 async def _scheduled_retries(
@@ -277,7 +278,7 @@ class AgentRunWorkerState:
 
     async def _heartbeat(self, run_id: UUID) -> None:
         """Renew the lease until execution finishes or ownership is lost."""
-        interval = min(5.0, max(1.0, self._lease_seconds / 3))
+        interval = min(25.0, max(1.0, self._lease_seconds / 4))
         with self._signals.subscribe(run_key(run_id)) as changed:
             while True:
                 # Treat a cancellation hint as a reason to recheck ownership.
@@ -378,16 +379,22 @@ class AgentRunWorkerState:
                 # The lock rejected this attempt before it performed any model work.
                 event = "build_resumed" if is_build else "conversation_retry_scheduled"
                 retries = await _scheduled_retries(session, run.id, event)
-                delay = uniform(1, 2) * (2 ** min(retries, 4))
-                await AgentRunStore.requeue(
-                    session,
-                    run,
-                    event,
-                    "Continuing once the current conversation work finishes.",
-                    eligible_at=datetime.now(UTC) + timedelta(seconds=delay),
+                if retries < _CONVERSATION_BUSY_RETRY_LIMIT:
+                    delay = uniform(1, 2) * (2 ** min(retries, 4))
+                    await AgentRunStore.requeue(
+                        session,
+                        run,
+                        event,
+                        "Continuing once the current conversation work finishes.",
+                        eligible_at=datetime.now(UTC) + timedelta(seconds=delay),
+                    )
+                    await session.commit()
+                    return
+                logger.warning(
+                    "Conversation remained busy past retry limit: run_id=%s retries=%s",
+                    run.id,
+                    retries,
                 )
-                await session.commit()
-                return
             if is_build and isinstance(error, BuildDecisionRequired):
                 from core.v1.services.build.decisions import build_answer_messages
 

@@ -119,9 +119,13 @@ def _payload(provider: ProviderName, request: AIRequest) -> dict:
         )
         if request.max_output_tokens is not None:
             common["max_output_tokens"] = request.max_output_tokens
+        cache_key = hashlib.sha256(
+            json.dumps([request.prompt_version, instruction]).encode()
+        ).hexdigest()[:24]
         return {
             **common,
             "store": False,
+            "prompt_cache_key": f"aiae:{cache_key}",
             "instructions": instruction,
             "input": messages,
             "reasoning": {"effort": request.thinking_level},
@@ -130,10 +134,40 @@ def _payload(provider: ProviderName, request: AIRequest) -> dict:
     config = {"effort": request.thinking_level}
     if grammar:
         config["format"] = {"type": "json_schema", "schema": grammar}
+    # Mark the static system prompt and final cacheable source for Anthropic
+    # prompt caching so multi-turn and sibling reviews reuse the prefix.
+    stable_count = 0
+    for source in request.sources:
+        if not source.cacheable or source.category == "candidate_for_review":
+            break
+        stable_count += 1
+    anthropic_messages: list[dict] = []
+    for index, message in enumerate(messages):
+        if stable_count and index == stable_count - 1:
+            anthropic_messages.append(
+                {
+                    "role": message["role"],
+                    "content": [
+                        {
+                            "type": "text",
+                            "text": message["content"],
+                            "cache_control": {"type": "ephemeral"},
+                        }
+                    ],
+                }
+            )
+        else:
+            anthropic_messages.append(message)
     return {
         **common,
-        "system": instruction,
-        "messages": messages,
+        "system": [
+            {
+                "type": "text",
+                "text": instruction,
+                "cache_control": {"type": "ephemeral"},
+            }
+        ],
+        "messages": anthropic_messages,
         "max_tokens": request.max_output_tokens or 16384,
         "output_config": config,
     }

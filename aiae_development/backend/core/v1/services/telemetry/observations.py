@@ -814,6 +814,7 @@ class ObservedProvider:
                 if self._healthy >= max(4, limit):
                     self._healthy = 0
                     self._slots.limit += 1
+                    self._slots._changed.set()
             return result
         finally:
             self._slots.release()
@@ -1176,7 +1177,10 @@ class ObservedProvider:
             self.journal._record_timing(row)
             self.journal.charge(row)
             if budget:
-                await budget.settle(row)
+                if not dispatched:
+                    await budget.release(row["id"])
+                else:
+                    await budget.settle(row)
             if task:
                 row["task_model_ms"] = self.journal.task_ms[task]
             row["unconfirmed_tokens"] = self.journal.unconfirmed_tokens

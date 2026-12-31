@@ -565,9 +565,16 @@ def _consequence_checks(
             if not retained or key not in retained:
                 lines[index] = lines[index].rstrip("\r\n") + f" [{key}]\n"
         labelled = replace(source, content="".join(lines), cacheable=False)
+        # Keep remaining cacheable sources ahead of the mutated source so the
+        # Gemini explicit prefix cache isn't truncated to zero.
+        others = [s for s in request.sources if s is not contexts[0]]
         request = replace(
             request,
-            sources=tuple(labelled if s is contexts[0] else s for s in request.sources),
+            sources=(
+                *(s for s in others if s.cacheable),
+                labelled,
+                *(s for s in others if not s.cacheable),
+            ),
         )
         checks = {}
     if retained:

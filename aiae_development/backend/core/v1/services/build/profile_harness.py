@@ -13,6 +13,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import socket
 import sqlite3
 import subprocess
@@ -203,18 +204,26 @@ def serve_controlled_application(
             # A manual action can race an automatic poll after a clock advance.
             # Use the documented interval for this process only.
             startup = {**startup, "SCHEDULER_POLL_INTERVAL_SECONDS": "3600"}
-        server_process = subprocess.Popen(command, cwd=project, env=startup)
+        server_process = subprocess.Popen(
+            command, cwd=project, env=startup, start_new_session=True
+        )
         wait_for_application(app_port, process=server_process)
         generation += 1
 
     def stop() -> None:
-        """Terminate the test process and force exit only if shutdown stalls."""
+        """Terminate the test process group and force exit only if shutdown stalls."""
         if server_process is not None and server_process.poll() is None:
-            server_process.terminate()
+            try:
+                os.killpg(server_process.pid, signal.SIGTERM)
+            except ProcessLookupError:
+                return
             try:
                 server_process.wait(timeout=5)
             except subprocess.TimeoutExpired:
-                server_process.kill()
+                try:
+                    os.killpg(server_process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    return
                 server_process.wait()
 
     class Control(BaseHTTPRequestHandler):
@@ -625,29 +634,89 @@ def _check_groups(
     parallel_installs: bool = False,
     parallel_tests: bool = False,
 ) -> Iterator[list[dict]]:
-    """Keep setup, install, static verification and test phases separate."""
-    group = []
+    """Keep install before static/test phases and maximize safe stage parallelism."""
+    segment: list[dict] = []
+
+    def flush(items: list[dict]) -> Iterator[list[dict]]:
+        """Keep static checks, builds and tests in order with safe stage parallelism."""
+        static = [c for c in items if c["stage"] in {"lint", "typecheck"}]
+        tests = [c for c in items if c["stage"] == "test"]
+        others = [
+            c for c in items if c["stage"] not in {"lint", "typecheck", "test"}
+        ]
+        if parallel and len(static) > 1:
+            yield static
+        else:
+            for item in static:
+                yield [item]
+        for item in others:
+            yield [item]
+        if parallel_tests and tests:
+            remaining = list(tests)
+            while remaining:
+                batch: list[dict] = []
+                deferred: list[dict] = []
+                cwds: set[str] = set()
+                for item in remaining:
+                    if item["cwd"] not in cwds:
+                        batch.append(item)
+                        cwds.add(item["cwd"])
+                    else:
+                        deferred.append(item)
+                yield batch
+                remaining = deferred
+        else:
+            for item in tests:
+                yield [item]
+
+    installs: list[dict] = []
     for command in commands:
-        stage = command["stage"]
-        if group:
-            previous = group[0]["stage"]
-            if (
-                parallel
-                and previous in {"lint", "typecheck"}
-                and stage in {"lint", "typecheck"}
-            ):
-                group.append(command)
-                continue
-            if (
-                (parallel_installs and previous == stage == "install")
-                or (parallel_tests and previous == stage == "test")
-            ) and all(item["cwd"] != command["cwd"] for item in group):
-                group.append(command)
-                continue
-            yield group
-        group = [command]
-    if group:
-        yield group
+        if command["stage"] == "install":
+            if segment:
+                yield from flush(segment)
+                segment = []
+            installs.append(command)
+            continue
+        if installs:
+            if parallel_installs:
+                remaining = list(installs)
+                while remaining:
+                    batch: list[dict] = []
+                    deferred: list[dict] = []
+                    cwds: set[str] = set()
+                    for item in remaining:
+                        if item["cwd"] not in cwds:
+                            batch.append(item)
+                            cwds.add(item["cwd"])
+                        else:
+                            deferred.append(item)
+                    yield batch
+                    remaining = deferred
+            else:
+                for item in installs:
+                    yield [item]
+            installs = []
+        segment.append(command)
+    if installs:
+        if parallel_installs:
+            remaining = list(installs)
+            while remaining:
+                batch = []
+                deferred = []
+                cwds = set()
+                for item in remaining:
+                    if item["cwd"] not in cwds:
+                        batch.append(item)
+                        cwds.add(item["cwd"])
+                    else:
+                        deferred.append(item)
+                yield batch
+                remaining = deferred
+        else:
+            for item in installs:
+                yield [item]
+    if segment:
+        yield from flush(segment)
 
 
 def _run_group(group: list[dict], execute: Callable[[dict], int]) -> list[int]:

@@ -8,7 +8,7 @@ import asyncio
 import hashlib
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
-from contextlib import AbstractAsyncContextManager, asynccontextmanager
+from contextlib import AbstractAsyncContextManager, asynccontextmanager, suppress
 from contextvars import Context, ContextVar
 from dataclasses import dataclass
 from typing import Literal
@@ -109,6 +109,7 @@ async def _candidate_lock(
         """Stop the local work when its database lock disappears."""
         owner.cancel()
 
+    listener_added = False
     try:
         if wait:
             # The model's deadline governs private work. The driver's usual 30s
@@ -127,12 +128,19 @@ async def _candidate_lock(
         elif await connection.fetchval("SELECT pg_try_advisory_lock($1)", identity):
             connection.add_termination_listener(lost)
             await connection.add_listener(channel, revoke)
+            listener_added = True
             yield True
         else:
             yield False
     finally:
+        if listener_added:
+            with suppress(OSError, asyncpg.PostgresError, asyncpg.InterfaceError):
+                await connection.remove_listener(channel, revoke)
         connection.remove_termination_listener(lost)
-        await connection.close(timeout=5)
+        try:
+            await connection.close(timeout=5)
+        except OSError, asyncpg.PostgresError, asyncpg.InterfaceError:
+            connection.terminate()
 
 
 def synthetic_preparation_lock(

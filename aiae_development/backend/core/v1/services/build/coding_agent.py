@@ -1410,8 +1410,12 @@ async def code_with_tools(
     scoped = any(source.category == "build_task_scope" for source in request.sources)
     if scoped:
         inspection_limit = min(inspection_limit, 3)
+    task_deadline = perf_counter() + settings.AIAE_BUILD_AGENT_SECONDS
     while True:
-        async with asyncio.timeout(settings.AIAE_BUILD_AGENT_SECONDS):
+        remaining_task = task_deadline - perf_counter()
+        if remaining_task <= 0:
+            raise TimeoutError("Coding agent exceeded its task time budget.")
+        async with asyncio.timeout(remaining_task):
             sequence = len(session.observations)
             if (
                 repair_turn_limit is not None
@@ -1732,16 +1736,7 @@ async def code_with_tools(
                         executions.append(current_check)
                     latest = _latest_command_outcomes(executions, required_commands)
                     missing = sorted(required_commands - latest.keys())
-                    if (
-                        not required_commands
-                        or missing
-                        or any(latest.values())
-                        or any(
-                            e.get("exit_code") or e.get("timed_out")
-                            for e in executions[-1:]
-                            if e
-                        )
-                    ):
+                    if not required_commands or missing or any(latest.values()):
                         raise ValueError(
                             "Finish requires successful developer checks on current "
                             "source; repair observed failures first. "
@@ -1802,20 +1797,17 @@ async def code_with_tools(
                 await _commit_source(commit, project, result.model_dump())
             if observed.get("finish"):
                 return project
-            if (
-                len(session.observations) - session.progress_epoch_start >= 3
-                and len(
-                    {
-                        o.progress_sha256 or (o.source_sha256, o.observations_json)
-                        for o in session.observations[
-                            max(
-                                session.progress_epoch_start,
-                                len(session.observations) - 3,
-                            ) :
-                        ]
-                    }
-                )
-                == 1
+            recent_keys = [
+                o.progress_sha256 or (o.source_sha256, o.observations_json)
+                for o in session.observations[
+                    max(session.progress_epoch_start, len(session.observations) - 6) :
+                ]
+            ]
+            if (len(recent_keys) >= 3 and len(set(recent_keys[-3:])) == 1) or (
+                len(recent_keys) == 6
+                and len(set(recent_keys[0::2])) == 1
+                and len(set(recent_keys[1::2])) == 1
+                and recent_keys[0] != recent_keys[1]
             ):
                 raise CodingStalled(
                     "Coding agent repeated an unchanged action without progress."

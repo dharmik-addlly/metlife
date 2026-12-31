@@ -299,8 +299,8 @@ class GeminiAIProvider:
             deadline = min(deadline, request.timeout_seconds)
         try:
             async with (
-                self._capacity,
                 asyncio.timeout(deadline),
+                self._capacity,
             ):
                 return await self._generate(request, on_text)
         except TimeoutError as error:
@@ -530,6 +530,7 @@ class GeminiAIProvider:
             explicit_cache_used=bool(cache_name),
             latency_ms=max(0, round((perf_counter() - started_at) * 1000)),
             response_hash=hashlib.sha256(serialized).hexdigest(),
+            reasoning_parts=GeminiAIProvider._extract_reasoning_parts(response),
         )
 
     @classmethod
@@ -547,6 +548,7 @@ class GeminiAIProvider:
         last_emit = 0.0
         usage = None
         stopped = False
+        thought_parts: list[types.Part] = []
         async with aclosing(stream):
             async for frame in stream:
                 if progress is not None:
@@ -562,6 +564,13 @@ class GeminiAIProvider:
                 except StructuredResponseError as error:
                     _record_rejected_usage(error, usage)
                     raise
+                for candidate in getattr(frame, "candidates", None) or ():
+                    content = getattr(candidate, "content", None)
+                    for part in getattr(content, "parts", None) or ():
+                        if getattr(part, "thought", None) or getattr(
+                            part, "thought_signature", None
+                        ):
+                            thought_parts.append(part)
                 text = frame.text
                 if not text:
                     continue
@@ -606,7 +615,9 @@ class GeminiAIProvider:
             candidates=[
                 types.Candidate(
                     finish_reason=types.FinishReason.STOP,
-                    content=types.Content(parts=[types.Part(text=raw)]),
+                    content=types.Content(
+                        parts=[*thought_parts, types.Part(text=raw)]
+                    ),
                 )
             ],
             usage_metadata=usage,
@@ -632,6 +643,27 @@ class GeminiAIProvider:
         return levels[level]
 
     @staticmethod
+    def _extract_reasoning_parts(
+        response: GeminiResponse,
+    ) -> tuple[tuple[str | None, bytes | None], ...]:
+        """Preserve opaque thought text and signatures for multi-turn continuity."""
+        extracted: list[tuple[str | None, bytes | None]] = []
+        for candidate in getattr(response, "candidates", None) or ():
+            content = getattr(candidate, "content", None)
+            for part in getattr(content, "parts", None) or ():
+                thought = getattr(part, "thought", None)
+                signature = getattr(part, "thought_signature", None)
+                if thought or signature:
+                    text = getattr(part, "text", None) if thought else None
+                    extracted.append(
+                        (
+                            text if isinstance(text, str) else None,
+                            signature if isinstance(signature, bytes) else None,
+                        )
+                    )
+        return tuple(extracted)
+
+    @staticmethod
     def _build_contents(
         request: AIRequest, *, skip_sources: int = 0
     ) -> list[types.Content]:
@@ -642,13 +674,25 @@ class GeminiAIProvider:
             GeminiAIProvider._source_content(source)
             for source in request.sources[skip_sources:]
         ]
-        contents.extend(
-            types.Content(
-                role="model" if message.role == "assistant" else "user",
-                parts=[types.Part.from_text(text=message.text)],
+        for message in request.messages:
+            parts: list[types.Part] = []
+            if message.role == "assistant" and message.reasoning_parts:
+                for thought_text, signature in message.reasoning_parts:
+                    kwargs: dict[str, object] = {}
+                    if thought_text is not None:
+                        kwargs["text"] = thought_text
+                        kwargs["thought"] = True
+                    if signature is not None:
+                        kwargs["thought_signature"] = signature
+                    if kwargs:
+                        parts.append(types.Part(**kwargs))
+            parts.append(types.Part.from_text(text=message.text))
+            contents.append(
+                types.Content(
+                    role="model" if message.role == "assistant" else "user",
+                    parts=parts,
+                )
             )
-            for message in request.messages
-        )
         # A fresh generation must end on a user task, even when earlier model
         # turns are present in the conversation history.
         if not request.messages or request.messages[-1].role == "assistant":

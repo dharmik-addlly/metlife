@@ -270,8 +270,15 @@ class AgentGraphStreaming:
             return None
         if saved.metadata.get(_RECOVERY_COMMAND) != str(runtime.correlation_id):
             # A fresh revision or answer still has to validate its preceding
-            # gate. A reclaimed start must never reset another command's head.
-            if answers is not None or state["operation"].endswith("revision"):
+            # gate. A start_* command retried before publishing its first
+            # transition (e.g. ConversationBusyError) also falls through to
+            # normal admission when the prior head is settled.
+            if (
+                answers is not None
+                or state["operation"].endswith("revision")
+                or saved.metadata.get("aiae_transition_kind")
+                in {"completed", "waiting"}
+            ):
                 return None
             raise ConflictError("A newer workflow has superseded this recovery.")
         require_checkpoint_scope(saved.values, state, runtime)

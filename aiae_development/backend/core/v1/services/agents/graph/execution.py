@@ -60,6 +60,10 @@ class AgentGraphExecution(AgentGraphStreaming):
         revision_phases = {
             "revision": "revision_discussion",
             "requirements_revision": "requirements_revision",
+            "data_sources_revision": "data_sources_revision",
+            "data_mapping_revision": "data_mapping_revision",
+            "data_flow_revision": "data_flow_revision",
+            "data_model_revision": "data_model_revision",
             "test_cases_revision": "test_cases_revision",
             "architecture_revision": "architecture_revision",
             "synthetic_data_revision": "synthetic_data_revision",

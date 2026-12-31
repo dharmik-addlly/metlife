@@ -18,7 +18,8 @@ from core.v1.services.context.source_context_builder import (
     SourceObjectIdentity,
 )
 from core.v1.storage.artifact_storage import ArtifactStorage
-from core.v1.storage.json_cache import read_json, save_json
+from core.v1.storage.bytes_reader import BytesAsyncReader
+from core.v1.storage.json_cache import read_json
 from utils.v1.errors import ProviderUnavailableError
 
 # Changing boundaries, attribution or dependencies invalidates old receipts.
@@ -238,7 +239,8 @@ async def write_receipt(
 ) -> None:
     """Replace one complete verified checkpoint atomically."""
     record = {"sha256": signature(value), "body": value}
-    if len(json.dumps(record, ensure_ascii=False).encode()) > limit:
+    payload = json.dumps(record, ensure_ascii=False).encode()
+    if len(payload) > limit:
         raise ProviderUnavailableError(
             "source_evidence_too_dense",
             message=(
@@ -246,7 +248,11 @@ async def write_receipt(
                 "The verified sections are saved for recovery."
             ),
         )
-    await save_json(storage, key, record)
+    await storage.save(
+        object_key=key,
+        content=BytesAsyncReader(payload),
+        content_type="application/json",
+    )
 
 
 def quote_spans(

@@ -152,16 +152,24 @@ class DockerBuildRunner:
             command, name, self.settings.AIAE_BUILD_TIMEOUT_SECONDS
         )
         summary = dict(tests_run=0, failures=0, errors=1, skipped=0)
-        # The harness ends normal execution with one complete evidence record.
-        output, _, final_line = log.rstrip().rpartition("\n")
-        if final_line.startswith("AIAE_CHECK_RESULT=") and not timed_out:
+        # The harness emits one complete evidence record; ignore any trailing log noise.
+        lines = log.rstrip().splitlines()
+        result_index = next(
+            (
+                i
+                for i in range(len(lines) - 1, -1, -1)
+                if lines[i].startswith("AIAE_CHECK_RESULT=")
+            ),
+            None,
+        )
+        if result_index is not None and not timed_out:
             try:
-                record = json.loads(final_line.partition("=")[2])
+                record = json.loads(lines[result_index].partition("=")[2])
                 if isinstance(record, dict) and isinstance(
                     record.get("test_reports"), dict
                 ):
                     summary = record
-                    log = output
+                    log = "\n".join(lines[:result_index] + lines[result_index + 1 :])
             except ValueError:
                 log += "\nThe native unittest summary was unreadable."
         reports = summary.get("test_reports", {})

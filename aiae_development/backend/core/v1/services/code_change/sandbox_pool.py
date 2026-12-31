@@ -84,6 +84,7 @@ async def remote_check(
     """Stream one isolated snapshot without requiring a shared network filesystem."""
     runner = Path(__file__).with_name("check_sandbox.py").read_text()
     prefix = command[2 : command.index("--mount")]
+    python_index = command.index("python3")
     invocation = [
         "docker",
         "--context",
@@ -91,7 +92,7 @@ async def remote_check(
         "run",
         "-i",
         *prefix,
-        command[-5],
+        command[python_index - 1],
         "python3",
         "-I",
         "-c",

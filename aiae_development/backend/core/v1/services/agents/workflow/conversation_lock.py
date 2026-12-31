@@ -22,13 +22,21 @@ class ConversationExecutionLock:
 
     async def acquire(self) -> None:
         """Reject a simultaneous execution before either changes checkpoint state."""
+        connect_args = dict(db_config.asyncpg_connect_args)
+        server_settings = dict(connect_args.get("server_settings") or {})
+        server_settings.update(
+            {
+                "application_name": f"{db_config.POSTGRES_APPLICATION_NAME}-lock",
+                # Reclaim locks quickly if a worker dies without closing TCP.
+                "tcp_keepalives_idle": "30",
+                "tcp_keepalives_interval": "10",
+                "tcp_keepalives_count": "3",
+            }
+        )
+        connect_args["server_settings"] = server_settings
         connection = await asyncpg.connect(
             db_config.get_psycopg_connection_string(),
-            timeout=db_config.POSTGRES_CONNECT_TIMEOUT_SECONDS,
-            command_timeout=db_config.POSTGRES_COMMAND_TIMEOUT_SECONDS,
-            server_settings={
-                "application_name": f"{db_config.POSTGRES_APPLICATION_NAME}-lock"
-            },
+            **connect_args,
         )
         try:
             acquired = await connection.fetchval(
@@ -40,7 +48,10 @@ class ConversationExecutionLock:
                 )
             self._connection = connection
         except BaseException:
-            await connection.close()
+            try:
+                await connection.close(timeout=5)
+            except OSError, asyncpg.PostgresError, asyncpg.InterfaceError:
+                connection.terminate()
             raise
 
     async def release(self) -> None:
@@ -51,4 +62,7 @@ class ConversationExecutionLock:
         try:
             await connection.fetchval("SELECT pg_advisory_unlock($1)", self._key)
         finally:
-            await connection.close()
+            try:
+                await connection.close(timeout=5)
+            except OSError, asyncpg.PostgresError, asyncpg.InterfaceError:
+                connection.terminate()

@@ -179,7 +179,10 @@ class Ledger(BaseModel):
         if self.overrun or key in self.charges:
             raise BudgetExhausted("accounting")
         repeats = sum(
-            c.scope == scope and c.digest == digest for c in self.charges.values()
+            c.scope == scope
+            and c.digest == digest
+            and not (c.settled and c.incoming == 0 and c.outgoing == 0)
+            for c in self.charges.values()
         )
         if repeats >= 4:
             raise BudgetExhausted("unchanged request")
@@ -197,7 +200,12 @@ class Ledger(BaseModel):
             if pool == "recovery" and now - self.started >= 26 * 60:
                 continue
             limit = LIMITS[pool]
-            rows = [c for c in self.charges.values() if c.pool == pool]
+            rows = [
+                c
+                for c in self.charges.values()
+                if c.pool == pool
+                and not (c.settled and c.incoming == 0 and c.outgoing == 0)
+            ]
             available = limit.outgoing - sum(c.outgoing for c in rows)
             if (
                 len(rows) >= limit.calls
@@ -302,6 +310,20 @@ class ProjectBudget:
                     continue
                 self._pending[key] = charge.pool
                 return charge, timeout
+
+    async def release(self, key: str) -> None:
+        """Settle a reservation that failed locally before any model send."""
+        try:
+            async with self.locked() as (ledger, _):
+                charge = ledger.charges.get(key)
+                if charge is not None and not charge.settled:
+                    charge.incoming = 0
+                    charge.outgoing = 0
+                    charge.settled = True
+        finally:
+            async with self._available:
+                self._pending.pop(key, None)
+                self._available.notify_all()
 
     async def settle(self, row: dict) -> None:
         """Release local waiters even when a worker loses its lease."""

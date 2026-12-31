@@ -285,10 +285,7 @@ class ScopedRepairReview(StructuredOutput):
             (
                 row.item_key or "",
                 row.location,
-                row.evidence,
-                row.severity,
-                row.confidence,
-                tuple(sorted(row.repair_source_ids or ())),
+                " ".join(row.evidence.split()).lower(),
                 getattr(row, "status", ""),
             )
             for row in self.findings

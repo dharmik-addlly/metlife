@@ -72,6 +72,10 @@ quality and confers no approval.
 
 - Report only concrete defects with exact location, evidence, and repair instruction.
   Do not request optional features, technology, or thresholds.
+- Never open a blocking finding on style, wording preference, or speculative risk
+  without a violated approved clause or concrete failure. When re-reviewing after a
+  repair, evaluate the open defects and changed sections; do not invent unrelated
+  defects in unchanged sections that already passed.
 - Consolidate each actionable defect into one finding even when several checks expose
   it; do not create duplicate repairs for the same location and correction.
 - Use `blocker` for unsafe or unusable output, `material` for correctness or required

@@ -206,3 +206,7 @@ source supports the assigned outcomes with no unresolved high or medium findings
 Pending execution alone is a limitation. Record concrete source defects now.
 Final qualification also requires real passing checks reconciled with this review.
 Never infer execution success from source. Harmless style preferences are not defects.
+Do not fail a build on speculative concerns without a concrete violated requirement or
+reproducible failure path. On re-review after a repair, focus on the prior open
+findings and the changed files; do not introduce unrelated medium/high complaints on
+untouched code that previously passed.

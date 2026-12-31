@@ -79,12 +79,27 @@ class _CodeChangeCheck:
             raise ConflictError("No changed files to check.")
         await require_edit_authority(cls, session, principal, run)
         profiles = await approved_profiles(session, run)
+        expected_revision = (
+            run.state,
+            getattr(run, "state_version", 0),
+            run.event_sequence,
+        )
+        # Release row lock before slow Docker checks; re-verify via CAS below.
+        if rollback := getattr(session, "rollback", None):
+            await rollback()
         failures = 0
         reports = repo.workspace_root / ".check-reports" / str(run.id) / uuid4().hex
         rows = await run_independent(
             (partial(_measure_check, p, worktree, reports) for p in profiles),
             limit=agent_run_config.AIAE_BUILD_CHECK_SLOTS,
         )
+        run = await cls._load(session, principal, system_id, run_id, lock=True)
+        if (
+            run.state,
+            getattr(run, "state_version", 0),
+            run.event_sequence,
+        ) != expected_revision:
+            raise ConflictError("Run state changed while local checks were running.")
         for started_at, completed_at, details in rows:
             status = details.pop("status")
             exit_code = details.pop("exit_code")

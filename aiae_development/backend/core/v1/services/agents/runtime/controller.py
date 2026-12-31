@@ -6,7 +6,7 @@ precedes execution and every next action, so a stale controller cannot advance.
 
 import asyncio
 from collections.abc import AsyncIterator, Callable
-from contextlib import aclosing
+from contextlib import aclosing, suppress
 from time import monotonic
 from typing import Protocol
 
@@ -200,13 +200,15 @@ class Controller:
                     and monotonic() >= project_deadline
                 ):
                     expired = BudgetExhausted("elapsed time")
-                    await publish(
-                        "failed", gate=head.gate, error=self.describe_error(expired)
-                    )
+                    with suppress(Exception):
+                        await publish(
+                            "failed", gate=head.gate, error=self.describe_error(expired)
+                        )
                     raise expired from exc
                 interrupted = isinstance(exc, (asyncio.CancelledError, GeneratorExit))
                 kind = "cancelled" if interrupted else "failed"
-                await publish(kind, gate=head.gate, error=self.describe_error(exc))
+                with suppress(Exception):
+                    await publish(kind, gate=head.gate, error=self.describe_error(exc))
                 raise
             origin = None
             previous = node

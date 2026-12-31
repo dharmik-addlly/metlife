@@ -42,6 +42,10 @@ class AIMessage:
 
     revision_target: str | None = None
     revision_mode: Literal["appearance_only"] | None = None
+    # Opaque provider reasoning/thought signatures preserved across multi-turn loops.
+    reasoning_parts: tuple[tuple[str | None, bytes | None], ...] = field(
+        default=(), compare=False, repr=False
+    )
 
     def __post_init__(self) -> None:
         """Reject message roles outside the provider-neutral contract."""
@@ -206,6 +210,10 @@ class AIResult(Generic[OutputT]):
     rule_owners: tuple[tuple[int, str], ...] = ()
     # Retain a private draft until the authorized publication commits.
     prepared_review_key: str | None = field(default=None, repr=False, compare=False)
+    # Opaque provider thought parts / signatures for multi-turn continuity.
+    reasoning_parts: tuple[tuple[str | None, bytes | None], ...] = field(
+        default=(), repr=False, compare=False
+    )
 
     def shared_copy(self) -> AIResult[OutputT]:
         """Give a second reader isolated output without charging usage twice."""
@@ -424,7 +432,11 @@ def request_digest(
         ),
         "instruction": request.system_instruction,
         "messages": [
-            {k: v for k, v in asdict(message).items() if v is not None}
+            {
+                k: v
+                for k, v in asdict(message).items()
+                if v is not None and k != "reasoning_parts"
+            }
             for message in request.messages
         ],
         "sources": [source_identity(source) for source in request.sources],

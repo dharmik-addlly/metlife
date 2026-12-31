@@ -174,6 +174,14 @@ class _BuildReview:
                 {"sequence": row.sequence, **check_payload(row)} for row in checks
             ],
         }
+        expected_revision = (
+            run.state,
+            getattr(run, "state_version", 0),
+            getattr(run, "event_sequence", 0),
+        )
+        # Release the row lock before calling the model; re-verify via CAS on return.
+        if rollback := getattr(session, "rollback", None):
+            await rollback()
         instruction = load_agent_prompt(AgentPromptName.CODE_REVIEW)
         result = await provider.generate(
             AIRequest(
@@ -197,6 +205,15 @@ class _BuildReview:
         assessment = grounded_review(assessment, outcomes, diff, paths)
         if any(finding.path not in paths for finding in assessment.findings):
             raise ConflictError("Reviewer finding names an unchanged file.")
+        run = await CodeChangeService._load(
+            session, principal, system_id, run_id, lock=True
+        )
+        if (
+            run.state,
+            getattr(run, "state_version", 0),
+            getattr(run, "event_sequence", 0),
+        ) != expected_revision:
+            raise ConflictError("Run state changed during code review.")
         await require_edit_authority(
             CodeChangeService, session, principal, run, lock=True
         )

@@ -43,13 +43,16 @@ def tool_context(observations_json: str, *, limit: int = 20000) -> str:
         if len(search["matches"]) > 3:
             search["matches"] = search["matches"][:3]
             search["truncated"] = True
+    crop_limit = max(4000, limit // 2)
     execution = data.get("execution")
-    if execution and len(execution.get("output", "")) > 4000:
+    if execution and len(execution.get("output", "")) > crop_limit:
         output = execution["output"]
-        execution["output"] = output[:1800] + "\n[context cropped]\n" + output[-2000:]
+        head = (crop_limit - 200) // 2
+        tail = crop_limit - 200 - head
+        execution["output"] = output[:head] + "\n[context cropped]\n" + output[-tail:]
         execution["output_truncated"] = True
-    if len(data.get("tool_error", "")) > 4000:
-        data["tool_error"] = data["tool_error"][:4000]
+    if len(data.get("tool_error", "")) > crop_limit:
+        data["tool_error"] = data["tool_error"][:crop_limit]
     data["context_note"] = render_prompt(
         "build/coding_tools_messages", "cropped_tool_context"
     )

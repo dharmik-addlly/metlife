@@ -246,6 +246,22 @@ async def prepare_requirements_decision_resume(
             )
             await graph.ainvoke(None, config=config, context=runtime_context)
             config = graph_config(expected_state)
+        elif stale:
+            latest = await latest_artifact_object(
+                runtime_context.session,
+                UUID(expected_state["system_id"]),
+                UUID(expected_state["system_version_id"]),
+                manual[1],
+            )
+            if not latest or latest[0].id != request.artifact_id:
+                raise ConflictError("Decision must target the current baseline.")
+            config = await graph.aupdate_state(
+                config,
+                {field: str(request.artifact_id), "phase": manual[3]},
+                as_node=manual[2],
+            )
+            await graph.ainvoke(None, config=config, context=runtime_context)
+            config = graph_config(expected_state)
     if (
         isinstance(request, DecideArchitectureAction)
         and request.decision is ContextDecision.APPROVE
