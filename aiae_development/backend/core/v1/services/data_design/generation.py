@@ -1635,6 +1635,7 @@ class _FlowReviewRecovery:
         self.draft: tuple[ReviewDraft, RenderedDataDesign] | None = None
         self.usage: _DesignUsage | None = None
         self.passes = 0
+        self.auto_rechecks = 0
 
     def retain(
         self,
@@ -1686,6 +1687,79 @@ class _FlowReviewRecovery:
             and result is not None
             and scoped_repair[0] is not result.output
         )
+
+    def eligible_auto_recheck(
+        self,
+        error: ProviderUnavailableError,
+        *,
+        split_flow: bool,
+        result: AIResult | None,
+    ) -> bool:
+        """Allow bounded self-repair only for non-blocker technical flow findings."""
+        if (
+            not split_flow
+            or result is None
+            or self.auto_rechecks >= gemini_config.GEMINI_FLOW_AUTO_RECHECK_PASSES
+            or not isinstance(error, QualityReviewError)
+            or error.retry_stopped
+        ):
+            return False
+        if any(d.status != "consistent" for d in error.review.decision_checks):
+            return False
+        if any(f.severity == "blocker" for f in error.review.findings):
+            return False
+        findings = unresolved_flow_items(error)
+        return 0 < len(findings) <= 8
+
+    def try_auto_recheck(
+        self,
+        error: ProviderUnavailableError,
+        *,
+        split_flow: bool,
+        result: AIResult | None,
+    ) -> bool:
+        """Consume one auto-recheck slot instead of holding for a manual recheck."""
+        if not self.eligible_auto_recheck(error, split_flow=split_flow, result=result):
+            return False
+        self.auto_rechecks += 1
+        logger.info(
+            "Auto-rechecking Data Flow technical findings (%d/%d) without human hold",
+            self.auto_rechecks,
+            gemini_config.GEMINI_FLOW_AUTO_RECHECK_PASSES,
+        )
+        return True
+
+    def attempt_exhausted(
+        self,
+        attempt: int,
+        attempt_limit: int,
+        error: ProviderUnavailableError,
+        *,
+        split_flow: bool,
+        result: AIResult | None,
+    ) -> bool:
+        """Stop once attempts are exhausted unless an auto-recheck slot applies."""
+        return attempt >= attempt_limit and not self.eligible_auto_recheck(
+            error, split_flow=split_flow, result=result
+        )
+
+    def resolve_auto_recheck(
+        self,
+        attempt: int,
+        attempt_limit: int,
+        budget: FlowRepairBudget,
+        scoped_repair: tuple[DataFlowDesign, tuple[AISource, ...]] | None,
+        error: ProviderUnavailableError,
+        *,
+        split_flow: bool,
+        result: AIResult | None,
+    ) -> tuple[bool, int]:
+        """Continue normally, consume an auto-recheck slot, or raise to hold draft."""
+        if attempt < attempt_limit and self.can_continue(budget, scoped_repair, result):
+            return False, attempt_limit
+        if not self.try_auto_recheck(error, split_flow=split_flow, result=result):
+            raise error
+        return True, max(attempt_limit, attempt + 1)
 
     def recover(
         self, error: BaseException
@@ -3143,10 +3217,17 @@ class DataDesignGenerationService:
         # It can overlap the independent graph checks with view selection.
         overlap_checks = False
         resume = await _take_mapping(provider, inputs, request, resume, revision_base)
-        for attempt in range(_MAX_ATTEMPTS + 1):
+        auto_recheck_limit = (
+            gemini_config.GEMINI_FLOW_AUTO_RECHECK_PASSES
+            if split_flow and flow_recovery is not None
+            else 0
+        )
+        attempt_limit = _MAX_ATTEMPTS
+        for attempt in range(_MAX_ATTEMPTS + auto_recheck_limit + 1):
             resumed = resume is not None
             repairing_catalog = catalog_repair is not None
             revising_flow = split_flow and revision_base is not None
+            auto_recheck = False
             result = None
             integrity_detail = None
             try:
@@ -3570,8 +3651,18 @@ class DataDesignGenerationService:
                 if (
                     exc.error_code != "provider_invalid_response"
                     or exc.retry_stopped
-                    or attempt >= _MAX_ATTEMPTS
                     or isinstance(exc, InvalidReviewResponseError)
+                    or (
+                        flow_recovery.attempt_exhausted(
+                            attempt,
+                            attempt_limit,
+                            exc,
+                            split_flow=split_flow,
+                            result=result,
+                        )
+                        if flow_recovery is not None
+                        else attempt >= attempt_limit
+                    )
                 ):
                     raise
                 # A failed scoped edit may return no merged result. Keep the
@@ -3618,10 +3709,16 @@ class DataDesignGenerationService:
                         exc,
                         inputs.original_sources,
                     )
-                if flow_recovery is not None and not flow_recovery.can_continue(
-                    flow_budget, scoped_repair, result
-                ):
-                    raise
+                if flow_recovery is not None:
+                    auto_recheck, attempt_limit = flow_recovery.resolve_auto_recheck(
+                        attempt,
+                        attempt_limit,
+                        flow_budget,
+                        scoped_repair,
+                        exc,
+                        split_flow=split_flow,
+                        result=result,
+                    )
                 if step is DataDesignStep.MODEL and isinstance(
                     exc, ModelValidationError
                 ):
@@ -3634,12 +3731,16 @@ class DataDesignGenerationService:
                     if attempt == 0 and isinstance(exc, LocalDecisionError):
                         decision_error = exc
                         continue
-                if attempt >= _MAX_ATTEMPTS - 1 and not (
-                    revising_flow
-                    and result is not None
-                    and (
-                        isinstance(exc, DataDesignValidationError)
-                        or (scoped_repair and flow_budget.allow_last)
+                if (
+                    attempt >= _MAX_ATTEMPTS - 1
+                    and not auto_recheck
+                    and not (
+                        revising_flow
+                        and result is not None
+                        and (
+                            isinstance(exc, DataDesignValidationError)
+                            or (scoped_repair and flow_budget.allow_last)
+                        )
                     )
                 ):
                     raise
@@ -3788,7 +3889,11 @@ class DataDesignGenerationService:
                         progress,
                         stage=stage,
                         step="repairing_flow",
-                        message="Correcting workflow paths flagged during validation",
+                        message=(
+                            "Automatically resolving review findings before approval"
+                            if auto_recheck
+                            else "Correcting workflow paths flagged during validation"
+                        ),
                     )
                     # The first generation message requests a complete artifact.
                     # Carry only approved decisions and feedback into a patch.

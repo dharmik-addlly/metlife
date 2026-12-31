@@ -593,3 +593,124 @@ class AutonomousEngineHardeningTests(unittest.IsolatedAsyncioTestCase):
             parsed.required_views[0].required_branches[0].condition,
             "Missing consent",
         )
+
+    def test_flow_recovery_auto_recheck_policy(self):
+        """Allow bounded self-repair only for non-blocker technical flow findings."""
+        from config.v1.metiq_config import gemini_config
+        from core.v1.services.agents.runtime.contracts import AIResult
+        from core.v1.services.agents.runtime.quality_review import QualityReviewError
+        from core.v1.services.agents.runtime.quality_review_models import (
+            ArtifactQualityReview,
+        )
+        from core.v1.services.data_design.generation import _FlowReviewRecovery
+
+        stub_result = AIResult(
+            output=object(),
+            provider="google-vertex-ai",
+            model="gemini-4-hydrogen",
+            input_token_count=0,
+            output_token_count=0,
+            latency_ms=0,
+            response_hash="h",
+        )
+        cov = [
+            dict(
+                evidence="REQ-006-SC-03",
+                candidate_location="scenario_paths/REQ-006-SC-03",
+                status="conflict",
+                explanation="Starts at STEP-022 instead of STEP-001.",
+            )
+        ]
+        technical = QualityReviewError(
+            ArtifactQualityReview(
+                coverage=cov,
+                decision_checks=[],
+                findings=[
+                    dict(
+                        item_key="REQ-006-SC-03",
+                        location="scenario_paths/REQ-006-SC-03",
+                        issue="additional_runs starts at STEP-022 instead of STEP-001",
+                        evidence="STEP-022",
+                        correction="Change trigger_step_id from STEP-022 to STEP-001.",
+                        severity="material",
+                        confidence="high",
+                    )
+                ],
+            )
+        )
+        blocker = QualityReviewError(
+            ArtifactQualityReview(
+                coverage=cov,
+                decision_checks=[],
+                findings=[
+                    dict(
+                        item_key="STEP-001",
+                        location="STEP-001",
+                        issue="Policy conflict requires owner decision",
+                        evidence="STEP-001",
+                        correction="Ask owner.",
+                        severity="blocker",
+                        confidence="high",
+                    )
+                ],
+            )
+        )
+        decision_conflict = QualityReviewError(
+            ArtifactQualityReview(
+                coverage=cov,
+                decision_checks=[
+                    dict(
+                        pending_decision="Retention period",
+                        candidate_assertion="Delete after 30 days",
+                        candidate_location="/steps/0/rules/0",
+                        status="conflict",
+                        explanation="Conflicts with open decision.",
+                    )
+                ],
+                findings=[
+                    dict(
+                        item_key="STEP-001",
+                        location="STEP-001",
+                        issue="Assumed retention period",
+                        evidence="30 days",
+                        correction="Keep conditional.",
+                        severity="material",
+                        confidence="high",
+                    )
+                ],
+            )
+        )
+        stopped = QualityReviewError(technical.review)
+        stopped.retry_stopped = True
+
+        recovery = _FlowReviewRecovery(recovered=False)
+        self.assertFalse(
+            recovery.try_auto_recheck(technical, split_flow=False, result=stub_result)
+        )
+        self.assertFalse(
+            recovery.try_auto_recheck(blocker, split_flow=True, result=stub_result)
+        )
+        self.assertFalse(
+            recovery.try_auto_recheck(
+                decision_conflict, split_flow=True, result=stub_result
+            )
+        )
+        self.assertFalse(
+            recovery.try_auto_recheck(stopped, split_flow=True, result=stub_result)
+        )
+        with patch.object(gemini_config, "GEMINI_FLOW_AUTO_RECHECK_PASSES", 2):
+            self.assertTrue(
+                recovery.try_auto_recheck(
+                    technical, split_flow=True, result=stub_result
+                )
+            )
+            self.assertTrue(
+                recovery.try_auto_recheck(
+                    technical, split_flow=True, result=stub_result
+                )
+            )
+            self.assertFalse(
+                recovery.try_auto_recheck(
+                    technical, split_flow=True, result=stub_result
+                )
+            )
