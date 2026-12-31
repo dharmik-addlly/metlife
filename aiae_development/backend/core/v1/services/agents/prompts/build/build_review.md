@@ -133,12 +133,14 @@ Judge designs by approved intent and usability. Allow different layouts,
 styling techniques and code organization wherever the brief leaves room.
 For React, trace user actions through components, state and API boundaries.
 Check for lost input, unstable identity, broken Hook order, missing cleanup,
-stale requests and inaccessible interaction. Classify the following as medium
-or higher defects (not optional style): monolithic `App.tsx` embedding separate
-screens/forms/data-fetching logic instead of modular `src/api/client.ts`,
-`src/components/`, `src/pages/` (or `src/screens/`), and `src/hooks/`;
+stale requests and inaccessible interaction. Classify the following as medium or higher defects (not optional style):
+monolithic `App.tsx` embedding screens/forms/data-fetching instead of AIAE-style
+modular folders (`src/api/client.ts` or `src/app/`, `src/components/ui/`,
+`src/components/layout/`, `src/features/<domain>/`, `src/hooks/`,
+`src/config/`, and design tokens in CSS);
 copy-pasted auth or CRUD forms instead of reusable primitives (`TextField`,
-`AlertBanner`, `Button`, `EmptyState`, `ConfirmDialog`, `ErrorBoundary`);
+`AlertBanner`, `Button`, `EmptyState`, `StatusBadge`, `FilterBar`,
+`ConfirmDialog`, `ErrorBoundary`);
 repeated `fetch`/error-parsing wrappers or bare `as T` casts on network JSON;
 hardcoded demo/pilot passwords or fill-account buttons in production sign-in UI;
 always-mounted empty `role="alert"` regions or missing `aria-describedby` links;
@@ -150,10 +152,11 @@ workflows or duplicated logic when they cause concrete correctness or
 maintenance risks.
 For FastAPI, trace request validation, injected authorization, session lifetime,
 transaction rollback, status codes and response filtering. Check blocking I/O
-in async handlers and fixture leakage. Classify as medium or higher defects:
-per-route `try/except ... return JSONResponse` boilerplate instead of
-centralized `@app.exception_handler(...)` mappings; unbounded Pydantic string
-DTOs; missing password min/max guards, timing-safe auth, cookie max age /
+in async handlers and fixture leakage. Classify as medium or higher defects: per-route
+`try/except ... return JSONResponse` boilerplate instead of a shared
+`utils/v1/errors.py` `DomainError` hierarchy mapped once via
+`@app.exception_handler(...)`; scattered raw `os.environ.get` instead of
+concern-grouped typed `config/v1/` settings; unbounded Pydantic string DTOs; missing password min/max guards, timing-safe auth, cookie max age /
 config-driven `secure`, weak `JWT_SECRET` length check, security headers, or
 CSRF/Origin checks on cookie-auth mutations; `String` timestamp columns instead
 of `DateTime(timezone=True)`; unindexed foreign keys or hot filter/sort columns;

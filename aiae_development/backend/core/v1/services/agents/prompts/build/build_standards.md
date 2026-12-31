@@ -64,15 +64,28 @@ timestamp. Preserve sub-minute precision (`YYYY-MM-DDTHH:mm:ss`) when populating
 required report measure and breakdown in the approved view, preserving the
 difference between zero and unavailable.
 
-For React, compose focused components with typed props split into cohesive
-modules by responsibility: `src/api/client.ts` (one shared typed request helper
-that parses responses and narrows `unknown` JSON at runtime—never duplicate
-`fetch`/error parsing per endpoint and never use bare `as T` casts on network
-JSON), `src/components/` (reusable primitives such as `Button`, `TextField`,
-`AlertBanner`, `EmptyState`, `StatusBadge`, `ConfirmDialog`, `ErrorBoundary`),
-`src/pages/` or `src/screens/` (one screen per module), and `src/hooks/` (shared
-data/polling hooks). Keep `App.tsx` limited to thin routing, auth-session wiring,
-and top-level error boundary composition; do not copy-paste auth or CRUD forms.
+For React, mirror AIAE's modular, reusable structure scaled proportionally to
+the app (no empty placeholder folders and no unnecessary state-management
+libraries when local state/hooks suffice):
+- `src/app/` or `src/api/client.ts`: one shared typed HTTP client that parses
+  responses, maps API errors, and narrows `unknown` JSON at runtime (never
+  duplicate `fetch`/error parsing per endpoint and never use bare `as T` casts
+  on network JSON).
+- `src/components/ui/`: reusable UI primitives (`Button`, `TextField`,
+  `AlertBanner`, `Toast`/`Feedback`, `EmptyState`, `StatusBadge`, `FilterBar`,
+  `Dialog`/`ConfirmDialog`, `Loader`, `ErrorBoundary`).
+- `src/components/layout/`: shared shell primitives (`AppLayout`, `Header`,
+  `PageHeader`, `AuthLayout`).
+- `src/features/<domain>/`: cohesive feature modules (each domain owns its API
+  functions, types, hooks, focused components, and co-located styles—for
+  example `features/auth/` with `authApi`, `AuthForm`, `RequireAuth` and
+  `features/tasks/` with `tasksApi`, `TaskForm`, `TaskList`, `TaskRow`,
+  `useTasks`).
+- `src/hooks/` and `src/config/`: shared cross-feature hooks and app constants,
+  plus design tokens in `src/assets/css/theme.css`.
+Keep `App.tsx` limited to thin routing, auth-session guard, lazy screen
+composition, feedback provider, and top-level error boundary—no inline screen
+bodies, copy-pasted auth/CRUD forms, or monolithic global stylesheets.
 Keep state near its owner, derive values during render and use stable identity
 keys. Call Hooks unconditionally at component or custom Hook top level. Keep
 rendering pure. Handle user actions in events. Use Effects to synchronize
@@ -94,17 +107,30 @@ failed logout. Handle logout failures according to the contract before reporting
 success. Use keyed components or event handlers for resets to avoid synchronous
 state updates in Effects. Test user interactions with available matchers.
 
-For FastAPI, keep handlers thin. Register each approved method and path on the
-mounted router, verify the combined prefix, and delete obsolete stub routers
-immediately. Inject request-scoped sessions and authorization dependencies, own
-shared resources in lifespan, and use typed `pydantic-settings` (not scattered
-raw `os.environ.get`) for configuration. Enforce minimum/maximum length bounds and
-domain validators on Pydantic request DTOs (never unbounded strings). Define
-public response models that exclude private fields (do not echo bearer tokens
-in JSON alongside `HttpOnly` cookies unless an approved API contract requires
-it). Centralize domain-error-to-HTTP mapping in `@app.exception_handler(...)`
-rather than repeating `try/except ... return JSONResponse` or `Model | JSONResponse`
-unions per route. For mixed direct Starlette responses use `response_model=None`
+For FastAPI, mirror AIAE's layered backend structure without useless
+pass-through wrappers:
+- `config/v1/`: typed `pydantic-settings` modules grouped by concern (not
+  scattered raw `os.environ.get`).
+- `utils/v1/errors.py`: a typed `DomainError` base class carrying an HTTP
+  status code plus concrete subclasses (`BadRequestError`,
+  `AuthenticationError`, `AuthorizationError`, `NotFoundError`,
+  `ConflictError`, field validation errors), mapped once via
+  `@app.exception_handler(DomainError)` in `fastapi_application.py` (never
+  repeat `try/except ... return JSONResponse` or `Model | JSONResponse` unions
+  per route).
+- `model/api/v1/` and `model/database/v1/`: separate constrained Pydantic DTOs
+  from SQLAlchemy `DeclarativeBase`/`Mapped` models and session/engine helpers.
+- `core/v1/api/`: thin `APIRouter` handlers composed centrally in
+  `fastapi_application.py`, injecting request-scoped sessions and auth
+  dependencies (zero SQL, zero business rules, delete obsolete stub routers
+  immediately).
+- `core/v1/services/<domain>/`: cohesive capability services owning business
+  logic and transaction boundaries.
+Register each approved method and path on the mounted router and verify the
+combined prefix. Enforce minimum/maximum length bounds and domain validators on
+Pydantic request DTOs (never unbounded strings). Define public response models
+that exclude private fields (do not echo bearer tokens in JSON alongside
+`HttpOnly` cookies unless an approved API contract requires it). For mixed direct Starlette responses use `response_model=None`
 or the common `Response` type. Add security response headers
 (`X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
 `Referrer-Policy: strict-origin-when-cross-origin`) and `Origin`/`Sec-Fetch-Site`
