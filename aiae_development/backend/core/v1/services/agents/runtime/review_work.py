@@ -8,7 +8,7 @@ import asyncio
 import hashlib
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
-from contextlib import AbstractAsyncContextManager, asynccontextmanager, suppress
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from contextvars import Context, ContextVar
 from dataclasses import dataclass
 from typing import Literal
@@ -133,14 +133,25 @@ async def _candidate_lock(
         else:
             yield False
     finally:
+        terminated = False
         if listener_added:
-            with suppress(OSError, asyncpg.PostgresError, asyncpg.InterfaceError):
+            try:
                 await connection.remove_listener(channel, revoke)
+            except OSError, asyncpg.PostgresError, asyncpg.InterfaceError:
+                connection.terminate()
+                terminated = True
+            except BaseException:
+                connection.terminate()
+                raise
         connection.remove_termination_listener(lost)
-        try:
-            await connection.close(timeout=5)
-        except OSError, asyncpg.PostgresError, asyncpg.InterfaceError:
-            connection.terminate()
+        if not terminated:
+            try:
+                await connection.close(timeout=5)
+            except OSError, asyncpg.PostgresError, asyncpg.InterfaceError:
+                connection.terminate()
+            except BaseException:
+                connection.terminate()
+                raise
 
 
 def synthetic_preparation_lock(

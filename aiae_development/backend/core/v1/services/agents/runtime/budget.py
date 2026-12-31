@@ -321,8 +321,8 @@ class ProjectBudget:
                     charge.outgoing = 0
                     charge.settled = True
         finally:
+            self._pending.pop(key, None)
             async with self._available:
-                self._pending.pop(key, None)
                 self._available.notify_all()
 
     async def settle(self, row: dict) -> None:
@@ -339,8 +339,8 @@ class ProjectBudget:
                 raise
             row["reconciliation"] = "reservation_retained"
         finally:
+            self._pending.pop(row["id"], None)
             async with self._available:
-                self._pending.pop(row["id"], None)
                 self._available.notify_all()
 
     async def remaining(self, node: str) -> float:

@@ -36,6 +36,8 @@ async def _inspect(image: str, *, force: bool = False) -> str | None:
         raise ConflictError("Docker image inspection timed out.")
     if code == 0 and identity.startswith("sha256:"):
         if cacheable:
+            if len(_INSPECT_CACHE) >= 128:
+                _INSPECT_CACHE.pop(next(iter(_INSPECT_CACHE)))
             _INSPECT_CACHE[image] = (identity, monotonic() + _INSPECT_CACHE_TTL_SECONDS)
         return identity
     _INSPECT_CACHE.pop(image, None)

@@ -59,6 +59,8 @@ async def installed(context: str, image: str) -> str | None:
         _IMAGE_CACHE.pop(cache_key, None)
         return None
     if cacheable:
+        if len(_IMAGE_CACHE) >= 128:
+            _IMAGE_CACHE.pop(next(iter(_IMAGE_CACHE)))
         _IMAGE_CACHE[cache_key] = (identity, monotonic() + _IMAGE_CACHE_TTL_SECONDS)
     return identity
 

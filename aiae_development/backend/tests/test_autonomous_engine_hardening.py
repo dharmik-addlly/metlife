@@ -62,6 +62,22 @@ class AutonomousEngineHardeningTests(unittest.IsolatedAsyncioTestCase):
             await lock.release()
             connection.terminate.assert_called_once()
 
+    async def test_conversation_lock_terminates_when_cancelled_during_unlock(self):
+        import asyncio
+
+        connection = AsyncMock()
+        connection.terminate = Mock()
+        connection.fetchval.side_effect = [True, asyncio.CancelledError()]
+        lock = ConversationExecutionLock(uuid4())
+        with patch(
+            "core.v1.services.agents.workflow.conversation_lock.asyncpg.connect",
+            new=AsyncMock(return_value=connection),
+        ):
+            await lock.acquire()
+            with self.assertRaises(asyncio.CancelledError):
+                await lock.release()
+            connection.terminate.assert_called_once()
+
     async def test_budget_release_frees_slot_and_repeat_count(self):
         budget = FakeBudget()
         row = {"id": "c1", "recovery": False, "recovery_scope": "s", "input_hash": "h"}
@@ -233,9 +249,9 @@ class AutonomousEngineHardeningTests(unittest.IsolatedAsyncioTestCase):
             {"stage": "lint", "cwd": "backend"},
             {"stage": "test", "cwd": "."},
         ]
-        # Non-adjacent static checks batch together before build and test phases.
+        # Post-build static checks stay after build; pre-build static checks batch.
         groups = list(_check_groups(commands, True))
-        self.assertEqual([len(g) for g in groups], [1, 3, 1, 1])
+        self.assertEqual([len(g) for g in groups], [1, 2, 1, 1, 1])
 
     async def test_sandbox_pool_caches_only_digest_pinned_images(self):
         digest = "sha256:" + "a" * 64

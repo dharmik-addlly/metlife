@@ -671,6 +671,31 @@ def _check_groups(
 
     installs: list[dict] = []
     for command in commands:
+        if command["stage"] == "build":
+            if installs:
+                if parallel_installs:
+                    remaining = list(installs)
+                    while remaining:
+                        batch: list[dict] = []
+                        deferred: list[dict] = []
+                        cwds: set[str] = set()
+                        for item in remaining:
+                            if item["cwd"] not in cwds:
+                                batch.append(item)
+                                cwds.add(item["cwd"])
+                            else:
+                                deferred.append(item)
+                        yield batch
+                        remaining = deferred
+                else:
+                    for item in installs:
+                        yield [item]
+                installs = []
+            if segment:
+                yield from flush(segment)
+                segment = []
+            yield [command]
+            continue
         if command["stage"] == "install":
             if segment:
                 yield from flush(segment)

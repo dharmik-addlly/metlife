@@ -50,7 +50,7 @@ class ConversationExecutionLock:
         except BaseException:
             try:
                 await connection.close(timeout=5)
-            except OSError, asyncpg.PostgresError, asyncpg.InterfaceError:
+            except BaseException:
                 connection.terminate()
             raise
 
@@ -61,8 +61,14 @@ class ConversationExecutionLock:
             return
         try:
             await connection.fetchval("SELECT pg_advisory_unlock($1)", self._key)
-        finally:
+        except BaseException:
+            connection.terminate()
+            raise
+        else:
             try:
                 await connection.close(timeout=5)
             except OSError, asyncpg.PostgresError, asyncpg.InterfaceError:
                 connection.terminate()
+            except BaseException:
+                connection.terminate()
+                raise
