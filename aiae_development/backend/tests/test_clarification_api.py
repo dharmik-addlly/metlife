@@ -1013,7 +1013,9 @@ class ClarificationServiceTests(
         self.assertEqual(
             first.thinking_level, gemini_config.GEMINI_CLARIFICATION_THINKING_LEVEL
         )
-        self.assertEqual(review.thinking_level, gemini_config.GEMINI_THINKING_LEVEL)
+        self.assertEqual(
+            review.thinking_level, gemini_config.GEMINI_CLARIFICATION_THINKING_LEVEL
+        )
         self.assertEqual(review.sources, first.sources)
         self.assertEqual(review.messages, first.messages)
         self.assertNotEqual(review.system_instruction, first.system_instruction)

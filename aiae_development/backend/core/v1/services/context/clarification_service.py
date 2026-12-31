@@ -1089,7 +1089,7 @@ class ClarificationService:
                 request,
                 system_instruction=ClarificationService._review_instructions(None),
                 prompt_version=f"{request.prompt_version}-review",
-                thinking_level=gemini_config.GEMINI_THINKING_LEVEL,
+                thinking_level=gemini_config.GEMINI_CLARIFICATION_THINKING_LEVEL,
             )
         )
         return ClarificationService._combined_usage(initial, review)
