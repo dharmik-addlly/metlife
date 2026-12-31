@@ -114,9 +114,9 @@ class PrototypeCriterion(PrototypeModel):
 
     requirement_id: str
     criterion_id: str | None = Field(default=None, pattern=r"^CRIT-[0-9a-f]{16}$")
-    source_quote: str = ""
-    acceptance_criterion: str = ""
-    task_ids: list[str] = Field(default_factory=list)
+    source_quote: SkipJsonSchema[str] = ""
+    acceptance_criterion: SkipJsonSchema[str] = ""
+    task_ids: SkipJsonSchema[list[str]] = Field(default_factory=list)
     disposition: Literal["screens", "no_ui", "blocked"]
     screen_ids: list[str]
     rationale: str = Field(min_length=1)

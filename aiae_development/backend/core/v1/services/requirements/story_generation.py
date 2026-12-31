@@ -5068,6 +5068,9 @@ async def repair_case_delta(
         provider,
         replace(
             request,
+            system_instruction=load_agent_prompt(
+                AgentPromptName.SHARED_EVIDENCE_CONTRACT
+            ),
             response_schema=TestCaseRevisionOutput,
             recovery=True,
             sources=case_review_sources(request.sources, None, None),

@@ -787,7 +787,7 @@ async def _draft_tasks(
         return f"prototype-cache/{key}.tasks.json"
 
     split_reviews = (
-        len(test_ids) > 2 * AUDIT_BATCH_SIZE
+        len(test_ids) > 12
         and not fixture_checks
         and agent_run_config.AIAE_AGENT_TOKEN_LIMIT is None
         and evidence.system_version_id
@@ -1271,11 +1271,7 @@ async def _draft_tasks(
             ),
             sources=(
                 *(
-                    fixture
-                    if fixture
-                    and fixture_checks
-                    and s.category == "planning_fixture_index"
-                    else s
+                    fixture if fixture and s.category == "planning_fixture_index" else s
                     for s in approved
                 ),
                 *source_documents,

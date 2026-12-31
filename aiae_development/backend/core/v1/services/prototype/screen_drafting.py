@@ -39,6 +39,11 @@ class ScreenModule(PrototypeModel):
     screen_id: str
     markup: str = Field(min_length=1)
     script: str = Field(min_length=1)
+    styles: str = Field(
+        default="",
+        description="Optional domain-specific CSS variable overrides and screen styles "
+        "(no <style> tags, @import, or external url()).",
+    )
 
 
 def _check_owners(plan: PrototypePlan) -> list[str]:
@@ -119,6 +124,7 @@ def _assemble(
     sections = []
     scripts = []
     links = []
+    styles = []
     entry = plan.journeys[0].screen_ids[0]
     for screen, module in zip(plan.screens, modules, strict=True):
         key = screen.screen_id
@@ -150,9 +156,16 @@ def _assemble(
             f"<script>((root) => {{\n{module.script}\n}})"
             f"(document.querySelector('[data-screen-id=\"{key}\"]'))</script>"
         )
+        if module.styles and not re.search(
+            r"</?style\b|@import\b|url\s*\(\s*['\"]?\s*(?!data:)",
+            module.styles,
+            re.I,
+        ):
+            styles.append(module.styles.strip())
+    theme_css = f"<style>{chr(10).join(styles)}</style>" if styles else ""
     html = f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{escape(plan.title)}</title><!--aiae:layout--><!--aiae:shell--></head>
+<title>{escape(plan.title)}</title><!--aiae:layout--><!--aiae:shell-->{theme_css}</head>
 <body><main class="app-shell">
 <nav class="top-bar" data-primary-nav aria-label="Sections">
 {"".join(links)}</nav>{"".join(sections)}</main><!--aiae:errors--><!--aiae:runtime-->

@@ -261,7 +261,7 @@ def _setup_evidence(source: AISource) -> AISource:
     if source.category != "test_case_baseline" or not isinstance(source.content, str):
         return compact_scenario_rows(source, keep_headings=True)
     cases = list(saved_cases(source.content).values())
-    if len(cases) < 2 or any(case.business_uat for case in cases):
+    if len(cases) < 2:
         return source
     try:
         rendered = RequirementsRenderer.test_cases(
@@ -279,7 +279,10 @@ def _setup_evidence(source: AISource) -> AISource:
         text.removeprefix("# Acceptance Test Case Baseline\n\n"),
     ):
         return source
-    compact = packed_evidence([case.model_dump(mode="json") for case in cases])
+    drop = {"business_uat"} if any(case.business_uat for case in cases) else None
+    compact = packed_evidence(
+        [case.model_dump(mode="json", exclude=drop) for case in cases]
+    )
     if len(compact.encode()) >= len(source.content.encode()):
         return source
     return replace(source, content=compact, media_type="application/json")
@@ -302,6 +305,37 @@ def _named_records(
             scoped = render(local)
             index = len(messages) - 1 - messages[::-1].index(inventory)
             messages[index : index + 1] = [scoped] if scoped else []
+    totals_prefix = render_prompt(
+        "synthetic_test_data/fixture_messages", "database_totals", totals="__SPLIT__"
+    ).partition("__SPLIT__")[0]
+    for i, msg in enumerate(messages):
+        if msg.role == "user" and msg.text.startswith(totals_prefix):
+            raw = msg.text.removeprefix(totals_prefix).strip()
+            try:
+                rows = json.loads(raw.split("\n", 1)[0])
+            except ValueError:
+                continue
+            if isinstance(rows, list):
+                scoped_rows = [
+                    r
+                    for r in rows
+                    if isinstance(r, dict) and r.get("test_id") in assigned
+                ]
+                messages[i : i + 1] = (
+                    [
+                        AIMessage(
+                            role="user",
+                            text=render_prompt(
+                                "synthetic_test_data/fixture_messages",
+                                "database_totals",
+                                totals=json.dumps(scoped_rows, ensure_ascii=False),
+                            ),
+                        )
+                    ]
+                    if scoped_rows
+                    else []
+                )
+            break
     return tuple(messages)
 
 

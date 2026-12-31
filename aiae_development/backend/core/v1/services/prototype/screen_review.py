@@ -501,11 +501,6 @@ async def review_screens(
             scoped = replace(scoped, messages=scoped.messages[:-1])
         sources = tuple(
             s
-            for s in request.sources
-            if s.category == "prototype_screen_plan"
-        )
-        sources += tuple(
-            s
             for s in scoped.sources
             if s.category
             not in {"source_document", "prototype_viewport", "prototype_screen_plan"}
@@ -514,21 +509,15 @@ async def review_screens(
         sources += tuple(
             s
             for s in request.sources
-            if s.category == "prototype_viewport"
-            and s.display_name.rpartition("-")[0] in ids
+            if s.category == "prototype_screen_plan"
+            or (
+                s.category == "prototype_viewport"
+                and s.display_name.rpartition("-")[0] in ids
+            )
         )
         sources = tuple(
-            sorted(
-                (
-                    replace(
-                        s,
-                        cacheable=s.cacheable
-                        and (s.artifact_id, s.category) in cacheable,
-                    )
-                    for s in sources
-                ),
-                key=lambda s: not s.cacheable,
-            )
+            replace(s, cacheable=(s.artifact_id, s.category) in cacheable)
+            for s in sources
         )
         candidate = output
         rows = {"screens": set(group)}

@@ -11,7 +11,11 @@ from dataclasses import replace
 
 from pydantic import ValidationError
 
-from core.v1.services.agents.prompts import render_prompt
+from core.v1.services.agents.prompts import (
+    AgentPromptName,
+    load_agent_prompt,
+    render_prompt,
+)
 from core.v1.services.agents.runtime.contracts import AIMessage, AIRequest, AISource
 from core.v1.services.planning.feedback import (
     BOUNDARY_FEEDBACK,
@@ -302,8 +306,14 @@ def task_revision_request(
             ]
         else:
             snapshot = _task_snapshot(candidate, sources)
+    instruction = (
+        load_agent_prompt(AgentPromptName.SHARED_EVIDENCE_CONTRACT)
+        if requested
+        else request.system_instruction
+    )
     return replace(
         request,
+        system_instruction=instruction,
         sources=sources,
         response_schema=SetupRevision if requested else TaskPlanRevision,
         messages=(

@@ -1470,6 +1470,15 @@ async def _revise_design(
         request = replace(request, thinking_level="medium")
     if schema is DataModelRevision:
         request = pack_request_routes(request)
+        if model_scope or (
+            request.revision_binding and request.revision_binding[0] == "entity"
+        ):
+            request = replace(
+                request,
+                system_instruction=load_agent_prompt(
+                    AgentPromptName.SHARED_EVIDENCE_CONTRACT
+                ),
+            )
     revision = await provider.generate(
         replace(request, response_schema=schema, recovery=True)
     )
@@ -1937,6 +1946,7 @@ class _DesignInputs:
             DataDesignStep.FLOW,
             DataDesignStep.MAPPING,
             DataDesignStep.SOURCES,
+            DataDesignStep.MODEL,
         }:
             self.review_options["thinking_level"] = (
                 gemini_config.GEMINI_REVIEW_THINKING_LEVEL
@@ -2752,11 +2762,12 @@ async def _review_with_model(
     """Keep the result private until all mandatory flow reviews succeed."""
     task = None
     outcome = None
+    accepted = False
 
     async def prepare_and_save() -> tuple[str, EntityRelationshipDesign] | None:
-        """Persist the prepared ER draft immediately when handed off to the worker."""
+        """Persist the prepared ER draft only after its flow review passes."""
         prepared = await _prepare_model(provider, inputs, output, storage)
-        if isinstance(prepared, tuple):
+        if accepted and isinstance(prepared, tuple):
             with suppress(DomainError, OSError):
                 await save_draft(storage, *prepared)
         return prepared
@@ -2769,6 +2780,7 @@ async def _review_with_model(
     failed = False
     try:
         result = await review(on_spare_slot=start)
+        accepted = True
     except BaseException:
         failed = True
         raise
@@ -2782,6 +2794,9 @@ async def _review_with_model(
                 outcome = None
     if isinstance(outcome, Exception):
         logger.warning("ER preparation deferred: %s", type(outcome).__name__)
+    elif not failed and isinstance(outcome, tuple):
+        with suppress(DomainError, OSError):
+            await save_draft(storage, *outcome)
     return result
 
 

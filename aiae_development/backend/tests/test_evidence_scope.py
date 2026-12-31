@@ -219,12 +219,11 @@ class EvidenceScopeTests(unittest.IsolatedAsyncioTestCase):
             "low",
         )
         writer = _first_implementation_pass(request, (document,))
+        ctx = next(s for s in writer.sources if s.category == "context_package")
         self.assertNotIn(document, writer.sources)
-        self.assertNotIn(quote, writer.sources[0].content)
-        self.assertIn(
-            f"OBL-001 [Brief | {document.artifact_id}]", writer.sources[0].content
-        )
-        self.assertIn(exception, writer.sources[0].content)
+        self.assertNotIn(quote, ctx.content)
+        self.assertIn(f"OBL-001 [Brief | {document.artifact_id}]", ctx.content)
+        self.assertIn(exception, ctx.content)
         self.assertIn(quote, request.sources[0].content)
         for data in ([row, row], [dict(row, requirement_id="REQ-009")]):
             other = replace(

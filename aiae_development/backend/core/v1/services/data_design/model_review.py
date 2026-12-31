@@ -232,7 +232,11 @@ async def review_model(
             }
             sources = tuple(
                 replace(
-                    s, content=json.dumps(evidence, ensure_ascii=False), cacheable=False
+                    s,
+                    content=json.dumps(
+                        evidence, ensure_ascii=False, separators=(",", ":")
+                    ),
+                    cacheable=False,
                 )
                 if s.category == "data_mapping_feasibility"
                 else s

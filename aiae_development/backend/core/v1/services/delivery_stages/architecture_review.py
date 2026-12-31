@@ -716,6 +716,7 @@ def architecture_repair_request(
         sources = _claim_sources(
             replace(request, sources=sources), draft, visible, global_check=True
         )
+    edit = None
     for index in reversed(range(len(history))):
         try:
             review = ArtifactQualityReview.model_validate_json(history[index])
@@ -742,6 +743,7 @@ def architecture_repair_request(
                     "unresolved_inputs": draft.unresolved_inputs,
                 },
                 ensure_ascii=False,
+                separators=(",", ":"),
             )
             notes.append(
                 "Patch only the indicated control. Preserve all other entries. "
@@ -769,8 +771,14 @@ def architecture_repair_request(
         "repair_architecture",
         findings="\n".join(dict.fromkeys(notes)),
     )
+    instruction = (
+        load_agent_prompt(AgentPromptName.SHARED_EVIDENCE_CONTRACT)
+        if edit is not None
+        else request.system_instruction
+    )
     revision = replace(
         request,
+        system_instruction=instruction,
         response_schema=ArchitectureRevision,
         thinking_level=gemini_config.GEMINI_FLOW_ARCHITECTURE_THINKING_LEVEL,
         sources=sources,

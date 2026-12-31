@@ -24,23 +24,11 @@ Use the same role names across journeys and demo accounts. When a row has severa
 
 <!-- Purpose: Places the planned destinations on the controls the browser exercises. -->
 <!-- prompt: navigation_controls -->
-At 390px keep row actions visible alongside the record name and status.
-Close a collapsible menu and reset aria-expanded on Escape and navigation.
-Check every target_screen_id against the HTML. Put literal data-screen-target values on the actual controls, including form submitters, generated row actions and sign-out in each originating screen. Only shared_navigation links belong in nav[data-primary-nav].
-When a local action and a shared link have the same destination, implement both controls. Keep the selected record and filters on the local action. Use runtime.navigate for shared links, including the current page.
-A browser check targeting a table row selects that record by clicking a plain cell. Keep separate actions such as opening a related record on explicit buttons or links.
-For sign-in, keep each sample button's data-demo-account ID consistent with the browser checks and credential lookup. Put the journey actor's name in data-demo-role on the intended button. For a shared fill button, use a select marked data-demo-account with unique actor names as option values. Use a real password input with autocomplete="current-password".
-When multiple accounts share a role, set exactly one data-demo-account to the journey actor name. Give variants distinct names and retain their individual permissions.
-On manual sign-in compare both submitted credentials with the same demo account. A changed password must leave the form open with an error even after sample selection.
-On sign-out or account change, reset and close inline forms, clear errors and
-remove private content from hidden screens before rendering the next account.
-For custom form validation use <!--aiae:errors--> and previewErrors(form, messages)
-with named inputs, unique IDs and matching ID-error elements. This links errors
-to inputs and focuses the first invalid field. Keep native validation when used.
-When a check cancels then confirms a decision, use its exact selectors on the
-two real buttons. With previewDecision use form method="dialog" and submit
-buttons with values "cancel" and "accept". Do not intercept those clicks in
-the navigation handler. Keep the dialog inside any screen named by its selector.
+At 390px keep row actions visible with the record name and status. Close collapsible menus and reset aria-expanded on Escape and navigation.
+Put literal data-screen-target values on actual controls (form submitters, row actions, sign-out). Only shared_navigation links go in nav[data-primary-nav]; when a local action shares a destination, implement both (local keeps selection/filters, shared calls runtime.navigate).
+Select table rows by clicking a plain cell; keep separate actions on explicit buttons or links.
+Match data-demo-account IDs and data-demo-role actor names to browser checks (exactly one account per role matches the journey actor name; variants stay distinct). Compare both credentials on manual sign-in with autocomplete="current-password" and keep the form open on wrong password. Clear forms, errors and hidden private content on sign-out or user switch.
+Use <!--aiae:errors--> with previewErrors(form, messages) for custom validation (matching ID-error elements), or native validation. With previewDecision, use form method="dialog" submit buttons ("cancel" and "accept") inside the named screen without intercepting clicks in navigation.
 <!-- /prompt -->
 
 ## Guidance

@@ -91,8 +91,11 @@ class TestDependencyAuditTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.cases, self.cases)
         self.assertEqual(provider.generate.await_count, 2)
         repair = provider.generate.call_args_list[-1].args[0]
-        self.assertIn("TC-002", repair.sources[0].content)
-        self.assertNotIn("TC-001", repair.sources[0].content)
+        tc_source = next(
+            s for s in repair.sources if s.category == "test_case_baseline"
+        )
+        self.assertIn("TC-002", tc_source.content)
+        self.assertNotIn("TC-001", tc_source.content)
         self.assertNotIn(
             "TC-001", " ".join(message.text for message in repair.messages)
         )
