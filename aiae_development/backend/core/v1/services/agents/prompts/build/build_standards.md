@@ -47,49 +47,89 @@ outside that directory.
 
 For browser work, use semantic controls, accessible labels, visible focus,
 reduced motion and accurate pending, success and error feedback. Keep drafts on
-failure and align submit validation with aria-invalid. Test long content and
-narrow and wide layouts. Apply the approved design to signed-in and signed-out
-screens according to their purpose. For approved routes, exercise direct entry
-and refresh with the same session, role and access-denied behavior.
+failure, align submit validation with aria-invalid, link each field error via
+`id` + `aria-describedby`, and mount `role="alert"` / `role="status"` live
+regions only when a message exists. Avoid duplicate `data-*` attributes on
+parent and child elements and avoid inline `style` attributes. Confirm
+destructive actions (such as delete) before executing them. Test long content
+and narrow and wide layouts. Apply the approved design to signed-in and
+signed-out screens according to their purpose. Never bake hardcoded demo/pilot
+credentials or one-click fill-account buttons into production sign-in UI unless
+gated behind an explicit isolated demo flag. For approved routes, exercise direct
+entry and refresh with the same session, role and access-denied behavior. Do not
+redirect signed-in users to sign-in on transient 5xx or network failures.
 Bind each row to that record's actual data. Derive elapsed time from its own
-timestamp. Show each required report measure and breakdown in the approved
-view, preserving the difference between zero and unavailable.
+timestamp. Preserve sub-minute precision (`YYYY-MM-DDTHH:mm:ss`) when populating
+`datetime-local step="1"` inputs and send only changed fields on edit. Show each
+required report measure and breakdown in the approved view, preserving the
+difference between zero and unavailable.
 
-For React, compose focused components with typed props. Keep state near its
-owner, derive values during render and use stable identity keys. Call Hooks
-unconditionally at component or custom Hook top level. Keep rendering pure.
-Handle user actions in events. Use Effects to synchronize external systems,
-with complete dependencies, cleanup and protection against stale responses.
-Clear previous feedback on submit. Render the saved record from the response
-or await its refresh before announcing success. Preserve refresh failures.
-Keep loading, failure and confirmed zero distinct. Test delayed responses and
-verify that required list containers stay visible when empty.
-Use supported React event types and void handlers that handle async errors.
-In TypeScript, narrow unknown JSON at the API boundary. Share transport,
-controls and hooks where behavior repeats. Choose modules by responsibility.
-Avoid redundant type assertions. In fetch mocks, match method and URL and
-return a fresh Response per request. For session changes, clear private state
-on sign-out and isolate it by account. Test account switches and failed logout.
-Handle logout failures according to the contract before reporting success.
-Use keyed components or event handlers for resets to avoid synchronous state
-updates in Effects. Test user interactions with available matchers.
+For React, compose focused components with typed props split into cohesive
+modules by responsibility: `src/api/client.ts` (one shared typed request helper
+that parses responses and narrows `unknown` JSON at runtime—never duplicate
+`fetch`/error parsing per endpoint and never use bare `as T` casts on network
+JSON), `src/components/` (reusable primitives such as `Button`, `TextField`,
+`AlertBanner`, `EmptyState`, `StatusBadge`, `ConfirmDialog`, `ErrorBoundary`),
+`src/pages/` or `src/screens/` (one screen per module), and `src/hooks/` (shared
+data/polling hooks). Keep `App.tsx` limited to thin routing, auth-session wiring,
+and top-level error boundary composition; do not copy-paste auth or CRUD forms.
+Keep state near its owner, derive values during render and use stable identity
+keys. Call Hooks unconditionally at component or custom Hook top level. Keep
+rendering pure. Handle user actions in events. Use Effects to synchronize
+external systems, with complete dependencies, cleanup, `AbortController`,
+monotonic request/filter sequence guards against stale responses, and pausing
+when `document.hidden`. Clear previous feedback on submit. Render the saved
+record from the response or await its refresh before announcing success.
+Preserve refresh and polling failures visibly instead of silently swallowing
+non-401 errors. Keep loading, failure and confirmed zero distinct (never flash
+an empty state while loading or render a hardcoded empty panel when counts are
+nonzero). Test delayed responses and verify that required list containers stay
+visible when empty. Use supported React event types and void handlers that
+handle async errors. In TypeScript, narrow unknown JSON at the API boundary.
+Share transport, controls and hooks where behavior repeats. Choose modules by
+responsibility. Avoid redundant type assertions. In fetch mocks, match method
+and URL and return a fresh Response per request. For session changes, clear
+private state on sign-out and isolate it by account. Test account switches and
+failed logout. Handle logout failures according to the contract before reporting
+success. Use keyed components or event handlers for resets to avoid synchronous
+state updates in Effects. Test user interactions with available matchers.
 
 For FastAPI, keep handlers thin. Register each approved method and path on the
-mounted router and verify the combined prefix. Inject request-scoped sessions
-and authorization dependencies, and own shared resources in lifespan. Validate
-inputs with typed Pydantic models where appropriate. Define public response
-models that exclude private fields. For mixed direct Starlette responses use
-`response_model=None` or the common `Response` type. Use async handlers with
-awaitable I/O and keep blocking work off the event loop. Own transactions in
-the operation that changes state, roll back failures and translate domain
-errors to the agreed HTTP status and safe body. Register mapped models for
-migrations. Test startup, valid requests, rejected inputs, permissions and
-failure paths as applicable. Avoid layers that only forward calls.
+mounted router, verify the combined prefix, and delete obsolete stub routers
+immediately. Inject request-scoped sessions and authorization dependencies, own
+shared resources in lifespan, and use typed `pydantic-settings` (not scattered
+raw `os.environ.get`) for configuration. Enforce minimum/maximum length bounds and
+domain validators on Pydantic request DTOs (never unbounded strings). Define
+public response models that exclude private fields (do not echo bearer tokens
+in JSON alongside `HttpOnly` cookies unless an approved API contract requires
+it). Centralize domain-error-to-HTTP mapping in `@app.exception_handler(...)`
+rather than repeating `try/except ... return JSONResponse` or `Model | JSONResponse`
+unions per route. For mixed direct Starlette responses use `response_model=None`
+or the common `Response` type. Add security response headers
+(`X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
+`Referrer-Policy: strict-origin-when-cross-origin`) and `Origin`/`Sec-Fetch-Site`
+checks on cookie-authenticated mutations. Require minimum password length and
+an upper bound against hashing DoS, use timing-safe sign-in (verify a dummy hash
+when the account is missing), set cookie max age and config-driven `secure`,
+and reject weak/short `JWT_SECRET` values (`< 32` chars) outside isolated tests.
+Use async handlers with awaitable I/O and keep blocking work off the event loop.
+Avoid `# type: ignore` by typing `app.state` and helper boundaries cleanly. Own
+transactions in the operation that changes state, roll back failures and
+translate domain errors to the agreed HTTP status and safe body. Register mapped
+models for migrations. Add structured logging with request IDs and a safe
+unhandled-exception handler. Test startup, valid requests, rejected inputs,
+permissions and failure paths as applicable. Avoid layers that only forward
+calls.
 
-For durable relational profiles, deliver versioned
-schema migrations and enforce evidenced references and business uniqueness in the
-database. Exercise migration on an existing database and replay a duplicate write
-through the normal API. When adding a unique column, verify the constraint on
+For durable relational profiles, deliver versioned schema migrations and enforce
+evidenced references and business uniqueness in the database. Use native
+`DateTime(timezone=True)` (not raw strings) for timestamps, add indexes on
+foreign keys and hot filter/sort columns, include created and updated timestamp audit columns where appropriate, and filter/paginate in SQL (`WHERE`, `LIMIT`,
+`OFFSET`) instead of filtering unbounded rows in Python. On SQLite, enable
+`PRAGMA journal_mode=WAL` and `PRAGMA busy_timeout` alongside foreign keys.
+Include `.gitignore`, `.env.example`, and tool config (`pyproject.toml`) when
+compatible with managed files. Exercise migration on an existing database and
+replay a duplicate write through the normal API. When adding a unique column, verify the constraint on
 both upgraded and fresh stores. Serialize schema checks and changes in the same
 transaction when the database supports transactional DDL. Report any verification gap.
 When the approved entity model separates an immutable record ID from a mutable or

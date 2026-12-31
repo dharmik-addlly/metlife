@@ -133,12 +133,35 @@ Judge designs by approved intent and usability. Allow different layouts,
 styling techniques and code organization wherever the brief leaves room.
 For React, trace user actions through components, state and API boundaries.
 Check for lost input, unstable identity, broken Hook order, missing cleanup,
-stale requests and inaccessible interaction. Flag tangled independent workflows
-or duplicated logic when they cause concrete correctness or maintenance risks.
+stale requests and inaccessible interaction. Classify the following as medium
+or higher defects (not optional style): monolithic `App.tsx` embedding separate
+screens/forms/data-fetching logic instead of modular `src/api/client.ts`,
+`src/components/`, `src/pages/` (or `src/screens/`), and `src/hooks/`;
+copy-pasted auth or CRUD forms instead of reusable primitives (`TextField`,
+`AlertBanner`, `Button`, `EmptyState`, `ConfirmDialog`, `ErrorBoundary`);
+repeated `fetch`/error-parsing wrappers or bare `as T` casts on network JSON;
+hardcoded demo/pilot passwords or fill-account buttons in production sign-in UI;
+always-mounted empty `role="alert"` regions or missing `aria-describedby` links;
+missing loading/error states, silent swallowing of non-401 polling errors,
+missing `AbortController`/sequence guard on polling or filter switches,
+redirecting signed-in users on transient 5xx/network blips, or dropping seconds
+when populating `datetime-local step="1"` edit inputs. Flag tangled independent
+workflows or duplicated logic when they cause concrete correctness or
+maintenance risks.
 For FastAPI, trace request validation, injected authorization, session lifetime,
 transaction rollback, status codes and response filtering. Check blocking I/O
-in async handlers and fixture leakage. Respect existing contracts. Judge
-responsibilities by the behavior of real callers, without file count rules.
+in async handlers and fixture leakage. Classify as medium or higher defects:
+per-route `try/except ... return JSONResponse` boilerplate instead of
+centralized `@app.exception_handler(...)` mappings; unbounded Pydantic string
+DTOs; missing password min/max guards, timing-safe auth, cookie max age /
+config-driven `secure`, weak `JWT_SECRET` length check, security headers, or
+CSRF/Origin checks on cookie-auth mutations; `String` timestamp columns instead
+of `DateTime(timezone=True)`; unindexed foreign keys or hot filter/sort columns;
+missing SQLite `PRAGMA journal_mode=WAL` / busy timeout; Python-side filtering
+of unbounded queries instead of SQL `WHERE`/`LIMIT`/`OFFSET`; or leftover stub
+routers returning hardcoded empty arrays/zeros. Respect existing contracts.
+Judge responsibilities by the behavior of real callers, without file count
+rules.
 
 Report material design departures or usability defects as medium or higher. Give
 the component or stylesheet path and describe the expected design, observed
