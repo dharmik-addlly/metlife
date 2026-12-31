@@ -12,7 +12,7 @@ from pydantic import ValidationError
 
 from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.prompts import render_prompt
-from core.v1.services.agents.runtime.contracts import AIMessage, AIRequest
+from core.v1.services.agents.runtime.contracts import AIMessage, AIRequest, AISource
 from core.v1.services.agents.runtime.quality_review import (
     COVERAGE_ID,
     _candidate_locations,
@@ -29,6 +29,7 @@ from core.v1.services.prototype.revision_scope import _ScreenMarkup
 from core.v1.services.prototype.schemas import PrototypeApplication, PrototypePlan
 from core.v1.services.prototype.validation import _SCREEN_SELECTOR
 from core.v1.services.requirements.baseline_contract import executable_cases
+from core.v1.services.requirements.case_baseline import case_sections
 
 
 def application_fixes(review: ArtifactQualityReview) -> list[str]:
@@ -246,6 +247,80 @@ def _one_source(request: AIRequest, category: str) -> str | None:
     """Select the single source matching the required category."""
     sources = [s.content for s in request.sources if s.category == category]
     return sources[0] if len(sources) == 1 and isinstance(sources[0], str) else None
+
+
+def _linked_cases(request: AIRequest, ids: set[str]) -> AISource | None:
+    """Carry the approved setup and eligibility rules for the conflicting clicks."""
+    baseline = _one_source(request, "test_case_baseline")
+    if not ids or not baseline:
+        return None
+    try:
+        sections = case_sections(baseline)
+    except ValueError:
+        return None
+    if not ids <= sections.keys():
+        return None
+    source = next(s for s in request.sources if s.category == "test_case_baseline")
+    text = "".join(section for key, section in sections.items() if key in ids)
+    return executable_cases(replace(source, content=text, cacheable=False))
+
+
+def reviewed_click_corrections(
+    request: AIRequest, feedback: list[str], failed: set[tuple[str, str]]
+) -> tuple[list[str], AISource | None]:
+    """Keep the last review's fixes for an affected action or selected record."""
+    review = None
+    for note in reversed(feedback):
+        if note.startswith("{"):
+            try:
+                review = ArtifactQualityReview.model_validate_json(note)
+            except ValidationError:
+                continue
+            break
+    plan_json = _one_source(request, "prototype_screen_plan")
+    if not review or not plan_json:
+        return [], None
+    try:
+        plan = PrototypePlan.model_validate_json(plan_json)
+    except ValidationError:
+        return [], None
+    fixes = {}
+    test_ids = set()
+    for number, position in sorted(failed):
+        if not 1 <= int(number) <= len(plan.browser_checks):
+            continue
+        check = plan.browser_checks[int(number) - 1]
+        if not 1 <= int(position) <= len(check.steps):
+            continue
+        index = int(position) - 1
+        step = check.steps[index]
+        if index and step.action in {"visible", "text", "item_text", "value", "count"}:
+            step = check.steps[index - 1]
+        if step.action != "click":
+            continue
+        action = re.search(r"""\[data-action=["']([\w-]+)["']\]""", step.selector)
+        if not action:
+            continue
+        # A different screen can report a bad aggregate for this same record.
+        records = set(
+            re.findall(
+                r"""\[data-(?!screen-)[\w-]+-id=["']([\w-]+)["']\]""", step.selector
+            )
+        )
+        owners = set(check.screen_ids)
+        for screen in plan.screens:
+            if screen.screen_id in check.screen_ids:
+                owners.update(screen.requirement_ids)
+        for finding in review.findings:
+            if finding.severity not in {"material", "blocker"}:
+                continue
+            if (
+                finding.item_key in owners
+                and action[1] in re.findall(r"[\w-]+", finding.location)
+            ) or records.intersection(re.findall(r"[\w-]+", finding.issue)):
+                fixes[f"{action[1]}: {finding.correction}"] = None
+                test_ids.update(check.test_ids)
+    return list(fixes), _linked_cases(request, test_ids)
 
 
 def browser_repair_context(
@@ -799,6 +874,7 @@ def omitted_screen_fixes(
         return []
     missing = []
     check_owners = {row.requirement_id for row in base.coverage}
+    checks_unchanged = base.browser_checks == plan.browser_checks
     for finding in review.findings:
         if (
             finding.severity == "minor"
@@ -807,6 +883,25 @@ def omitted_screen_fixes(
         ):
             continue
         location = candidate_pointer(finding.location, "PrototypePlan")
+        # A screen-only edit cannot strengthen a missing step assertion.
+        # A new or altered check could prove it elsewhere. Leave that call
+        # to the independent review, which still checks the combined patch.
+        if checks_unchanged and (
+            step := re.fullmatch(
+                r"/browser_checks/([0-9]{1,6})/steps/([0-9]{1,6})", location
+            )
+        ):
+            index, position = int(step[1]), int(step[2])
+            if index >= len(base.browser_checks):
+                continue
+            check = base.browser_checks[index]
+            if position < len(check.steps) and any(
+                screen.screen_id in check.screen_ids
+                and finding.item_key in screen.requirement_ids
+                for screen in base.screens
+            ):
+                missing.append(finding)
+            continue
         # A changed interaction or journey can repair a state or navigation
         # finding elsewhere. The broader targets are conclusive only when
         # the patch exclusively edited presentation guidance.

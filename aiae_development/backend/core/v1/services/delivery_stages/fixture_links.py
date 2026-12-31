@@ -5,6 +5,7 @@ is intentional for an approved scenario, such as a case that compares unrelated 
 """
 
 from collections import defaultdict
+from collections.abc import Mapping, Sequence
 
 from core.v1.services.data_design.schemas import EntityRelationshipDesign
 from core.v1.services.delivery_stages.schemas import (
@@ -15,9 +16,19 @@ from core.v1.services.delivery_stages.schemas import (
 
 
 def fixture_link_warnings(
-    dataset: SyntheticDataset, model: EntityRelationshipDesign
+    dataset: SyntheticDataset,
+    model: EntityRelationshipDesign,
+    *,
+    catalog_positions: Mapping[str, Sequence[int]] | None = None,
 ) -> list[str]:
     """Find mismatched selected rows and conflicting paths to the same identifier."""
+
+    def position_of(entity: str, index: int) -> int:
+        """Keep diagnostics addressable when a case loads a subset of each table."""
+        return (
+            index if catalog_positions is None else catalog_positions[entity][index - 1]
+        )
+
     records = {
         table.entity_id: [
             dict(zip(table.columns, row, strict=True)) for row in table.rows
@@ -53,9 +64,11 @@ def fixture_link_warnings(
             child_key = records[child_id][child_row - 1][link.to_field]
             if child_key is not None and child_key != parent_key:
                 warnings.append(
-                    f"{case.test_id}: selected {child_id} row {child_row} "
+                    f"{case.test_id}: selected {child_id} row "
+                    f"{position_of(child_id, child_row)} "
                     f"{link.to_field}={child_key!r} does not point to selected "
-                    f"{parent_id} row {parent_row} {link.from_field}={parent_key!r}."
+                    f"{parent_id} row {position_of(parent_id, parent_row)} "
+                    f"{link.from_field}={parent_key!r}."
                 )
 
     incoming = defaultdict(list)
@@ -87,7 +100,8 @@ def fixture_link_warnings(
                     ):
                         expected = next(iter(related))
                         warnings.append(
-                            f"{child_id} row {position} has {direct.to_field}="
+                            f"{child_id} row {position_of(child_id, position)} "
+                            f"has {direct.to_field}="
                             f"{value!r} while linked {parent_id} has {via.to_field}="
                             f"{expected!r}."
                         )

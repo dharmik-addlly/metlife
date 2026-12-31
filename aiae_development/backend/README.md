@@ -78,12 +78,29 @@ Both manual and automatic approval require a passing independent review.
 Malformed diagrams, changed inputs and cancelled work cannot be published
 through this path.
 
-In development, clarification and routine chat use Low reasoning. Context,
-business requirements, mapping, and flow sections use Medium by default.
-The shared flow plan and complex repairs use High. Very large edits can
-use Medium to leave room for the response. Set `GEMINI_DESIGN_THINKING_LEVEL`
-and `GEMINI_FLOW_ARCHITECTURE_THINKING_LEVEL` to tune those defaults.
-Independent reviews use `GEMINI_REVIEW_THINKING_LEVEL`.
+Routine chat and intent routing use Medium reasoning. Clarification, Context,
+data sources, mapping, ER diagrams, test cases, prototypes, synthetic data,
+implementation plans, and AI test reviews use Medium by default.
+Data Flow and Architecture use High for drafting and review. If the provider
+times out before sending the first response to a Data Flow outline, section or review,
+the automatic retry uses Medium for that request. Retry and Recheck draft
+also use Medium for identical requests whose last attempt timed out before
+the first response. A large flow
+edit or a retry after a truncated graph can use Medium to leave room for
+the response. Test execution and handover run without a model.
+
+Requirements and code generation start at Medium. Requirements use High
+when the approved Context exceeds the bounded drafting scope or has unresolved
+decisions outside the settled review path. Code generation uses High for
+multiple tasks, multiple requirements or prerequisites, shared writes, and
+screens with data dependencies. The active scope determines the level for each
+build. Verification uses its own Medium budget.
+
+Set `GEMINI_ROUTING_THINKING_LEVEL` for chat and intent routing,
+`GEMINI_THINKING_LEVEL` for routine generation, `GEMINI_DESIGN_THINKING_LEVEL`
+for design work, `GEMINI_COMPLEX_THINKING_LEVEL` for complex requirements and
+implementation, and `GEMINI_FLOW_ARCHITECTURE_THINKING_LEVEL` for flow and
+architecture. Other independent reviews use `GEMINI_REVIEW_THINKING_LEVEL`.
 
 For a Build task that passes its tests but needs code review changes, the
 worker can patch the checked source directly. The findings must match the

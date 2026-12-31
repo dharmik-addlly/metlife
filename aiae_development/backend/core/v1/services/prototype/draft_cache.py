@@ -147,6 +147,7 @@ from core.v1.services.prototype.patch_review import (
     plan_patch_review,
     recurring_repair,
     repair_markup,
+    reviewed_click_corrections,
 )
 from core.v1.services.prototype.revision_scope import (
     appearance_screen,
@@ -669,7 +670,8 @@ def _application_repair(
                         ),
                     ),
                 )
-            if browser_finding and _business_failure_steps(browser_finding):
+            steps = _business_failure_steps(browser_finding or "")
+            if steps:
                 repair_input = replace(
                     repair_input,
                     system_instruction=render_prompt(
@@ -677,10 +679,7 @@ def _application_repair(
                     ),
                     prompt_version=request.prompt_version + "-business-check-v1",
                 )
-                steps = _business_failure_steps(browser_finding)
-                if steps and any(
-                    steps & _business_failure_steps(note) for note in notes[:-1]
-                ):
+                if any(steps & _business_failure_steps(note) for note in notes[:-1]):
                     repair_input = replace(
                         repair_input,
                         thinking_level=gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
@@ -706,12 +705,28 @@ def _application_repair(
                     repair_input, excerpt = browser_repair_context(
                         repair_input, candidate.html, steps
                     )
-            # Correct the observed regression first. The prior semantic
-            # findings stay in feedback_history for independent review.
+            # Include only prior corrections to the failing action here.
+            # Independent review still receives the full checklist.
             related = _related_browser_failure(notes)
             notes = notes[-1:]
             if related:
                 notes.insert(0, related)
+            fixes = []
+            if steps:
+                fixes, cases = reviewed_click_corrections(request, feedback, steps)
+                if cases:
+                    repair_input = replace(
+                        repair_input, sources=(*repair_input.sources, cases)
+                    )
+            if fixes:
+                notes.insert(
+                    0,
+                    render_prompt(
+                        "interactive_prototype/draft_cache_messages",
+                        "preserve_click",
+                        corrections="\n".join(fixes),
+                    ),
+                )
             if browser_finding and browser_finding not in notes:
                 notes.insert(0, browser_finding)
     else:
@@ -817,6 +832,10 @@ def _review_options(
 ) -> dict:
     """Only a small first review can use the normal reasoning budget."""
     options = {"coverage_subjects": subjects} if subjects else {}
+    if stage == "architecture":
+        options["thinking_level"] = (
+            gemini_config.GEMINI_FLOW_ARCHITECTURE_THINKING_LEVEL
+        )
     if stage in {"architecture", "synthetic_data"} or (
         require_coverage and isinstance(output, (PrototypePlan, PrototypeApplication))
     ):
@@ -1966,9 +1985,13 @@ async def reviewed_draft(
                 "Preserve unaffected items and their identifiers."
             ]
             target = single_revision_target(review_messages)
-            if isinstance(base, ArchitectureDesign) and target:
+            if isinstance(base, ArchitectureDesign):
                 current = architecture_repair_request(
-                    request, base, feedback_history, view_target=target
+                    request,
+                    base,
+                    feedback_history,
+                    view_target=target,
+                    owner_comments=review_messages,
                 )
             else:
                 current = repair(base, feedback_history)

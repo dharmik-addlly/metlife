@@ -274,12 +274,14 @@ class PrototypeCheckRepairTests(unittest.IsolatedAsyncioTestCase):
         unrelated = self.other.model_copy(deep=True)
         unrelated.steps.append(self.assertion)
         renamed = revised.model_copy(update={"title": "Renamed check"})
+        reassigned = revised.model_copy(update={"test_ids": ["TC-999"]})
         stale = self.plan.model_copy(update={"summary": "An older plan"})
         for patch in (
             plan_patch(stale, update_checks=[revised]),
             plan_patch(self.plan, update_checks=[]),
             plan_patch(self.plan, update_checks=[self.check]),
             plan_patch(self.plan, update_checks=[renamed]),
+            plan_patch(self.plan, update_checks=[reassigned]),
             plan_patch(self.plan, update_checks=[revised, unrelated]),
             plan_patch(self.plan, update_checks=[revised], title="Rewritten"),
             plan_patch(self.plan, browser_checks=[revised, self.other]),

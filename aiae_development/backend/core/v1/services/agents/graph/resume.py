@@ -197,6 +197,12 @@ async def prepare_requirements_decision_resume(
             "test_cases_agent",
             "waiting_for_test_case_approval",
         ),
+        DecidePrototypeAction: (
+            "manual_prototype_edit",
+            "html_prototype",
+            "prototype_agent",
+            "waiting_for_prototype_approval",
+        ),
         DecidePlanningAction: (
             "manual_plan_edit",
             "implementation_plan",

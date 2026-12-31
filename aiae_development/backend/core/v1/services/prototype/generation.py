@@ -275,8 +275,14 @@ async def _draft_in_parallel(
                         evidence, client, storage, documents, []
                     )
 
+                # A six-screen plan launches a shared review and two groups.
+                # A fixture call already in flight cannot yield its slot when
+                # those reviews start. Leave room for all three when possible.
                 synthetic = await pending.start_synthetic(
-                    identity, evidence.system_version_id, compose, capacity=capacity - 1
+                    identity,
+                    evidence.system_version_id,
+                    compose,
+                    capacity=max(1, capacity - 3),
                 )
                 if synthetic:
                     report_progress(

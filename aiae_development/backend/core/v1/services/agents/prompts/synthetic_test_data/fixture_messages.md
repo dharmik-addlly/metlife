@@ -291,6 +291,14 @@ optional values. Correct all reported rows in the same patch.
 For a missing foreign key parent, keep required history and append the missing
 parent once with the matching ID and approved role. Isolated cases automatically
 load linked parents. Runtime provisioning cannot satisfy a stored foreign key.
+For a required child missing from an isolated case, trace all rows referencing
+that parent. Removing a parent from the case alone causes the host to reload
+it while any reference remains. When approved evidence confirms a stale link,
+correct the dependent row and the case selection together. If the parent is
+required, include its correct child and preserve the approved starting state.
+When a case cites an unavailable row, check the table's row_count. Use an
+existing matching row or append the required records consecutively from
+row_count + 1 in the same patch as the case references.
 Correct any limitation that now contradicts the records.
 When the schema contains append_only, only the affected tables are shown.
 Append missing records to the listed parent tables using row_edits. Do not

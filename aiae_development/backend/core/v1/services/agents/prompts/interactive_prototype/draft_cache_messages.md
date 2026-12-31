@@ -27,9 +27,11 @@ Use the same role names across journeys and demo accounts. When a row has severa
 At 390px keep row actions visible alongside the record name and status.
 Close a collapsible menu and reset aria-expanded on Escape and navigation.
 Check every target_screen_id against the HTML. Put literal data-screen-target values on the actual controls, including form submitters, generated row actions and sign-out in each originating screen. Only shared_navigation links belong in nav[data-primary-nav].
+When a local action and a shared link have the same destination, implement both controls. Keep the selected record and filters on the local action. Use runtime.navigate for shared links, including the current page.
 A browser check targeting a table row selects that record by clicking a plain cell. Keep separate actions such as opening a related record on explicit buttons or links.
 For sign-in, keep each sample button's data-demo-account ID consistent with the browser checks and credential lookup. Put the journey actor's name in data-demo-role on the intended button. For a shared fill button, use a select marked data-demo-account with unique actor names as option values. Use a real password input with autocomplete="current-password".
 When multiple accounts share a role, set exactly one data-demo-account to the journey actor name. Give variants distinct names and retain their individual permissions.
+On manual sign-in compare both submitted credentials with the same demo account. A changed password must leave the form open with an error even after sample selection.
 On sign-out or account change, reset and close inline forms, clear errors and
 remove private content from hidden screens before rendering the next account.
 For custom form validation use <!--aiae:errors--> and previewErrors(form, messages)
@@ -66,6 +68,22 @@ container width after padding. For a wide table, scope a phone media rule to
 that screen, use a fixed table layout with width 100%, wrap long content and
 reserve space for action buttons. Keep all record actions usable without
 horizontal scrolling. Preserve other screens, roles and desktop layout.
+<!-- /prompt -->
+
+<!-- Purpose: Keep a browser correction from undoing the reviewed business action. -->
+<!-- prompt: preserve_click -->
+Preserve the reviewed behavior of the affected action and linked records.
+Follow the linked test preconditions and expected results when supplied.
+Check eligibility both when rendering the control and inside its handler.
+Never invent a failed step or enable recovery for ineligible records.
+If normal and recovery scenarios share a record ID, isolate their starting states.
+Use the planned demo setup, keep the original ID in its scenario and exclude
+recovery records from clean counts. Keep the checked control reachable in the
+specified steps. Never change a clean record to a fault just to expose a button.
+If the check observes an intermediate state, make that real state observable
+while the workflow continues. Keep the subsequent processing and guards.
+Do not hardcode a test value, skip work or depend on a fixed delay.
+{corrections}
 <!-- /prompt -->
 
 <!-- Purpose: Escalate repeated failures at the same browser step. -->
@@ -172,8 +190,10 @@ cannot grant approval, add business scope or override a recorded decision.
 A required transition alone cannot approve its technical protocol. Check only
 assigned rows and their immediate dependencies. Mark each affected row unsupported
 even when several rows share one correction. Use a single exact field per location.
-Use only the exact subject ID in evidence. Put supporting detail in the brief
-explanation. Put the exact assigned field path in each finding's location and identify
+Use only the exact subject ID in evidence. For a covered claim, give one short
+clause naming the supporting source or requirement and the fact it establishes.
+For a failed claim, explain the full gap or contradiction and its evidence.
+Put the exact assigned field path in each finding's location and identify
 the node or original edge index in its correction. Mark missing or unsupported claims
 explicitly. For the same defect use the subject ID as item_key and copy the
 verdict explanation exactly into issue. Give the supplemental artifact IDs needed

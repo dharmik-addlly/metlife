@@ -112,6 +112,63 @@ class PrototypeInventoryPreparationTests(unittest.IsolatedAsyncioTestCase):
                 if label == "case version":
                     self.assertEqual(foreground.requests[0], first_request)
 
+    async def test_missing_transition_and_mandatory_reload_share_one_repair(self):
+        cases = test_cases_result().output
+        cases.cases = cases.cases[:1]
+        cases.cases[0].steps.append("Reload the page.")
+        baseline = RequirementsRenderer.test_cases(
+            cases, {"REQ-001"}, {"REQ-001-SC-01"}
+        ).markdown
+        evidence = replace(
+            self.evidence,
+            additional=tuple(
+                replace(item, source=replace(item.source, content=baseline))
+                if item.source.category == "test_case_baseline"
+                else item
+                for item in self.evidence.additional
+            ),
+        )
+        bad = prototype_plan()
+        bad.screens[0].interactions.clear()
+        fixed = prototype_plan()
+        fixed.browser_checks = [
+            PrototypeBrowserCheck(
+                title="Verify saved consent",
+                screen_ids=["SCR-001"],
+                test_ids=["TC-001"],
+                steps=[
+                    dict(action="click", selector="#save"),
+                    dict(action="reload", selector="#consent"),
+                    dict(action="text", selector="#consent", value="Confirmed"),
+                ],
+            )
+        ]
+        provider = LifecycleProvider(
+            [
+                _agent_result(bad, "inventory"),
+                _agent_result(fixed, "repair"),
+                _agent_result(application_output(), "app"),
+            ]
+        )
+        with (
+            patch("core.v1.services.prototype.drafting.prepare_prototype_browser"),
+            patch(
+                "core.v1.services.prototype.drafting.verify_rendered_navigation",
+                return_value=(),
+            ),
+        ):
+            await draft_prototype(provider, evidence)
+        repairs = [
+            r for r in provider.requests if r.response_schema is PrototypePlanRevision
+        ]
+        self.assertEqual(len(repairs), 1)
+        feedback = repairs[0].messages[-1].text
+        self.assertIn("has no planned transition from SCR-001 to SCR-002", feedback)
+        self.assertIn(
+            "actual browser reload and assert the approved result for TC-001", feedback
+        )
+        self.assertIn("test_case_baseline", {s.category for s in repairs[0].sources})
+
     async def test_reload_check_uses_the_linked_requirement_when_case_is_silent(self):
         cases = test_cases_result().output
         cases.cases = cases.cases[:1]

@@ -247,6 +247,18 @@ class ChangeIntentTests(TestCase):
 
 
 class ChatChangesTests(RequirementsLifecycleCase):
+    async def confirm(self, text, **options):
+        """Simulate a model accepting the previous proposal without rewriting it."""
+        return await self.chat(
+            text,
+            output=GroundedChatOutput(
+                answer="I’ll use the saved proposal.",
+                evidence_basis="conversation",
+                change_intent="confirm_previous",
+            ),
+            **options,
+        )
+
     async def chat(
         self,
         text,
@@ -698,7 +710,7 @@ class ChatChangesTests(RequirementsLifecycleCase):
         )
         self.assertEqual(feedback, f"REQ-001 · {answer}")
 
-        repeated = await self.chat("do it", thread=reply.conversation_id)
+        repeated = await self.confirm("do it", thread=reply.conversation_id)
         self.assertIsNone(repeated.change_run_id)
         self.assertEqual(repeated.body, "That change is queued.")
         changed = (
@@ -982,7 +994,7 @@ class ChatChangesTests(RequirementsLifecycleCase):
         )
         self.assertIsNone(proposal.change_run_id)
         self.assertEqual(proposal.requirement_change["target_id"], "REQ-001")
-        reply = await self.chat("do it", thread=proposal.conversation_id)
+        reply = await self.confirm("do it", thread=proposal.conversation_id)
         self.assertIsNotNone(reply.change_run_id)
         feedback = await self.session.scalar(
             select(ArtifactChangeRequest).where(
@@ -990,8 +1002,8 @@ class ChatChangesTests(RequirementsLifecycleCase):
             )
         )
         self.assertEqual(feedback.revision_scope["target_id"], "REQ-001")
-        self.assertEqual(self.provider.requests, [])
-        repeated = await self.chat("do it", thread=proposal.conversation_id)
+        self.assertEqual(len(self.provider.requests), 1)
+        repeated = await self.confirm("do it", thread=proposal.conversation_id)
         self.assertIsNone(repeated.change_run_id)
         self.assertEqual("That change is queued.", repeated.body)
         # Older conversations already contain this acknowledgement after a failed run.
@@ -999,7 +1011,7 @@ class ChatChangesTests(RequirementsLifecycleCase):
         run = await self.session.get(AgentRun, reply.change_run_id)
         run.status = "failed"
         await self.session.commit()
-        retry = await self.chat("yes apply this", thread=proposal.conversation_id)
+        retry = await self.confirm("yes apply this", thread=proposal.conversation_id)
         self.assertIsNotNone(retry.change_run_id, retry.body)
         self.assertNotEqual(retry.change_run_id, run.id)
         second = await self.session.get(AgentRun, retry.change_run_id)
@@ -1013,14 +1025,14 @@ class ChatChangesTests(RequirementsLifecycleCase):
             )
         )
         self.assertEqual(len(feedback), 1)
-        repeated_again = await self.chat("use it", thread=proposal.conversation_id)
+        repeated_again = await self.confirm("use it", thread=proposal.conversation_id)
         self.assertIsNone(repeated_again.change_run_id)
         self.assertEqual(repeated_again.body, "That change is queued.")
         # Chat may still link the failed attempt after a retry from Requirements.
         retry.change_run_id = run.id
         second.status = "waiting_human"
         await self.session.commit()
-        waiting = await self.chat("do it", thread=proposal.conversation_id)
+        waiting = await self.confirm("do it", thread=proposal.conversation_id)
         self.assertIsNone(waiting.change_run_id)
         self.assertEqual(waiting.body, "That change is waiting for review.")
 
@@ -1117,19 +1129,81 @@ class ChatChangesTests(RequirementsLifecycleCase):
             ),
         )
         self.assertIsNone(proposal.change_run_id)
-        self.assertIn("Confirm to draft", proposal.body)
+        self.assertIn("to draft this version for review.", proposal.body)
         self.assertNotIn("Only a Data Owner", proposal.body)
-        reply = await self.chat(
+        reply = await self.confirm(
             confirmation,
             stage="context",
             section_kind="context_package",
             thread=proposal.conversation_id,
         )
         self.assertIsNotNone(reply.change_run_id, reply.body)
-        self.assertEqual(self.provider.requests, [])
+        self.assertEqual(len(self.provider.requests), 1)
         run = await self.session.get(AgentRun, reply.change_run_id)
         self.assertEqual(run.created_by_id, self.principal.user_id)
         return run
+
+    async def test_model_confirms_exact_context_proposal_once(self):
+        original = await self.draft_context()
+        self.principal = await self._assign_single_reviewer()
+        change = (
+            "Add a nullable start_time and deadline in the create task process. "
+            "Warn about overlapping timeframes. Add transitions, hover effects "
+            "and long press to confirm."
+        )
+        proposal = await self.chat(
+            "Request changes to Context review: " + change,
+            stage="context",
+            section_kind="context_package",
+            output=GroundedChatOutput(
+                answer="I can revise the Context package.",
+                evidence_basis="conversation",
+                change_intent="apply",
+                stage_change=StageChangeOutput(
+                    kind="context_package",
+                    change="Add a nullable start_time alongside deadline.",
+                ),
+            ),
+        )
+        self.assertIsNone(proposal.change_run_id)
+        self.assertIn(change, proposal.body)
+        reply = await self.confirm(
+            "apply", stage="context", thread=proposal.conversation_id
+        )
+        self.assertIsNotNone(reply.change_run_id, reply.body)
+        (request,) = self.provider.requests
+        self.assertIn("confirm_previous", request.system_instruction)
+        self.assertEqual(request.messages[-1].text, "apply")
+        self.assertEqual(request.messages[-2].text, proposal.body)
+        run = await self.session.get(AgentRun, reply.change_run_id)
+        self.assertEqual(run.request_payload["package_artifact_id"], str(original))
+        self.assertEqual(run.request_payload["comment"], change)
+        self.assertTrue(run.request_payload["revise_after_request"])
+        repeated = await self.confirm(
+            "do it", stage="context", thread=proposal.conversation_id
+        )
+        self.assertIsNone(repeated.change_run_id)
+        self.assertEqual(repeated.body, "That change is queued.")
+
+    async def test_advisory_reply_does_not_confirm_a_proposal_by_word_match(self):
+        await self.draft_context()
+        proposal = await self.chat(
+            "Suggest a change to scope.",
+            stage="context",
+            output=GroundedChatOutput(
+                answer="Consider changing scope.",
+                evidence_basis="conversation",
+                stage_change=StageChangeOutput(
+                    kind="context_package", change="Add a scope note."
+                ),
+            ),
+        )
+        reply = await self.chat(
+            "apply", stage="context", thread=proposal.conversation_id
+        )
+        self.assertIsNone(reply.change_run_id)
+        self.assertIsNone(reply.stage_change)
+        self.assertEqual(len(self.provider.requests), 1)
 
     async def test_linked_context_confirmation_uses_the_same_proposal_once(self):
         original = await self.draft_context()
@@ -1150,12 +1224,12 @@ class ChatChangesTests(RequirementsLifecycleCase):
             "Suggest a different minimum for registration.",
             output=self.requirement_change("advisory"),
         )
-        reply = await self.chat(
+        reply = await self.confirm(
             "Request changes to Context review: do it", thread=proposal.conversation_id
         )
         self.assertIsNone(reply.change_run_id)
         self.assertIn("Which change should I make?", reply.body)
-        self.assertEqual(self.provider.requests, [])
+        self.assertEqual(len(self.provider.requests), 1)
 
     async def test_single_reviewer_can_confirm_pending_context_revision(self):
         async def read_package(artifact_id):
@@ -1336,8 +1410,8 @@ class ChatChangesTests(RequirementsLifecycleCase):
             ),
         )
         self.assertIsNone(proposal.change_run_id)
-        self.assertIn("Confirm to draft this version for review.", proposal.body)
-        reply = await self.chat(
+        self.assertIn("to draft this version for review.", proposal.body)
+        reply = await self.confirm(
             "do it", stage="context", thread=proposal.conversation_id
         )
         self.assertIsNotNone(reply.change_run_id, reply.body)
@@ -1437,6 +1511,6 @@ class ChatChangesTests(RequirementsLifecycleCase):
         self.assertIn("waiting_for_approval", revised.text)
 
     async def test_do_it_without_a_proposal_asks_for_target(self):
-        reply = await self.chat("Do it.")
+        reply = await self.confirm("Do it.")
         self.assertIsNone(reply.change_run_id)
         self.assertIn("Which change should I make?", reply.body)

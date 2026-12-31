@@ -634,7 +634,6 @@ async def repair_project(
             request,
             sources=(),
             response_schema=SourceLineEdit,
-            thinking_level="low",
             system_instruction=render_prompt(
                 "build/drafting_messages", "recover_saved_anchor"
             ),
@@ -707,8 +706,6 @@ async def repair_project(
     current = replace(
         context,
         response_schema=FeaturePatch if new_tasks else ProjectRepair,
-        # Leave the response budget for executable edits, not reasoning tokens.
-        thinking_level="low",
         system_instruction=request.system_instruction
         + "\n\n"
         + load_agent_prompt(AgentPromptName.BUILD_REPAIR),
@@ -855,7 +852,6 @@ async def repair_diagnosed_source(
             if not scoped_task or source.category != "implementation_plan"
         ),
         response_schema=DiagnosedSourceEdits,
-        thinking_level="low",
         messages=(
             *current.messages,
             AIMessage(

@@ -60,7 +60,7 @@ from core.v1.services.prototype.check_repair import (
 )
 from core.v1.services.prototype.controls import (
     application_instruction,
-    refresh_decision_control,
+    refresh_preview_controls,
 )
 from core.v1.services.prototype.draft_cache import (
     _first_implementation_pass,
@@ -618,7 +618,12 @@ async def draft_prototype(
         bind_criterion_tasks(value, tasks)
         if evidence.prior is None and not evidence.review_messages:
             bind_shared_navigation(value)
-        validate_plan(value, requirement_ids, tasks)
+        validate_plan(
+            value,
+            requirement_ids,
+            tasks,
+            reload_cases=reload_cases if cases and previous_plan is None else None,
+        )
         screen_rules = {s.screen_id: set(s.requirement_ids) for s in value.screens}
         for check in value.browser_checks:
             checked_rules = set().union(
@@ -656,19 +661,6 @@ async def draft_prototype(
                 invalid(
                     f"{check.title} needs an approved browser reload or refresh "
                     "in a linked test or its owning screen requirement."
-                )
-        if cases and value.screens and previous_plan is None:
-            verified_reload = {
-                key
-                for check in value.browser_checks
-                if any(step.action == "reload" for step in check.steps)
-                for key in check.test_ids
-            }
-            if missing := reload_cases - verified_reload:
-                invalid(
-                    "Add an actual browser reload and assert the approved result for "
-                    + ", ".join(sorted(missing))
-                    + "."
                 )
         check_role_actions(value, actions)
         if previous_plan is None:
@@ -734,7 +726,7 @@ async def draft_prototype(
                 )
             if previous_plan is None and not evidence.review_messages:
                 value.html = complete_scoped_actions(
-                    plan, refresh_decision_control(value.html)
+                    plan, refresh_preview_controls(value.html)
                 )
             transitions, demo_login = validate_navigation(
                 value, plan, defer_rendered_navigation=True
@@ -858,9 +850,6 @@ async def draft_prototype(
                     ),
                     response_schema=PrototypeApplication,
                     owner_patch_target=appearance_target,
-                    # Planning and independent review still use configured reasoning.
-                    # Reserve the HTML response budget for code rather than thinking.
-                    thinking_level="low",
                     messages=evidence.generation_messages,
                     sources=(
                         *sources,

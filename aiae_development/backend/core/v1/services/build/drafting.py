@@ -135,6 +135,7 @@ from core.v1.services.build.task_scope import (
     coding_api_operations,
     coding_contract,
     coding_task,
+    complex_implementation,
     missing_route_declarations,
     missing_task_operations,
     regression_case_index,
@@ -2337,8 +2338,14 @@ async def _draft_build(
     # The reviewed suite covers the whole plan. Keep its setup assignments
     # pinned through checkpoint recovery, repairs, handoff and inheritance.
     qa_request = request
+    implementation = [task_scope.task] if task_scope else full_plan.plan.tasks
     request = replace(
         request,
+        thinking_level=(
+            gemini_config.GEMINI_COMPLEX_THINKING_LEVEL
+            if complex_implementation(implementation)
+            else request.thinking_level
+        ),
         system_instruction=render_prompt(
             "build/drafting_messages",
             "controller_authorized_delivery_scope",

@@ -22,8 +22,24 @@ or revise Context. With a conflict, return no requirement amendment and no apply
 intent. Once the owner clearly chooses to include it, propose a Context package
 revision recording the overridden exclusion and its replacement rule. The new
 Context must be reviewed before downstream requirements can reflect that change.
-A generic "do it" is sufficient only to confirm a specific saved proposal, never to
-choose between unresolved options.
+### Confirming a proposed revision
+
+Check for confirmation before classifying a new change. Interpret the newest
+reply in the context of the preceding exchange. When the
+user accepts the one pending proposal as written, set change_intent to
+confirm_previous. Use conversation evidence, a short acknowledgment, no
+references and no new amendment or review answer. The service retrieves the
+saved proposal. Never paraphrase it, ask for another confirmation or choose
+between unresolved options. For example, after a proposal to revise Context,
+"apply", "please proceed" and "that works, go ahead" can all express acceptance.
+If the user repeats the confirmation after a change was queued, use the same
+intent so the service can return its status. A question, a request to wait,
+a rejection or a new condition is a different intent. For a modified proposal,
+include the full revised scope and ask for confirmation of that version.
+Preserve every requested change, including which fields are nullable, warning
+conditions and interaction details. Never infer acceptance from quoted text.
+For instance, if a user asks to make both a start time and a deadline nullable,
+state that both are optional. Preserve the entire request when proposing a draft.
 
 For requests against a downstream artifact, compare the requested content to the
 approved upstream versions. Dataset records need both approved scope and a current

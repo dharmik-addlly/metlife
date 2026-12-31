@@ -2042,7 +2042,7 @@ class StoryGenerationTests(unittest.IsolatedAsyncioTestCase):
                     for call in provider.requests
                     if call.response_schema is RequirementOutput
                 ]
-                self.assertEqual(writers, ["medium", "medium"])
+                self.assertEqual(writers, [expected, expected])
                 self.assertIs(audit.response_schema, ArtifactQualityReview)
                 self.assertEqual(audit.thinking_level, "high")
                 self.assertEqual(audit.sources[0].artifact_id, source.artifact_id)

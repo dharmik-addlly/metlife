@@ -415,7 +415,11 @@ def _draft_request(
         response_schema=spec.schema,
         model=gemini_config.GEMINI_MODEL,
         prompt_version=PROMPT_VERSIONS[stage],
-        thinking_level="high" if is_architecture else "low",
+        thinking_level=(
+            gemini_config.GEMINI_FLOW_ARCHITECTURE_THINKING_LEVEL
+            if is_architecture
+            else gemini_config.GEMINI_THINKING_LEVEL
+        ),
     )
     # Synthetic data consumes the approved ER, tests and requirements. Prototype
     # approval releases the work, but the prototype is not a fixture input.

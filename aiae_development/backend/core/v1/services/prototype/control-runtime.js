@@ -21,14 +21,15 @@ window.previewRuntime = ({create, canVisit, render, intake}) => {
     for (const link of document.querySelectorAll("nav[data-primary-nav] [data-screen-target]")) {
       link.setAttribute("aria-current", link.dataset.screenTarget === active ? "page" : "false");
     }
+    // Let a returning screen restore its saved position during render.
+    if (focus && active) window.scrollTo(0, 0);
     render(state, active);
     if (focus && active) {
       const heading = screens.get(active).querySelector("h1, h2, [role=heading]");
       if (heading) {
         heading.tabIndex = -1;
-        heading.focus();
+        heading.focus({preventScroll: true});
       }
-      window.scrollTo(0, 0);
     }
   };
   const refresh = () => {

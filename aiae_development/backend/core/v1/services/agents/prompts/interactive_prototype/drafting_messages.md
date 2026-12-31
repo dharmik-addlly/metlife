@@ -76,6 +76,8 @@ preservation, denial and linked effects. Check that the first browser check ends
 at the actual business outcome. For role-based decisions verify both authorised
 use and denial. Require cancellation of obsolete work before a new handoff
 where the approved workflow says so.
+For a retry, verify the failed step before the click and the changed state
+of that record afterwards. A notification alone cannot establish either.
 When a role can read a section but cannot edit it, verify the plan tests opening
 it as that role, reading an actual value and counting zero enabled write controls.
 For a language switch, require a translated dynamic value after a filter or state
@@ -94,6 +96,20 @@ global navigation for a single task or enforce a preferred visual style.
 <!-- /prompt -->
 
 ## HTML review
+
+<!-- Purpose: Keep multi-screen reviews within the same offline boundary as the single-screen review. -->
+<!-- prompt: offline_review_scope -->
+The deliverable is an offline HTML prototype. For every assigned requirement,
+verify the full user-visible behavior against approved evidence. Trace permitted
+and denied actions, record changes, recovery and reloads through working
+handlers and realistic simulated outcomes. Reject static placeholders, false
+success, missing guards and claims of real authentication, storage or delivery.
+Reserve backend implementation, real provider calls, infrastructure, deployment
+files and handover documents for Build and verification. Their absence from
+the sandbox alone is never a prototype defect. When a requirement mixes these
+concerns, cite exact HTML evidence for the visible behavior and explicitly
+limit the verdict to the preview. Report all missing user-facing effects.
+<!-- /prompt -->
 
 <!-- Purpose: Independent review of related screens with a separate shared gate. -->
 <!-- prompt: screen_group_review -->
@@ -125,7 +141,10 @@ decisions with the original evidence. Check both allowed and denied behavior.
 Do not infer a policy from a sample. Verify supporting requirements and shared
 browser paths. For a claimed change, flag checks that already pass before the
 action or assert an unrelated record. Allow intended preservation, denial and
-linked effects. Other checks cover individual screen details. Return one verdict
+linked effects. A notification alone cannot prove a record changed. For recovery
+trace the actual failed step through the handler and verify that normal or
+completed records cannot repeat work by substituting a default step.
+Other checks cover individual screen details. Return one verdict
 per required ID and report material gaps with precise correction locations.
 <!-- /prompt -->
 

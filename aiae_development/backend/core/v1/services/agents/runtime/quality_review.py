@@ -35,6 +35,7 @@ from core.v1.services.agents.runtime.contracts import (
     AIRequest,
     AIResult,
     AISource,
+    FirstFrameRetry,
     _schema_contract,
     combine_results,
     reported_total,
@@ -2612,9 +2613,14 @@ def _subject_inventory(
 ) -> str:
     """Point to exact claims already present in the complete candidate."""
     original = json.dumps(subjects, ensure_ascii=False)
-    if type(output).__name__ != "ArchitectureDesign":
+    local = type(output).__name__ == "ArchitectureView"
+    if not local and type(output).__name__ != "ArchitectureDesign":
         return original
-    views = {view.kind: i for i, view in enumerate(output.views)}
+    views = (
+        {output.kind: ""}
+        if local
+        else {view.kind: f"/views/{i}" for i, view in enumerate(output.views)}
+    )
     pointers = {}
     for key, (location, claim) in subjects.items():
         # Host-bound controls already use JSON pointers. Keep the full claim
@@ -2629,8 +2635,22 @@ def _subject_inventory(
         kind, _, path = location.partition(".")
         if kind not in views:
             return original
+        if local:
+            # A repeated label can match the wrong row. Check the assigned
+            # subject number and field as well as the visible candidate text.
+            match = re.fullmatch(rf"ARCH-{kind.upper()}-(NODE|EDGE)-(\d{{3,}})", key)
+            if not match:
+                return original
+            index = int(match[2]) - 1
+            expected = (
+                f"nodes[{index}].responsibility"
+                if match[1] == "NODE"
+                else f"edges[{index}].label"
+            )
+            if path != expected:
+                return original
         path = re.sub(r"\[(\d+)\]", r"/\1", path).replace(".", "/")
-        pointer = f"/views/{views[kind]}/{path}"
+        pointer = f"{views[kind]}/{path}"
         if locations.get(pointer) != claim:
             return original
         pointers[key] = pointer
@@ -2674,6 +2694,12 @@ def _coverage_request(
             ),
         )
     if coverage_subjects:
+        # Local architecture checks do not require candidate quotes. Index
+        # the actual transmitted view, including its masked row positions.
+        if type(output).__name__ == "ArchitectureView" and not locations:
+            locations = _candidate_locations(
+                json.loads(review_request.sources[-1].content)
+            )
         inventory = _subject_inventory(
             output, coverage_subjects, locations, compact=compact
         )
@@ -4200,11 +4226,23 @@ async def review_artifact(
                     ).hexdigest(),
                 )
             else:
-                result = await provider.generate(
-                    replace(
-                        review_request, recovery=review_request.recovery or attempt > 0
-                    )
+                outgoing = replace(
+                    review_request, recovery=review_request.recovery or attempt > 0
                 )
+                if (
+                    type(output).__name__ == "DataFlowDesign"
+                    and outgoing.thinking_level == "high"
+                    and not outgoing.recovery
+                    and outgoing.timeout_seconds is None
+                    and outgoing.first_frame_retry is None
+                ):
+                    # Bind the final scoped candidate and evidence to this review.
+                    # Citation repairs below have their own inputs and effort.
+                    outgoing = replace(
+                        outgoing,
+                        first_frame_retry=FirstFrameRetry(outgoing.sources, "medium"),
+                    )
+                result = await provider.generate(outgoing)
             if partial_review is None:
                 review_results.append(result)
                 review = _expand_review(

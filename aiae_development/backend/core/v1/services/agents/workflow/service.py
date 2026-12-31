@@ -27,6 +27,7 @@ from core.v1.services.agents.workflow.types import AgentStreamEvent as AgentStre
 from core.v1.services.agents.workflow.types import PreparedAgentStream
 from core.v1.services.context.refresh import prepare_refresh
 from core.v1.services.conversation.message_service import MessageService
+from core.v1.services.lifecycle.review_draft import RECHECK_FLOW
 from core.v1.services.telemetry.observations import (
     ObservedProvider,
     WorkflowObservations,
@@ -230,6 +231,13 @@ class AgentWorkflowService(
                 await observations.load_timings(
                     session, system_id, UUID(invocation.state["system_version_id"])
                 )
+                if isinstance(payload, RetryCurrentStepAction) or (
+                    isinstance(payload, DecideDataDesignAction)
+                    and payload.step == "flow"
+                    and payload.revise_after_request
+                    and payload.comment == RECHECK_FLOW
+                ):
+                    observations.resume_silent_requests()
             if agent_run_config.AIAE_SMALL_BUDGET_VERSION_IDS and operation != "chat":
                 version = UUID(invocation.state["system_version_id"])
                 if version in agent_run_config.AIAE_SMALL_BUDGET_VERSION_IDS:

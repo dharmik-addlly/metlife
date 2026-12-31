@@ -614,6 +614,31 @@ class DurableAgentRunTests(AgentLifecycleCase):
         self.assertEqual(stage["model_elapsed_ms"], 150)
         self.assertTrue(metrics["observations"][0]["background"])
 
+    async def test_background_preparation_keeps_the_active_prototype_step(self):
+        run = AgentRun(id=uuid4(), correlation_id=uuid4(), event_sequence=0)
+        session = Mock()
+        await AgentRunStore.append(
+            session,
+            run,
+            "workflow_progress",
+            {"stage": "prototype", "step": "browser_checks", "message": "Checking"},
+        )
+        event = await AgentRunStore.append(
+            session,
+            run,
+            "workflow_progress",
+            {
+                "stage": "prototype",
+                "step": "prepare_planning_tasks",
+                "status": "completed",
+                "message": "Preparation paused",
+            },
+        )
+        self.assertEqual(event.sequence, 2)
+        self.assertEqual(event.payload["message"], "Preparation paused")
+        self.assertEqual(run.current_step, "browser_checks")
+        self.assertEqual(run.current_message, "Checking")
+
     async def test_model_observation_preserves_visible_progress(self) -> None:
         submitted = await AgentRunService.submit(
             self.session,

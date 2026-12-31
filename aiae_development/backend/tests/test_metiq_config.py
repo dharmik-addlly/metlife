@@ -28,7 +28,8 @@ class GeminiConfigTests(unittest.TestCase):
         self.assertNotIn(
             "GEMINI_TEST_CASES_MAX_OUTPUT_TOKENS", type(config).model_fields
         )
-        self.assertEqual(config.GEMINI_THINKING_LEVEL, "low")
+        self.assertEqual(config.GEMINI_THINKING_LEVEL, "medium")
+        self.assertEqual(config.GEMINI_COMPLEX_THINKING_LEVEL, "high")
         self.assertEqual(config.GEMINI_DESIGN_THINKING_LEVEL, "medium")
         self.assertEqual(config.GEMINI_FLOW_ARCHITECTURE_THINKING_LEVEL, "high")
         self.assertEqual(config.GEMINI_REVIEW_THINKING_LEVEL, "medium")
@@ -36,7 +37,7 @@ class GeminiConfigTests(unittest.TestCase):
             config.GEMINI_CLARIFICATION_PROMPT_VERSION,
             "clarification-v22",
         )
-        self.assertEqual(config.GEMINI_CLARIFICATION_THINKING_LEVEL, "low")
+        self.assertEqual(config.GEMINI_CLARIFICATION_THINKING_LEVEL, "medium")
         self.assertEqual(
             config.GEMINI_CONTEXT_CHAT_PROMPT_VERSION,
             "context-chat-v18",
@@ -58,7 +59,7 @@ class GeminiConfigTests(unittest.TestCase):
         self.assertNotIn("GOOGLE_API_KEY", type(config).model_fields)
         self.assertNotIn("GEMINI_API_KEY", type(config).model_fields)
 
-    def test_reasoning_defaults_preserve_production_and_explicit_overrides(self):
+    def test_reasoning_defaults_and_explicit_overrides(self):
         from config.v1.metiq_config import GeminiConfig
 
         with patch.dict(os.environ, {}, clear=True):
@@ -66,13 +67,15 @@ class GeminiConfigTests(unittest.TestCase):
             self.assertEqual(high.GEMINI_DESIGN_THINKING_LEVEL, "high")
             prod = GeminiConfig(_env_file=None, APP_ENVIRONMENT="production")
             self.assertEqual(prod.GEMINI_THINKING_LEVEL, "medium")
-            self.assertEqual(prod.GEMINI_REVIEW_THINKING_LEVEL, "high")
+            self.assertEqual(prod.GEMINI_REVIEW_THINKING_LEVEL, "medium")
+            self.assertEqual(prod.GEMINI_ROUTING_THINKING_LEVEL, "medium")
             os.environ.update(
                 GEMINI_THINKING_LEVEL="medium", GEMINI_REVIEW_THINKING_LEVEL="high"
             )
             dev = GeminiConfig(_env_file=None, APP_ENVIRONMENT="development")
             self.assertEqual(dev.GEMINI_THINKING_LEVEL, "medium")
             self.assertEqual(dev.GEMINI_REVIEW_THINKING_LEVEL, "high")
+            self.assertEqual(dev.GEMINI_ROUTING_THINKING_LEVEL, "medium")
 
     def test_scoped_repair_defaults_to_development_and_allows_rollback(self):
         from config.v1.metiq_config import GeminiConfig

@@ -48,6 +48,11 @@ from utils.v1.errors import BadRequestError, ConflictError
 from utils.v1.section_access import require_section_editor
 
 _REVISIONS = {
+    "html_prototype": (
+        "prototype",
+        "html-prototype.json",
+        "manual_prototype_edit",
+    ),
     "test_case_baseline": (
         "test_cases",
         "test-case-baseline.md",
@@ -95,6 +100,8 @@ async def save_manual_revision(
     scope = await ConversationScopeService.load_visible(session, principal, system_id)
     require_section_editor(scope, principal, kind)
     stage = scope.system.current_stage
+    if kind == "html_prototype" and stage != review_stage:
+        raise ConflictError("Only a prototype in active review can be edited.")
     if stage not in _STAGES[_STAGES.index(review_stage) :]:
         raise ConflictError("This deliverable cannot be reopened in the current stage.")
     version_id = scope.system.working_version_id

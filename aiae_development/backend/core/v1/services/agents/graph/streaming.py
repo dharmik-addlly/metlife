@@ -405,9 +405,10 @@ class AgentGraphStreaming:
                     raise ConflictError("Open the review for the latest approved flow.")
                 state["data_mapping_blocker"] = str(snapshot.tasks[0].error)
                 return self._updates(graph, state, config, runtime_context)
-            if state["operation"] == "data_model_revision" and snapshot.values.get(
-                "phase"
-            ) in {
+            if state["operation"] in {
+                "data_model_revision",
+                "data_mapping_revision",
+            } and snapshot.values.get("phase") in {
                 "waiting_for_architecture_approval",
                 "architecture_started",
                 "completed",
@@ -428,6 +429,17 @@ class AgentGraphStreaming:
                         version_id,
                         "entity_relationship_design",
                     )
+                    reopening = (
+                        AuditEvent.event_type == "data_model.reopened_for_qa"
+                        if state["operation"] == "data_model_revision"
+                        else (
+                            (AuditEvent.event_type == "data_model.field_rename")
+                            & (
+                                AuditEvent.correlation_id
+                                == runtime_context.correlation_id
+                            )
+                        )
+                    )
                     if str(er.id) == snapshot.values.get(
                         "data_design_artifact_id"
                     ) and await runtime_context.session.scalar(
@@ -435,7 +447,7 @@ class AgentGraphStreaming:
                         .where(
                             AuditEvent.system_id == system_id,
                             AuditEvent.subject_id == er.id,
-                            AuditEvent.event_type == "data_model.reopened_for_qa",
+                            reopening,
                         )
                         .limit(1)
                     ):

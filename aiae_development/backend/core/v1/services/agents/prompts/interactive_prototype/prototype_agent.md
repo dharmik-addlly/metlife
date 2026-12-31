@@ -144,6 +144,9 @@ use text to check an enabled option by its exact label. After a mutation,
 assert the new effect on the target before switching records. For creation,
 verify a new record with submitted values or an exact count change. A seeded
 row cannot prove creation. Scope repeated controls by record and version.
+For recovery, start from an isolated failed example. Assert its unfinished
+step before retrying and the resulting state on that record afterwards.
+Keep clean examples separate. A success notice alone cannot prove a change.
 Link each check to the exercised screen_ids and applicable approved test_ids. For a design-only journey, give design_reason identifying its approved UI rule. For an approved user-facing reload or refresh case, reproduce the actual save and use a reload step with a visible pre-reload selector, then assert the saved or intentionally cleared result on the correct record. Opening a screen again does not exercise reload. Keep backend process restart and deployment persistence in executable product tests.
 Put the main journey first. Verify assignment and completion where required.
 

@@ -591,7 +591,7 @@ class RepairBudgetTests(unittest.IsolatedAsyncioTestCase):
         validate.assert_not_awaited()
         self.assertEqual(candidate, project())
 
-    async def test_structured_repair_reserves_budget_for_edits(self):
+    async def test_structured_repair_keeps_complex_implementation_budget(self):
         candidate = project()
         provider = AsyncMock()
         provider.generate.return_value = _agent_result(
@@ -607,7 +607,7 @@ class RepairBudgetTests(unittest.IsolatedAsyncioTestCase):
             lambda value: None,
         )
         self.assertIn("b'yes'", revised.files[0].content)
-        self.assertEqual(provider.generate.call_args.args[0].thinking_level, "low")
+        self.assertEqual(provider.generate.call_args.args[0].thinking_level, "high")
 
 
 class AnchoredRepairTests(unittest.TestCase):

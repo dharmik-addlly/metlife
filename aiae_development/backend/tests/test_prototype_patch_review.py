@@ -485,8 +485,109 @@ class PrototypePatchReviewTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(unrelated, repair.messages[-2].text)
         self.assertNotIn("Preserve both checks", repair.messages[-2].text)
 
+    def test_browser_status_repair_preserves_reviewed_action_behavior(self):
+        plan = PrototypePlan.model_validate_json(self.request.sources[1].content)
+        check = plan.browser_checks[0]
+        check.screen_ids = ["SCR-001"]
+        check.steps[0].selector = '[data-row="2"] [data-action="start-work"]'
+        request = replace(
+            self.request,
+            sources=(source("prototype_screen_plan", plan.model_dump_json()),),
+        )
+        finding = self.failure.findings[0]
+        finding.item_key = "SCR-001"
+        finding.location = "/html (start-work handler)"
+        finding.correction = "Keep processing every submitted record."
+        self.failure.findings.append(
+            finding.model_copy(
+                update={"item_key": "REQ-001", "correction": "Check permissions."}
+            )
+        )
+        self.failure.findings.append(
+            finding.model_copy(
+                update={"item_key": "SCR-002", "correction": "Unrelated review."}
+            )
+        )
+        self.failure.findings.append(
+            finding.model_copy(
+                update={
+                    "location": "/html (restart-work handler)",
+                    "correction": "Other button.",
+                }
+            )
+        )
+        error = (
+            "Business interaction failed. Check 1: Start, step 2 (visible at output)"
+        )
+        request = _application_repair(
+            request, self.app, [self.failure.model_dump_json(), error], error
+        )
+        guidance = request.messages[-2].text
+        self.assertIn(finding.correction, guidance)
+        self.assertIn("Check permissions.", guidance)
+        self.assertNotIn("Unrelated review.", guidance)
+        self.assertNotIn("Other button.", guidance)
+        self.assertIn(error, guidance)
+
+    def test_browser_click_repair_preserves_the_same_record_in_another_scenario(self):
+        plan = PrototypePlan.model_validate_json(self.request.sources[1].content)
+        check = plan.browser_checks[0]
+        check.screen_ids = ["SCR-001"]
+        check.test_ids = ["TC-002", "TC-003"]
+        check.steps[0].selector = '[data-run-id="ID-12"] [data-action="retry"]'
+        cases = source(
+            "test_case_baseline",
+            "## TC-001 · Unrelated\nOnly for export.\n"
+            "## TC-002 · Retry\n- **Preconditions:**\n- Failed at A3.\n"
+            "## TC-003 · Guard\n- Completed work cannot be retried.\n",
+        )
+        request = replace(
+            self.request,
+            sources=(source("prototype_screen_plan", plan.model_dump_json()), cases),
+        )
+        finding = self.failure.findings[0]
+        finding.item_key = "REQ-002"
+        finding.issue = "The clean report includes the ID-12 failure."
+        finding.correction = "Keep the clean dataset free of failed runs."
+        self.failure.findings.append(
+            finding.model_copy(
+                update={
+                    "issue": "Incorrect record ID-123",
+                    "correction": "Other report.",
+                }
+            )
+        )
+        error = "Business interaction failed. Check 1: Retry, step 1 (click at button)"
+        repair = _application_repair(
+            request, self.app, [self.failure.model_dump_json(), error], error
+        )
+        guidance = repair.messages[-2].text
+        self.assertIn(finding.correction, guidance)
+        self.assertNotIn("Other report.", guidance)
+        self.assertIn(error, guidance)
+        self.assertEqual(len(repair.sources), 2)
+        evidence = repair.sources[-1]
+        self.assertEqual(evidence.artifact_id, cases.artifact_id)
+        self.assertFalse(evidence.cacheable)
+        self.assertIn("Failed at A3.", evidence.content)
+        self.assertIn("Completed work cannot be retried.", evidence.content)
+        self.assertNotIn("Only for export.", evidence.content)
+        for extra in ("## TC-002 · Duplicate\n", ""):
+            with self.subTest(extra=extra):
+                malformed = replace(
+                    cases,
+                    content=cases.content.replace("TC-003", "TC-004") + extra,
+                )
+                incomplete = replace(request, sources=(*request.sources[:1], malformed))
+                repair = _application_repair(
+                    incomplete, self.app, [self.failure.model_dump_json(), error], error
+                )
+                self.assertEqual(repair.sources, request.sources[:1])
+                self.assertIn(finding.correction, repair.messages[-2].text)
+
     async def test_complete_an_untouched_screen_before_reviewing_both_edits(self):
         plan = PrototypePlan.model_validate_json(self.request.sources[1].content)
+        plan.browser_checks[0].screen_ids = ["SCR-001"]
         request = replace(
             self.request,
             response_schema=PrototypePlan,
@@ -502,11 +603,20 @@ class PrototypePatchReviewTests(unittest.IsolatedAsyncioTestCase):
                 "correction": "Add a confirmation action",
             }
         )
-        self.failure.findings.append(second)
+        assertion = first.model_copy(
+            update={
+                "location": "/browser_checks/0/steps/1",
+                "issue": "A visible output already passes before the click",
+                "correction": "Assert the displayed confirmation text",
+            }
+        )
+        self.failure.findings.extend([second, assertion])
         partial = plan.model_copy(deep=True)
         partial.screens[0].title = "Contact draft"
         partial.screens[0].fields[0].label = "Contact draft"
         complete = partial.model_copy(deep=True)
+        result = complete.browser_checks[0].steps[1]
+        result.action, result.value = "text", "Confirmed"
         complete.screens[1].title = "Confirm submission"
         complete.screens[1].interactions.append(
             partial.screens[0]
@@ -517,7 +627,14 @@ class PrototypePatchReviewTests(unittest.IsolatedAsyncioTestCase):
         provider.generate.side_effect = [
             _agent_result(plan, "plan"),
             _agent_result(plan_patch(plan, screens=[partial.screens[0]]), "first"),
-            _agent_result(plan_patch(partial, screens=[complete.screens[1]]), "last"),
+            _agent_result(
+                plan_patch(
+                    partial,
+                    screens=[complete.screens[1]],
+                    update_checks=complete.browser_checks,
+                ),
+                "last",
+            ),
         ]
         usage = []
         checked = []
@@ -546,10 +663,40 @@ class PrototypePatchReviewTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(review.await_args.kwargs["required_coverage_ids"], self.ids)
         followup = provider.generate.await_args.args[0].messages[-1].text
         self.assertIn(second.correction, followup)
+        self.assertIn(assertion.correction, followup)
         self.assertNotIn(first.correction, followup)
         reminder = review.await_args.args[1].messages[-1].text
         self.assertIn(first.correction, reminder)
         self.assertIn(second.correction, reminder)
+        self.assertIn(assertion.correction, reminder)
+
+    def test_only_exact_missed_step_on_an_owned_unchanged_check_gets_a_followup(self):
+        plan = PrototypePlan.model_validate_json(self.request.sources[1].content)
+        plan.browser_checks[0].screen_ids = ["SCR-001"]
+        edited = plan.model_copy(deep=True)
+        edited.screens[1].title = "Confirm"
+        finding = self.failure.findings[0]
+        finding.location = "PrototypePlan#/browser_checks/0/steps/1"
+        self.assertEqual(omitted_screen_fixes(plan, edited, self.failure), [finding])
+        for field, value in (
+            ("location", "/browser_checks/0"),
+            ("location", "/browser_checks/1/steps/1"),
+            ("location", "/browser_checks/0/steps/2"),
+            ("item_key", "REQ-002"),
+            ("confidence", "medium"),
+            ("repair_source_ids", None),
+        ):
+            with self.subTest(field=field, value=value):
+                review = self.failure.model_copy(deep=True)
+                setattr(review.findings[0], field, value)
+                self.assertFalse(omitted_screen_fixes(plan, edited, review))
+        edited.browser_checks[0].steps[1].selector = "#confirmation"
+        self.assertFalse(omitted_screen_fixes(plan, edited, self.failure))
+        edited.browser_checks[0] = plan.browser_checks[0]
+        edited.browser_checks.append(
+            plan.browser_checks[0].model_copy(update={"title": "Separate assertion"})
+        )
+        self.assertFalse(omitted_screen_fixes(plan, edited, self.failure))
 
     def test_only_explicit_unchanged_control_findings_get_a_followup(self):
         plan = PrototypePlan.model_validate_json(self.request.sources[1].content)

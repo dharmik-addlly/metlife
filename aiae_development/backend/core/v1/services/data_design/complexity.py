@@ -1,6 +1,6 @@
 """Select generation and review budgets from the approved design.
 
-Architecture, prototypes and test cases share checks for small workflows,
+Prototypes and test cases share checks for small workflows,
 confirmed mappings and resolved data models. Unknown inputs keep the larger budget.
 """
 
@@ -19,14 +19,12 @@ from core.v1.services.data_design.schemas import (
 from core.v1.services.delivery_stages.schemas import ArchitectureDesign
 
 
-def routine_flow(graph: DataFlowDesign, *, architecture_draft: bool = False) -> bool:
+def routine_flow(graph: DataFlowDesign) -> bool:
     """Allow one outstanding decision for local checks under independent review."""
     return (
-        len(graph.scenario_paths) + len(graph.non_flow_scenarios)
-        <= (64 if architecture_draft else 32)
-        and len(graph.steps) <= (80 if architecture_draft else 48)
-        and len({key for step in graph.steps for key in step.requirement_ids})
-        <= (12 if architecture_draft else 6)
+        len(graph.scenario_paths) + len(graph.non_flow_scenarios) <= 32
+        and len(graph.steps) <= 48
+        and len({key for step in graph.steps for key in step.requirement_ids}) <= 6
         and len(graph.unresolved_questions) <= 1
         and not any(
             view.kind in {"agents", "approvals", "recovery"}
@@ -85,10 +83,9 @@ def simple_design(
     *,
     candidate: EntityRelationshipDesign | None = None,
     answered: set[str] | None = None,
-    architecture_draft: bool = False,
 ) -> bool:
     """Recognize small, resolved designs from approved structured inputs only."""
-    if not 0 < len(requirements) <= (12 if architecture_draft else 6):
+    if not 0 < len(requirements) <= 6:
         return False
     inputs = {}
     for source in sources:
@@ -129,26 +126,17 @@ def simple_design(
     return bool(
         graph.steps
         and graph.required_views
-        and routine_flow(graph, architecture_draft=architecture_draft)
+        and routine_flow(graph)
         and all(
             question_key(question) in (answered or set())
             for question in graph.unresolved_questions
         )
         and 0 < len(er.entities) <= 6
         and not (er.recovery_records or er.mapping_blockers)
-        and (
-            not er.unresolved_questions
-            or (
-                architecture_draft
-                and len(er.unresolved_questions) == 1
-                and question_key(er.unresolved_questions[0]) in (answered or set())
-                and er.unresolved_questions == mapping.unresolved_questions
-                and er.unresolved_questions == graph.unresolved_questions
-            )
-        )
+        and not er.unresolved_questions
         and not mapping.unmapped_fields
         and not any(t.state_role for t in mapping.target_entities)
-        and 0 < len(mapping.mappings) <= (48 if architecture_draft else 32)
+        and 0 < len(mapping.mappings) <= 32
         and {f.requirement_id for f in mapping.feature_feasibility} == requirements
         and (
             (

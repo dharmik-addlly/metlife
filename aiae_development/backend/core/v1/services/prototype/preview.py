@@ -46,7 +46,10 @@ def runnable_application_html(html: str) -> str:
     navigation = (
         label_support(html)
         + """<style>
-[hidden]:not([hidden="until-found"]){display:none!important}</style>
+[hidden]:not([hidden="until-found"]){display:none!important}
+/* A hidden sidebar leaves its explicit grid track behind on the sign-in screen. */
+nav[data-primary-nav][hidden]:first-child + main:last-child{grid-column:1/-1}
+</style>
 <script data-aiae-navigation>
 document.addEventListener('click',event=>{
 const button=event.target instanceof Element

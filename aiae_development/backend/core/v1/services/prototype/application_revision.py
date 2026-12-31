@@ -238,7 +238,6 @@ async def generate_plan_revision(
             response_schema=BrowserCheckCorrection,
             revision_binding=("patch_sha256", digest),
             prompt_version=request.prompt_version + "-browser-check-v1",
-            thinking_level="low",
             recovery=True,
         )
         result = await provider.generate(correction)
@@ -699,7 +698,6 @@ def syntax_revision_request(
                 else ()
             ),
         ),
-        thinking_level="low",
         prompt_version=request.prompt_version + "-syntax-patch-v2",
     )
 
@@ -964,7 +962,6 @@ async def apply_revision_with_anchor_repair(
                         ),
                     ),
                 ),
-                thinking_level="low",
                 recovery=True,
                 prompt_version=request.prompt_version + "-choose-anchor-v3",
             )

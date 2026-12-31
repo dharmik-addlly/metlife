@@ -34,7 +34,7 @@ class GeminiConfig(BaseSettingsWrapper):
     GOOGLE_APPLICATION_CREDENTIALS: Path | None = None
     GEMINI_MODEL: str = "gemini-3.6-flash"
     GEMINI_BUILD_MODEL: str | None = None
-    GEMINI_ROUTINE_THINKING_LEVEL: Literal["low", "inherit"] = "low"
+    GEMINI_ROUTINE_THINKING_LEVEL: Literal["low", "inherit"] = "inherit"
     GEMINI_ROUTINE_MODEL: str | None = Field(default=None, pattern=r"^\S+$")
     GEMINI_REQUEST_TIMEOUT_SECONDS: float = Field(default=300, ge=1, le=1800)
     GEMINI_REVIEW_MODEL: str | None = None
@@ -48,24 +48,17 @@ class GeminiConfig(BaseSettingsWrapper):
     GEMINI_SECTION_CORPUS_INDEX: bool = False
     GEMINI_LOCAL_OCR: bool = False
     GEMINI_LOCAL_OCR_HELPER: Path | None = None
-    GEMINI_THINKING_LEVEL: Literal["low", "medium", "high"] = Field(
-        default_factory=lambda settings: (
-            "low" if settings["APP_ENVIRONMENT"] == "development" else "medium"
-        )
-    )
+    GEMINI_THINKING_LEVEL: Literal["low", "medium", "high"] = "medium"
     GEMINI_DESIGN_THINKING_LEVEL: Literal["medium", "high"] = Field(
         default_factory=lambda settings: (
             "high" if settings["GEMINI_THINKING_LEVEL"] == "high" else "medium"
         )
     )
     GEMINI_FLOW_ARCHITECTURE_THINKING_LEVEL: Literal["medium", "high"] = "high"
-    GEMINI_REVIEW_THINKING_LEVEL: Literal["low", "medium", "high"] = Field(
-        default_factory=lambda settings: (
-            "medium" if settings["APP_ENVIRONMENT"] == "development" else "high"
-        )
-    )
-    GEMINI_ROUTING_THINKING_LEVEL: Literal["low", "medium", "high"] = "low"
-    GEMINI_CLARIFICATION_THINKING_LEVEL: Literal["low", "medium", "high"] = "low"
+    GEMINI_COMPLEX_THINKING_LEVEL: Literal["medium", "high"] = "high"
+    GEMINI_REVIEW_THINKING_LEVEL: Literal["low", "medium", "high"] = "medium"
+    GEMINI_ROUTING_THINKING_LEVEL: Literal["low", "medium", "high"] = "medium"
+    GEMINI_CLARIFICATION_THINKING_LEVEL: Literal["low", "medium", "high"] = "medium"
     GEMINI_CLARIFICATION_PROMPT_VERSION: str = "clarification-v22"
     GEMINI_CONTEXT_CHAT_PROMPT_VERSION: str = "context-chat-v18"
     GEMINI_CONTEXT_PACKAGE_PROMPT_VERSION: str = "context-package-v30"

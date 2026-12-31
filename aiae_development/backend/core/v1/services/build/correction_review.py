@@ -639,7 +639,7 @@ async def correction_criteria(
         {
             "prompt": prompt,
             "model": request.model,
-            "thinking": gemini_config.GEMINI_ROUTING_THINKING_LEVEL,
+            "thinking": gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
             "feedback": comments,
             "scope": [str(s.content) for s in scope],
             "native_cases": sorted(native_case_ids)
@@ -765,7 +765,7 @@ async def correction_criteria(
                 messages=feedback,
                 response_schema=CorrectionCriteria,
                 prompt_version="build-corrections-v2",
-                thinking_level=gemini_config.GEMINI_ROUTING_THINKING_LEVEL,
+                thinking_level=gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
             ),
             bind,
         )

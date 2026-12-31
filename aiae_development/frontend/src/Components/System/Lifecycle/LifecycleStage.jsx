@@ -53,7 +53,8 @@ import { backendStages, dataDesignRunStep, isActiveRun, isApproved, isBuildExecu
 
 const DataFlowReview = lazy(() => import("./DataFlowReview"));
 const SavedEntityDiagram = lazy(() => import("../Data/ERDiagram").then((module) => ({ default: module.SavedEntityDiagram })));
-const ArchitectureDiagram = lazy(() => import("./WorkflowDiagram").then((module) => ({ default: module.ArchitectureDiagram })));
+const loadArchitectureDiagram = () => import("./WorkflowDiagram").then((module) => ({ default: module.ArchitectureDiagram }));
+const ArchitectureDiagram = lazy(loadArchitectureDiagram);
 const LiveBuildTasks = lazy(() => import("../Build/LiveBuildTasks"));
 const BuildValidationResults = lazy(() => import("../Build/BuildChecksReview").then((module) => ({ default: module.BuildValidationResults })));
 const LiveHandover = lazy(() => import("../Handover/LiveHandover"));
@@ -268,7 +269,7 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
     ? `?${new URLSearchParams({ version: selectedVersion })}` : "";
   const canRequestFollowUp = editable && !historical && approved && Boolean(view.action) && !isHandover;
   const acceptsFeedback = Boolean(artifactId && (isRequirements || canRequestFollowUp));
-  const canRequestChanges = editable && !historical && (
+  const canRequestChanges = editable && !historical && !review.earlierDataReview && (
     (acceptsFeedback && (approved || !busy)) || (!busy && !isHandover && canDecide && !changes)
   );
   const canEditRequirements = editable && !review.onHold;
@@ -297,6 +298,12 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
     { skip: !acceptsFeedback },
   );
   const build = state.artifacts.build_candidate;
+  useEffect(() => {
+    if (view.kind === "architecture_design" && artifactId) {
+      // Start the diagram import alongside the document request. React.lazy handles load errors.
+      void loadArchitectureDiagram().catch(() => {});
+    }
+  }, [view.kind, artifactId]);
   const { saved, retained, loading: documentLoading, retryContent } = useStageDocument({
     systemId: system.id, kind: view.kind, artifactId, historical, olderRevision,
     isHandover, isDataSources, isPrototype,
@@ -787,7 +794,7 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
               {editable && changes && view.action && !isHandover && (
                 <button type="button" className="btn btn--secondary" onClick={() => openFeedback(undefined, true)}>View change request</button>
               )}
-              {editable && changes && !retryBuildAction && (!isRequirements || resumeRequirements) && view.action && view.action !== "final_tests" && artifact.conversation_id && (
+              {editable && changes && !review.earlierDataReview && !retryBuildAction && (!isRequirements || resumeRequirements) && view.action && view.action !== "final_tests" && artifact.conversation_id && (
                 <button type="button" className="btn btn--primary" disabled={busy} onClick={() => command(revisionCommand)}>{retryCaseRevision ? "Retry revision" : "Generate revision"}</button>
               )}
               {view.action === "final_tests" && (changes || (!approved && artifact.approvals.length === 0)) && (

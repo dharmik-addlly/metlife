@@ -12,6 +12,7 @@ from core.v1.services.build.schemas import (
     ProjectFile,
     VerificationSuite,
 )
+from core.v1.services.build.task_scope import complex_implementation
 from core.v1.services.build.validation import (
     deferred_acceptance_cases,
     open_build_decisions,
@@ -110,6 +111,31 @@ def verification(content=None):
 
 
 class BuildContractTests(unittest.TestCase):
+    def test_complexity_is_based_on_the_active_implementation_scope(self):
+        plan, _ = source_contract(build_evidence())
+        task = plan.plan.tasks[0]
+        self.assertFalse(complex_implementation([task]))
+        self.assertFalse(
+            complex_implementation(
+                [task.model_copy(update={"depends_on": ["TASK-000"]})]
+            )
+        )
+        for changes in (
+            {"requirement_ids": ["REQ-001", "REQ-002"]},
+            {"depends_on": ["TASK-001", "TASK-002"]},
+            {"shared_writes": ["api/contract.py"]},
+            {"data_references": ["ENT-001"]},
+        ):
+            with self.subTest(changes=changes):
+                self.assertTrue(
+                    complex_implementation([task.model_copy(update=changes)])
+                )
+        self.assertTrue(
+            complex_implementation(
+                [task, task.model_copy(update={"task_id": "TASK-002"})]
+            )
+        )
+
     def test_missing_requirement_link_is_reported_before_generation(self):
         evidence = build_evidence(cases={"TC-001": "Check the home page."})
         with self.assertRaisesRegex(ConflictError, "TC-001"):
@@ -182,10 +208,15 @@ class BuildContractTests(unittest.TestCase):
         blocked.readiness = "blocked"
         blocked.blockers = ["Owner must resolve the export policy"]
         row = evidence.additional[-1]
-        revised = replace(evidence, additional=(
-            *evidence.additional[:-1],
-            replace(row, source=replace(row.source, content=plan.model_dump_json())),
-        ))
+        revised = replace(
+            evidence,
+            additional=(
+                *evidence.additional[:-1],
+                replace(
+                    row, source=replace(row.source, content=plan.model_dump_json())
+                ),
+            ),
+        )
         for selected in (set(), {first.task_id}):
             _, tests = source_contract(revised, active_task_ids=selected)
             self.assertEqual(tests, {"TC-001", "TC-002"})

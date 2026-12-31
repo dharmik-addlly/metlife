@@ -14,7 +14,9 @@ from config.v1.database_config import db_config
 from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.claim import current_claim
 from core.v1.services.agents.runtime import review_work
+from core.v1.services.agents.runtime.contract_work import ContractWorkers
 from core.v1.services.agents.runtime.contracts import AIRequest
+from core.v1.services.agents.runtime.model_work import PendingPreparations
 from core.v1.services.agents.runtime.preparation import ModelSlots, SpareCapacity
 from core.v1.services.agents.runtime.quality_review_models import ArtifactQualityReview
 from core.v1.services.agents.runtime.review_work import (
@@ -240,6 +242,89 @@ class ReviewWorkTests(IsolatedAsyncioTestCase):
                 finally:
                     release.set()
         duplicate.assert_not_awaited()
+
+    async def test_synthetic_retry_on_another_worker_reuses_peer_checkpoint(self):
+        started, waiting, release = asyncio.Event(), asyncio.Event(), asyncio.Event()
+        run_id = uuid4()
+        calls = []
+        checkpoint = {}
+        original = review_work._candidate_lock
+
+        @asynccontextmanager
+        async def observe(command, stage, key, **options):
+            if started.is_set():
+                waiting.set()
+            async with original(command, stage, key, **options) as owned:
+                yield owned
+
+        async def compose(provider):
+            if not checkpoint:
+                calls.append("draft")
+                started.set()
+                await release.wait()
+                checkpoint["result"] = "reviewed"
+            return checkpoint["result"]
+
+        async def start(group):
+            pool = ContractWorkers(
+                group, self.slots, self.database, lambda: nullcontext(self.provider)
+            )
+            return await pool.start_synthetic(
+                run_id,
+                self.command.system_id,
+                self.command.correlation_id,
+                (),
+                self.command.version_id,
+                compose,
+                capacity=1,
+            )
+
+        with patch.object(review_work, "_candidate_lock", observe):
+            async with asyncio.timeout(5), asyncio.TaskGroup() as group:
+                first = await start(group)
+                await started.wait()
+                second = await start(group)
+                try:
+                    await asyncio.wait_for(waiting.wait(), 2)
+                    self.assertFalse(second.done())
+                finally:
+                    release.set()
+                self.assertEqual(await first, "reviewed")
+                self.assertEqual(await second, "reviewed")
+        self.assertEqual(calls, ["draft"])
+
+    async def test_synthetic_lock_timeout_defers_before_opening_a_client(self):
+        connection = SimpleNamespace(
+            execute=AsyncMock(side_effect=TimeoutError),
+            remove_termination_listener=Mock(),
+            close=AsyncMock(),
+        )
+        factory, compose = Mock(), AsyncMock()
+        async with asyncio.TaskGroup() as group:
+            pool = ContractWorkers(group, self.slots, self.database, factory)
+            with (
+                patch.object(asyncpg, "connect", return_value=connection),
+                self.assertLogs(
+                    "core.v1.services.agents.runtime.contract_work", "WARNING"
+                ),
+            ):
+                task = await pool.start_synthetic(
+                    uuid4(),
+                    self.command.system_id,
+                    self.command.correlation_id,
+                    (),
+                    self.command.version_id,
+                    compose,
+                    capacity=1,
+                )
+                self.assertIsNone(await task)
+        self.assertEqual(
+            connection.execute.await_args.kwargs["timeout"],
+            PendingPreparations.grace_seconds + 5,
+        )
+        connection.close.assert_awaited_once()
+        factory.assert_not_called()
+        compose.assert_not_awaited()
 
     async def test_exact_revision_cancels_private_writer(self):
         entered = asyncio.Event()

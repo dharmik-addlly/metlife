@@ -2691,6 +2691,12 @@ async def generate_stories(
         else gemini_config.GEMINI_EVIDENCE_CHUNK_BYTES,
         allow_open=bool(decisions),
     )
+    # Select the generation budget before dispatching either the planner or
+    # the parallel writers. Review effort is independently configurable.
+    if not (inventory or bounded or combined):
+        request = replace(
+            request, thinking_level=gemini_config.GEMINI_COMPLEX_THINKING_LEVEL
+        )
     plan_request = replace(
         request,
         sources=compact_sources(full_plan_sources),
@@ -2702,10 +2708,6 @@ async def generate_stories(
         ),
         response_schema=StoryPlan,
         prompt_version="story-plan-v24",
-        thinking_level="high"
-        if not (inventory or bounded or combined)
-        and gemini_config.GEMINI_REVIEW_THINKING_LEVEL == "high"
-        else request.thinking_level,
     )
 
     inventory_request, canonical = _inventory_request(
@@ -2882,9 +2884,8 @@ async def generate_stories(
                 plan_request,
                 recovery=True,
                 response_schema=StoryPlanPatch,
-                thinking_level="high"
-                if gemini_config.GEMINI_REVIEW_THINKING_LEVEL == "high"
-                and (len(scope) > 3 or not all(k.startswith("REQ-") for k in scope))
+                thinking_level=gemini_config.GEMINI_COMPLEX_THINKING_LEVEL
+                if len(scope) > 3 or not all(k.startswith("REQ-") for k in scope)
                 else request.thinking_level,
                 prompt_version="story-plan-patch-v4",
                 system_instruction=render_prompt(
@@ -4597,7 +4598,6 @@ async def _repair_reloads(
             request,
             recovery=True,
             response_schema=ReloadPatch,
-            thinking_level=gemini_config.GEMINI_ROUTING_THINKING_LEVEL,
             system_instruction=render_prompt(
                 "test_cases/story_case_messages", "insert_reload"
             ),
@@ -5071,7 +5071,7 @@ async def _repair_dependencies(
         ),
         messages=(*messages, _dependency_message(baseline, findings, None)),
         response_schema=DependencyPatch,
-        thinking_level=gemini_config.GEMINI_DESIGN_THINKING_LEVEL,
+        thinking_level=gemini_config.GEMINI_COMPLEX_THINKING_LEVEL,
         prompt_version="story-dependencies-v2",
     )
     checkpoint = None

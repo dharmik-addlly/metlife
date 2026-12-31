@@ -30,7 +30,6 @@ from core.v1.services.data_design.evidence import (
     indexed_flow_prompt,
 )
 from core.v1.services.data_design.schemas import (
-    DataFlowScenarioExclusion,
     RecordWrite,
     ScenarioRun,
 )
@@ -73,7 +72,7 @@ from core.v1.services.telemetry.observations import (
 from tests.agent_stream_fakes import MemoryArtifactStorage
 from tests.agent_stream_results import LifecycleProvider, _agent_result
 from tests.delivery_stage_results import azure_architecture
-from tests.test_data_design_lifecycle import flow_result, mapping_result, model_result
+from tests.test_data_design_lifecycle import flow_result, model_result
 from utils.v1.errors import ProviderUnavailableError
 
 
@@ -455,6 +454,51 @@ class ArchitectureReviewTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(sent[0].sources, sent[1].sources)
         self.assertIn("REQ-001", sent[0].messages[-1].text)
 
+    async def test_local_review_indexes_only_visible_exact_claims(self):
+        draft = large_design()
+        view = draft.views[1]
+        subjects = architecture_review_subjects(draft)
+        claim = "ARCH-AI-NODE-002"
+        edge = "ARCH-AI-EDGE-003"
+        assigned = {key: subjects[key] for key in (claim, edge)}
+        sent = []
+
+        async def capture(current):
+            sent.append(current)
+            raise ProviderUnavailableError("provider_unavailable")
+
+        async def inventory(checklist, rows=None):
+            with self.assertRaises(ProviderUnavailableError):
+                await review_artifact(
+                    SimpleNamespace(generate=capture),
+                    request(source("requirement_baseline")),
+                    view,
+                    coverage_subjects=checklist,
+                    review_rows=rows,
+                    review_instruction="Review",
+                    enforce_source_inventory=False,
+                )
+            return json.loads(
+                sent[-1].messages[-1].text.split("Coverage subjects: ")[1]
+            )
+
+        pointers = {claim: "/nodes/1/responsibility", edge: "/edges/2/label"}
+        self.assertEqual(await inventory(assigned), pointers)
+        self.assertEqual(
+            await inventory(assigned, {"nodes": {1}, "edges": {2}}), pointers
+        )
+        self.assertEqual(
+            await inventory(assigned, {"nodes": {0}, "edges": {2}}),
+            json.loads(json.dumps(assigned)),
+        )
+        for location, text in (
+            ("infrastructure.nodes[1].responsibility", assigned[claim][1]),
+            ("ai.nodes[0].responsibility", assigned[claim][1]),
+            (assigned[claim][0], "Changed responsibility"),
+        ):
+            altered = {**assigned, claim: (location, text)}
+            self.assertEqual(await inventory(altered), json.loads(json.dumps(altered)))
+
     async def test_compact_draft_expands_before_review_without_changing_evidence(self):
         design = azure_architecture()
         source_text = "Only the application can write records."
@@ -578,7 +622,9 @@ class ArchitectureReviewTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(repair.sources, (baseline, doc))
         self.assertEqual(repair.messages[0], req.messages[0])
-        self.assertEqual(repair.thinking_level, gemini_config.GEMINI_THINKING_LEVEL)
+        self.assertEqual(
+            repair.thinking_level, gemini_config.GEMINI_FLOW_ARCHITECTURE_THINKING_LEVEL
+        )
 
     def test_exact_architecture_summary_keeps_source_scope_and_both_blockers(self):
         baseline, flow, doc = map(
@@ -931,7 +977,7 @@ class ArchitectureReviewTests(unittest.IsolatedAsyncioTestCase):
             )
             self.assertEqual(
                 check.await_args.kwargs["thinking_level"],
-                gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
+                gemini_config.GEMINI_FLOW_ARCHITECTURE_THINKING_LEVEL,
             )
             self.assertEqual(check.await_args.args[1].sources, repair.sources)
             new.views[0].controls[0] = "Allow reassignment under REQ-002-SC-01."
@@ -1066,105 +1112,18 @@ class ArchitectureReviewTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(calls, ["global", "global"])
         self.assertEqual(local.await_count, 2)
 
-    def test_reasoning_escalates_on_complex_incomplete_or_revised_designs(self):
-        graph = flow_result().output
-        mapping = mapping_result().output
-        er = model_result().output
-        graph.unresolved_questions = []
-        mapping.unresolved_questions = []
-        mapping.mappings[0].status = "confirmed"
-        feature = mapping.feature_feasibility[0]
-        feature.status = "fully_feasible"
-        feature.limitations = []
-        feature.additional_data_needed = []
-        er.unresolved_questions = []
-
-        def draft():
-            return request(
-                *(
-                    replace(
-                        source(k),
-                        media_type="application/json",
-                        content=obj.model_dump_json(),
-                    )
-                    for k, obj in [
-                        ("data_flow_design", graph),
-                        ("data_mapping_feasibility", mapping),
-                        ("entity_relationship_design", er),
-                    ]
-                )
-            )
-
-        def level(req):
-            return architecture_draft_request(req, {"REQ-001"}).thinking_level
-
+    def test_architecture_uses_high_even_for_small_and_revised_designs(self):
+        base = request(source("requirement_baseline"))
         with patch.object(gemini_config, "GEMINI_THINKING_LEVEL", "medium"):
-            small = draft()
-            self.assertEqual(level(small), "medium")
-            exclusions = graph.non_flow_scenarios
-            graph.non_flow_scenarios = [
-                DataFlowScenarioExclusion(
-                    scenario_id=f"REQ-001-SC-{i:02}", reason="Deployment evidence"
-                )
-                for i in range(2, 67)
-            ]
-            self.assertEqual(level(draft()), "high")
-            graph.non_flow_scenarios = graph.non_flow_scenarios[:48]
-            self.assertEqual(level(draft()), "medium")
-            graph.non_flow_scenarios = exclusions
-            self.assertEqual(level(replace(small, recovery=True)), "high")
-            self.assertEqual(
-                level(request(*small.sources, source("prior_architecture_design"))),
-                "high",
-            )
-            self.assertEqual(level(request(*small.sources[:-1])), "high")
-            self.assertEqual(
-                level(
-                    request(*small.sources[:-1], source("entity_relationship_design"))
-                ),
-                "high",
-            )
-            for kind in ("agents", "approvals", "recovery"):
-                graph.required_views[0].kind = kind
-                self.assertEqual(level(draft()), "high")
-            graph.required_views[0].kind = "operation"
-            er.unresolved_questions = ["Confirm database choice"]
-            self.assertEqual(level(draft()), "high")
-            er.unresolved_questions = []
-            mapping.mappings[0].status = "suggested"
-            self.assertEqual(level(draft()), "high")
-
-            mapping.unresolved_questions = ["Confirm contact permission?"]
-            graph.unresolved_questions = ["Which source records the reply?"]
-            feature.status = "partially_feasible"
-            partial = AIMessage(
-                "user", "Yes", questions_with_replies=("Confirm contact permission",)
-            )
-            answered = AIMessage(
-                "user",
-                "Yes. Use the account.",
-                questions_with_replies=(
-                    "Confirm contact permission",
-                    "Which source records the reply",
-                ),
-            )
-            self.assertEqual(level(replace(draft(), messages=(partial,))), "high")
-            self.assertEqual(level(replace(draft(), messages=(answered,))), "medium")
-            graph.unresolved_questions = list(mapping.unresolved_questions)
-            er.unresolved_questions = list(mapping.unresolved_questions)
-            self.assertEqual(level(draft()), "high")
-            with patch.object(gemini_config, "GEMINI_THINKING_LEVEL", "low"):
-                self.assertEqual(
-                    level(replace(draft(), messages=(answered,))), "medium"
-                )
-            er.unresolved_questions = ["Which source records the reply?"]
-            self.assertEqual(level(replace(draft(), messages=(answered,))), "high")
-            er.unresolved_questions = []
-            mapping.mappings[0].status = "conflict"
-            self.assertEqual(level(replace(draft(), messages=(answered,))), "high")
-            mapping.mappings[0].status = "suggested"
-            er.entities[0].fields[0].mapping_ids = []
-            self.assertEqual(level(replace(draft(), messages=(answered,))), "high")
+            for candidate in (base, replace(base, recovery=True)):
+                result = architecture_draft_request(candidate, {"REQ-001"})
+                self.assertEqual(result.thinking_level, "high")
+                self.assertIn("REQ-001", result.system_instruction)
+        with patch.object(
+            gemini_config, "GEMINI_FLOW_ARCHITECTURE_THINKING_LEVEL", "medium"
+        ):
+            result = architecture_draft_request(base, {"REQ-001"})
+            self.assertEqual(result.thinking_level, "medium")
 
     def test_compact_evidence_keeps_original_source_ids_and_exact_locators(self):
         graph = flow_result().output
@@ -1503,7 +1462,7 @@ class ArchitectureReviewTests(unittest.IsolatedAsyncioTestCase):
         initial, repair, review = [call.args[0] for call in calls.await_args_list]
         self.assertIs(initial.response_schema, ArchitectureDesign)
         self.assertIs(repair.response_schema, ArchitectureEvidenceRevision)
-        self.assertEqual(repair.thinking_level, "medium")
+        self.assertEqual(repair.thinking_level, "high")
         self.assertEqual(repair.sources, (baseline,))
         self.assertEqual(repair.messages[0], decision)
         self.assertNotIn("technology_stack", repair.messages[-1].text)
@@ -1562,7 +1521,9 @@ class ArchitectureReviewTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(context["affected_edges"][0]["index"], 0)
         self.assertEqual(context["coverage"][0]["node_ids"], ["missing"])
         self.assertLess(len(repair.messages[-2].text), len(draft.model_dump_json()))
-        self.assertEqual(repair.thinking_level, gemini_config.GEMINI_THINKING_LEVEL)
+        self.assertEqual(
+            repair.thinking_level, gemini_config.GEMINI_FLOW_ARCHITECTURE_THINKING_LEVEL
+        )
         revision = ArchitectureRevision(
             patches=[
                 dict(

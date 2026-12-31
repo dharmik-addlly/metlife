@@ -2899,7 +2899,7 @@ class FlowViewTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(draft.workflows), 1)
         self.assertEqual(len(draft.scenario_paths), len(self.cases))
 
-    async def test_graph_retry_and_view_projection_use_design_effort(self):
+    async def test_graph_retry_reduces_effort_only_for_truncated_graph(self):
         self.truncate = True
         self.request = _design_request(FLOW_SPEC, self.evidence, (), None)
         self.generate = AsyncMock(wraps=self.generate)
@@ -2912,7 +2912,7 @@ class FlowViewTests(unittest.IsolatedAsyncioTestCase):
             [
                 (FlowGraph, gemini_config.GEMINI_FLOW_ARCHITECTURE_THINKING_LEVEL),
                 (FlowGraph, "medium"),
-                (FlowSelections, gemini_config.GEMINI_DESIGN_THINKING_LEVEL),
+                (FlowSelections, gemini_config.GEMINI_FLOW_ARCHITECTURE_THINKING_LEVEL),
             ],
         )
 

@@ -645,6 +645,20 @@ class DeliveryStageLifecycleTests(RequirementsLifecycleCase):
             saved.json()["views"][1]["not_applicable"]["reason"],
             revised.views[1].not_applicable.reason,
         )
+        # Even when requested explicitly, only the latest architecture may
+        # receive the current project's runtime profile.
+        with patch(
+            "core.v1.api.agents.delivery_stage_api.include_runtime_profile",
+            side_effect=lambda review, profiles: review,
+        ) as configured:
+            for artifact_id in (first, second):
+                result = await self.client.get(
+                    f"/systems/{self.system.id}/architectures/{artifact_id}",
+                    params={"include_configured_stack": "true"},
+                )
+                self.assertEqual(result.status_code, 200, result.text)
+        configured.assert_called_once()
+        self.assertEqual(configured.call_args.args[0].views[1].nodes, [])
         self.assertFalse(
             any(key.endswith(".feedback.json") for key in self.storage.values)
         )
@@ -806,7 +820,7 @@ class DeliveryStageLifecycleTests(RequirementsLifecycleCase):
         self.assertIs(draft.response_schema, ArchitectureDesign)
         review = reviews[0]
         self.assertEqual(
-            review.thinking_level, gemini_config.GEMINI_REVIEW_THINKING_LEVEL
+            review.thinking_level, gemini_config.GEMINI_FLOW_ARCHITECTURE_THINKING_LEVEL
         )
         self.assertEqual(review.sources[:-1], draft.sources)
         self.assertEqual(review.sources[-1].category, "candidate_for_review")

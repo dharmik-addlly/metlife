@@ -851,7 +851,10 @@ class ContextPackageRevisionTests(unittest.IsolatedAsyncioTestCase):
         )
         sample = AISource(uuid4(), "Example", "data_sample", "text/csv", "id\n1")
         request = replace(
-            initial_request(build_evidence()), messages=(), sources=(source, sample)
+            initial_request(build_evidence()),
+            messages=(),
+            sources=(source, sample),
+            thinking_level="low",
         )
         package = PackageDraft(
             sections=[

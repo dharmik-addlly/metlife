@@ -599,7 +599,7 @@ class BuildOutcomeReviewTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(provider.generate.await_count, 2)
         retry = provider.generate.await_args.args[0]
         self.assertFalse(retry.sources)
-        self.assertEqual(retry.thinking_level, "low")
+        self.assertEqual(retry.thinking_level, "medium")
         self.assertIn("4| start(", retry.messages[0].text)
         self.assertNotIn("test_smoke", retry.messages[0].text)
 

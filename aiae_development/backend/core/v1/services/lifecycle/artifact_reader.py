@@ -128,31 +128,73 @@ class ReviewedArtifactReader[BundleT: BaseModel]:
         verified_cache: Path | None = None,
     ) -> BundleT:
         """Authorize and verify one saved artifact before exposing its typed bundle."""
-        await ConversationScopeService.load_visible(session, principal, system_id)
-        row = (
-            await session.execute(
-                select(ArtifactObject)
-                .join(Artifact, Artifact.id == ArtifactObject.artifact_id)
-                .where(
-                    Artifact.id == artifact_id,
-                    Artifact.system_id == system_id,
-                    Artifact.kind == cls.artifact_kind,
-                    ArtifactObject.storage_status == ArtifactStorageStatus.AVAILABLE,
-                )
-                .order_by(ArtifactObject.created_at.desc(), ArtifactObject.id.desc())
-                .limit(1)
+        bundle, _ = await cls.bundle_with_status(
+            session,
+            principal,
+            system_id,
+            artifact_id,
+            storage,
+            check_latest=False,
+            view_schema=view_schema,
+            verified_cache=verified_cache,
+        )
+        return bundle
+
+    @classmethod
+    async def bundle_with_status(
+        cls,
+        session: AsyncSession,
+        principal: CurrentPrincipal,
+        system_id: UUID,
+        artifact_id: UUID,
+        storage: ArtifactStorage,
+        *,
+        check_latest: bool,
+        view_schema: type[BundleT] | None = None,
+        verified_cache: Path | None = None,
+    ) -> tuple[BundleT, bool]:
+        """Optionally check the latest working version ID in the artifact query."""
+        scope = await ConversationScopeService.load_visible(
+            session, principal, system_id
+        )
+        query = (
+            select(ArtifactObject)
+            .join(Artifact, Artifact.id == ArtifactObject.artifact_id)
+            .where(
+                Artifact.id == artifact_id,
+                Artifact.system_id == system_id,
+                Artifact.kind == cls.artifact_kind,
+                ArtifactObject.storage_status == ArtifactStorageStatus.AVAILABLE,
             )
-        ).scalar_one_or_none()
+            .order_by(ArtifactObject.created_at.desc(), ArtifactObject.id.desc())
+            .limit(1)
+        )
+        if check_latest:
+            latest = (
+                select(Artifact.id)
+                .where(
+                    Artifact.system_id == system_id,
+                    Artifact.introduced_in_version_id == scope.version.id,
+                    Artifact.kind == cls.artifact_kind,
+                )
+                .order_by(Artifact.artifact_revision.desc(), Artifact.id.desc())
+                .limit(1)
+                .correlate(None)
+                .scalar_subquery()
+            )
+            query = query.add_columns(latest)
+        row = (await session.execute(query)).one_or_none()
         if row is None:
             raise NotFoundError("Reviewed artifact not found.")
+        is_latest = check_latest and row[1] == artifact_id
         await session.commit()
         data = await ArtifactEvidenceService.read_verified(
-            storage, row, verified_cache=verified_cache
+            storage, row[0], verified_cache=verified_cache
         )
         if view_schema is None:
-            return cls.schema.model_validate_json(data)
+            return cls.schema.model_validate_json(data), is_latest
         try:
-            return view_schema.model_validate_json(data)
+            return view_schema.model_validate_json(data), is_latest
         except ValidationError as error:
             raise ConflictError(
                 "This version of AIAE cannot display the saved artifact format."

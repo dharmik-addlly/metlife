@@ -14,13 +14,19 @@ from core.v1.services.agents.runtime.quality_review import ArtifactQualityReview
 from core.v1.services.delivery_stages.architecture_review import (
     ArchitectureClaimHistory,
     architecture_check_summary,
+    architecture_repair_request,
     review_architecture_claims,
+)
+from core.v1.services.delivery_stages.schemas import (
+    ArchitectureEvidence,
+    ArchitectureRevision,
 )
 from core.v1.services.delivery_stages.service import (
     _architecture_questions,
     architecture_review_subjects,
 )
 from core.v1.services.lifecycle.evidence_service import ApprovedEvidence, PriorEvidence
+from core.v1.services.prototype.draft_cache import reviewed_draft
 from tests.agent_stream_fakes import MemoryArtifactStorage
 from tests.agent_stream_results import LifecycleProvider, _agent_result
 from tests.delivery_stage_results import architecture
@@ -121,6 +127,117 @@ class ArchitectureOwnerClaimTests(unittest.IsolatedAsyncioTestCase):
         draft = self.published.model_copy(deep=True)
         draft.views[1].nodes[-1].responsibility = "Reconcile the completed review."
         return draft, evidence
+
+    async def test_component_writer_keeps_original_indices_and_reviews_full_design(
+        self,
+    ):
+        draft = self.published
+        view = draft.views[1]
+        comment = AIMessage("user", "Clarify agent-6.", revision_target="ai")
+        prior = replace(
+            source("prior_architecture_design"), content=draft.model_dump_json()
+        )
+        req = replace(request(self.baseline, prior), messages=(comment,))
+        changed = view.nodes[7].model_copy(
+            update={"responsibility": "Verify the handoff."}
+        )
+        edge = view.edges[7].model_copy(update={"label": "Verified handoff"})
+        patch_result = ArchitectureRevision(
+            patches=[
+                dict(
+                    kind="ai",
+                    nodes=[changed],
+                    remove_edge_indices=[7],
+                    add_edges=[edge],
+                )
+            ]
+        )
+        provider = LifecycleProvider([_agent_result(patch_result, "edit")])
+        check = AsyncMock()
+        with patch(
+            "core.v1.services.prototype.draft_cache._review_architecture"
+        ) as review:
+            result = await reviewed_draft(
+                provider,
+                req,
+                check,
+                "Check design",
+                [],
+                None,
+                MemoryArtifactStorage(),
+                stage="architecture",
+                review_messages=(comment,),
+                coverage_subjects=architecture_review_subjects,
+                required_coverage_ids={"REQ-001"},
+                review_request=req,
+            )
+        writer = provider.requests[0]
+        excerpt = json.loads(writer.messages[-2].text)
+        self.assertEqual(excerpt["original_edge_indices"], [6, 7])
+        self.assertEqual(
+            [node["node_id"] for node in excerpt["views"][0]["nodes"]],
+            ["agent-5", "agent-6", "agent-7"],
+        )
+        self.assertEqual(
+            result.views[1].edges, [*view.edges[:7], *view.edges[8:], edge]
+        )
+        self.assertEqual(result.views[0], draft.views[0])
+        self.assertEqual(result.views[1].nodes[7], changed)
+        self.assertEqual(result.coverage, draft.coverage)
+        check.assert_awaited_with(result)
+        self.assertEqual(review.call_args.args[1].sources, req.sources)
+        self.assertEqual(review.call_args.args[2], result)
+
+    def test_unique_label_scopes_edit_but_ambiguous_or_shared_edits_keep_view(self):
+        draft = self.published.model_copy(deep=True)
+        view = draft.views[1]
+        view.nodes[7].label = "Email review gate"
+        comment = AIMessage("user", "Clarify Email review gate.", revision_target="ai")
+        req = replace(request(self.baseline), messages=(comment,))
+
+        def context():
+            writer = architecture_repair_request(
+                req,
+                draft,
+                ["Apply the edit."],
+                view_target="ai",
+                owner_comments=(comment,),
+            )
+            return json.loads(writer.messages[-2].text)
+
+        self.assertEqual(context()["original_edge_indices"], [6, 7])
+        view.nodes[3].label = "Email review gate"
+        self.assertEqual(len(context()["views"][0]["nodes"]), len(view.nodes))
+        view.nodes[3].label = "Other gate"
+        draft.unresolved_inputs = ["Who approves?"]
+        self.assertEqual(len(context()["views"][0]["nodes"]), len(view.nodes))
+
+    def test_shared_changes_keep_both_views_and_exact_artifact_quotes(self):
+        draft = self.published.model_copy(deep=True)
+        draft.unresolved_inputs = ["Which gateway should be used?"]
+        citation = ArchitectureEvidence(
+            reference_id=str(self.baseline.artifact_id), quote="Approved input"
+        )
+        draft.views[1].nodes[0].evidence = [
+            ArchitectureEvidence(reference_id="REQ-001"),
+            citation,
+        ]
+        comment = AIMessage("user", "Resolve gateway choice for agent-6.")
+        req = replace(request(self.baseline), messages=(comment,))
+        writer = architecture_repair_request(
+            req, draft, ["Apply the answer."], owner_comments=(comment,)
+        )
+        context = json.loads(writer.messages[-2].text)
+        self.assertEqual(len(context["views"]), 2)
+        self.assertEqual(
+            context["views"][1]["nodes"][0]["evidence"],
+            ["REQ-001", citation.model_dump()],
+        )
+        self.assertEqual(context["unresolved_inputs"], draft.unresolved_inputs)
+        self.assertEqual(
+            context["coverage"], [row.model_dump() for row in draft.coverage]
+        )
+        self.assertEqual(writer.sources, req.sources)
 
     async def test_bound_edit_rechecks_component_neighbors_and_both_global_checks(self):
         draft, evidence = self.owner_edit()

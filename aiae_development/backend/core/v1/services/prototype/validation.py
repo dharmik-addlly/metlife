@@ -63,10 +63,15 @@ def invalid(detail: str, *, browser_check: bool = False) -> Never:
                 f"Prototype browser check {match[1]} failed at step {match[2]} "
                 f"({match[3]})."
             )
+        elif route := re.search(
+            r"visible results\. (SCR-[0-9]{3,8}) to (SCR-[0-9]{3,8}) — ", detail
+        ):
+            message = f"Prototype navigation failed from {route[1]} to {route[2]}."
     error = ProviderUnavailableError("provider_invalid_response", message=message)
     error.detail = detail
     if browser_check:
         error.browser_check = True
+        error.validation_locations = ["prototype.browser_checks"]
     raise error
 
 
@@ -243,6 +248,9 @@ def bind_screen_coverage(plan: PrototypePlan) -> None:
 
 
 _RECORD_ID = re.compile(r"""\[data-record-id\s*=\s*(['"]?)([\w.:-]+)\1\s*\]""")
+_ROW_ACTION = re.compile(
+    r"""\[data-(?!screen-)[\w-]+-id\s*=\s*(['"]?)[\w.:-]+\1\s*\]\s+\[data-action="""
+)
 
 
 def browser_outcome_hints(plan: PrototypePlan) -> str:
@@ -252,6 +260,13 @@ def browser_outcome_hints(plan: PrototypePlan) -> str:
         action, result = check.steps[-2:]
         if action.action != "click":
             continue  # Multiple final assertions may already prove the outcome.
+        if (
+            result.action == "visible"
+            and re.fullmatch(r"\[data-toast(?:=[^\]]+)?\]", result.selector.strip())
+            and _ROW_ACTION.search(action.selector)
+        ):
+            hints.append(f"/browser_checks/{index} (only a notification is visible)")
+            continue
         target = _RECORD_ID.search(action.selector)
         if not target:
             continue
@@ -316,7 +331,11 @@ def _browser_check_issues(plan: PrototypePlan) -> list[str]:
 
 
 def validate_plan(
-    plan: PrototypePlan, requirement_ids: set[str], tasks: TaskPlan | None = None
+    plan: PrototypePlan,
+    requirement_ids: set[str],
+    tasks: TaskPlan | None = None,
+    *,
+    reload_cases: set[str] | None = None,
 ) -> None:
     """Reject missing, duplicate, invented or inconsistently mapped requirements."""
     problems = []
@@ -356,6 +375,21 @@ def validate_plan(
     if not plan.screens and plan.browser_checks:
         problems.append("A plan without screens cannot include browser interactions.")
     problems.extend(_browser_check_issues(plan))
+    # Missing reloads are independent of broken routes. Report both before
+    # asking for a revision so the writer also receives the linked cases.
+    if reload_cases and plan.screens:
+        verified_reload = {
+            key
+            for check in plan.browser_checks
+            if any(step.action == "reload" for step in check.steps)
+            for key in check.test_ids
+        }
+        if missing := reload_cases - verified_reload:
+            problems.append(
+                "Add an actual browser reload and assert the approved result for "
+                + ", ".join(sorted(missing))
+                + "."
+            )
     for item in plan.coverage:
         mapped = screens_by_requirement[item.requirement_id]
         if item.disposition == "screens":

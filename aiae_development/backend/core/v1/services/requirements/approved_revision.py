@@ -273,7 +273,11 @@ async def generate_requirement_replacement(
             response_schema=RequirementAddition if addition_id else RequirementOutput,
             model=gemini_config.GEMINI_MODEL,
             prompt_version=_PROMPT_VERSION,
-            thinking_level=gemini_config.GEMINI_DESIGN_THINKING_LEVEL,
+            thinking_level=(
+                gemini_config.GEMINI_COMPLEX_THINKING_LEVEL
+                if not closed_context or len(scenario_ids) > 24
+                else gemini_config.GEMINI_DESIGN_THINKING_LEVEL
+            ),
         ),
         validate=validate,
     )
