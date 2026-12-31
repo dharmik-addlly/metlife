@@ -996,8 +996,14 @@ async def _draft_tasks(
             scope = None
         if repaired_audit is not None:
             audited = repaired_audit
+            validate_prerequisites(
+                audited, value, test_text, require_outcome_quote=True
+            )
         elif scope == set():
             audited = TestPrerequisites(cases=test_dependencies)
+            validate_prerequisites(
+                audited, value, test_text, require_outcome_quote=True
+            )
         else:
             audit = audit_test_dependencies(
                 provider,
@@ -1045,8 +1051,11 @@ async def _draft_tasks(
                     merged=audited,
                     light_first_pass=small and len(value.tasks) <= 8,
                 )
+            else:
+                validate_prerequisites(
+                    audited, value, test_text, require_outcome_quote=True
+                )
         current_input = value.model_copy(deep=True)
-        validate_prerequisites(audited, value, test_text, require_outcome_quote=True)
         # Placement can still reject the task boundaries. Keep the verified
         # prerequisite rows against the exact, pre-placement task outcomes.
         audited_plan = current_input

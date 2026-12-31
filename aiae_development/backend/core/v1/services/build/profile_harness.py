@@ -71,7 +71,7 @@ def wait_for_application(
             with socket.create_connection(("127.0.0.1", port), timeout=0.1):
                 return
         except OSError:
-            sleep(0.1)
+            sleep(0.025)
     raise RuntimeError(f"The candidate HTTP server did not start within {timeout:g}s.")
 
 
@@ -259,15 +259,29 @@ def serve_controlled_application(
                             history = _history_name(url.query.removeprefix("history="))
                     if storage_lock is not None:
                         raise ValueError("Release the storage lock before restart.")
-                    stop()
-                    if url.path == "/reset":
-                        shutil.rmtree(data_directory)
-                        data_directory.mkdir()
-                        _write_clock_offset(clock_path, 0)
-                        clock_offset = 0
-                        session_start = None
-                        session_offset = 0
-                    start(history, between_polls=between_polls)
+                    clean_initial_reset = (
+                        url.path == "/reset"
+                        and generation == 1
+                        and not url.query
+                        and clock_offset == 0
+                        and session_start is None
+                        and session_offset == 0
+                        and server_process is not None
+                        and server_process.poll() is None
+                        and [p.name for p in data_directory.iterdir()]
+                        == [clock_path.name]
+                        and clock_path.read_text(encoding="utf-8").strip() == "0"
+                    )
+                    if not clean_initial_reset:
+                        stop()
+                        if url.path == "/reset":
+                            shutil.rmtree(data_directory)
+                            data_directory.mkdir()
+                            _write_clock_offset(clock_path, 0)
+                            clock_offset = 0
+                            session_start = None
+                            session_offset = 0
+                        start(history, between_polls=between_polls)
                     result = {"generation": generation, "ready": True}
                 elif self.command == "POST" and url.path == "/clock/advance":
                     next_offset = _advance_clock(

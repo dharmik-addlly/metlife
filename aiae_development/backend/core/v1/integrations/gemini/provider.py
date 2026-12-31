@@ -446,6 +446,12 @@ class GeminiAIProvider:
             except genai_errors.APIError as exc:
                 if emitted or not cache_name or exc.code not in {400, 403, 404}:
                     raise
+                detail = str(getattr(exc, "message", "") or exc).lower()
+                if exc.code != 404 and not any(
+                    token in detail
+                    for token in ("cache", "cachedcontent", "cached_content")
+                ):
+                    raise
                 logger.info("Explicit cache rejected by provider code=%s", exc.code)
                 if metrics is not None:
                     metrics["cache_fallback_code"] = exc.code

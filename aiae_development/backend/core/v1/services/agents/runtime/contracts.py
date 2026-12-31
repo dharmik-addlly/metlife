@@ -158,6 +158,7 @@ class AIRequest:
     evidence_selection: RequestEvidenceSelection | None = field(
         default=None, compare=False, repr=False, kw_only=True
     )
+    cache_eager: bool = field(default=False, compare=False, repr=False, kw_only=True)
 
     def work_key(self) -> tuple:
         """Keep recovery, timeout and source caching boundaries when sharing work."""

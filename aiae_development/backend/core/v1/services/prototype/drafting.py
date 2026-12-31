@@ -556,6 +556,7 @@ async def draft_prototype(
         simple_preview: bool = False,
         precheck: Callable | None = None,
         route_check_gap: Callable | None = None,
+        affected_screens: set[str] | None = None,
     ) -> BaseModel:
         """Reuse one reviewed draft or generate and validate its replacement."""
         plan_only = current.response_schema is PrototypePlan and recheck_plan_first
@@ -601,6 +602,7 @@ async def draft_prototype(
             else None,
             precheck=precheck,
             repair_review_evidence=route_check_gap,
+            affected_screens=affected_screens,
         )
 
     report_progress(
@@ -919,6 +921,12 @@ async def draft_prototype(
             await check_application(gap.application)
             if storage is not None and saved is None:
                 await save_draft(storage, key, result.output)
+            affected_screens = {
+                sid
+                for check in revised.browser_checks
+                if check.title in gap.targets
+                for sid in check.screen_ids
+            }
             verified = await generate(
                 request,
                 check_inventory,
@@ -928,6 +936,7 @@ async def draft_prototype(
                 initial_candidate=revised,
                 max_attempts=1,
                 covered_requirements=requirement_ids,
+                affected_screens=affected_screens,
             )
             if verified != revised:
                 raise gap

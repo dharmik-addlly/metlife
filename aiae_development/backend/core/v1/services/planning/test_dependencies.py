@@ -866,6 +866,8 @@ async def audit_test_dependencies(
     text = str(baseline.content)
     sections = case_sections(text)
     if merged is not None:
+        if not review_with_plan:
+            raise ValueError("Merged prerequisites require review_with_plan=True.")
         validate_prerequisites(merged, plan, text, require_outcome_quote=True)
     if len(plan.tasks) == 1 and not review_with_plan and case_ids is None:
         return TestPrerequisites(

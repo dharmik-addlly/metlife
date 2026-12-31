@@ -93,16 +93,20 @@ class AgentRunQueue:
             candidates = candidates.where(
                 AgentRun.action == "chat" if chat_only else AgentRun.action != "chat"
             )
-        abandoned_cancellation = await session.scalar(
-            candidates.where(
-                AgentRun.status == "running",
-                AgentRun.cancel_requested_at.is_not(None),
-                AgentRun.lease_expires_at.is_not(None),
-                AgentRun.lease_expires_at < now,
+        for _ in range(4):
+            abandoned_cancellation = await session.scalar(
+                candidates.where(
+                    AgentRun.status == "running",
+                    AgentRun.cancel_requested_at.is_not(None),
+                    AgentRun.lease_expires_at.is_not(None),
+                    AgentRun.lease_expires_at < now,
+                )
             )
-        )
-        if abandoned_cancellation is not None:
+            if abandoned_cancellation is None:
+                break
             await _reconcile_abandoned(session, abandoned_cancellation)
+            now = datetime.now(UTC)
+        else:
             return None
         sibling = aliased(AgentRun)
         prior_work = (

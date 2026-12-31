@@ -340,25 +340,53 @@ class FinalTestingService:
             message="Running the complete frozen regression baseline",
         )
         try:
-            runner = DockerBuildRunner(
-                settings, bundle.checks[-1].image_id, bundle.runtime
-            )
-            settings.AIAE_BUILD_ROOT.mkdir(parents=True, exist_ok=True)
-            with TemporaryDirectory(
-                prefix="final-",
-                dir=settings.AIAE_BUILD_ROOT,
-                ignore_cleanup_errors=True,
-            ) as scratch:
-                durations = {}
-                for previous in bundle.checks:
-                    durations.update(acceptance_durations(previous.test_reports))
-                check = await runner.check(
-                    bundle.project,
-                    bundle.verification,
-                    Path(scratch),
-                    0,
-                    **({"case_durations": durations} if durations else {}),
+            reused_check = None
+            if settings.AIAE_FINAL_TEST_REUSE_RECEIPT and evidence.prior is not None:
+                prior_report = FinalTestReport.model_validate_json(
+                    evidence.prior.source.content
                 )
+                if (
+                    prior_report.passed
+                    and prior_report.check.purpose == "baseline"
+                    and (
+                        prior_report.build_artifact_id,
+                        prior_report.source_sha256,
+                        prior_report.check.project_sha256,
+                        prior_report.check.verification_sha256,
+                        prior_report.source_kind,
+                        prior_report.merge_sha,
+                    )
+                    == (row.artifact_id, sha, sha, tests_sha, source_kind, merge_sha)
+                ):
+                    try:
+                        require_matching_runtime(prior_report.check, bundle.checks[-1])
+                        require_passing_regression(prior_report, bundle)
+                    except ConflictError:
+                        reused_check = None
+                    else:
+                        reused_check = prior_report.check
+            if reused_check is not None:
+                check = reused_check
+            else:
+                runner = DockerBuildRunner(
+                    settings, bundle.checks[-1].image_id, bundle.runtime
+                )
+                settings.AIAE_BUILD_ROOT.mkdir(parents=True, exist_ok=True)
+                with TemporaryDirectory(
+                    prefix="final-",
+                    dir=settings.AIAE_BUILD_ROOT,
+                    ignore_cleanup_errors=True,
+                ) as scratch:
+                    durations = {}
+                    for previous in bundle.checks:
+                        durations.update(acceptance_durations(previous.test_reports))
+                    check = await runner.check(
+                        bundle.project,
+                        bundle.verification,
+                        Path(scratch),
+                        0,
+                        **({"case_durations": durations} if durations else {}),
+                    )
             if check.project_sha256 != sha or check.verification_sha256 != tests_sha:
                 raise ConflictError(
                     "Final execution evidence differs from the pinned source or tests."

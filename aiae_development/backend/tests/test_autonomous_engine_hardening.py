@@ -12,16 +12,25 @@ from uuid import uuid4
 from google.genai import types
 from pydantic import BaseModel
 
+from core.v1.integrations.gemini.prompt_cache import GeminiPromptCache
 from core.v1.integrations.gemini.provider import GeminiAIProvider
 from core.v1.services.agents.runtime.budget import Ledger
-from core.v1.services.agents.runtime.contracts import AIMessage, AIRequest
+from core.v1.services.agents.runtime.contracts import AIMessage, AIRequest, AISource
 from core.v1.services.agents.runtime.quality_review_models import (
+    ArtifactQualityReview,
+    CoverageCheck,
     ReviewFinding,
     ScopedRepairReview,
+)
+from core.v1.services.agents.runtime.schemas import (
+    ContextPackageOutput,
+    ContextPackageSectionOutput,
+    ContextPackageStatementOutput,
 )
 from core.v1.services.agents.workflow.conversation_lock import ConversationExecutionLock
 from core.v1.services.build.coding_agent import CodingProgress
 from core.v1.services.build.coding_contracts import CodingObservation, CodingSession
+from core.v1.services.build.coding_tools import tool_context
 from core.v1.services.build.outcome_review import open_repair_outcomes
 from core.v1.services.build.profile_harness import _check_groups
 from core.v1.services.build.schemas import (
@@ -32,8 +41,11 @@ from core.v1.services.build.schemas import (
 )
 from core.v1.services.code_change import sandbox_pool
 from core.v1.services.context.corpus_sections import write_receipt
+from core.v1.services.context.package_review import RepairScope
+from core.v1.services.prototype.parallel_repair import screen_groups
 from model.api.v1.code_change import CodeReviewAssessment, CodeReviewFinding
 from tests.test_lifecycle_budget import FakeBudget
+from utils.v1.errors import ProviderUnavailableError
 
 
 class _Reply(BaseModel):
@@ -278,3 +290,225 @@ class AutonomousEngineHardeningTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(ctype, "application/json")
         self.assertEqual(json.loads(raw)["body"], {"a": 1})
         self.assertTrue(inspect.iscoroutinefunction(storage.save))
+
+    async def test_prompt_cache_eager_creates_on_first_use_and_shares_supported_model(
+        self,
+    ):
+        from collections import OrderedDict
+        from datetime import UTC, datetime, timedelta
+
+        created = []
+
+        async def create(**kwargs):
+            created.append(kwargs["model"])
+            return SimpleNamespace(
+                name="cachedContents/eager1",
+                expire_time=datetime.now(UTC) + timedelta(minutes=10),
+            )
+
+        client = SimpleNamespace(
+            aio=SimpleNamespace(caches=SimpleNamespace(create=create))
+        )
+        src = AISource(
+            uuid4(), "spec.md", "requirement_baseline", "text/markdown", "x" * 200
+        )
+        request = AIRequest(
+            system_instruction="Static instructions",
+            messages=(AIMessage("user", "go"),),
+            sources=(src,),
+            response_schema=_Reply,
+            model="gemini-eager-test",
+            prompt_version="v1",
+            thinking_level="low",
+            cache_eager=True,
+        )
+        shared: OrderedDict = OrderedDict()
+        first = GeminiPromptCache()
+        first.bind(shared, "p/v/u")
+        handle, count = await first.get(
+            client, request, GeminiAIProvider._source_content
+        )
+        self.assertEqual((handle, count), ("cachedContents/eager1", 1))
+        self.assertEqual(created, ["gemini-eager-test"])
+        # Second session in same scope skips probing model capability.
+        second = GeminiPromptCache()
+        second.bind(shared, "p/v/u")
+        self.assertTrue(second._supported("gemini-eager-test"))
+
+    async def test_provider_keeps_cache_on_unrelated_400_error(self):
+        from google.genai import errors as genai_errors
+
+        from config.v1.metiq_config import GeminiConfig
+
+        err = genai_errors.APIError(
+            400, {"error": {"message": "Invalid JSON schema syntax"}}
+        )
+
+        async def failing_stream(**kwargs):
+            raise err
+
+        fake_client = SimpleNamespace(
+            aio=SimpleNamespace(
+                models=SimpleNamespace(generate_content_stream=failing_stream)
+            )
+        )
+        provider = GeminiAIProvider(
+            GeminiConfig(GEMINI_MODEL="gemini-test"),
+        )
+        provider._client = fake_client
+        provider._prompt_cache = SimpleNamespace(
+            get=AsyncMock(return_value=("cachedContents/live", 1)),
+            invalidate=AsyncMock(),
+        )
+        req = AIRequest(
+            system_instruction="sys",
+            messages=(AIMessage("user", "hi"),),
+            sources=(AISource(uuid4(), "s.md", "doc", "text/plain", "body"),),
+            response_schema=_Reply,
+            model="gemini-test",
+            prompt_version="v1",
+            thinking_level="low",
+        )
+        with self.assertRaises(ProviderUnavailableError) as caught:
+            await provider.generate(req)
+        self.assertEqual(caught.exception.error_code, "provider_invalid_request")
+        provider._prompt_cache.invalidate.assert_not_awaited()
+
+    def test_coding_tools_preserves_structured_test_failures_when_cropping(self):
+        payload = {
+            "execution": {
+                "exit_code": 1,
+                "output": "log line\n" * 4000,
+                "commands": [
+                    {
+                        "index": 0,
+                        "exit_code": 1,
+                        "output_excerpt": "noise " * 1000,
+                        "test_failures": [
+                            {
+                                "name": "test_auth",
+                                "message": "AssertionError: expected 403 got 200",
+                            }
+                        ],
+                    }
+                ],
+                "diagnostics": [],
+            }
+        }
+        cropped = json.loads(tool_context(json.dumps(payload), limit=4000))
+        failures = cropped["execution"]["commands"][0]["test_failures"]
+        self.assertEqual(len(failures), 1)
+        self.assertIn("expected 403 got 200", failures[0]["message"])
+
+    def test_parallel_repair_groups_four_owners_and_single_screen_unassigned(self):
+        review = ArtifactQualityReview(
+            coverage=[
+                CoverageCheck(
+                    evidence=f"REQ-00{i} desc",
+                    candidate_location=f"SCR-0{(i - 1) % 2 + 1}",
+                    status="covered",
+                    explanation="ok",
+                )
+                for i in range(1, 5)
+            ],
+            decision_checks=[],
+            findings=[
+                *[
+                    ReviewFinding(
+                        item_key=f"REQ-00{i}",
+                        location=f"SCR-0{(i - 1) % 2 + 1}",
+                        issue=f"issue {i}",
+                        evidence="ev",
+                        correction="fix",
+                        severity="material",
+                        confidence="high",
+                        repair_source_ids=[],
+                    )
+                    for i in range(1, 5)
+                ],
+                ReviewFinding(
+                    item_key=None,
+                    location="SCR-01",
+                    issue="missing label",
+                    evidence="ev",
+                    correction="fix label",
+                    severity="material",
+                    confidence="high",
+                    repair_source_ids=[],
+                ),
+            ],
+        )
+        groups = screen_groups(review)
+        self.assertEqual(len(groups), 2)
+        self.assertEqual(
+            set().union(*groups), {"REQ-001", "REQ-002", "REQ-003", "REQ-004"}
+        )
+
+    def test_repair_scope_local_accepts_minor_with_material_but_rejects_blocker(self):
+        pkg = ContextPackageOutput(
+            sections=[
+                ContextPackageSectionOutput(
+                    heading="One",
+                    statements=[
+                        ContextPackageStatementOutput(
+                            text="Rule one",
+                            classification="supported",
+                            source_references=[],
+                        )
+                    ],
+                ),
+                ContextPackageSectionOutput(
+                    heading="Two",
+                    statements=[
+                        ContextPackageStatementOutput(
+                            text="Rule two",
+                            classification="supported",
+                            source_references=[],
+                        )
+                    ],
+                ),
+            ]
+        )
+        base = dict(
+            coverage=[
+                CoverageCheck(
+                    evidence="REQ-001",
+                    candidate_location="/sections/0/statements/0/text",
+                    status="covered",
+                    explanation="ok",
+                )
+            ],
+            decision_checks=[],
+        )
+        mixed = ArtifactQualityReview(
+            **base,
+            findings=[
+                ReviewFinding(
+                    item_key="REQ-001",
+                    location="/sections/0/statements/0/text",
+                    issue="mat",
+                    evidence="ev",
+                    correction="fix",
+                    severity="material",
+                    confidence="high",
+                ),
+                ReviewFinding(
+                    item_key="REQ-001",
+                    location="/sections/0/statements/0/text",
+                    issue="min",
+                    evidence="ev",
+                    correction="polish",
+                    severity="minor",
+                    confidence="low",
+                ),
+            ],
+        )
+        self.assertIsNotNone(RepairScope.local(pkg, mixed))
+        blocked = mixed.model_copy(
+            update={
+                "findings": [
+                    mixed.findings[0].model_copy(update={"severity": "blocker"})
+                ]
+            }
+        )
+        self.assertIsNone(RepairScope.local(pkg, blocked))

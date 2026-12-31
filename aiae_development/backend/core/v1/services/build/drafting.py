@@ -3507,9 +3507,15 @@ async def _draft_build(
                 # the review decision first. Never speculate against those.
                 assert state.project is not None
                 sensitivity_suite = _probe_suite(verification, task_scope)
+                probe_due = not (
+                    task_metadata
+                    and task_metadata.pending_test_ids
+                    and not (previous and previous.status == "checks_failed")
+                )
                 probe = None
                 if (
-                    settings.AIAE_BUILD_VERIFICATION_PROBES
+                    probe_due
+                    and settings.AIAE_BUILD_VERIFICATION_PROBES
                     and sensitivity_suite.cases
                     and task_metadata
                     and task_metadata.mode == "implementation"
@@ -3833,6 +3839,7 @@ async def _draft_build(
             await _disk_io(save)
         if (
             ready
+            and probe_due
             and settings.AIAE_BUILD_VERIFICATION_PROBES
             and sensitivity_suite.cases
         ):

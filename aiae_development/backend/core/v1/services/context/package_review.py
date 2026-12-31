@@ -31,7 +31,7 @@ from core.v1.services.context.source_inventory import owning_paths
 _LOCATION = re.compile(r"/sections/(\d{1,6})(?:/statements(?:/(\d{1,6})(?:/text)?)?)?")
 _IDENTIFIER = re.compile(r"\b[A-Z][A-Z0-9_]*(?:-[A-Z0-9]+)*-?\d+\b")
 _REFERENCE_ID = re.compile(r"\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b", re.I)
-_MAX_LOCAL_EDITS = 6
+_MAX_LOCAL_EDITS = 10
 
 # This vocabulary only admits the cheaper path. Unrecognized, multilingual,
 # behavioural and mixed requests keep the full review. Inspect both sides of
@@ -405,7 +405,7 @@ class RepairScope:
         if (
             not review.findings
             or len(review.findings) > _MAX_LOCAL_EDITS
-            or any(f.severity != "material" for f in review.findings)
+            or any(f.severity not in {"material", "minor"} for f in review.findings)
             or any(c.status != "consistent" for c in review.decision_checks)
             or any(c.status not in {"missing", "covered"} for c in review.coverage)
             or not any(c.status == "covered" for c in review.coverage)

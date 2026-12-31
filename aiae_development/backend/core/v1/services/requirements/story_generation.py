@@ -463,8 +463,9 @@ def _story_sources(
         return sources
     # Never invalidate the shared document prefix for a single story slice.
     return (
-        *(s for s in sources if s is not context),
+        *(s for s in sources if s is not context and s.cacheable),
         replace(context, content=excerpt, cacheable=False),
+        *(s for s in sources if s is not context and not s.cacheable),
     )
 
 

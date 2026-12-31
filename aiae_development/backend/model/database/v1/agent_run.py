@@ -19,6 +19,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    text,
 )
 
 from model.database.v1.base import GUID, Base, _utcnow
@@ -98,6 +99,43 @@ class AgentRun(Base):
         ),
         Index("ix_agent_runs_system_created", "system_id", "created_at"),
         Index("ix_agent_runs_claim", "status", "lease_expires_at", "created_at"),
+        Index(
+            "ix_agent_runs_claim_queue",
+            "updated_at",
+            "created_at",
+            "id",
+            postgresql_where=text("status IN ('queued', 'running')"),
+        ),
+        Index(
+            "ix_agent_runs_abandoned_cancel",
+            "lease_expires_at",
+            "updated_at",
+            "created_at",
+            "id",
+            postgresql_where=text(
+                "status = 'running' AND cancel_requested_at IS NOT NULL"
+            ),
+        ),
+        Index(
+            "ix_agent_runs_prior_work",
+            "system_id",
+            "system_version_id",
+            "status",
+            "lease_expires_at",
+            postgresql_where=text(
+                "action <> 'chat' AND status IN ('queued', 'running')"
+            ),
+        ),
+        Index(
+            "ix_agent_runs_chat_predecessor",
+            "system_id",
+            "conversation_id",
+            "created_at",
+            "id",
+            postgresql_where=text(
+                "action = 'chat' AND status IN ('queued', 'running')"
+            ),
+        ),
         CheckConstraint("length(request_hash) = 64", name="ck_agent_runs_request_hash"),
         CheckConstraint(
             "idempotency_key IS NULL OR length(idempotency_key) = 64",

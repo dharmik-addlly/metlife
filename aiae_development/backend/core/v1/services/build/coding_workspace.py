@@ -210,6 +210,15 @@ class CodingWorkspace:
                 except ValueError:
                     return 1, expired, log + "\nInvalid diagnostic evidence.", [], []
                 continue
+            if line.startswith("AIAE_CODING_TEST_FAILURE="):
+                try:
+                    failure = json.loads(line.partition("=")[2])
+                except ValueError:
+                    failure = None
+                if isinstance(failure, dict) and records and records[-1]["exit_code"]:
+                    records[-1].setdefault("test_failures", []).append(failure)
+                command_output.append(line)
+                continue
             if not line.startswith("AIAE_CODING_COMMAND="):
                 command_output.append(line)
                 continue

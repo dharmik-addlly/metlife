@@ -30,6 +30,7 @@ class BuildConfig(BaseSettingsWrapper):
     AIAE_BUILD_TASK_DELIVERY_REQUIRED: bool = True
     AIAE_BUILD_LOCAL_SYSTEM_IDS: frozenset[UUID] = frozenset()
     AIAE_BUILD_TARGETED_REQUEST_SYSTEM_IDS: frozenset[UUID] = frozenset()
+    AIAE_FINAL_TEST_REUSE_RECEIPT: bool = False
     AIAE_BUILD_AGENT_ENABLED: bool = True
     AIAE_BUILD_AGENT_CONTEXT_TOKENS: int = Field(default=32000, ge=4096, le=500000)
     # Used only to locate checkpoints saved by workers with the old turn cap.

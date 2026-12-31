@@ -55,17 +55,21 @@ def screen_groups(review: ArtifactQualityReview) -> list[set[str]]:
         if d.status != "consistent"
     }
     owners = {}
+    unassigned_screens: dict[str, set[str]] = {}
     for f in review.findings:
         if f.severity == "minor":
             continue
         if (f.location, f.issue, f.evidence, f.correction) in gaps | decisions:
             continue
         screen = _REPAIR_OWNER.match(f.location)
-        if not screen or not f.item_key or f.repair_source_ids is None:
+        if not screen or f.repair_source_ids is None:
             return []
+        if not f.item_key:
+            unassigned_screens.setdefault(screen[0], set()).add(f.issue)
+            continue
         if owners.setdefault(f.item_key, screen[0]) != screen[0]:
             return []
-    if len(owners) < 6:
+    if len(owners) < 4:
         return []
     covered = set()
     for row in review.coverage:
@@ -83,9 +87,9 @@ def screen_groups(review: ArtifactQualityReview) -> list[set[str]]:
         screen = _REPAIR_OWNER.match(location)
         if not screen or screen[0] not in screens:
             return []
-    if len(screens) < 2:
+    if len(screens) < 2 or not set(unassigned_screens) <= set(screens):
         return []
-    groups = [set() for _ in range(min(3, len(screens), len(owners) // 3))]
+    groups = [set() for _ in range(min(3, len(screens), max(2, len(owners) // 3)))]
     for keys in sorted(screens.values(), key=len, reverse=True):
         min(groups, key=len).update(keys)
     return groups
@@ -111,7 +115,17 @@ def _feedback(review: ArtifactQualityReview, keys: set[str]) -> str:
     findings = [
         f
         for f in review.findings
-        if f.item_key in keys or (not f.item_key and f.evidence in evidence)
+        if f.item_key in keys
+        or (
+            not f.item_key
+            and (
+                f.evidence in evidence
+                or (
+                    (match := _REPAIR_OWNER.match(f.location)) is not None
+                    and match[0] in screens
+                )
+            )
+        )
     ]
     return review.model_copy(
         update={"coverage": rows, "findings": findings, "decision_checks": decisions}

@@ -1803,6 +1803,7 @@ async def reviewed_draft(
     cache_check: Callable | None = None,
     precheck: Callable[[PrototypeApplication, str], Awaitable[None]] | None = None,
     architecture_history: ArchitectureClaimHistory | None = None,
+    affected_screens: set[str] | None = None,
 ) -> BaseModel:
     """Reuse a checked draft. Only intermediate evidence can skip its own review."""
 
@@ -2601,6 +2602,7 @@ async def reviewed_draft(
                         storage,
                         usage,
                         check_design,
+                        affected=affected_screens,
                         designs=screen_designs,
                         checklist_screens=checklist_screens,
                         prior_review=previous_review.review

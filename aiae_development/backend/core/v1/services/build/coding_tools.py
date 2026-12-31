@@ -109,6 +109,17 @@ def _trim_results(data: dict, pages: list[dict], size: int) -> None:
         for cmd in [*execution.get("commands", []), *execution.get("diagnostics", [])]:
             if "output_excerpt" in cmd:
                 cmd["output_excerpt"] = cmd["output_excerpt"][-max(1, size // 4) :]
+            if failures := cmd.get("test_failures"):
+                per_failure = max(200, size // max(2, len(failures) * 2))
+                cmd["test_failures"] = [
+                    {
+                        k: v[:per_failure] if isinstance(v, str) else v
+                        for k, v in item.items()
+                    }
+                    if isinstance(item, dict)
+                    else item
+                    for item in failures[:4]
+                ]
 
 
 def read_evidence(artifacts: dict[str, str | dict], request: EvidenceRead) -> dict:

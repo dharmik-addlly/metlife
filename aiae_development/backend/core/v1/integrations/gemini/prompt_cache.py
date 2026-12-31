@@ -28,6 +28,7 @@ from core.v1.storage.json_cache import read_json, save_json
 
 logger = logging.getLogger(__name__)
 _TTL = timedelta(minutes=10)
+_SUPPORTED_MODELS: OrderedDict[tuple[str, str], datetime] = OrderedDict()
 # Foreground and speculative clients can share one worker handle map. Drop a
 # prefix lock once neither its owner nor a waiting client holds a reference.
 _PREFIX_LOCKS: WeakValueDictionary[tuple[int, int, str], asyncio.Lock] = (
@@ -138,10 +139,26 @@ class GeminiPromptCache:
         del self._shared[key]
         return False
 
-    def _capability_key(self, model: str) -> str:
+    def _capability_key(self, model: str, prefix: str = "unsupported") -> str:
         """Separate capability markers from prefix digests and provider handles."""
         identity = json.dumps([self._scope, model]).encode()
-        return "unsupported:" + hashlib.sha256(identity).hexdigest()
+        return f"{prefix}:" + hashlib.sha256(identity).hexdigest()
+
+    def _supported(self, model: str) -> bool:
+        """Reuse confirmed model cache support across sessions in the worker scope."""
+        if model in self._supported_models:
+            return True
+        if self._shared is None:
+            return False
+        key = (self._scope, model)
+        expires = _SUPPORTED_MODELS.get(key)
+        if expires is None:
+            return False
+        if expires > datetime.now(UTC):
+            self._supported_models.add(model)
+            return True
+        _SUPPORTED_MODELS.pop(key, None)
+        return False
 
     async def get(
         self,
@@ -222,10 +239,11 @@ class GeminiPromptCache:
                 self._seen.add(key)
                 if restored := await self._restore(key):
                     return result("storage_hit", count, restored)
-                logger.debug(
-                    "Explicit cache skipped reason=first_use sources=%s", count
-                )
-                return result("first_use", count)
+                if not request.cache_eager:
+                    logger.debug(
+                        "Explicit cache skipped reason=first_use sources=%s", count
+                    )
+                    return result("first_use", count)
             if key in self._entries:
                 cached = self._entries[key]
                 if cached is None:
@@ -239,7 +257,7 @@ class GeminiPromptCache:
             # their full evidence immediately. Identical keys still share a lock.
             if request.model in self._probing:
                 return result("capability_pending", count)
-            probe = request.model not in self._supported_models
+            probe = not self._supported(request.model)
             if probe:
                 self._probing.add(request.model)
             try:
@@ -266,6 +284,10 @@ class GeminiPromptCache:
                     if expires <= now:
                         self._entries[key] = None
                         return result("expired", count)
+                    _SUPPORTED_MODELS[(self._scope, request.model)] = now + _TTL
+                    _SUPPORTED_MODELS.move_to_end((self._scope, request.model))
+                    if len(_SUPPORTED_MODELS) > 128:
+                        _SUPPORTED_MODELS.popitem(last=False)
                     self._remember(key, cached.name, expires)
                     await self._persist(key, cached.name, expires)
                 return result("created", count, cached.name)
@@ -280,6 +302,7 @@ class GeminiPromptCache:
                     if self._shared is None:
                         self._unsupported_models.add(request.model)
                     else:
+                        _SUPPORTED_MODELS.pop((self._scope, request.model), None)
                         self._remember(
                             self._capability_key(request.model),
                             "",

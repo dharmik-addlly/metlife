@@ -667,6 +667,7 @@ def _coding_request(request: AIRequest, evidence: dict[str, str | dict]) -> AIRe
         + "\n\n"
         + load_agent_prompt(AgentPromptName.BUILD_CODING_TOOLS),
         prompt_version=request.prompt_version + "-tools-v17",
+        cache_eager=True,
     )
 
 
