@@ -80,7 +80,12 @@ are performed by the AIAE orchestrator. Preserve their obligations in applicable
 feature criteria and documentation; do not create tasks to implement the AIAE
 orchestrator inside the generated application.
 
-Split tasks by independently usable outcomes, including backend-only work. A task
+Split tasks by independently usable outcomes, including backend-only work. Avoid
+slicing tightly coupled CRUD, list/filter, or lifecycle rules on the same entity
+and screen into a chain of tiny sequential tasks; group cohesive vertical slices
+into fewer complete tasks (typically 2–4 for a compact app) so Build runs fewer
+full QA/review cycles. Prefer parallel sibling tasks whenever features use
+disjoint route, service, and UI modules. A task
 can serve several requirements and a requirement can span several tasks. Choose
 commit_type from feat/fix/refactor/test/docs/chore and apply approved stack, layout,
 dependency setup and quality obligations.

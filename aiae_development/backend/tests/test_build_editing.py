@@ -200,6 +200,92 @@ class RepairBudgetTests(unittest.IsolatedAsyncioTestCase):
                     [f.content for f in app.files[-2:]], ["value = 1\n"] * 2
                 )
 
+    async def test_parallel_feature_preserves_patch_on_single_side_and_lint_error(self):
+        app = project()
+        app.files.extend(
+            ProjectFile(path=f"{side}/entry.py", content="value = 1\n")
+            for side in ("frontend", "backend")
+        )
+        owner = app.tasks[0].model_copy(update={"task_id": "TASK-099"})
+        allowed = {t.task_id: set(t.requirement_ids) for t in [*app.tasks, owner]}
+        # Case 1: unlinked file on backend retries only backend.
+        calls = []
+
+        async def side_link_error(request):
+            side = request.prompt_version.split("-")[-1]
+            calls.append(side)
+            paths = [f"{side}/entry.py"]
+            linked = [] if side == "backend" and calls.count("backend") == 1 else paths
+            return _agent_result(
+                FeaturePatch(
+                    edits=[
+                        FileEdit(path=p, old_text="value = 1", new_text="value = 2")
+                        for p in paths
+                    ],
+                    tasks=[owner.model_copy(update={"paths": linked})],
+                ),
+                "feature",
+            )
+
+        provider = AsyncMock()
+        provider.generate.side_effect = side_link_error
+        validate = AsyncMock()
+        result = await repair_project(
+            provider,
+            initial_request(build_evidence()),
+            app,
+            validate,
+            selected_cases={"TC-001"},
+            allowed_tasks=allowed,
+            parallel_feature=True,
+        )
+        self.assertCountEqual(calls, ["frontend", "backend", "backend"])
+        validate.assert_awaited_once_with(result)
+
+        # Case 2: lint failure after parallel merge keeps patch + diagnostic.
+        seen_requests = []
+
+        async def lint_repair(request):
+            seen_requests.append(request)
+            side = request.prompt_version.split("-")[-1]
+            sides = (
+                [side] if side in {"frontend", "backend"} else ["frontend", "backend"]
+            )
+            paths = [f"{s}/entry.py" for s in sides]
+            new_val = (
+                "value = 3" if side not in {"frontend", "backend"} else "value = 2"
+            )
+            return _agent_result(
+                FeaturePatch(
+                    edits=[
+                        FileEdit(path=p, old_text="value = 1", new_text=new_val)
+                        for p in paths
+                    ],
+                    tasks=[owner.model_copy(update={"paths": paths})],
+                ),
+                "feature",
+            )
+
+        provider2 = AsyncMock()
+        provider2.generate.side_effect = lint_repair
+        validate2 = AsyncMock(
+            side_effect=[ValueError("Native lint preflight: bad template"), None]
+        )
+        repaired = await repair_project(
+            provider2,
+            initial_request(build_evidence()),
+            app,
+            validate2,
+            selected_cases={"TC-001"},
+            allowed_tasks=allowed,
+            parallel_feature=True,
+        )
+        self.assertEqual(len(seen_requests), 3)
+        self.assertIn(
+            "Native lint preflight: bad template", seen_requests[2].messages[-1].text
+        )
+        self.assertEqual([f.content for f in repaired.files[-2:]], ["value = 3\n"] * 2)
+
     async def test_feature_retry_scopes_project_after_anchor_or_missing_test(self):
         app = project()
         app.files[0].content = "first = 1\nsecond = 1\n"

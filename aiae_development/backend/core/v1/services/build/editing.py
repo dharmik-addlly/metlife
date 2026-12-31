@@ -440,6 +440,10 @@ def _feature_correction(
     )
 
 
+class _SingleSideError(ValueError):
+    """A repairable defect confined to one writer side."""
+
+
 @dataclass(frozen=True)
 class _SideRetry:
     """A single rejected side and the evidence needed to correct it."""
@@ -480,20 +484,29 @@ async def _parallel_feature(
             or patch.file_modes
             or patch.limitations is not None
         ):
-            raise ValueError("Expected one task with source edits only.")
+            raise _SingleSideError("Expected one task with source edits only.")
         changed = {
             item.path for item in (*patch.edits, *patch.new_files, *patch.replace_files)
         }
         linked = set(patch.tasks[0].paths)
-        if (
-            not changed <= linked
-            or linked & protected
-            or not all(path.startswith(side + "/") for path in linked)
+        if linked & protected or not all(
+            path.startswith(side + "/") for path in linked
         ):
             raise ValueError("Feature changes must stay within the assigned directory.")
-        apply_repair(project, patch, allowed_tasks=owners, protected_paths=protected)
+        if not changed <= linked:
+            raise _SingleSideError(
+                "Link every changed file on the assigned side."
+            )
+        try:
+            apply_repair(
+                project, patch, allowed_tasks=owners, protected_paths=protected
+            )
+        except MissingTaskLinks, SourceAnchorMismatch:
+            raise
+        except ValueError as error:
+            raise _SingleSideError(str(error)) from error
         if not changed or changed != linked:
-            raise ValueError("Link only the changed files on the assigned side.")
+            raise _SingleSideError("Link only the changed files on the assigned side.")
 
     async def write(side: str) -> FeaturePatch | _SideRetry:
         """Collect local failures without cancelling a valid sibling."""
@@ -523,6 +536,8 @@ async def _parallel_feature(
                     if isinstance(error, MissingTaskLinks):
                         return _SideRetry(correction, patch, error.paths)
                     return _SideRetry(correction)
+                diagnostic = str(error)
+            except _SingleSideError as error:
                 diagnostic = str(error)
             else:
                 return patch
@@ -767,6 +782,7 @@ async def repair_project(
             missing_paths = error.paths
         return _feature_correction(current, project, rejected_feature, error)
 
+    repair_start = current
     if (
         parallel_feature
         and len(new_tasks) == 1
@@ -777,6 +793,7 @@ async def repair_project(
             for side in ("frontend", "backend")
         )
     ):
+        combined: FeaturePatch | None = None
         try:
             combined = await _parallel_feature(
                 provider,
@@ -787,20 +804,42 @@ async def repair_project(
                 protected_paths,
             )
             candidate = assemble(combined)
-            checked = validate(candidate)
-            if checked is not None:
-                await checked
-            return candidate
         except ValueError:
             # A cross-directory dependency requires one coordinated patch.
-            pass
+            combined = None
         except ProviderUnavailableError as error:
             if not _can_retry_side(error):
                 raise
+            combined = None
+        if combined is not None and candidate is not None:
+            try:
+                checked = validate(candidate)
+                if checked is not None:
+                    await checked
+                return candidate
+            except ValueError as error:
+                # Keep the completed parallel patch and send the exact lint or
+                # validation diagnostic instead of regenerating both sides blind.
+                rejected_feature = combined
+                repair_start = replace(
+                    current,
+                    messages=(
+                        *current.messages,
+                        AIMessage(role="assistant", text=combined.model_dump_json()),
+                        AIMessage(
+                            role="user",
+                            text=render_prompt(
+                                "build/drafting_messages",
+                                "correct_full_feature_patch",
+                                error=str(error),
+                            ),
+                        ),
+                    ),
+                )
     try:
         await generate_checked(
             provider,
-            current,
+            repair_start,
             check_patch,
             retry_request=retry_patch,
             repair_checkpoint=repair_checkpoint,
