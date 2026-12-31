@@ -409,6 +409,10 @@ async def generate_draft(
                 "\nFor supported facts from the sole source, use source_references=[] "
                 "and the host will attach S1. Keep explicit permission citations."
             )
+        instruction += (
+            "\nFor source_inventory entries, keep quote to the shortest exact "
+            "identifying clause (at most 120 characters) rather than full paragraphs."
+        )
         schema = WorkbookDraft if workbook else PackageDraft
         if starters is not None:
             schema = ProvisionalDraft
@@ -425,7 +429,19 @@ async def generate_draft(
         )
     # Only an entirely indexed extraction can use routine reasoning. Mixed
     # documents, user decisions, and ambiguous tables require synthesis.
-    routine = (
+    source_bytes = sum(
+        len(s.content.encode()) for s in request.sources if isinstance(s.content, str)
+    )
+    compact_text = (
+        not workbook
+        and not request.messages
+        and not request.revision_binding
+        and source_bytes <= 32_000
+        and gemini_config.GEMINI_REVIEW_THINKING_LEVEL == "low"
+        and request.thinking_level == "medium"
+        and all(isinstance(s.content, str) for s in request.sources)
+    )
+    routine = compact_text or (
         grouped
         and not request.messages
         and len(request.sources) == 1

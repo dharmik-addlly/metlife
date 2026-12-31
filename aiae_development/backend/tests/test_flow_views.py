@@ -4564,18 +4564,20 @@ class FlowViewTests(unittest.IsolatedAsyncioTestCase):
                 dict(coverage=rows, findings=[], decision_checks=[]), "review"
             )
 
-        result = await review_flow(
-            SimpleNamespace(generate=generate),
-            replace(
-                self.request, sources=(replace(baseline, content=content), *sources)
-            ),
-            graph,
-            required_coverage_ids=ids,
-            focus="Check",
-            storage=None,
-            require_candidate_quotes=True,
-            enforce_source_inventory=False,
-        )
+        with patch.object(gemini_config, "GEMINI_FLOW_MERGE_GLOBAL_REVIEWS", False):
+            result = await review_flow(
+                SimpleNamespace(generate=generate),
+                replace(
+                    self.request,
+                    sources=(replace(baseline, content=content), *sources),
+                ),
+                graph,
+                required_coverage_ids=ids,
+                focus="Check",
+                storage=None,
+                require_candidate_quotes=True,
+                enforce_source_inventory=False,
+            )
         self.assertEqual(calls, {"scenario": 3, "global": 3})
         self.assertEqual(authority_inputs, [content])
         self.assertEqual(graph.model_dump_json(), saved)
@@ -4852,7 +4854,10 @@ class FlowViewTests(unittest.IsolatedAsyncioTestCase):
                     "r",
                 )
 
-            with patch.object(gemini_config, "GEMINI_EVIDENCE_MAX_CONCURRENCY", width):
+            with (
+                patch.object(gemini_config, "GEMINI_EVIDENCE_MAX_CONCURRENCY", width),
+                patch.object(gemini_config, "GEMINI_FLOW_MERGE_GLOBAL_REVIEWS", False),
+            ):
                 await review_flow(
                     SimpleNamespace(generate=generate),
                     self.request,
@@ -4914,7 +4919,10 @@ class FlowViewTests(unittest.IsolatedAsyncioTestCase):
                     enforce_source_inventory=False,
                 )
 
-            with patch.object(gemini_config, "GEMINI_EVIDENCE_MAX_CONCURRENCY", width):
+            with (
+                patch.object(gemini_config, "GEMINI_EVIDENCE_MAX_CONCURRENCY", width),
+                patch.object(gemini_config, "GEMINI_FLOW_MERGE_GLOBAL_REVIEWS", False),
+            ):
                 with self.assertRaises(ScenarioReviewError):
                     await review()
                 # A changed global title leaves the local behavior intact.

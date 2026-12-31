@@ -1812,6 +1812,32 @@ class _ScenarioScope:
         return self.split_checks or len(self.graph.steps) > _BATCH_SIZE
 
 
+def _merge_global_focus(
+    split_checks: bool,
+    early_checks: FlowChecks | None,
+    consistency_focus: str,
+    dimensions_by_name: dict[str, str],
+) -> tuple[bool, str]:
+    """Fold permissions and state instructions into consistency when opted in."""
+    merge_globals = (
+        split_checks
+        and gemini_config.GEMINI_FLOW_MERGE_GLOBAL_REVIEWS
+        and not (early_checks and early_checks.tasks)
+    )
+    if not merge_globals:
+        return False, consistency_focus
+    merged = "\n\n".join(
+        part
+        for part in (
+            consistency_focus,
+            dimensions_by_name.get("permissions", ""),
+            dimensions_by_name.get("state", ""),
+        )
+        if part
+    )
+    return True, merged
+
+
 def _scenario_plan(
     scope: _ScenarioScope,
     pending: list[str],
@@ -2665,7 +2691,11 @@ async def review_flow(
         consistency_complete = True
         return result
 
-    if split_checks:
+    merge_globals, consistency_focus = _merge_global_focus(
+        split_checks, early_checks, consistency_focus, dimensions_by_name
+    )
+    separate_dimensions = split_checks and not merge_globals
+    if separate_dimensions:
         graph_checks = _GraphChecks(
             provider,
             consistency_request,
@@ -2694,7 +2724,7 @@ async def review_flow(
         return await graph_checks.check(name)
 
     checks = [] if defer_global else [check_consistency]
-    if split_checks and not defer_global:
+    if separate_dimensions and not defer_global:
         checks.extend(
             [partial(check_dimension, "permissions"), partial(check_dimension, "state")]
         )
@@ -2759,7 +2789,7 @@ async def review_flow(
     final = None if defer_global else scenarios.pop(0)
     dimensions = (
         [scenarios.pop(0), scenarios.pop(0)]
-        if split_checks and not defer_global
+        if separate_dimensions and not defer_global
         else []
     )
     # Checkpoints and the merged verdict follow the original group order.
@@ -2771,7 +2801,7 @@ async def review_flow(
     groups = [keys for keys, _ in batches]
     scenarios = [result for _, result in batches]
     if final is None and not any(isinstance(r, QualityReviewError) for r in scenarios):
-        if split_checks:
+        if separate_dimensions:
             final, *dimensions = await run_independent(
                 [
                     check_consistency,

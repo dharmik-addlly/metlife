@@ -162,7 +162,10 @@ class FlowReviewSchedulingTests(unittest.IsolatedAsyncioTestCase):
             "v1",
             "low",
         )
-        with patch.object(gemini_config, "GEMINI_EVIDENCE_MAX_CONCURRENCY", width):
+        with (
+            patch.object(gemini_config, "GEMINI_EVIDENCE_MAX_CONCURRENCY", width),
+            patch.object(gemini_config, "GEMINI_FLOW_MERGE_GLOBAL_REVIEWS", False),
+        ):
             return await review_flow(
                 SimpleNamespace(generate=self.generate),
                 request,
@@ -902,7 +905,10 @@ class FlowReviewSchedulingTests(unittest.IsolatedAsyncioTestCase):
             request = inputs.review_request
             if omitted:
                 request = replace(request, sources=(source,))
-            with patch.object(gemini_config, "GEMINI_EVIDENCE_MAX_CONCURRENCY", 1):
+            with (
+                patch.object(gemini_config, "GEMINI_EVIDENCE_MAX_CONCURRENCY", 1),
+                patch.object(gemini_config, "GEMINI_FLOW_MERGE_GLOBAL_REVIEWS", False),
+            ):
                 return await review_flow(
                     SimpleNamespace(generate=self.generate),
                     request,

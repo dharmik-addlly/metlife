@@ -459,7 +459,10 @@ def _story_sources(
             if matching:
                 selected.append(f"## {heading}\n\n" + "\n".join(matching) + "\n\n")
     excerpt = "".join(selected)
-    if excerpt == context.content:
+    if excerpt == context.content or (
+        len(context.content.encode()) >= 4_000
+        and len(excerpt.encode()) >= int(0.8 * len(context.content.encode()))
+    ):
         return sources
     # Never invalidate the shared document prefix for a single story slice.
     return (
@@ -577,10 +580,7 @@ def _complete_plan_assignments(
     if not claims <= covered or set(section_owners) != sections.keys():
         return False
     for heading, section in sections.items():
-        if any(
-            row.permission or row.classification != "supported"
-            for row in section.statements
-        ):
+        if any(row.classification != "supported" for row in section.statements):
             return False
         keys = {key for key, (owner, _) in aliases.items() if owner == heading}
         if len(section_owners[heading]) == 1:

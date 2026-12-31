@@ -403,19 +403,43 @@ class ClarificationService:
                         start_empty_batch_draft(
                             provisional_key, correlation_id, prepared_sources
                         )
-                    try:
-                        result = await ClarificationService._review_empty_batch(
-                            provider, model_request, result
+                    skip_empty_review = (
+                        gemini_config.GEMINI_CLARIFICATION_SKIP_EMPTY_REVIEW
+                        and not prepared_sources.sources_skipped
+                        and all(
+                            isinstance(s.content, str) and s.category != "data_sample"
+                            for s in prepared_sources.sources
                         )
-                        output = ClarificationService._clarification_output(result)
-                        if output.questions and provisional_key:
-                            early_drafts.get().discard(provisional_key)
-                            provisional_key = None
-                    except ProviderUnavailableError:
-                        if claim and result is not saved:
-                            with suppress(OSError, BadRequestError):
-                                await save_draft(storage, empty_batch_key(), output)
-                        raise
+                        and sum(
+                            len(s.content.encode()) for s in prepared_sources.sources
+                        )
+                        <= 32_000
+                        and not any(
+                            re.search(
+                                r"\b(?:tbd|to be decided|to be confirmed|open question|"
+                                r"pending decision|conflict(?:ing)?)\b",
+                                s.content,
+                                re.IGNORECASE,
+                            )
+                            for s in prepared_sources.sources
+                        )
+                    )
+                    if skip_empty_review:
+                        pass
+                    else:
+                        try:
+                            result = await ClarificationService._review_empty_batch(
+                                provider, model_request, result
+                            )
+                            output = ClarificationService._clarification_output(result)
+                            if output.questions and provisional_key:
+                                early_drafts.get().discard(provisional_key)
+                                provisional_key = None
+                        except ProviderUnavailableError:
+                            if claim and result is not saved:
+                                with suppress(OSError, BadRequestError):
+                                    await save_draft(storage, empty_batch_key(), output)
+                            raise
             else:
                 output = ClarificationBatchOutput(questions=focused_questions)
                 result = AIResult(

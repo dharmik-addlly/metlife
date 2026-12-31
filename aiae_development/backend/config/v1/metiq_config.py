@@ -40,6 +40,8 @@ class GeminiConfig(BaseSettingsWrapper):
     GEMINI_REVIEW_MODEL: str | None = None
     # Enable the paired-trial route after evaluating the project cohort.
     GEMINI_CONSOLIDATE_PROVEN_REVIEWS: bool = False
+    GEMINI_CLARIFICATION_SKIP_EMPTY_REVIEW: bool = False
+    GEMINI_FLOW_MERGE_GLOBAL_REVIEWS: bool = False
     GEMINI_SCOPED_RETRIEVAL: frozenset[str] = frozenset()
     # Enable dependency-equivalent reuse only for an evaluated version and family.
     GEMINI_DEPENDENCY_REUSE: dict[UUID, frozenset[str]] = Field(default_factory=dict)

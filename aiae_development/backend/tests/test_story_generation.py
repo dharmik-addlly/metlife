@@ -2025,6 +2025,7 @@ class StoryGenerationTests(unittest.IsolatedAsyncioTestCase):
             with (
                 self.subTest(suffix=suffix, retry=retry),
                 patch.object(gemini_config, "GEMINI_THINKING_LEVEL", "medium"),
+                patch.object(gemini_config, "GEMINI_COMPLEX_THINKING_LEVEL", "high"),
                 patch.object(gemini_config, "GEMINI_REVIEW_THINKING_LEVEL", "high"),
             ):
                 provider = StoryProvider()

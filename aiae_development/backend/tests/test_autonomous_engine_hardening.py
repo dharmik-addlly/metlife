@@ -536,3 +536,60 @@ class AutonomousEngineHardeningTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("reasoning_parts", msg_json)
         self.assertNotIn("reasoning_parts", res_json)
         self.assertEqual(AIResult(**res_json).reasoning_parts, ())
+
+    def test_compact_flow_outline_expands_integer_edge_indices(self):
+        from core.v1.services.data_design.flow_outline import CompactFlowOutline
+
+        wire = {
+            "start": 1,
+            "steps": [
+                {
+                    "id": 1,
+                    "name": "Check",
+                    "kind": "decision",
+                    "owners": ["REQ-001"],
+                    "edges": [
+                        {"to": 2, "when": "Approved role and valid consent"},
+                        {"to": 3, "when": "Missing consent"},
+                    ],
+                },
+                {
+                    "id": 2,
+                    "name": "Write",
+                    "kind": "action",
+                    "owners": ["REQ-001"],
+                    "edges": [],
+                },
+                {
+                    "id": 3,
+                    "name": "Deny",
+                    "kind": "outcome",
+                    "owners": ["REQ-001"],
+                    "edges": [],
+                },
+            ],
+            "sections": [{"steps": [1, 2, 3], "cases": ["001.01"]}],
+            "guards": [{"decision": 1, "allow": 0, "also": [], "write": 2}],
+            "creations": [],
+            "authority": [],
+            "views": [
+                {
+                    "label": "Main",
+                    "kind": "journey",
+                    "steps": [1, 2, 3],
+                    "branches": [{"step": 1, "when": 1}],
+                }
+            ],
+            "excluded": [],
+            "non_data_requirements": [],
+            "unresolved_questions": [],
+        }
+        parsed = CompactFlowOutline.model_validate(wire)
+        self.assertEqual(
+            parsed.write_guards[0].allowed_condition,
+            "Approved role and valid consent",
+        )
+        self.assertEqual(
+            parsed.required_views[0].required_branches[0].condition,
+            "Missing consent",
+        )

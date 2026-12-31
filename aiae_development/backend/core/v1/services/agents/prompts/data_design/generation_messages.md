@@ -27,8 +27,9 @@ each step ID by its integer suffix everywhere (STEP-012 becomes 12). In case
 references retain both digit strings, including leading zeros: REQ-003-SC-07
 becomes "003.07". Each step's owners array contains only approved requirement
 IDs such as REQ-003. Actors, roles, teams and systems belong in the later step
-details. Keep requirement and entity IDs in full. Copy each branch
-condition exactly wherever a guard or required view selects it. Preserve all
+details. Keep requirement and entity IDs in full. For any guard `allow`/`also` or
+required view branch `when`, pass either the zero-based integer edge index
+(`0`, `1`, ...) on that step's `edges` array or the exact condition string. Preserve all
 write guards, creations, authority comparisons, exclusions and unresolved questions.
 <!-- /prompt -->
 

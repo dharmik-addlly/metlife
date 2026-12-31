@@ -27,7 +27,6 @@ from core.v1.services.agents.prompts import (
     load_agent_prompt,
     render_prompt,
 )
-from core.v1.services.agents.runtime.concurrency import gather_ordered
 from core.v1.services.agents.runtime.contracts import (
     AIMessage,
     AIProvider,
@@ -52,6 +51,7 @@ from core.v1.services.agents.runtime.evidence_scope import (
     scoped_evidence_request,
 )
 from core.v1.services.agents.runtime.model_work import (
+    defer_preparation,
     pending_preparations,
     preparation_scope,
 )
@@ -783,7 +783,7 @@ def _design_review(
         enforce_source_inventory=False,
         required_coverage_ids=required_ids,
         repair_review_citations=True,
-        include_generation_contract=step is DataDesignStep.SOURCES,
+        include_generation_contract=False,
     )
     review_request = replace(
         request,
@@ -2329,18 +2329,25 @@ class _DesignInputs:
             # A catalog repair can escalate reasoning for its own edit.
             # Plan under the frozen inputs and normal mapping settings
             # so the revised catalog can patch the original plan.
-            review_result, _ = await gather_ordered(
-                (
-                    pending_review(),
-                    prepare_plan(
-                        provider,
-                        self.review_request,
-                        output,
-                        self.requirement_ids,
-                        storage,
-                    ),
-                )
+            plan_task = asyncio.create_task(
+                prepare_plan(
+                    provider,
+                    self.review_request,
+                    output,
+                    self.requirement_ids,
+                    storage,
+                ),
+                name="prepare_entity_plan",
             )
+            try:
+                review_result = await pending_review()
+            except BaseException:
+                plan_task.cancel()
+                await asyncio.gather(plan_task, return_exceptions=True)
+                raise
+            # Keep background task owned by worker PendingPreparations when present.
+            if not defer_preparation(plan_task):
+                await plan_task
         elif (
             self.step is DataDesignStep.SOURCES
             and attempt == 0
@@ -2634,22 +2641,35 @@ async def _review_with_model(
     task = None
     outcome = None
 
+    async def prepare_and_save() -> tuple[str, EntityRelationshipDesign] | None:
+        """Persist the prepared ER draft immediately when handed off to the worker."""
+        prepared = await _prepare_model(provider, inputs, output, storage)
+        if isinstance(prepared, tuple):
+            with suppress(DomainError, OSError):
+                await save_draft(storage, *prepared)
+        return prepared
+
     def start() -> None:
         """Launch a single private ER draft after reserving the review slots."""
         nonlocal task
-        task = asyncio.create_task(_prepare_model(provider, inputs, output, storage))
+        task = asyncio.create_task(prepare_and_save(), name="prepare_data_model")
 
+    failed = False
     try:
         result = await review(on_spare_slot=start)
+    except BaseException:
+        failed = True
+        raise
     finally:
         if task is not None:
-            task.cancel()
-            (outcome,) = await asyncio.gather(task, return_exceptions=True)
+            if failed or task.done() or not defer_preparation(task):
+                if not task.done():
+                    task.cancel()
+                (outcome,) = await asyncio.gather(task, return_exceptions=True)
+            else:
+                outcome = None
     if isinstance(outcome, Exception):
         logger.warning("ER preparation deferred: %s", type(outcome).__name__)
-    elif isinstance(outcome, tuple):
-        with suppress(DomainError, OSError):
-            await save_draft(storage, *outcome)
     return result
 
 

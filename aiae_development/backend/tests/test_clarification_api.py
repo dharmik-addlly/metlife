@@ -929,7 +929,10 @@ class ClarificationServiceTests(
             QuestionAnswerMode.FREE_TEXT,
         )
         provider = InspectingProvider(self.session, self._result(question, masking))
-        response = await self._generate(provider)
+        with patch.object(
+            gemini_config, "GEMINI_CLARIFICATION_SKIP_EMPTY_REVIEW", False
+        ):
+            response = await self._generate(provider)
         self.assertEqual(len(provider.requests), 1)
         role, fields = response.questions
         self.assertEqual(role.answer_mode, QuestionAnswerMode.MULTIPLE_CHOICE)
@@ -1007,7 +1010,10 @@ class ClarificationServiceTests(
             result_sequence=[self._result(), self._result(optional, required)],
         )
 
-        response = await self._generate(provider)
+        with patch.object(
+            gemini_config, "GEMINI_CLARIFICATION_SKIP_EMPTY_REVIEW", False
+        ):
+            response = await self._generate(provider)
 
         first, review = provider.requests
         self.assertEqual(
@@ -1115,6 +1121,9 @@ class ClarificationServiceTests(
                 early_drafts.set(pool),
                 private_drafts.set(PrivateDrafts(tasks, prepare)),
                 current_claim.set((lease.id, lease.lease_owner, 1)),
+                patch.object(
+                    gemini_config, "GEMINI_CLARIFICATION_SKIP_EMPTY_REVIEW", False
+                ),
                 patch(
                     "core.v1.services.context.early_draft._eligible", return_value=True
                 ),
@@ -1185,6 +1194,9 @@ class ClarificationServiceTests(
 
         provider.during_generate = reject_review
         with (
+            patch.object(
+                gemini_config, "GEMINI_CLARIFICATION_SKIP_EMPTY_REVIEW", False
+            ),
             current_claim.set((run, "first-worker", 1)),
             self.assertRaises(ProviderUnavailableError),
         ):
@@ -1199,7 +1211,12 @@ class ClarificationServiceTests(
         lease.attempt_count = 2
         lease.lease_expires_at = datetime.now(UTC) + timedelta(minutes=2)
         await self.session.commit()
-        with current_claim.set((run, "replacement-worker", 2)):
+        with (
+            patch.object(
+                gemini_config, "GEMINI_CLARIFICATION_SKIP_EMPTY_REVIEW", False
+            ),
+            current_claim.set((run, "replacement-worker", 2)),
+        ):
             await self._generate(provider, correlation_id=correlation)
         first, review, updated, rechecked = provider.requests
         self.assertEqual(first.prompt_version, updated.prompt_version)
@@ -1209,7 +1226,10 @@ class ClarificationServiceTests(
 
     async def test_generate_empty_batch_allows_understanding(self) -> None:
         provider = InspectingProvider(self.session, self._result())
-        response = await self._generate(provider)
+        with patch.object(
+            gemini_config, "GEMINI_CLARIFICATION_SKIP_EMPTY_REVIEW", False
+        ):
+            response = await self._generate(provider)
 
         execution = await self._latest_execution()
         self.assertEqual(len(provider.requests), 2)
