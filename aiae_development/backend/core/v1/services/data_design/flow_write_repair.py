@@ -6,10 +6,10 @@ the correction to that creation.
 
 import hashlib
 import json
-from dataclasses import asdict
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from core.v1.services.agents.runtime.contracts import json_safe_asdict
 from core.v1.services.data_design.evidence import DataDesignEvidence
 from core.v1.services.data_design.model_integrity import (
     GeneratedCreationField,
@@ -61,7 +61,7 @@ def _binding(
             for i in items
         ),
         evidence.raw_context.state_hash if evidence.raw_context else None,
-        [asdict(m) for m in evidence.decision_messages],
+        [json_safe_asdict(m) for m in evidence.decision_messages],
         evidence.catalog_answers,
         checkpoint,
         model_sha256,

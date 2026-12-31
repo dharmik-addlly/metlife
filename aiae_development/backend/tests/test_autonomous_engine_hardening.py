@@ -15,7 +15,13 @@ from pydantic import BaseModel
 from core.v1.integrations.gemini.prompt_cache import GeminiPromptCache
 from core.v1.integrations.gemini.provider import GeminiAIProvider
 from core.v1.services.agents.runtime.budget import Ledger
-from core.v1.services.agents.runtime.contracts import AIMessage, AIRequest, AISource
+from core.v1.services.agents.runtime.contracts import (
+    AIMessage,
+    AIRequest,
+    AIResult,
+    AISource,
+    json_safe_asdict,
+)
 from core.v1.services.agents.runtime.quality_review_models import (
     ArtifactQualityReview,
     CoverageCheck,
@@ -512,3 +518,21 @@ class AutonomousEngineHardeningTests(unittest.IsolatedAsyncioTestCase):
             }
         )
         self.assertIsNone(RepairScope.local(pkg, blocked))
+
+    def test_json_safe_asdict_drops_reasoning_bytes_for_checkpoint_saves(self):
+        msg = AIMessage("assistant", "ok", reasoning_parts=(("thinking", b"\x01\x02"),))
+        res = AIResult(
+            output={"k": "v"},
+            provider="gemini",
+            model="gemini-4-hydrogen",
+            input_token_count=10,
+            output_token_count=5,
+            latency_ms=100,
+            response_hash="abc",
+            reasoning_parts=(("thinking", b"\x01\x02"),),
+        )
+        msg_json = json.loads(json.dumps(json_safe_asdict(msg)))
+        res_json = json.loads(json.dumps(json_safe_asdict(res)))
+        self.assertNotIn("reasoning_parts", msg_json)
+        self.assertNotIn("reasoning_parts", res_json)
+        self.assertEqual(AIResult(**res_json).reasoning_parts, ())

@@ -8,7 +8,7 @@ import hashlib
 import json
 from collections.abc import Awaitable, Callable, Iterable
 from contextlib import suppress
-from dataclasses import asdict, replace
+from dataclasses import replace
 from inspect import isawaitable
 from pathlib import Path
 from time import perf_counter
@@ -22,6 +22,7 @@ from core.v1.services.agents.runtime.contracts import (
     AIRequest,
     AIResult,
     ProviderMeter,
+    json_safe_asdict,
 )
 from core.v1.services.agents.runtime.contracts import (
     request_digest as request_digest,
@@ -242,7 +243,8 @@ async def generate_checked(
                                 "corrections": corrections,
                                 "instruction": current.system_instruction,
                                 "messages": [
-                                    asdict(message) for message in invocation.messages
+                                    json_safe_asdict(message)
+                                    for message in invocation.messages
                                 ],
                             }
                         ),

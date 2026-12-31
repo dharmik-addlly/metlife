@@ -379,6 +379,11 @@ def _schema_contract(schema: type[BaseModel]) -> dict:
     return schema.model_json_schema()
 
 
+def json_safe_asdict(value: AIMessage | AIResult) -> dict[str, object]:
+    """Convert an AI message or result to a JSON-safe dict without thought bytes."""
+    return {k: v for k, v in asdict(value).items() if k != "reasoning_parts"}
+
+
 def request_digest(
     request: AIRequest, provider: AIProvider | None, **scope: object
 ) -> str:
@@ -433,11 +438,7 @@ def request_digest(
         ),
         "instruction": request.system_instruction,
         "messages": [
-            {
-                k: v
-                for k, v in asdict(message).items()
-                if v is not None and k != "reasoning_parts"
-            }
+            {k: v for k, v in json_safe_asdict(message).items() if v is not None}
             for message in request.messages
         ],
         "sources": [source_identity(source) for source in request.sources],

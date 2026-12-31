@@ -12,7 +12,7 @@ import re
 from collections import Counter
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
-from dataclasses import asdict, replace
+from dataclasses import replace
 from functools import partial
 from time import perf_counter
 from uuid import UUID, uuid4
@@ -35,6 +35,7 @@ from core.v1.services.agents.runtime.contracts import (
     AIResult,
     AISource,
     ProviderMeter,
+    json_safe_asdict,
     reported_total,
     request_digest,
     single_revision_target,
@@ -3305,7 +3306,7 @@ class DataDesignGenerationService:
                         if revising_flow and storage is not None and review_checkpoint:
                             # An interrupted selector should resume the corrected
                             # graph, without treating it as ready for approval.
-                            graph_state = asdict(
+                            graph_state = json_safe_asdict(
                                 replace(
                                     result, output=result.output.model_dump(mode="json")
                                 )
@@ -3368,7 +3369,7 @@ class DataDesignGenerationService:
                         await save_json(
                             storage,
                             review_checkpoint,
-                            asdict(
+                            json_safe_asdict(
                                 replace(
                                     result, output=result.output.model_dump(mode="json")
                                 )
@@ -3386,7 +3387,7 @@ class DataDesignGenerationService:
                     and rendered is not None
                     and saved is None
                 ):
-                    saved = asdict(
+                    saved = json_safe_asdict(
                         replace(result, output=result.output.model_dump(mode="json"))
                     )
                     await save_json(storage, review_checkpoint, saved)

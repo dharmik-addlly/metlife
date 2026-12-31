@@ -11,7 +11,7 @@ import json
 import re
 from collections.abc import Callable
 from contextlib import nullcontext, suppress
-from dataclasses import asdict, replace
+from dataclasses import replace
 from functools import partial
 from inspect import getsource
 from itertools import batched
@@ -39,6 +39,7 @@ from core.v1.services.agents.runtime.contracts import (
     AIRequest,
     AISource,
     ProviderMeter,
+    json_safe_asdict,
     request_digest,
     versioned_evidence_request,
 )
@@ -1463,7 +1464,7 @@ def verification_checkpoint(
             ),
             "review_model": gemini_config.GEMINI_REVIEW_MODEL or request.model,
             "review_thinking": gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
-            "messages": [asdict(m) for m in request.messages],
+            "messages": [json_safe_asdict(m) for m in request.messages],
             "case_features": _case_features(request, profile),
             "sources": sources,
             "runtime": profile.model_dump(mode="json") if profile else None,

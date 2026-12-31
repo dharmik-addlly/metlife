@@ -7,13 +7,13 @@ ER decision.
 import hashlib
 import json
 import re
-from dataclasses import asdict
 from uuid import UUID
 
 from pydantic import Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from core.v1.services.agents.runtime.contracts import json_safe_asdict
 from core.v1.services.data_design.evidence import DataDesignEvidence, EvidenceItem
 from core.v1.services.data_design.flow_write_repair import GeneratedWriteReference
 from core.v1.services.data_design.model_integrity import VerifiedERWrite
@@ -48,7 +48,7 @@ def _scope(evidence: DataDesignEvidence) -> str:
             if i.source.category != "data_flow_design"
         ),
         evidence.raw_context.state_hash if evidence.raw_context else None,
-        [asdict(m) for m in evidence.decision_messages],
+        [json_safe_asdict(m) for m in evidence.decision_messages],
         evidence.catalog_answers,
     )
     return hashlib.sha256(json.dumps(scope, sort_keys=True).encode()).hexdigest()
