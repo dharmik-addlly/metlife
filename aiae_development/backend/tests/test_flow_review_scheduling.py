@@ -1180,6 +1180,7 @@ class SelectionOverlapTests(unittest.IsolatedAsyncioTestCase):
         self.ready.set()
         self.wait_for_scenario = False
         with (
+            patch.object(gemini_config, "GEMINI_FLOW_AUTO_RECHECK_PASSES", 0),
             patch.object(_DesignInputs, "selection_callback", record),
             patch(
                 "core.v1.services.data_design.generation.review_flow",

@@ -316,6 +316,35 @@ def _simple_mapping(output: MappingFeasibilityDesign) -> bool:
     )
 
 
+def _repair_thinking_level(
+    step: DataDesignStep,
+    attempt: int,
+    exc: BaseException,
+    *,
+    local_mapping_fix: bool,
+    local_model_fix: bool,
+) -> str:
+    """Use low thinking on initial mechanical flow repairs; keep medium on reviews."""
+    if step is DataDesignStep.FLOW:
+        local_flow_fix = (
+            attempt < 2
+            and not isinstance(exc, QualityReviewError)
+            and isinstance(
+                exc, (RoutePlanError, DataDesignValidationError, GraphAndRouteError)
+            )
+        )
+        return (
+            gemini_config.GEMINI_REVIEW_THINKING_LEVEL
+            if local_flow_fix
+            else gemini_config.GEMINI_FLOW_ARCHITECTURE_THINKING_LEVEL
+        )
+    if local_mapping_fix:
+        return gemini_config.GEMINI_DESIGN_THINKING_LEVEL
+    if attempt == 0 and local_model_fix:
+        return gemini_config.GEMINI_THINKING_LEVEL
+    return gemini_config.GEMINI_REVIEW_THINKING_LEVEL
+
+
 def _local_mapping_fix(
     repair: MappingRepair | None, issue: ProviderUnavailableError, simple_catalog: bool
 ) -> bool:
@@ -1406,8 +1435,17 @@ async def _revise_design(
         )
     if path_ids and schema is FlowViewRevision:
         schema = RoutePlanRevision
+        instruction = request.system_instruction
+        if not mixed_repair and instruction == load_agent_prompt(
+            AgentPromptName.DATA_FLOW
+        ):
+            # Pure route-plan repairs omit workflows; drop unused view-selection prose.
+            instruction = instruction.partition("\n## Select workflow views\n")[
+                0
+            ].rstrip()
         request = replace(
             request,
+            system_instruction=instruction,
             messages=(
                 *request.messages,
                 AIMessage(
@@ -3938,14 +3976,12 @@ class DataDesignGenerationService:
                     sources=sources,
                     recovery=request.recovery
                     or step in {DataDesignStep.SOURCES, DataDesignStep.MAPPING},
-                    thinking_level=(
-                        gemini_config.GEMINI_FLOW_ARCHITECTURE_THINKING_LEVEL
-                        if step is DataDesignStep.FLOW
-                        else gemini_config.GEMINI_DESIGN_THINKING_LEVEL
-                        if local_mapping_fix
-                        else gemini_config.GEMINI_THINKING_LEVEL
-                        if attempt == 0 and local_model_fix
-                        else gemini_config.GEMINI_REVIEW_THINKING_LEVEL
+                    thinking_level=_repair_thinking_level(
+                        step,
+                        attempt,
+                        exc,
+                        local_mapping_fix=local_mapping_fix,
+                        local_model_fix=local_model_fix,
                     ),
                     messages=(
                         *messages,

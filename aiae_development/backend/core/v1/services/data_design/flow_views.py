@@ -1082,7 +1082,11 @@ async def select_views(
             system_instruction=instructions,
             sources=sources,
             response_schema=FlowSelections,
-            thinking_level=gemini_config.GEMINI_FLOW_ARCHITECTURE_THINKING_LEVEL,
+            thinking_level=(
+                gemini_config.GEMINI_FLOW_ARCHITECTURE_THINKING_LEVEL
+                if feedback or attempt > 0
+                else gemini_config.GEMINI_REVIEW_THINKING_LEVEL
+            ),
             prompt_version=request.prompt_version + "-views-v4",
             messages=(
                 *request.messages,

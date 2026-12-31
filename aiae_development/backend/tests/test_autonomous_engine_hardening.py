@@ -714,3 +714,76 @@ class AutonomousEngineHardeningTests(unittest.IsolatedAsyncioTestCase):
                     technical, split_flow=True, result=stub_result
                 )
             )
+
+    def test_repair_thinking_level_tiers_mechanical_flow_repairs(self):
+        """Start mechanical flow repairs at low; keep review/late repairs at medium."""
+        from config.v1.metiq_config import gemini_config
+        from core.v1.services.agents.runtime.quality_review import QualityReviewError
+        from core.v1.services.agents.runtime.quality_review_models import (
+            ArtifactQualityReview,
+        )
+        from core.v1.services.data_design.flow_views import RoutePlanError
+        from core.v1.services.data_design.generation import _repair_thinking_level
+        from model.api.v1.data_design import DataDesignStep
+
+        route_err = RoutePlanError(["REQ-001-SC-01: unreachable"])
+        review_err = QualityReviewError(
+            ArtifactQualityReview(
+                coverage=[
+                    dict(
+                        evidence="REQ-001-SC-01",
+                        candidate_location="scenario_paths/REQ-001-SC-01",
+                        status="missing",
+                        explanation="Missing guard.",
+                    )
+                ],
+                decision_checks=[],
+                findings=[],
+            )
+        )
+        with (
+            patch.object(gemini_config, "GEMINI_REVIEW_THINKING_LEVEL", "low"),
+            patch.object(
+                gemini_config, "GEMINI_FLOW_ARCHITECTURE_THINKING_LEVEL", "medium"
+            ),
+        ):
+            self.assertEqual(
+                _repair_thinking_level(
+                    DataDesignStep.FLOW,
+                    0,
+                    route_err,
+                    local_mapping_fix=False,
+                    local_model_fix=False,
+                ),
+                "low",
+            )
+            self.assertEqual(
+                _repair_thinking_level(
+                    DataDesignStep.FLOW,
+                    1,
+                    route_err,
+                    local_mapping_fix=False,
+                    local_model_fix=False,
+                ),
+                "low",
+            )
+            self.assertEqual(
+                _repair_thinking_level(
+                    DataDesignStep.FLOW,
+                    2,
+                    route_err,
+                    local_mapping_fix=False,
+                    local_model_fix=False,
+                ),
+                "medium",
+            )
+            self.assertEqual(
+                _repair_thinking_level(
+                    DataDesignStep.FLOW,
+                    0,
+                    review_err,
+                    local_mapping_fix=False,
+                    local_model_fix=False,
+                ),
+                "medium",
+            )

@@ -200,6 +200,13 @@ Recheck mutable controls immediately before their effect. Model event types
 and threshold ranges before routing to discretionary review. Do not route
 every event to the same gate or conflate exclusion with reviewer rejection.
 
+## Pre-flight check before returning
+
+- Number steps sequentially from `STEP-001` and keep every step reachable from `start_step_id`.
+- Match every `required_views[].required_branches` entry to an exact `(from_step_id, condition)` edge.
+- Place every approved scenario ID exactly once in `scenario_paths` or `non_flow_scenarios`.
+- For each `scenario_paths` run, verify `required_step_ids` are forward-reachable from `trigger_step_id` and reach `result_step_ids` without passing an earlier result endpoint.
+
 ## Select workflow views
 
 Use the existing graph for presentation. A caption or layout change leaves
@@ -208,7 +215,7 @@ branches. Return an empty workflow list for a graph with no steps.
 
 When the schema includes workflows, give each named journey a plain-language
 label. Keep any documented journey ID alongside the name so users can find it
-in the workflow menu. in the workflow menu. Use separate journeys or a combined authentication
+in the workflow menu. Use separate journeys or a combined authentication
 view. Omit an aggregate that only repeats existing journeys.
 Provide separate views of agent handoffs from start to finish, human approvals
 and restart recovery where applicable. Show every gate named by a view.

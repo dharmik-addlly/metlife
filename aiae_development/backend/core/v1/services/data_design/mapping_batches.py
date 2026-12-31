@@ -1584,6 +1584,12 @@ async def generate_mapping(
             request,
             sources=sources,
             response_schema=CompactMappingDesign,
+            thinking_level=(
+                "low"
+                if gemini_config.GEMINI_MAPPING_COMPACT_THINKING_LEVEL == "low"
+                and request.thinking_level == "medium"
+                else request.thinking_level
+            ),
             prompt_version=f"{request.prompt_version}-compact-bindings-v1",
             messages=(
                 *request.messages,

@@ -81,6 +81,7 @@ class GeminiConfig(BaseSettingsWrapper):
     GEMINI_MAX_PREPARED_SOURCE_BYTES: int = Field(default=150_000, gt=0)
     GEMINI_FLOW_SPLIT_SCENARIOS: int = Field(default=32, ge=1)
     GEMINI_FLOW_AUTO_RECHECK_PASSES: int = Field(default=2, ge=0, le=5)
+    GEMINI_MAPPING_COMPACT_THINKING_LEVEL: Literal["low", "inherit"] = "inherit"
     GEMINI_EVIDENCE_CHUNK_BYTES: int = Field(default=45_000, ge=4_096)
     GEMINI_EVIDENCE_SOURCE_BYTES: int = Field(default=12_000, ge=1_000)
     GEMINI_EVIDENCE_MAX_CONCURRENCY: int = Field(default=8, gt=0, le=32)

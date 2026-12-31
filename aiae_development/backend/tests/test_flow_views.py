@@ -2915,7 +2915,7 @@ class FlowViewTests(unittest.IsolatedAsyncioTestCase):
             [
                 (FlowGraph, gemini_config.GEMINI_FLOW_ARCHITECTURE_THINKING_LEVEL),
                 (FlowGraph, "medium"),
-                (FlowSelections, gemini_config.GEMINI_FLOW_ARCHITECTURE_THINKING_LEVEL),
+                (FlowSelections, gemini_config.GEMINI_REVIEW_THINKING_LEVEL),
             ],
         )
 
