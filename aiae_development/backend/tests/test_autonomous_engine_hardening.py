@@ -924,3 +924,56 @@ class AutonomousEngineHardeningTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNotNone(by_id["TC-010"].business_uat)
         self.assertIsNotNone(by_id["TC-011"].business_uat)
         self.assertIn("Reload the page.", " ".join(by_id["TC-010"].steps))
+
+    def test_adaptive_build_thinking_escalates_on_complex_and_repair(self):
+        from dataclasses import replace
+
+        from config.v1.metiq_config import gemini_config
+        from core.v1.services.build.drafting import (
+            _adaptive_repair_request,
+            _build_thinking_level,
+            _qa_build_request,
+        )
+        from core.v1.services.planning.schemas import ImplementationTask
+
+        req = AIRequest(
+            system_instruction="build",
+            messages=(),
+            sources=(),
+            response_schema=BuildReview,
+            model="gemini-4-hydrogen",
+            prompt_version="v1",
+            thinking_level="medium",
+        )
+        simple = ImplementationTask(
+            task_id="TASK-001",
+            title="Health check",
+            description="Return ok.",
+            requirement_ids=["REQ-001"],
+            depends_on=[],
+            test_ids=["TC-001"],
+            acceptance_criteria=["GET /health returns 200."],
+            data_references=[],
+            ui_impact="no_ui",
+            ui_intent="No UI changes.",
+            open_decisions=[],
+        )
+        complex_task = simple.model_copy(
+            update={"requirement_ids": ["REQ-001", "REQ-002"]}
+        )
+        with (
+            patch.object(gemini_config, "GEMINI_BUILD_THINKING_LEVEL", "adaptive"),
+            patch.object(gemini_config, "GEMINI_COMPLEX_THINKING_LEVEL", "medium"),
+        ):
+            self.assertEqual(_qa_build_request(req).thinking_level, "low")
+            self.assertEqual(_build_thinking_level(req, [simple]), "low")
+            self.assertEqual(_build_thinking_level(req, [complex_task]), "medium")
+            self.assertEqual(
+                _build_thinking_level(req, [simple], repairing=True), "medium"
+            )
+            low_req = replace(req, thinking_level="low")
+            self.assertEqual(_adaptive_repair_request(low_req).thinking_level, "medium")
+        with patch.object(gemini_config, "GEMINI_BUILD_THINKING_LEVEL", "low"):
+            self.assertEqual(_build_thinking_level(req, [complex_task]), "low")
+            low_req = replace(req, thinking_level="low")
+            self.assertEqual(_adaptive_repair_request(low_req).thinking_level, "low")

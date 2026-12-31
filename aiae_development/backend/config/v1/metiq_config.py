@@ -34,7 +34,7 @@ class GeminiConfig(BaseSettingsWrapper):
     GOOGLE_APPLICATION_CREDENTIALS: Path | None = None
     GEMINI_MODEL: str = "gemini-3.6-flash"
     GEMINI_BUILD_MODEL: str | None = None
-    GEMINI_BUILD_THINKING_LEVEL: Literal["low", "inherit"] = "inherit"
+    GEMINI_BUILD_THINKING_LEVEL: Literal["low", "adaptive", "inherit"] = "inherit"
     GEMINI_ROUTINE_THINKING_LEVEL: Literal["low", "inherit"] = "inherit"
     GEMINI_ROUTINE_MODEL: str | None = Field(default=None, pattern=r"^\S+$")
     GEMINI_REQUEST_TIMEOUT_SECONDS: float = Field(default=300, ge=1, le=1800)

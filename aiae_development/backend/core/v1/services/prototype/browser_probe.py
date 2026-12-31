@@ -352,6 +352,8 @@ def viewport_issues(
                         hints.push('offscreen_nav');
                 }
                 return {closed, offscreen, clipped, hints, activeRows, lostRows,
+                    placeholder:/\blorem ipsum\b/i.test(
+                        (screen || document.body).innerText || ''),
                     id:screen?.dataset.screenId,
                     private:[...document.querySelectorAll('input[type=password]')]
                         .some(el => el.checkVisibility()),
@@ -399,6 +401,11 @@ def viewport_issues(
                 issues.append(
                     f"Phone layout hides a row action at 390px on {name}. "
                     "Keep the record identity, status and action in view together."
+                )
+            if width == 1440 and layout.get("placeholder"):
+                issues.append(
+                    f"Remove placeholder 'Lorem ipsum' copy from {name} and replace "
+                    "it with domain-specific content."
                 )
             overflow = layout["overflow"]
             if overflow > 1:

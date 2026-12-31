@@ -467,7 +467,7 @@ async def _prepare_review_patch(
     if not paths:
         return None
     request = replace(
-        request,
+        _adaptive_repair_request(request),
         messages=(
             *request.messages,
             AIMessage(role="user", text=_review_patch_feedback(review)),
@@ -2333,18 +2333,39 @@ async def _resolve_profile_and_assets(
 
 
 def _qa_build_request(request: AIRequest) -> AIRequest:
-    """Apply GEMINI_BUILD_THINKING_LEVEL=low to Build verification requests."""
+    """Apply fast first-pass thinking to Build verification requests."""
     return (
         replace(request, thinking_level="low")
-        if gemini_config.GEMINI_BUILD_THINKING_LEVEL == "low"
+        if gemini_config.GEMINI_BUILD_THINKING_LEVEL in {"low", "adaptive"}
         else request
     )
 
 
-def _build_thinking_level(request: AIRequest, implementation: list) -> str:
-    """Honor GEMINI_BUILD_THINKING_LEVEL=low while keeping default escalation."""
-    if gemini_config.GEMINI_BUILD_THINKING_LEVEL == "low":
+def _adaptive_repair_request(request: AIRequest) -> AIRequest:
+    """Escalate adaptive Build repairs from low to complex thinking on failure."""
+    if (
+        gemini_config.GEMINI_BUILD_THINKING_LEVEL == "adaptive"
+        and request.thinking_level == "low"
+    ):
+        return replace(
+            request, thinking_level=gemini_config.GEMINI_COMPLEX_THINKING_LEVEL
+        )
+    return request
+
+
+def _build_thinking_level(
+    request: AIRequest, implementation: list, *, repairing: bool = False
+) -> str:
+    """Balance fast simple drafts with full reasoning on complex tasks and repairs."""
+    mode = gemini_config.GEMINI_BUILD_THINKING_LEVEL
+    if mode == "low":
         return "low"
+    if mode == "adaptive":
+        return (
+            gemini_config.GEMINI_COMPLEX_THINKING_LEVEL
+            if repairing or complex_implementation(implementation)
+            else "low"
+        )
     return (
         gemini_config.GEMINI_COMPLEX_THINKING_LEVEL
         if complex_implementation(implementation)
@@ -3102,7 +3123,7 @@ async def _draft_build(
                             return await repair_project(
                                 provider,
                                 replace(
-                                    current,
+                                    _adaptive_repair_request(current),
                                     messages=(
                                         *base_messages,
                                         AIMessage(
@@ -3179,7 +3200,10 @@ async def _draft_build(
                         checked_source = state.checks[-1].project_sha256
                         return await repair_diagnosed_source(
                             provider,
-                            replace(current, messages=(*base_messages, feedback)),
+                            replace(
+                                _adaptive_repair_request(current),
+                                messages=(*base_messages, feedback),
+                            ),
                             project,
                             paths,
                             validate_repair,
@@ -3530,7 +3554,7 @@ async def _draft_build(
                         if state.project is None
                         else await repair_project(
                             provider,
-                            current,
+                            _adaptive_repair_request(current),
                             state.project,
                             validate_repair,
                             allowed_tasks=allowed_tasks if task_scope else None,
