@@ -796,7 +796,11 @@ class CodingAgentTests(unittest.IsolatedAsyncioTestCase):
             ),
         )
         evidence = {}
-        compact = _coding_request(request, evidence).sources[0].content
+        compact = next(
+            s
+            for s in _coding_request(request, evidence).sources
+            if s.category == "requirement_baseline"
+        ).content
         self.assertLess(len(compact), len(stories) // 2)
         self.assertIn(remaining, compact)
         self.assertNotIn("Earlier interaction", compact)
@@ -827,7 +831,14 @@ class CodingAgentTests(unittest.IsolatedAsyncioTestCase):
             retained = _coding_request(
                 replace(request, sources=(*request.sources[:2], tests, task)), {}
             )
-            self.assertEqual(retained.sources[0].content, stories)
+            self.assertEqual(
+                next(
+                    s
+                    for s in retained.sources
+                    if s.category == "requirement_baseline"
+                ).content,
+                stories,
+            )
 
     def test_screen_details_are_pageable_even_without_browser_checks(self):
         current = {
@@ -979,7 +990,9 @@ class CodingAgentTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(value, self.source)
         for request in provider.requests:
-            compact = request.sources[-1].content
+            compact = [
+                s for s in request.sources if s.category == "data_flow_design"
+            ][-1].content
             self.assertLess(len(compact), len(pretty))
             self.assertEqual(json.loads(compact), approved)
         first = self.saved["observations"][0]
@@ -1056,9 +1069,14 @@ class CodingAgentTests(unittest.IsolatedAsyncioTestCase):
                 ),
             ]
         )
-        reference = json.loads(provider.requests[0].sources[-1].content)
+        data_flow = next(
+            s
+            for s in provider.requests[0].sources
+            if s.artifact_id == source.artifact_id
+        ).content
+        reference = json.loads(data_flow)
         self.assertEqual(reference["sections"], ["active_flow", "unrelated"])
-        self.assertNotIn("Write once", provider.requests[0].sources[-1].content)
+        self.assertNotIn("Write once", data_flow)
         self.assertIn("Write once", provider.requests[1].messages[-1].text)
         self.assertNotIn("x" * 100, provider.requests[1].messages[-1].text)
         with self.assertRaisesRegex(ValueError, "approved artifact ID"):

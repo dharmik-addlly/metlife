@@ -19,7 +19,7 @@ import sqlite3
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing
+from contextlib import closing, suppress
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from tempfile import TemporaryDirectory, TemporaryFile
@@ -432,16 +432,26 @@ def capture_visual(url: str, prototype: str) -> None:
     """Capture the approved prototype and live application at matching widths."""
     from playwright.sync_api import sync_playwright
 
+    cache_file = Path("/prototype-visuals.json")
+    cached_proto: dict[str, str] = {}
+    if cache_file.is_file():
+        with suppress(OSError, ValueError):
+            raw = json.loads(cache_file.read_text())
+            if isinstance(raw, dict):
+                cached_proto = raw
     with sync_playwright() as playwright:
         browser = launch_review_browser(playwright.chromium)
         pairs = []
         for width, height in ((1200, 800), (390, 844)):
             viewport = {"width": width, "height": height}
             pair = dict(viewport)
-            for subject, address in (
-                ("prototype", prototype),
-                ("application", url),
-            ):
+            size_key = f"{width}x{height}"
+            if isinstance(cached_proto.get(size_key), str):
+                pair["prototype"] = cached_proto[size_key]
+                subjects: tuple[tuple[str, str], ...] = (("application", url),)
+            else:
+                subjects = (("prototype", prototype), ("application", url))
+            for subject, address in subjects:
                 page = browser.new_page(viewport=viewport)
                 response = page.goto(address, timeout=3500)
                 if response is None or not response.ok:

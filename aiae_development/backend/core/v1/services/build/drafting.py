@@ -196,6 +196,19 @@ class _UnchangedRevisionSource(ValueError):
     """Identify a repair that still contains exactly the rejected product files."""
 
 
+def _source_ref_saver(source_reference: Path, resume_path: Path) -> Callable[[], None]:
+    """Persist the source reference file at most once per build attempt."""
+    saved = False
+
+    def save_once() -> None:
+        nonlocal saved
+        if not saved:
+            save_source_reference(source_reference, resume_path)
+            saved = True
+
+    return save_once
+
+
 def _recover_build_attempt(
     request: AIRequest,
     profile: BuildRuntimeProfile | None,
@@ -2726,6 +2739,8 @@ async def _draft_build(
     experiments = []
     probe_results = None
 
+    save_source_ref = _source_ref_saver(source_reference, resume_path)
+
     def save() -> None:
         """Retain source and outcomes before the next fallible external operation."""
         state.pending_review_sha256 = pending_review_sha
@@ -2740,7 +2755,7 @@ async def _draft_build(
             state.verification = verification
         state.verification_revisions = verification_revisions
         save_snapshot(workspace / "checkpoint.json", state, mirror=resume_path)
-        save_source_reference(source_reference, resume_path)
+        save_source_ref()
 
     # Historical repairs remain auditable. Only new work consumes this cycle.
     cycle_start = max(0, len(verification_revisions) - prepared_revisions)

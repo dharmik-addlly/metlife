@@ -332,11 +332,11 @@ Outstanding findings
 
 <!-- Purpose: Keep the evidence, detail and acceptance rules needed after inventory planning. -->
 <!-- prompt: story_writer -->
-Use a plain `title` (<=100 chars; keep trace IDs in details/scenarios, never ranges). Describe the capability as "As a <actor>, I want <single capability>, so that <value>", classify by purpose, cite the approved Context Package in `source_references`, and attach source need/acceptance IDs to their details/scenarios. List unique direct prerequisites (REQ ID or exact external name; avoid cycles). Treat clients as depending on shared controls.
+For RequirementOutput, use a plain `title` (<=100 chars; keep trace IDs in details/scenarios, never ranges). Describe the capability as "As a <actor>, I want <single capability>, so that <value>", classify by purpose, cite the approved Context Package in `source_references`, and attach source need/acceptance IDs to their details/scenarios. List unique direct prerequisites (REQ ID or exact external name; avoid cycles). Treat clients as depending on shared controls.
 
 Preserve all decision branches, answers, exclusions, defaults (never inferred from grants), pilot limits, and re-entry/replay checks (distinguishing retry/transfer initiators from admins). Mark evidenced details `specified`; use `decision_required` only when blocked by an explicit open Context item—never invent access, auth, deletion or retention policy, or escalate routine design choices.
 
-Give each distinct outcome a self-contained scenario (`<REQ-ID>-SC-01`, short title, concrete Given/When, observable Then) chosen by risk with no quotas, brief `coverage_rationale`, and explicit preconditions/timing/grants. Exercise both directions of changes, uniqueness, device transitions, fallback/tie-breakers and restart recovery where applicable; verify the title, rule and example share the same trigger.
+Give each distinct outcome a self-contained scenario (`<REQ-ID>-SC-01`, short title, concrete Given/When, observable Then) chosen by risk with no quotas, brief `coverage_rationale`, and explicit preconditions/timing/grants. Exercise both directions of changes, uniqueness, device transitions, fallback/tie-breakers and restart recovery where applicable; explicitly exclude higher-priority matches when testing later branches and verify the title, rule and example share the same trigger.
 <!-- /prompt -->
 
 <!-- Purpose: Restricts a model call to one preassigned story and preserves its exact requirement ID. -->

@@ -39,7 +39,6 @@ from core.v1.services.build.correction_review import (
     revision_catalog,
 )
 from core.v1.services.build.model_generation import generate_checked
-from core.v1.services.build.runtime_seeds import prompt_project
 from core.v1.services.build.runtime_selection import initial_request
 from core.v1.services.build.schemas import BuildBundle, BuildModel
 from core.v1.services.build.validation import files_hash, input_manifest
@@ -274,7 +273,22 @@ async def revision_selection(
                 text=render_prompt(
                     "build/task_revision_messages",
                     "select_existing_feature_tasks_requiring_correction_current",
-                    previous_project=prompt_project(previous.project),
+                    previous_project=json.dumps(
+                        {
+                            "task_mappings": {
+                                t.task_id: t.paths
+                                for t in previous.project.tasks
+                            },
+                            "files": {
+                                f.path: len(f.content.splitlines())
+                                for f in sorted(
+                                    previous.project.files, key=lambda x: x.path
+                                )
+                            },
+                        },
+                        ensure_ascii=False,
+                        separators=(",", ":"),
+                    ),
                 ),
             ),
         ),

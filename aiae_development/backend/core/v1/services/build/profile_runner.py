@@ -10,6 +10,7 @@ import base64
 import hashlib
 import json
 from collections.abc import Callable
+from contextlib import suppress
 from pathlib import Path
 from secrets import token_urlsafe
 from statistics import median
@@ -60,6 +61,36 @@ def _acceptance_lanes(
     for lane in lanes:
         lane.sort(key=position.get)
     return lanes
+
+
+def _prepare_prototype_visual_cache(
+    build_root: Path, base: Path, image_id: str, isolated: bool
+) -> Path | None:
+    """Stage cached immutable prototype renders for isolated visual verification."""
+    if not isolated:
+        return None
+    proto_file = base / "project" / "prototype.html"
+    key = hashlib.sha256(proto_file.read_bytes() + image_id.encode("utf-8")).hexdigest()
+    cache_path = build_root / "prototype-visuals" / f"{key}.json"
+    if cache_path.is_file():
+        with suppress(OSError):
+            (base / "prototype-visuals.json").write_bytes(cache_path.read_bytes())
+    return cache_path
+
+
+def _store_prototype_visual_cache(cache_path: Path | None, pairs: object) -> None:
+    """Cache complete desktop and mobile prototype JPEGs when absent."""
+    if cache_path is None or cache_path.is_file() or not isinstance(pairs, list):
+        return
+    cached = {
+        f"{p['width']}x{p['height']}": p["prototype"]
+        for p in pairs
+        if isinstance(p, dict) and isinstance(p.get("prototype"), str)
+    }
+    if {"1200x800", "390x844"} <= cached.keys():
+        with suppress(OSError):
+            cache_path.parent.mkdir(parents=True, exist_ok=True)
+            cache_path.write_text(json.dumps(cached))
 
 
 def parallel_acceptance(names: list[str], durations: dict[str, float]) -> bool:
@@ -474,6 +505,9 @@ class ProfileBuildRunner:
             ):
                 remaining = self.timeout - (perf_counter() - started)
                 if remaining > 0:
+                    proto_cache_path = _prepare_prototype_visual_cache(
+                        self.settings.AIAE_BUILD_ROOT, base, self.image_id, isolated
+                    )
                     visual_name = name + "-visual" if isolated else name
                     visual_command = (
                         self.verifier_command(
@@ -506,6 +540,7 @@ class ProfileBuildRunner:
                         except ValueError:
                             log += "\nVisual review output was unavailable.\n"
                         else:
+                            _store_prototype_visual_cache(proto_cache_path, pairs)
                             (base / "visual-review.json").write_text(
                                 json.dumps(
                                     {
@@ -819,6 +854,9 @@ class ProfileBuildRunner:
             mounts += _read_only_mount(
                 base / "project" / "prototype.html", "/prototype.html"
             )
+            cached_visuals = base / "prototype-visuals.json"
+            if cached_visuals.is_file():
+                mounts += _read_only_mount(cached_visuals, "/prototype-visuals.json")
         else:
             mounts += _read_only_mount(base / "verification", "/verification")
         if phase in SPLIT_REPORTS or phase == "verify_probe":

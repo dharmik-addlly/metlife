@@ -140,9 +140,6 @@ class CodingWorkspace:
     ) -> None:
         """Serialize only validated inputs to the sandbox mount."""
         source = self.root / "project"
-        (source / "coding_harness.py").write_bytes(
-            Path(__file__).with_name("coding_harness.py").read_bytes()
-        )
         (source / "coding-input.json").write_text(
             json.dumps(
                 {
@@ -158,6 +155,9 @@ class CodingWorkspace:
         self.root.mkdir(parents=True, exist_ok=True)
         for folder in ("project", "verification"):
             (self.root / folder).mkdir(exist_ok=True)
+        (self.root / "project" / "coding_harness.py").write_bytes(
+            Path(__file__).with_name("coding_harness.py").read_bytes()
+        )
         (self.root / "runtime.json").write_text(self.profile.model_dump_json())
         (self.root / "profile_harness.py").write_bytes(
             Path(__file__).with_name("profile_harness.py").read_bytes()

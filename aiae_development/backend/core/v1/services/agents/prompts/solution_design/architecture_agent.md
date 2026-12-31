@@ -244,17 +244,34 @@ For durable multi-step workflows, apply the selected runtime's orchestration
 rules. Bind each embedded library to its AI component and each infrastructure workload that runs it
 in `component_ids`. Keep embedded libraries inside their workloads.
 
-Apply model/tracing preferences only to actual runtime inference (deterministic
-workflows need orchestration, not models or tracing). For local simulation only,
-show simulator, failure paths, adapter, human checks and audit; drop live endpoints
-and trace export on revision while keeping any separate production path distinct.
+Apply the model and tracing preferences below only to actual runtime inference.
+A deterministic workflow may need orchestration while using no model. Keep
+its rules, human gates, state and recovery visible without adding inference.
+When a recorded decision requires local simulation only, show the simulator
+and its failure paths. Preserve the adapter, human checks and business audit.
+On revision remove live endpoints and trace export from that scope, including
+their connections and stack entries. Keep a separately required production
+path distinct. A simulator alone needs no model selection or trace service.
 
-For required or optional runtime inference, show app/agent -> METIQ adapter ->
-model endpoint (METIQ as workspace AI gateway). Propose LangChain as the embedded
-chat-model adapter where permitted (record provisioning in decisions, not the Build
-package list) and LangSmith as the only optional tracing/evaluation addition
-(separate edge from inference/orchestration with redaction, access, retention and
-pending status where unevidenced). Mark recommendations `proposed` until confirmed.
-Set `runtime_model` only when approved evidence names the LLM; otherwise keep
-endpoint `unresolved` and `runtime_model` empty. Keep app telemetry and business
-audit on separate paths. Add AI services only for the delivered app's runtime use.
+For required or optional runtime inference, show the selected
+application or agent → METIQ adapter → model endpoint path unless approved
+constraints specify otherwise. Show METIQ as the workspace AI gateway in the
+AI view.
+Propose LangChain as the embedded chat-model adapter where the runtime permits
+it. Give the calling component its name and purpose. If it needs provisioning,
+record that dependency in decisions and keep it out of the Build package list.
+In the AI view, LangSmith is the only proposed addition for optional observability.
+This preference never grants approval to the rest of the stack. Mark a
+recommended framework and any claims that depend on it as proposed until
+confirmed, even if the Build profile supports it.
+Keep required agents and selected orchestration and gateway roles distinct
+from pending credentials, hosting or deployment. Cite the approved behavior
+for each role. Preserve any genuinely unresolved choice as `unresolved`.
+Record the actual LLM separately in `runtime_model` only when approved evidence
+identifies it. For a pending selection, mark the endpoint `unresolved` and
+leave `runtime_model` empty.
+Propose LangSmith for AI tracing and evaluation with a separate
+edge from the inference or orchestration workload. Specify trace redaction, access
+and retention, and keep endpoint access and trace export pending where evidence is
+absent. Application telemetry and business audit events have their own paths. Add
+these AI services only for the delivered application's runtime model use.

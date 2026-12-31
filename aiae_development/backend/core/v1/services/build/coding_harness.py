@@ -89,9 +89,17 @@ def run_batch(resources: ExitStack) -> None:
     for folder in ("reports", "home", "data"):
         (work / folder).mkdir(exist_ok=True)
     manifest = work / "source-manifest.json"
-    old = json.loads(manifest.read_text()) if manifest.exists() else []
-    current = [f["path"] for f in payload["files"]]
-    for path in set(old) - set(current):
+    raw_old = json.loads(manifest.read_text()) if manifest.exists() else {}
+    old = (
+        raw_old
+        if isinstance(raw_old, dict)
+        else {name: "" for name in raw_old}
+    )
+    current: dict[str, str] = {}
+    for file in payload["files"]:
+        digest = hashlib.sha256(file["content"].encode("utf-8")).hexdigest()
+        current[file["path"]] = digest
+    for path in old.keys() - current.keys():
         target = project / path
         if not target.resolve().is_relative_to(project.resolve()):
             raise RuntimeError("Invalid previous source manifest")
@@ -108,7 +116,12 @@ def run_batch(resources: ExitStack) -> None:
         if path.is_symlink():
             path.unlink()
         path.parent.mkdir(parents=True, exist_ok=True)
-        if not path.exists() or path.read_text() != file["content"]:
+        unchanged = (
+            path.exists()
+            and old.get(file["path"]) == current[file["path"]]
+            and old.get(file["path"]) != ""
+        )
+        if not unchanged and (not path.exists() or path.read_text() != file["content"]):
             path.write_text(file["content"])
         path.chmod(0o755 if file["executable"] else 0o644)
     manifest.write_text(json.dumps(current))
