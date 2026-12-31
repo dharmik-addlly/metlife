@@ -26,6 +26,7 @@ async def publish_snapshot(
     *,
     commit_text: str | None = None,
     replace_base: bool = False,
+    allowed_removals: frozenset[str] = frozenset(),
 ) -> dict[str, str | bool]:
     """Create development if absent, then a new feature without checkout or force."""
     if replace_base and not expected_base:
@@ -156,16 +157,20 @@ async def publish_snapshot(
         baseline_paths = set(
             (await git("ls-tree", "-r", "--name-only", base)).splitlines()
         )
-        untested = (
-            baseline_paths - {file.path for file in project.files} - {".gitignore"}
-        )
+        project_paths = {file.path for file in project.files}
+        untested = baseline_paths - project_paths - {".gitignore"} - allowed_removals
         if untested and not replace_base:
             raise ConflictError(
                 "Development contains files outside the tested application snapshot; "
                 "analyze, integrate and retest before delivery: "
                 + ", ".join(sorted(untested))
             )
-        await git("read-tree", "--empty" if replace_base else base)
+        removed = (
+            sorted((baseline_paths & allowed_removals) - project_paths)
+            if not replace_base
+            else []
+        )
+        await git("read-tree", "--empty" if replace_base or removed else base)
         # Use private numbered inputs so project paths never become filesystem
         # destinations or command arguments. Git hashes the exact bytes in order.
         blobs = root / "blobs"
@@ -186,6 +191,14 @@ async def publish_snapshot(
         if len(hashes) != len(project.files):
             raise ConflictError("Git did not return a blob for every tested file.")
         entries = bytearray()
+        if (
+            removed
+            and ".gitignore" in baseline_paths
+            and ".gitignore" not in project_paths
+        ):
+            kept = (await git("ls-tree", "-z", base, "--", ".gitignore")).rstrip("\0")
+            if kept:
+                entries.extend(kept.encode() + b"\0")
         for file, blob in zip(project.files, hashes, strict=True):
             mode = "100755" if file.executable else "100644"
             entries.extend(f"{mode} {blob}\t{file.path}\0".encode())

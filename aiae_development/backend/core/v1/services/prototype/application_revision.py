@@ -287,8 +287,9 @@ def plan_revision_request(
     retrying_cutoff = feedback[-1:] == [TRUNCATED_EDIT_FEEDBACK]
     findings = feedback[:-1] if retrying_cutoff else feedback
     routing_only = bool(findings) and all(
-        line.startswith("Invalid screen routes for ")
-        or line.startswith("Fix browser check limits.")
+        line.startswith(
+            ("Invalid screen routes for ", "Fix browser check limits.")
+        )
         or (line.startswith("Journey ") and "has no planned transition" in line)
         for line in findings[-1].splitlines()
     )

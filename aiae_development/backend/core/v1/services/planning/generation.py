@@ -94,7 +94,10 @@ async def draft_with_verification(
                     BuildProvider(provider, usage), evidence
                 )
         except Exception as error:
-            logger.warning("Build contract deferred: %s", type(error).__name__)
+            if type(error).__name__ == "ProviderUnavailableError":
+                logger.info("Build contract deferred: %s", type(error).__name__)
+            else:
+                logger.warning("Build contract deferred: %s", type(error).__name__)
         else:
             pending = pending_preparations.get()
             if prepared and (pending is None or step not in pending.tasks):
@@ -103,6 +106,8 @@ async def draft_with_verification(
                     stage="planning",
                     step=step,
                     status="completed",
+                    background=True,
+                    severity="success",
                     message="Prepared the reviewed acceptance contract for Build",
                 )
 

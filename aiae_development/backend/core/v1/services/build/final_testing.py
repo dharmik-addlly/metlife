@@ -333,12 +333,6 @@ class FinalTestingService:
             correlation_id=correlation_id,
         )
         started = perf_counter()
-        report_progress(
-            progress,
-            stage="application_testing",
-            step="regression",
-            message="Running the complete frozen regression baseline",
-        )
         try:
             reused_check = None
             if settings.AIAE_FINAL_TEST_REUSE_RECEIPT:
@@ -401,7 +395,21 @@ class FinalTestingService:
                             reused_check = prior_report.check
             if reused_check is not None:
                 check = reused_check
+                report_progress(
+                    progress,
+                    stage="application_testing",
+                    step="regression",
+                    status="completed",
+                    severity="success",
+                    message="Reused passing regression results for the approved build",
+                )
             else:
+                report_progress(
+                    progress,
+                    stage="application_testing",
+                    step="regression",
+                    message="Running final regression tests",
+                )
                 runner = DockerBuildRunner(
                     settings, bundle.checks[-1].image_id, bundle.runtime
                 )
@@ -421,6 +429,17 @@ class FinalTestingService:
                         0,
                         **({"case_durations": durations} if durations else {}),
                     )
+                report_progress(
+                    progress,
+                    stage="application_testing",
+                    step="regression",
+                    status="completed",
+                    severity="success" if check.passed else "warning",
+                    duration_ms=round((perf_counter() - started) * 1000),
+                    message="Final regression tests passed"
+                    if check.passed
+                    else "Final regression tests finished with failures",
+                )
             if check.project_sha256 != sha or check.verification_sha256 != tests_sha:
                 raise ConflictError(
                     "Final execution evidence differs from the pinned source or tests."

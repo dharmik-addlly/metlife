@@ -77,15 +77,37 @@ function stepProgress(payload) {
   const chunks = reportedCount(payload, "chunks");
   const documents = reportedCount(payload, "documents");
   const progress = chunks ?? documents;
-  if (!isDocumentIndexStep(payload.step) || !documents) return progress;
-  // The backend's section message includes the section count and source name.
-  // Its document counter is the number already completed, excluding the active document.
-  const current = payload.step === "indexing_source_sections" && documents.completed < documents.total;
+  if (!progress) return null;
+  if (isDocumentIndexStep(payload.step) && documents) {
+    // The backend's section message includes the section count and source name.
+    // Its document counter is the number already completed, excluding the active document.
+    const current = payload.step === "indexing_source_sections" && documents.completed < documents.total;
+    return {
+      ...progress,
+      label: current ? `Document ${documents.completed + 1} of ${documents.total}`
+        : `${documents.completed} of ${documents.total} documents indexed`,
+      unit: chunks ? "Source sections indexed" : "Source documents indexed",
+    };
+  }
+  const docLabel = typeof payload.current_document === "string" && payload.current_document.trim()
+    ? payload.current_document.trim()
+    : null;
+  const units = {
+    drafting_stories: "Stories drafted",
+    drafting_cases: "Scenarios covered",
+    selecting_paths: "Workflow groups checked",
+    reviewing_scenarios: "Scenario paths reviewed",
+    reading_document_pages: "Pages read",
+    reviewing_document_sections: "Sections reviewed",
+    reviewing_documents: "Documents reviewed",
+    reading_documents: "Documents read",
+    reviewing: "Items reviewed",
+  };
+  const unit = units[payload.step];
   return {
     ...progress,
-    label: current ? `Document ${documents.completed + 1} of ${documents.total}`
-      : `${documents.completed} of ${documents.total} documents indexed`,
-    unit: chunks ? "Source sections indexed" : "Source documents indexed",
+    ...(docLabel ? { label: docLabel } : {}),
+    ...(unit ? { unit } : {}),
   };
 }
 
@@ -97,12 +119,19 @@ export function updateRunProgress(steps, sequence, payload, eventType = "workflo
     return steps.map(item => item.status === "current" ? { ...item, status } : item);
   }
   if (typeof payload?.message !== "string" || !payload.message.trim()) return steps;
-  const { stage, step, task_id: taskId, attempt } = payload;
+  const { stage, step, task_id: taskId, attempt, background, duration_ms: durationMs, severity } = payload;
   const activityKey = JSON.stringify([stage, isDocumentIndexStep(step) ? "source_index" : step ?? payload.message, taskId, attempt]);
   const failed = ["failed", "cancelled"].includes(payload.status) || step === "task_needs_repair";
-  const status = failed ? "failed" : payload.status === "completed" ? "done" : "current";
+  const status = failed ? "failed"
+    : payload.status === "deferred" ? "deferred"
+    : payload.status === "warning" ? "warning"
+    : payload.status === "completed" ? "done"
+    : "current";
   const entry = { id: String(sequence), sequence, message: payload.message.trim(), stage,
     step, taskId, attempt, activityKey, status };
+  if (background === true) entry.background = true;
+  if (typeof durationMs === "number" && durationMs >= 0) entry.durationMs = durationMs;
+  if (typeof severity === "string") entry.severity = severity;
   const progress = stepProgress(payload);
   if (progress) entry.progress = progress;
   if (step === "draft_ready" && typeof payload.draft_preview === "string") {
@@ -115,6 +144,9 @@ export function updateRunProgress(steps, sequence, payload, eventType = "workflo
       previous.push(item);
     } else if (item.activityKey === activityKey) {
       entry.id = item.id;
+    } else if (background === true || item.background === true) {
+      // Background preparation never closes active foreground steps (or vice versa).
+      previous.push(item);
     } else if (!item.taskId || item.taskId === taskId || (stage && item.stage !== stage)) {
       const stopped = item.taskId && (failed || item.attempt < attempt || step === "task_retry");
       previous.push({ ...item, status: stopped ? "failed" : "done" });

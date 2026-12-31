@@ -50,17 +50,17 @@ def _range(request: AIRequest, stage: str) -> tuple[str, int, int]:
 
 def sanitized_request_trace(request: AIRequest) -> dict[str, int | str]:
     """Admit host counters and fixed policy labels, never arbitrary strings."""
-    result = {}
-    for key, value in request.request_trace:
+    return {
+        key: value
+        for key, value in request.request_trace
         if (
             key in _BUILD_COUNTS
             and type(value) is int
             and 0 <= value < 2**63
             or isinstance(value, str)
             and value in _LABELS.get(key, ())
-        ):
-            result[key] = value
-    return result
+        )
+    }
 
 
 def request_profile(request: AIRequest, stage: str) -> dict:

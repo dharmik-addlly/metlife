@@ -842,7 +842,6 @@ class ObservedProvider:
 
             def writer(_event: dict) -> None:
                 """Discard stream events when running outside a streaming controller."""
-                pass
 
         pending = pending_preparations.get()
         preparation = preparation_scope.get()

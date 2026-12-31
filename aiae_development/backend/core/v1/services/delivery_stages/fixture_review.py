@@ -733,11 +733,17 @@ async def review_fixture_batches(
             completed += len(ids)
             action = "Rechecked" if affected is not None else "Reviewed fixtures for"
             total = len(selected) if affected is not None else len(required)
-            noun = "affected test cases" if affected is not None else "test cases"
+            noun = (
+                ("affected test case" if total == 1 else "affected test cases")
+                if affected is not None
+                else ("test case" if total == 1 else "test cases")
+            )
             report_progress(
                 progress,
                 stage="synthetic_data",
                 step="reviewing",
+                chunks_completed=completed,
+                chunks_total=total,
                 message=f"{action} {completed} of {total} {noun}",
             )
             return rejection

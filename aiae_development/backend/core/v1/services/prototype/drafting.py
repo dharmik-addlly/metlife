@@ -796,6 +796,8 @@ async def draft_prototype(
             """Validate generated markup against the approved prototype plan."""
             nonlocal browser_evidence, warned_assignment
             browser_evidence = ()
+            screens: list[str] = []
+            protected: set[str] = set()
             if appearance_target and prior_application is not None:
                 validate_appearance(
                     prior_application.html, value.html, appearance_target

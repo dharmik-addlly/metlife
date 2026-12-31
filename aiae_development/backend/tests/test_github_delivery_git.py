@@ -129,6 +129,93 @@ class GitDeliveryTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(await native("rev-parse", "development"), extra)
                 self.assertEqual(await native("rev-parse", "main"), initial)
 
+    async def test_allowed_removals_delete_only_verified_prior_files(self):
+        with TemporaryDirectory() as tmp:
+            remote = Path(tmp) / "remote"
+            remote.mkdir()
+            env = {
+                "GIT_CONFIG_GLOBAL": "/dev/null",
+                "GIT_AUTHOR_NAME": "QA",
+                "GIT_AUTHOR_EMAIL": "qa@example.invalid",
+                "GIT_COMMITTER_NAME": "QA",
+                "GIT_COMMITTER_EMAIL": "qa@example.invalid",
+            }
+
+            async def native(*args, data=None):
+                return (
+                    (
+                        await git_bytes(
+                            *args, cwd=remote, input_data=data, environment=env
+                        )
+                    )
+                    .decode()
+                    .strip()
+                )
+
+            await native("init", "--bare", "--template=")
+            stub = await native("hash-object", "-w", "--stdin", data=b"stub")
+            foreign = await native("hash-object", "-w", "--stdin", data=b"foreign")
+            base_tree = await native(
+                "mktree",
+                data=(
+                    f"100644 blob {stub}\tguard_stub.py\n"
+                    f"100644 blob {foreign}\texternal.py\n"
+                ).encode(),
+            )
+            base = await native("commit-tree", base_tree, "-m", "Prior merged")
+            await native("update-ref", "refs/heads/development", base)
+
+            async def routed(*args, **kwargs):
+                changed = list(args)
+                if "remote" in changed and "add" in changed:
+                    changed[-1] = str(remote)
+                return await git_bytes(*changed, **kwargs)
+
+            with patch(
+                "core.v1.services.github.delivery_git.git_bytes", side_effect=routed
+            ):
+                with self.assertRaisesRegex(ConflictError, "external.py"):
+                    await publish_snapshot(
+                        project(),
+                        "example/repo",
+                        "feature/task-004-cleanup-" + uuid4().hex[:8],
+                        "test-token",
+                        base,
+                        None,
+                        allowed_removals=frozenset({"guard_stub.py"}),
+                    )
+                ignore = await native("hash-object", "-w", "--stdin", data=b"*.pyc\n")
+                clean_tree = await native(
+                    "mktree",
+                    data=(
+                        f"100644 blob {ignore}\t.gitignore\n"
+                        f"100644 blob {stub}\tguard_stub.py\n"
+                    ).encode(),
+                )
+                clean_base = await native(
+                    "commit-tree", clean_tree, "-m", "Clean prior task"
+                )
+                await native("update-ref", "refs/heads/development", clean_base)
+                branch = "feature/task-004-cleanup-" + uuid4().hex[:8]
+                result = await publish_snapshot(
+                    project(),
+                    "example/repo",
+                    branch,
+                    "test-token",
+                    clean_base,
+                    None,
+                    allowed_removals=frozenset({"guard_stub.py"}),
+                )
+            self.assertEqual(result["base_sha"], clean_base)
+            delivered_paths = set(
+                (await native("ls-tree", "-r", "--name-only", branch)).splitlines()
+            )
+            self.assertNotIn("guard_stub.py", delivered_paths)
+            self.assertEqual(
+                delivered_paths,
+                {file.path for file in project().files} | {".gitignore"},
+            )
+
     async def test_empty_remote_gets_development_before_feature(self):
         with TemporaryDirectory() as tmp:
             remote = Path(tmp) / "remote"

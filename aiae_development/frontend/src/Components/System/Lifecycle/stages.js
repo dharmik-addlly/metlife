@@ -150,6 +150,7 @@ export function describeRun(run) {
   if (run.message === "Model request started" || run.message === "Model request measured") {
     return "AIAE is preparing the next deliverable.";
   }
+  if (run.step === "coding_tools" && run.message) return run.message;
   const codingStep = /^Observed coding tool step (\d+)$/.exec(run.message ?? "");
   if (codingStep) return `Updating application files · Step ${codingStep[1]}`;
   if (run.message?.startsWith("Repairing application:")) return "Updating application files.";

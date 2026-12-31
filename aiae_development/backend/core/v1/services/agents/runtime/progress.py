@@ -7,6 +7,11 @@ format, which keeps generation logic reusable in direct service calls and tests.
 from collections.abc import Callable
 from typing import Literal, NotRequired, TypedDict
 
+ProgressStatus = Literal[
+    "running", "completed", "deferred", "warning", "failed", "cancelled"
+]
+ProgressSeverity = Literal["info", "success", "warning", "error"]
+
 
 class WorkflowProgress(TypedDict):
     """One truthful, user-facing milestone emitted while work is in progress."""
@@ -14,7 +19,7 @@ class WorkflowProgress(TypedDict):
     kind: Literal["workflow_progress"]
     stage: str
     step: str
-    status: Literal["running", "completed"]
+    status: ProgressStatus
     message: str
     current_document: NotRequired[str]
     documents_completed: NotRequired[int]
@@ -24,6 +29,9 @@ class WorkflowProgress(TypedDict):
     task_id: NotRequired[str]
     revision_task_ids: NotRequired[list[str]]
     draft_checkpoint: NotRequired[str]
+    background: NotRequired[bool]
+    severity: NotRequired[ProgressSeverity]
+    duration_ms: NotRequired[int]
 
 
 ProgressReporter = Callable[[WorkflowProgress], None]
@@ -35,7 +43,7 @@ def report_progress(
     stage: str,
     step: str,
     message: str,
-    status: Literal["running", "completed"] = "running",
+    status: ProgressStatus = "running",
     current_document: str | None = None,
     documents_completed: int | None = None,
     documents_total: int | None = None,
@@ -44,6 +52,9 @@ def report_progress(
     task_id: str | None = None,
     revision_task_ids: list[str] | None = None,
     draft_checkpoint: str | None = None,
+    background: bool | None = None,
+    severity: ProgressSeverity | None = None,
+    duration_ms: int | None = None,
 ) -> None:
     """Emit a progress milestone when the caller supplied a stream reporter."""
     if reporter is None:
@@ -64,6 +75,9 @@ def report_progress(
         "task_id": task_id,
         "revision_task_ids": revision_task_ids,
         "draft_checkpoint": draft_checkpoint,
+        "background": background,
+        "severity": severity,
+        "duration_ms": duration_ms,
     }
     progress.update(
         {key: value for key, value in optional.items() if value is not None}

@@ -3356,7 +3356,10 @@ async def generate_stories(
             progress,
             stage="requirements",
             step="drafting_stories",
-            message=f"Drafted {len(completed)} of {total} user stories",
+            chunks_completed=len(completed),
+            chunks_total=total,
+            message=f"Drafted {len(completed)} of {total} user "
+            f"{'story' if total == 1 else 'stories'}",
         )
         if local_review:
             calls = [result]
@@ -4536,8 +4539,11 @@ async def generate_cases(
             progress,
             stage="test_cases",
             step="drafting_cases",
+            chunks_completed=completed,
+            chunks_total=len(scenario_ids),
             message=(
-                f"Prepared tests for {completed} of {len(scenario_ids)} scenarios"
+                f"Prepared tests for {completed} of {len(scenario_ids)} "
+                f"{'scenario' if len(scenario_ids) == 1 else 'scenarios'}"
             ),
         )
         return result

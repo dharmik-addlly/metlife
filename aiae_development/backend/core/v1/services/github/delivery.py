@@ -128,6 +128,52 @@ def require_passing_build(bundle: BuildBundle) -> None:
         raise ConflictError(_APPROVAL_ERROR)
 
 
+async def _prior_merged_removals(
+    session: AsyncSession,
+    principal: CurrentPrincipal,
+    system_id: UUID,
+    repository_id: int,
+    artifact_id: UUID,
+    expected_base: str | None,
+    project_paths: set[str],
+    storage: ArtifactStorage,
+) -> frozenset[str]:
+    """Allow deletions only for files verified in the merged snapshot at base SHA."""
+    if not expected_base:
+        return frozenset()
+    prior_rows = list(
+        await session.scalars(
+            select(GitHubDelivery)
+            .where(
+                GitHubDelivery.system_id == system_id,
+                GitHubDelivery.repository_id == repository_id,
+                GitHubDelivery.artifact_id != artifact_id,
+            )
+            .order_by(GitHubDelivery.created_at.desc())
+        )
+    )
+    prior = next(
+        (
+            row
+            for row in prior_rows
+            if row.receipt.get("status") == "merged"
+            and row.receipt.get("merge_sha") == expected_base
+        ),
+        None,
+    )
+    if prior is None:
+        return frozenset()
+    try:
+        prior_bundle = await BuildReader.bundle(
+            session, principal, system_id, prior.artifact_id, storage
+        )
+    except DomainError, OSError:
+        return frozenset()
+    if files_hash(prior_bundle.project.files) != prior.source_sha256:
+        return frozenset()
+    return frozenset(file.path for file in prior_bundle.project.files) - project_paths
+
+
 async def deliver_build(
     session: AsyncSession,
     principal: CurrentPrincipal,
@@ -308,6 +354,20 @@ async def _deliver_build_once(
             )
         number = data.get("pull_request")
         if number is None:
+            allowed_removals = (
+                await _prior_merged_removals(
+                    session,
+                    principal,
+                    system_id,
+                    bound.repository_id,
+                    artifact_id,
+                    expected_base,
+                    {file.path for file in bundle.project.files},
+                    storage,
+                )
+                if task and not replacement
+                else frozenset()
+            )
             published = await publish_snapshot(
                 bundle.project,
                 name,
@@ -327,6 +387,11 @@ async def _deliver_build_once(
                     ],
                 ),
                 **({"replace_base": True} if replace_base else {}),
+                **(
+                    {"allowed_removals": allowed_removals}
+                    if allowed_removals
+                    else {}
+                ),
             )
             data.update(
                 published,

@@ -3169,8 +3169,9 @@ class DataDesignGenerationService:
         report_progress(
             progress,
             stage=stage,
-            step="completed",
+            step="sources_reviewed" if step is DataDesignStep.SOURCES else "completed",
             status="completed",
+            severity="success",
             message=(
                 FLOW_REVIEW_PENDING
                 if isinstance(result, ReviewDraft)
@@ -3178,7 +3179,7 @@ class DataDesignGenerationService:
                 if isinstance(result, QuestionDraft)
                 else "Data sources reviewed; assessing field mapping and feasibility"
                 if step is DataDesignStep.SOURCES
-                else f"{spec.progress_name.title()} is ready for review"
+                else f"{spec.progress_name.capitalize()} is ready for review"
             ),
         )
         return response

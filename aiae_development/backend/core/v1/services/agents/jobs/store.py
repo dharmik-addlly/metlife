@@ -91,15 +91,18 @@ class AgentRunStore:
         message = payload.get("message")
         # Preserve the active prototype step when a concurrent preparation
         # finishes or is cancelled. Its progress remains in the event stream.
-        background = (
-            event_type == "workflow_progress"
-            and stage == "prototype"
-            and step
-            in (
-                "prepare_synthetic_data",
-                "prepare_planning_outcomes",
-                "prepare_planning_tasks",
+        background = event_type == "workflow_progress" and (
+            payload.get("background") is True
+            or (
+                stage == "prototype"
+                and step
+                in (
+                    "prepare_synthetic_data",
+                    "prepare_planning_outcomes",
+                    "prepare_planning_tasks",
+                )
             )
+            or (stage == "planning" and step == "prepare_build_contract")
         )
         if event_type != "workflow_observation" and not background:
             if isinstance(stage, str):

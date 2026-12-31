@@ -144,22 +144,28 @@ async def _draft_in_parallel(
             progress,
             stage="prototype",
             step=step,
-            message=f"Preparing {label} alongside the prototype",
+            background=True,
+            message=f"Preparing {label} in the background",
         )
-        message = f"Preparation of {label} paused"
+        status = "deferred"
+        message = f"Preparation of {label} will run in the next stage"
         try:
             with preparation_scope.set(step):
                 result = await draft(evidence, provider, storage, documents, calls)
         except Exception as error:
-            if getattr(error, "error_code", None) == "provider_invalid_response":
+            if (
+                getattr(error, "error_code", None) == "provider_invalid_response"
+                or type(error).__name__ == "ProviderUnavailableError"
+            ):
                 logger.info(
-                    "%s deferred for revision (draft saved for next stage)", step
+                    "%s deferred for next stage (%s)", step, type(error).__name__
                 )
             else:
                 logger.warning("%s deferred: %s", step, type(error).__name__)
-            message = f"Preparation of {label} deferred"
+            message = f"{label.capitalize()} will finish in the next stage"
         else:
-            message = f"Finished preparing {label}"
+            status = "completed"
+            message = f"Prepared {label} for the next stage"
             return result
         finally:
             if step not in deferred:
@@ -168,8 +174,10 @@ async def _draft_in_parallel(
                     progress,
                     stage="prototype",
                     step=step,
-                    status="completed",
-                    message=f"{message} ({perf_counter() - started:.1f}s)",
+                    status=status,
+                    background=True,
+                    duration_ms=round((perf_counter() - started) * 1000),
+                    message=message,
                 )
         return None
 
@@ -342,13 +350,23 @@ async def _draft_in_parallel(
                     progress,
                     stage="prototype",
                     step="prepare_synthetic_data",
-                    status="completed",
-                    message=(
-                        "Saving preparation in the background"
+                    background=True,
+                    status=(
+                        "running"
                         if not task.done()
-                        else "Preparation of test data deferred"
+                        else "deferred"
                         if task.cancelled() or task.result() is None
-                        else "Finished preparing test data"
+                        else "completed"
+                    ),
+                    message=(
+                        "Saving draft test data in the background"
+                        if not task.done()
+                        else (
+                            "Test data will be prepared when you open "
+                            "Synthetic test data"
+                        )
+                        if task.cancelled() or task.result() is None
+                        else "Prepared test data for the next stage"
                     ),
                 )
                 continue
@@ -359,8 +377,9 @@ async def _draft_in_parallel(
                     progress,
                     stage="prototype",
                     step=task.get_name(),
+                    background=True,
                     status="completed",
-                    message="Saving completed preparation in the background",
+                    message="Saving draft outputs for the next stage",
                 )
         if (
             inventory is not None
@@ -379,8 +398,9 @@ async def _draft_in_parallel(
                 progress,
                 stage="prototype",
                 step="prepare_planning_tasks",
+                background=True,
                 status="completed",
-                message="Continuing unpublished task preparation in the background",
+                message="Continuing implementation task preparation in the background",
             )
     finally:
         for task in tasks:

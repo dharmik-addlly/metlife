@@ -22,6 +22,10 @@ _SAFE_PROGRESS_KEYS = {
     "chunks_total",
     "task_id",
     "revision_task_ids",
+    "background",
+    "severity",
+    "duration_ms",
+    "attempt",
 }
 
 

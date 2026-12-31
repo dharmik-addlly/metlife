@@ -222,15 +222,19 @@ export function buildActivity(tasks, logs) {
 }
 
 /** Severity is presentation only; never infer a check verdict from log wording. */
-export function logSeverity(message, { expectedFailure = false, earlierAttempt = false } = {}) {
+export function logSeverity(message, { expectedFailure = false, earlierAttempt = false, severity = null } = {}) {
   if (earlierAttempt) return "neutral";
+  if (severity && ["error", "warning", "success", "neutral", "info"].includes(severity)) {
+    return severity === "info" ? "neutral" : severity;
+  }
   const text = String(message ?? "").replace(new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, "g"), "").trim();
-  if (/^Identifying the source, test or environment failure\b|^Checking that acceptance tests detect\b|^Retrying the saved application after a failed check\b|^Applying a targeted repair from failed checks\b|^Applying the saved failure diagnosis(?: before checking again)?$/i.test(text) || /^AIAE_NATIVE_REPORT=/.test(text)) return "neutral";
+  if (/^Identifying the source, test or environment failure\b|^Checking that acceptance tests detect\b|^Retrying the saved application after a failed check\b|^Applying a targeted repair from failed checks\b|^Applying the saved failure diagnosis(?: before checking again)?$|^Previously failed cases run first\b|^Rechecking whether the failed test\b|^Retaining the failure evidence\b|^Keeping the original test and rechecking the failure\b/i.test(text) || /^AIAE_NATIVE_REPORT=/.test(text)) return "neutral";
+  if (/hit a temporary error\. Rerunning checks\b/i.test(text)) return "warning";
   if (expectedFailure && /\b(?:failed|failures?|AssertionError)\b/i.test(text) && !/\b(?:TimeoutError|ConnectionError|ImportError|ModuleNotFoundError|RuntimeError)\b/.test(text)) return "neutral";
   const meaningful = text.replace(/\b(?:0|no)\s+(?:errors?|failures?|failed|warnings?)\b/gi, "");
   if (/\b(?:unavailable|failed|failure|errors?|exceptions?|traceback|[A-Za-z]+Error|[A-Za-z]+Exception)\b|could not|unable to/i.test(meaningful)) return "error";
   if (/\b(?:blocked|warnings?|needs attention|changes requested|stopped|cancelled|canceled)\b|did not merge/i.test(meaningful)) return "warning";
-  if (/\b(?:passed|succeeded|success|successful|completed|merged)\b/i.test(meaningful)) return "success";
+  if (/\b(?:passed|succeeded|success|successful|completed|merged|resumed from the saved merge|Git delivery not requested)\b/i.test(meaningful)) return "success";
   return "neutral";
 }
 

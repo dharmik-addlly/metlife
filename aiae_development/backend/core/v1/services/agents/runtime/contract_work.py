@@ -166,7 +166,7 @@ class ContractWorkers:
                     )
         except Exception as error:
             diagnostic = getattr(error, "fixture_diagnostic", None) or {}
-            logger.warning(
+            logger.info(
                 "Synthetic preparation deferred: run_id=%s error_type=%s "
                 "error_code=%s phase=%s attempt=%s",
                 run_id,
@@ -233,7 +233,14 @@ class ContractWorkers:
                         BuildProvider(ObservedProvider(provider, journal), []), evidence
                     )
         except Exception as error:
-            logger.warning("Build contract deferred: %s", type(error).__name__)
+            if getattr(error, "error_code", None) in {
+                "provider_invalid_response",
+                "provider_timeout",
+                "provider_unavailable",
+            } or type(error).__name__ == "ProviderUnavailableError":
+                logger.info("Build contract deferred: %s", type(error).__name__)
+            else:
+                logger.warning("Build contract deferred: %s", type(error).__name__)
         finally:
             if not prepared:
                 journal.discard_preparation()

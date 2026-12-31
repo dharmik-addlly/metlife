@@ -1038,28 +1038,47 @@ def _drafting_progress(
             if request.response_schema is PrototypePlan
             else "interactive preview"
         )
-        message = {
-            "cached": f"Reused the reviewed {label}",
-            "generating": f"Preparing the {label}",
-            "validating": f"Checking the {label}",
-            "reviewing": f"Reviewing the {label} against approved requirements",
-        }[step]
-        if step == "generating" and current.response_schema in (
-            PrototypePlanRevision,
-            PrototypeApplicationRevision,
-            PrototypeContinuation,
-            PrototypeSyntaxRevision,
-        ):
-            message = f"Patching the {label}"
+        if status == "completed":
+            message = {
+                "cached": f"Reused the reviewed {label}",
+                "generating": f"{label.capitalize()} drafted",
+                "validating": f"{label.capitalize()} checks passed",
+                "reviewing": f"{label.capitalize()} review complete",
+            }[step]
+        else:
+            message = {
+                "cached": f"Reused the reviewed {label}",
+                "generating": f"Preparing the {label}",
+                "validating": f"Checking the {label}",
+                "reviewing": f"Reviewing the {label} against approved requirements",
+            }[step]
+            if step == "generating" and current.response_schema in (
+                PrototypePlanRevision,
+                PrototypeApplicationRevision,
+                PrototypeContinuation,
+                PrototypeSyntaxRevision,
+            ):
+                message = f"Patching the {label}"
     if stage == "synthetic_data":
-        message = {
-            "cached": "Reused the reviewed test dataset",
-            "generating": "Preparing fixtures for the executable test cases",
-            "validating": "Checking fixture rows and approved case prerequisites",
-            "reviewing": "Reviewing the fixtures against the approved test cases",
-        }[step]
-        if step == "generating" and current.response_schema is SyntheticDatasetRevision:
-            message = "Patching the affected test records and case setups"
+        if status == "completed":
+            message = {
+                "cached": "Reused the reviewed test dataset",
+                "generating": "Test fixtures drafted",
+                "validating": "Fixture checks passed",
+                "reviewing": "Fixture review complete",
+            }[step]
+        else:
+            message = {
+                "cached": "Reused the reviewed test dataset",
+                "generating": "Preparing fixtures for the executable test cases",
+                "validating": "Checking fixture rows and approved case prerequisites",
+                "reviewing": "Reviewing the fixtures against the approved test cases",
+            }[step]
+            if (
+                step == "generating"
+                and current.response_schema is SyntheticDatasetRevision
+            ):
+                message = "Patching the affected test records and case setups"
     if stage in {"prototype", "architecture", "synthetic_data"}:
         report_progress(
             progress, stage=stage, step=step, message=message, status=status

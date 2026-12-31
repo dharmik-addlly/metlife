@@ -2031,7 +2031,14 @@ def _report_resume(
 ) -> None:
     """Describe exactly which saved work can be reused in this attempt."""
     if resumed:
-        report("recovery", f"Resuming the saved build at {state.phase}")
+        phase_labels = {
+            "coding": "code generation",
+            "checks": "automated checks",
+            "assessment": "review",
+            "repair": "repair",
+        }
+        phase_label = phase_labels.get(state.phase, state.phase.replace("_", " "))
+        report("recovery", f"Resuming the saved build at {phase_label}")
     elif revision_seed:
         report("recovery", "Continuing the saved task draft under the updated review")
     elif source_retry:
@@ -2303,8 +2310,13 @@ async def _resolve_profile_and_assets(
     )
     if baseline_project is not None:
         baseline_project.runtime_id = profile.id
-    report("image", "Preparing the build image; first use may take longer")
     if preloaded_id == profile.id and preload_task is not None:
+        report(
+            "image",
+            "Build environment ready"
+            if preload_task.done()
+            else "Finishing the preloaded build environment",
+        )
         preloaded_assets = await _finish_preload(preload_task)
         return (
             plan,
@@ -2314,6 +2326,7 @@ async def _resolve_profile_and_assets(
             preloaded_assets[0],
             preloaded_assets,
         )
+    report("image", "Preparing the build image; first use may take longer")
     await _finish_preload(preload_task, cancel=True)
     image_id = await image_identity(settings, profile.image)
     return plan, task_metadata, profile, architecture, image_id, None

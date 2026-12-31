@@ -10,6 +10,8 @@ import hashlib
 from pathlib import Path
 from uuid import uuid4
 
+from pydantic import Field
+
 from config.v1.build_config import RUNTIME_PROFILES_DIR
 from core.v1.services.build.checkpoint import save_snapshot
 from core.v1.services.build.container_process import remove_container
@@ -24,7 +26,7 @@ from utils.v1.errors import ProviderUnavailableError
 class FormattedSource(RuntimeSeeds):
     """Retain native lint feedback alongside normalized files and cache hits."""
 
-    lint_errors: list[str] = []
+    lint_errors: list[str] = Field(default_factory=list)
 
 
 async def format_project(
