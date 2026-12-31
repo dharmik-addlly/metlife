@@ -64,10 +64,10 @@ def _acceptance_lanes(
 
 
 def _prepare_prototype_visual_cache(
-    build_root: Path, base: Path, image_id: str, isolated: bool
+    build_root: Path | None, base: Path, image_id: str, isolated: bool
 ) -> Path | None:
     """Stage cached immutable prototype renders for isolated visual verification."""
-    if not isolated:
+    if not isolated or build_root is None:
         return None
     proto_file = base / "project" / "prototype.html"
     key = hashlib.sha256(proto_file.read_bytes() + image_id.encode("utf-8")).hexdigest()
@@ -170,10 +170,12 @@ class ProfileBuildRunner:
         timeout: int,
         *,
         visual_review: bool = False,
+        build_root: Path | None = None,
     ) -> None:
         """Pin toolchain bytes, resource policy and the total attempt budget."""
         self.profile, self.image_id, self.timeout = profile, image_id, timeout
         self.visual_review = visual_review
+        self.build_root = build_root
 
     async def check(
         self,
@@ -506,7 +508,7 @@ class ProfileBuildRunner:
                 remaining = self.timeout - (perf_counter() - started)
                 if remaining > 0:
                     proto_cache_path = _prepare_prototype_visual_cache(
-                        self.settings.AIAE_BUILD_ROOT, base, self.image_id, isolated
+                        self.build_root, base, self.image_id, isolated
                     )
                     visual_name = name + "-visual" if isolated else name
                     visual_command = (

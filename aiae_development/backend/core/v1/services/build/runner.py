@@ -65,6 +65,7 @@ class DockerBuildRunner:
                 self.image_id,
                 self.settings.AIAE_BUILD_TIMEOUT_SECONDS,
                 visual_review=self.visual_review and capture_visuals,
+                build_root=self.settings.AIAE_BUILD_ROOT,
             ).check(
                 project,
                 verification,

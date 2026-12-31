@@ -541,3 +541,76 @@ class VerifierGroupsTests(unittest.IsolatedAsyncioTestCase):
                     self.assertTrue(result.passed, result.log)
                     self.assertEqual(len(result.executed_test_ids), len(self.names))
                     self.assertEqual(len(result.test_reports), 5)
+
+    async def test_visual_review_caches_prototype_renders_using_build_root(self):
+        from core.v1.services.build.runner import DockerBuildRunner
+
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            settings = BuildConfig(_env_file=None, AIAE_BUILD_ROOT=root)
+            runner = DockerBuildRunner(
+                settings, "sha256:test", self.profile, visual_review=True
+            )
+            project = native_project("python")
+            project.files.append(
+                ProjectFile(
+                    path="prototype.html", content="<html><body>ok</body></html>"
+                )
+            )
+            payload = json.dumps(
+                [
+                    {
+                        "width": 1200,
+                        "height": 800,
+                        "prototype": "d1",
+                        "application": "a1",
+                    },
+                    {
+                        "width": 390,
+                        "height": 844,
+                        "prototype": "m1",
+                        "application": "a2",
+                    },
+                ]
+            )
+            seen_commands = []
+
+            async def fake_run(command, name, timeout, **kwargs):
+                seen_commands.append(command)
+                if "visual_verify" in command or command[-1] == "visual":
+                    return 0, False, payload
+                if command[-1] == "checks":
+                    return (
+                        0,
+                        False,
+                        "\n".join(
+                            report("developer", path, [path])
+                            for path in self.profile.developer_reports
+                        ),
+                    )
+                if "verify" in command:
+                    return (
+                        0,
+                        False,
+                        report(
+                            "acceptance",
+                            self.profile.acceptance_reports[0],
+                            self.names,
+                        ),
+                    )
+                return 0, False, ""
+
+            with (
+                patch.object(profile_runner, "run_container", fake_run),
+                patch.object(profile_runner, "remove_container"),
+                patch.object(profile_runner, "parallel_acceptance", return_value=False),
+            ):
+                first = await runner.check(project, self.suite, root / "ws1", 0)
+                second = await runner.check(project, self.suite, root / "ws2", 0)
+            self.assertTrue(first.passed, first.log)
+            self.assertTrue(second.passed, second.log)
+            cached = root / "ws2" / "attempt-0" / "prototype-visuals.json"
+            self.assertTrue(cached.is_file())
+            self.assertTrue(
+                any("/prototype-visuals.json" in " ".join(cmd) for cmd in seen_commands)
+            )
