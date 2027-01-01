@@ -273,6 +273,7 @@ class FlowReferenceGroupsTests(unittest.IsolatedAsyncioTestCase):
             ("STEP-001@0000000000", "rules/1"),
             (self.group.replace("@", "/rules@"), "1"),
             (self.group, "transitions/1/condition"),
+            (self.group, "transitions/1"),
             (self.group, "rules/123"),
         ):
             with (
@@ -280,6 +281,25 @@ class FlowReferenceGroupsTests(unittest.IsolatedAsyncioTestCase):
                 self.assertRaises(InvalidReviewResponseError),
             ):
                 await self.review(location, field)
+
+    async def test_group_normalizes_leading_slash_omitted_condition_and_swap(self):
+        transition_key = next(
+            key
+            for key in self.index.references
+            if key.startswith("STEP-001/transitions/0/condition@")
+        )
+        transition_group = transition_key.replace("/transitions/0/condition", "")
+        for location, field, expected in (
+            (self.group, "/rules/1", self.valid),
+            ("rules/1", self.group, self.valid),
+            (transition_group, "transitions/0", transition_key),
+            ("transitions/0", transition_group, transition_key),
+        ):
+            with self.subTest(location=location, field=field):
+                result = await self.review(location, field)
+                self.assertEqual(
+                    result.output.coverage[0].candidate_reference, expected
+                )
 
     async def test_grouped_citation_failure_supports_existing_scoped_correction(self):
         result = await self.review(self.group, "rules/123", repair=True)

@@ -1497,13 +1497,27 @@ class _CoverageValidation:
             if candidate_type == "DataFlowDesign" and check.candidate_reference:
                 # Rejoin the exact two pieces from the compact flow index before
                 # the usual quote, owner and selected-branch checks.
-                key, sep, digest = check.candidate_location.partition("@")
+                header, field_text = check.candidate_location, check.candidate_reference
+                if (
+                    "@" not in header
+                    and "@" in field_text
+                    and "/" not in field_text.partition("@")[0]
+                ):
+                    header, field_text = field_text, header
+                key, sep, digest = header.partition("@")
                 if sep and "/" not in key:
-                    ref = check.candidate_reference
                     # Some reviewers return the complete key in addition to
                     # the grouped header. Both halves must name the same step.
-                    field = ref.removeprefix(key + "/").removesuffix("@" + digest)
+                    field = (
+                        field_text.lstrip("/")
+                        .removeprefix(key + "/")
+                        .removesuffix("@" + digest)
+                    )
                     full = f"{key}/{field}@{digest}"
+                    if full not in field_refs and re.fullmatch(
+                        r"transitions/\d+", field
+                    ):
+                        full = f"{key}/{field}/condition@{digest}"
                     if full in field_refs:
                         check.candidate_location = "ref"
                         check.candidate_reference = full

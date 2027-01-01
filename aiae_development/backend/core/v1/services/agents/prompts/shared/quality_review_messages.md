@@ -284,7 +284,11 @@ Available field keys: {references}
 <!-- prompt: grouped_flow_references -->
 For a covered item, copy the exact key including its @ suffix into
 candidate_location and one field listed under that key into candidate_reference.
-Leave candidate_quote null. Select by actual step ID and read the field before
+Leave candidate_quote null. Example: for
+"STEP-001@a1b2c3d4e5":["purpose","transitions/0/condition"], set
+candidate_location="STEP-001@a1b2c3d4e5" and
+candidate_reference="transitions/0/condition" (never omit /condition). Select by
+actual step ID and read the field before
 citing it. Never infer an array position from a step ID. A scenario may cite
 only steps on its selected route naming the parent requirement, and only its
 selected branch conditions. Cite an exclusion's own reason. Split compound

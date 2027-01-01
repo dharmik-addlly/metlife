@@ -5,6 +5,7 @@ Keep case IDs and dependencies fixed when independent writers return step detail
 
 import hashlib
 import json
+import logging
 import re
 from dataclasses import replace
 from functools import partial
@@ -30,7 +31,10 @@ from core.v1.services.agents.runtime.contracts import (
     request_digest,
 )
 from core.v1.services.agents.runtime.schemas import StructuredOutput
-from core.v1.services.agents.runtime.structured_response import schema_error
+from core.v1.services.agents.runtime.structured_response import (
+    StructuredResponseError,
+    schema_error,
+)
 from core.v1.services.data_design.evidence import (
     FLOW_SCENARIO_SECTIONS,
     compact_review_mapping,
@@ -93,6 +97,8 @@ from core.v1.storage.artifact_storage import ArtifactStorage
 from core.v1.storage.json_cache import read_json
 from utils.v1.constant import DEFAULT_MAX_ARTIFACT_SIZE_BYTES
 from utils.v1.errors import ConflictError, ProviderUnavailableError
+
+logger = logging.getLogger(__name__)
 
 
 class RouteEditRequired(DataDesignValidationError):
@@ -225,6 +231,73 @@ def _schedule_siblings(outline: FlowOutline, scenarios: set[str]) -> None:
         matches = owners.get(parent) or step_owners.get(parent)
         if separator and matches and len(matches) == 1:
             outline.sections[next(iter(matches))].scenario_ids.append(case)
+
+
+def _balance_sections(
+    outline: FlowOutline,
+    *,
+    max_sections: int = 8,
+    max_steps: int = 10,
+    max_scenarios: int = 22,
+) -> FlowOutline:
+    """Split oversized sections up to the worker limit without changing the graph."""
+    sections = list(outline.sections)
+    planned = {step.step_id: step for step in outline.steps}
+    while len(sections) < max_sections:
+        candidates = [
+            (index, section)
+            for index, section in enumerate(sections)
+            if len(section.step_ids) >= 2
+            and (
+                len(section.step_ids) > max_steps
+                or len(section.scenario_ids) > max_scenarios
+            )
+        ]
+        if not candidates:
+            break
+        index, section = max(
+            candidates,
+            key=lambda item: (
+                len(item[1].step_ids) + len(item[1].scenario_ids),
+                len(item[1].scenario_ids),
+            ),
+        )
+        mid = len(section.step_ids) // 2
+        left_steps = section.step_ids[:mid]
+        right_steps = section.step_ids[mid:]
+        left_reqs = {
+            req
+            for key in left_steps
+            if key in planned
+            for req in planned[key].requirement_ids
+        }
+        right_reqs = {
+            req
+            for key in right_steps
+            if key in planned
+            for req in planned[key].requirement_ids
+        }
+        left_cases: list[str] = []
+        right_cases: list[str] = []
+        for case in section.scenario_ids:
+            parent = case.partition("-SC-")[0]
+            in_left = parent in left_reqs
+            in_right = parent in right_reqs
+            if in_left and not in_right:
+                left_cases.append(case)
+            elif in_right and not in_left:
+                right_cases.append(case)
+            elif len(left_cases) <= len(right_cases):
+                left_cases.append(case)
+            else:
+                right_cases.append(case)
+        sections[index : index + 1] = [
+            FlowSection(step_ids=left_steps, scenario_ids=left_cases),
+            FlowSection(step_ids=right_steps, scenario_ids=right_cases),
+        ]
+    if len(sections) == len(outline.sections):
+        return outline
+    return outline.model_copy(update={"sections": sections})
 
 
 def _check_outline(outline: FlowOutline, scenarios: set[str]) -> None:
@@ -1455,6 +1528,10 @@ async def draft_sections(
     creations: dict[str, set[str]] = {}
     for item in outline.creations:
         creations.setdefault(item.step_id, set()).add(item.entity_id)
+    outline = _balance_sections(
+        outline,
+        max_sections=min(8, max(2, gemini_config.GEMINI_EVIDENCE_MAX_CONCURRENCY)),
+    )
     if key and (checked := outline.model_dump(mode="json")) != saved:
         await _save(storage, key, checked)
     evidence_groups = _section_sources(outline, steps, sources)
@@ -1570,12 +1647,13 @@ async def draft_sections(
         pending_paths = bool(cached and "pending_paths" in cached)
         if pending_paths:
             cached = cached["pending_paths"]
+        use_compact = compact_parts and len(owned) > 1
         for attempt in range(2):
             editing_paths = False
             try:
                 if cached:
                     part = FlowPart.model_validate(cached)
-                elif compact_parts and len(owned) > 1 and not attempt:
+                elif use_compact:
                     # A source legend pays for itself across a multi-step section.
                     part = await _generate_part(provider, part_request)
                 else:
@@ -1677,10 +1755,35 @@ async def draft_sections(
                     raise
                 if attempt or (pending_paths and editing_paths):
                     # A section fault cannot justify replaying the entire outline.
+                    logger.warning(
+                        "Data Flow section failed permanently: section=%d/%d "
+                        "compact=%s error_code=%s detail=%s",
+                        position + 1,
+                        len(outline.sections),
+                        use_compact,
+                        failure.error_code,
+                        str(getattr(failure, "detail", failure))[:300],
+                    )
                     failure.retry_stopped = True
                     if failure is error:
                         raise
                     raise failure from error
+                detail = str(getattr(failure, "detail", failure))
+                logger.warning(
+                    "Data Flow section rejected; retrying: section=%d/%d "
+                    "compact=%s error_code=%s detail=%s",
+                    position + 1,
+                    len(outline.sections),
+                    use_compact,
+                    failure.error_code,
+                    detail[:300],
+                )
+                if (
+                    isinstance(error, StructuredResponseError)
+                    or failure.error_code == "provider_output_truncated"
+                    or "artifact supplied to this section" in detail
+                ):
+                    use_compact = False
                 cached = None
                 pending_paths = False
                 part_request = replace(

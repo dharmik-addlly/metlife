@@ -1231,3 +1231,173 @@ class FlowDraftRecoveryTests(unittest.IsolatedAsyncioTestCase):
             result.required_views[0].required_branches[0].condition, edge.condition
         )
         self.assertEqual(target.required_branches[0].condition, "Wrong")
+
+    def test_balance_sections_splits_oversized_sections_within_concurrency_limit(self):
+        from core.v1.services.data_design.flow_draft import _balance_sections
+        from core.v1.services.data_design.flow_outline import FlowSection
+
+        sizes = [(14, 28), (13, 16), (16, 38), (13, 25), (8, 20), (6, 12)]
+        step_num = 1
+        case_num = 1
+        steps = []
+        sections = []
+        for req_idx, (n_steps, n_cases) in enumerate(sizes, 1):
+            sec_steps = []
+            for _ in range(n_steps):
+                sid = f"STEP-{step_num:03d}"
+                step_num += 1
+                sec_steps.append(sid)
+                steps.append(
+                    PlannedStep(
+                        step_id=sid,
+                        name=f"Step {sid}",
+                        kind="outcome",
+                        requirement_ids=[f"REQ-{req_idx:03d}"],
+                        transitions=[],
+                    )
+                )
+            sec_cases = [
+                f"REQ-{req_idx:03d}-SC-{i:02d}"
+                for i in range(case_num, case_num + n_cases)
+            ]
+            case_num += n_cases
+            sections.append(FlowSection(step_ids=sec_steps, scenario_ids=sec_cases))
+        outline = self.outline.model_copy(
+            update={"start_step_id": "STEP-001", "steps": steps, "sections": sections}
+        )
+        balanced = _balance_sections(outline, max_sections=8)
+        self.assertEqual(len(balanced.sections), 8)
+        all_steps = [s for sec in balanced.sections for s in sec.step_ids]
+        orig_steps = [s for sec in outline.sections for s in sec.step_ids]
+        self.assertEqual(len(all_steps), len(orig_steps))
+        self.assertEqual(set(all_steps), set(orig_steps))
+        all_cases = [c for sec in balanced.sections for c in sec.scenario_ids]
+        orig_cases = [c for sec in outline.sections for c in sec.scenario_ids]
+        self.assertEqual(len(all_cases), len(orig_cases))
+        self.assertEqual(set(all_cases), set(orig_cases))
+        self.assertLessEqual(max(len(s.step_ids) for s in balanced.sections), 13)
+        self.assertLessEqual(max(len(s.scenario_ids) for s in balanced.sections), 25)
+        self.assertIs(_balance_sections(outline, max_sections=6), outline)
+
+    async def test_compact_section_stays_compact_on_domain_validation_retry(self):
+        extra = PlannedStep(
+            step_id="STEP-003",
+            name="Finish",
+            kind="outcome",
+            requirement_ids=["REQ-002"],
+            transitions=[],
+        )
+        self.outline.steps.append(extra)
+        self.outline.steps[1].transitions = []
+        self.outline.sections[0].step_ids = ["STEP-001", "STEP-002"]
+        self.outline.sections[1].step_ids = ["STEP-003"]
+        valid_part = CompactFlowPart(
+            steps=[
+                {
+                    "id": i + 1,
+                    "actor": None,
+                    "description": f"Step {i + 1}",
+                    "inputs": [],
+                    "outputs": [],
+                    "rules": [],
+                    "failures": [],
+                    "evidence": [
+                        {"source": 1, "at": f"line {i + 1}"}
+                    ],
+                }
+                for i in range(2)
+            ],
+            paths=[
+                {
+                    "case": key.replace("REQ-", "").replace("-SC-", "."),
+                    "start": 1,
+                    "via": [],
+                    "ends": [2],
+                }
+                for key in self.outline.sections[0].scenario_ids
+            ],
+            questions=[],
+        )
+        second_part = FlowPart(
+            steps=[
+                StepDetails(
+                    step_id="STEP-003",
+                    actor=None,
+                    description="Step 3",
+                    input_ids=[],
+                    output_ids=[],
+                    rules=[],
+                    failure_handling=[],
+                    evidence=[
+                        {
+                            "artifact_id": self.request.sources[0].artifact_id,
+                            "locator": "p1",
+                        }
+                    ],
+                )
+            ],
+            scenario_paths=[
+                self.graph.scenario_paths[i + 17]
+                for i in range(len(self.outline.sections[1].scenario_ids))
+            ],
+            unresolved_questions=[],
+        )
+        bad_domain = valid_part.model_copy(update={"steps": valid_part.steps[:1]})
+        calls_by_schema = []
+
+        async def generate(req):
+            calls_by_schema.append(req.response_schema)
+            if req.response_schema is CompactFlowPart:
+                out = (
+                    bad_domain
+                    if calls_by_schema.count(CompactFlowPart) == 1
+                    else valid_part
+                )
+                return _agent_result(out, "c")
+            if req.response_schema is FlowPart:
+                return _agent_result(second_part, "f")
+            if req.response_schema is FlowOutline:
+                return _agent_result(self.outline, "o")
+            if req.response_schema is PathCorrections:
+                return _agent_result(
+                    PathCorrections(
+                        scenario_paths=[
+                            p.model_copy(
+                                update={
+                                    "trigger_step_id": "STEP-001",
+                                    "result_step_ids": ["STEP-002"],
+                                }
+                            )
+                            for p in second_part.scenario_paths
+                        ]
+                    ),
+                    "p",
+                )
+            return _agent_result(ScenarioLinks(scenario_links=[]), "s")
+
+        with (
+            patch(
+                "core.v1.services.data_design.flow_draft._compact_flow",
+                return_value=True,
+            ),
+            patch(
+                "core.v1.services.data_design.flow_draft._check_outline",
+                return_value=None,
+            ),
+            patch(
+                "core.v1.services.data_design.flow_draft._repair_topology",
+                return_value=self.outline,
+            ),
+        ):
+            await draft_sections(
+                SimpleNamespace(generate=generate),
+                self.request,
+                set(self.cases),
+                None,
+                None,
+            )
+        self.assertEqual(
+            [s for s in calls_by_schema if s is CompactFlowPart],
+            [CompactFlowPart, CompactFlowPart],
+        )
+        self.assertEqual(calls_by_schema.count(FlowPart), 1)
