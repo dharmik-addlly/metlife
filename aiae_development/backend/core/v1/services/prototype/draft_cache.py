@@ -2579,7 +2579,7 @@ async def reviewed_draft(
                     isinstance(output, ArchitectureDesign)
                     and isinstance(previous_candidate, ArchitectureDesign)
                     and current.response_schema is ArchitectureRevision
-                    and rejected == 1
+                    and rejected >= 1
                 ):
                     control_review = await review_control_edit(
                         provider,

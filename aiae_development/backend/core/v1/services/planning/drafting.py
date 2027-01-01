@@ -244,11 +244,18 @@ def _plan_review_subjects(
     """Index exact validated outcomes in ledger order, including all shared owners."""
     owners: dict[tuple[str, str, str], list[str]] = {}
     for i, task in enumerate(value.tasks):
+        index_by_text: dict[str, int] = {}
+        for idx, text in enumerate(task.acceptance_criteria):
+            index_by_text.setdefault(text, idx)
         for j, criterion in enumerate(task.source_criteria):
+            indexed = bool(criterion.acceptance_criteria) and all(
+                item in index_by_text for item in criterion.acceptance_criteria
+            )
+            field = "criterion_indexes" if indexed else "acceptance_criteria"
             for k, outcome in enumerate(criterion.acceptance_criteria):
                 key = (criterion.requirement_id, criterion.source_quote, outcome)
                 owners.setdefault(key, []).append(
-                    f"tasks[{i}].source_criteria[{j}].acceptance_criteria[{k}]"
+                    f"tasks[{i}].source_criteria[{j}].{field}[{k}]"
                 )
     return {
         **{
@@ -1101,6 +1108,22 @@ async def _draft_tasks(
             )
         }
         connected = connect_test_prerequisites(value, audited.cases, set(holds))
+        if connected:
+            deps_by_id = {task.task_id: list(task.depends_on) for task in value.tasks}
+            audited_plan = audited_plan.model_copy(
+                update={
+                    "tasks": [
+                        task.model_copy(
+                            update={
+                                "depends_on": deps_by_id.get(
+                                    task.task_id, task.depends_on
+                                )
+                            }
+                        )
+                        for task in audited_plan.tasks
+                    ]
+                }
+            )
         repaired = repair_test_placement(value, audited.cases, optional_holds=holds)
         validate_test_placement(value, audited.cases, allow_unmapped=True)
         if connected or repaired:

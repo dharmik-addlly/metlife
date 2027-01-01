@@ -483,10 +483,10 @@ async def review_control_edit(
     storage: ArtifactStorage | None,
 ) -> AIResult | None:
     """Recheck affected requirements after complete Python validation."""
-    if len(feedback) != 1:
+    if not feedback:
         return None
     try:
-        review = ArtifactQualityReview.model_validate_json(feedback[0])
+        review = ArtifactQualityReview.model_validate_json(feedback[-1])
     except ValidationError:
         return None
     edit = control_edit(old, review, request.sources)
@@ -1217,6 +1217,10 @@ def _passed_locations(review: ArtifactQualityReview, assigned: set[str]) -> set[
             finding.location,
         )
         if not match:
+            if finding.location.startswith(
+                ("/views/", "/coverage", "/technology_stack")
+            ):
+                continue
             return set()
         section, index = match.groups()
         prefix = f"{section}[" if index is None else f"{section}[{index}]."
@@ -1241,6 +1245,8 @@ async def check_permissions(
     # verdict whenever a citation or diagram connection is corrected.
     controls = draft.model_copy(
         update={
+            "title": "",
+            "coverage": [],
             "views": [
                 view.model_copy(update={"nodes": [], "edges": []})
                 for view in draft.views

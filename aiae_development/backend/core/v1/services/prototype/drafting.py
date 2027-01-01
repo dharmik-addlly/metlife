@@ -1043,6 +1043,7 @@ async def draft_prototype(
             ),
             initial_candidate=previous_plan,
             covered_requirements=requirement_ids,
+            affected_screens=affected,
         )
         assert isinstance(plan, PrototypePlan)
         if on_inventory and plan.screens and plan.journeys:

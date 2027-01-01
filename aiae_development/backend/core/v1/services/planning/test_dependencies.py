@@ -515,13 +515,39 @@ def _local_outcome_changes(
     changed = {
         key for key in before.keys() | after.keys() if before.get(key) != after.get(key)
     }
-    owners = {
-        owner
-        for plan in (previous, current)
-        for task in plan.tasks
-        if task.task_id in changed
-        for owner in task.requirement_ids
-    }
+    prev_by_id = {task.task_id: task for task in previous.tasks}
+    curr_by_id = {task.task_id: task for task in current.tasks}
+    owners: set[str] = set()
+    for task_id in changed:
+        prev_task = prev_by_id.get(task_id)
+        curr_task = curr_by_id.get(task_id)
+        if prev_task is None or curr_task is None:
+            task = curr_task or prev_task
+            assert task is not None
+            owners.update(task.requirement_ids)
+            continue
+        if prev_task.requirement_ids != curr_task.requirement_ids:
+            owners.update(prev_task.requirement_ids)
+            owners.update(curr_task.requirement_ids)
+            continue
+        prev_sc = {
+            (c.requirement_id, c.source_quote, tuple(c.acceptance_criteria))
+            for c in prev_task.source_criteria
+        }
+        curr_sc = {
+            (c.requirement_id, c.source_quote, tuple(c.acceptance_criteria))
+            for c in curr_task.source_criteria
+        }
+        if prev_sc != curr_sc and prev_sc and curr_sc:
+            owners.update(row[0] for row in (prev_sc ^ curr_sc))
+        elif (
+            prev_task.acceptance_criteria != curr_task.acceptance_criteria
+            or prev_task.description != curr_task.description
+            or prev_task.title != curr_task.title
+            or prev_task.ui_impact != curr_task.ui_impact
+            or prev_task.ui_intent != curr_task.ui_intent
+        ):
+            owners.update(curr_task.requirement_ids)
     old, new = _task_scopes(previous), _task_scopes(current)
     affected = {
         case.test_id
@@ -1007,16 +1033,20 @@ async def audit_test_dependencies(
             refresh_feedback=refresh_feedback,
         )
 
-    if refresh_feedback or len(case_ids or sections) <= AUDIT_BATCH_SIZE:
-        if case_ids and set(case_ids) < set(sections) and all(
+    if (
+        case_ids
+        and set(case_ids) < set(sections)
+        and all(
             re.search(r"(?m)^- \*\*Requirements:\*\* REQ-\d{3,}", sections[k])
             for k in case_ids
             if k in sections
-        ):
-            scoped_sources = scope_scenarios(
-                audit_request.sources, set(re.findall(r"\bREQ-\d{3,}\b", text))
-            )
-            audit_request = replace(audit_request, sources=scoped_sources)
+        )
+    ):
+        scoped_sources = scope_scenarios(
+            audit_request.sources, set(re.findall(r"\bREQ-\d{3,}\b", text))
+        )
+        audit_request = replace(audit_request, sources=scoped_sources)
+    if refresh_feedback or len(case_ids or sections) <= AUDIT_BATCH_SIZE:
         return await audit(audit_request, text, usage)
     # Size batches from the actual executable text, excluding the duplicate UAT copy.
     body = str(executable_cases(baseline).content)
