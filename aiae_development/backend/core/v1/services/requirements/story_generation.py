@@ -2052,7 +2052,7 @@ def _pair_writers(
         ):
             continue
         text = writing.sources[0].content
-        if not isinstance(text, str) or len(text.encode()) > 16_000:
+        if not isinstance(text, str) or len(text.encode()) > 24_000:
             continue
         selected = [line for line in text.splitlines() if line.strip()]
         lines = set(selected)
@@ -2069,7 +2069,7 @@ def _pair_writers(
         text = "\n".join(line for line in original if line in a or line in b)
         text = text.replace("\n## ", "\n\n## ")
         text = re.sub(r"(?m)^(## (?!Source register).*\n)", r"\1\n", text)
-        if len(text.encode()) > 18_000 or len(text) > 0.8 * (
+        if len(text.encode()) > 28_000 or len(text) > 0.8 * (
             len(left.sources[0].content) + len(right.sources[0].content)
         ):
             continue

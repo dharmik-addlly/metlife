@@ -432,11 +432,14 @@ async def generate_draft(
     source_bytes = sum(
         len(s.content.encode()) for s in request.sources if isinstance(s.content, str)
     )
+    message_bytes = sum(len(m.text.encode()) for m in request.messages)
     compact_text = (
         not workbook
-        and not request.messages
+        and not request.recovery
         and not request.revision_binding
         and source_bytes <= 32_000
+        and len(request.messages) <= 8
+        and message_bytes <= 6_000
         and gemini_config.GEMINI_REVIEW_THINKING_LEVEL == "low"
         and request.thinking_level == "medium"
         and all(isinstance(s.content, str) for s in request.sources)
