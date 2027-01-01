@@ -23,15 +23,15 @@ from core.v1.services.data_design.schemas import (
 class StepDetails(StructuredOutput):
     """Describe how one planned step handles data, rules and failures."""
 
-    step_id: str
-    actor: str | None
-    description: str
+    step_id: str = Field(pattern=r"^STEP-[0-9]{3}$")
+    actor: str | None = Field(min_length=1, max_length=80)
+    description: str = Field(min_length=1, max_length=800)
     input_ids: list[str]
     output_ids: list[str]
     record_writes: list[RecordWrite] = Field(default_factory=list)
     rules: list[str]
     failure_handling: list[str]
-    evidence: list[DataFlowCitation]
+    evidence: list[DataFlowCitation] = Field(min_length=1)
 
 
 class ScenarioLink(StructuredOutput):
@@ -72,7 +72,7 @@ class _Step(StepDetails):
     output_ids: list[str] = Field(alias="outputs")
     record_writes: list[_Write] = Field(alias="writes", default_factory=list)
     failure_handling: list[str] = Field(alias="failures")
-    evidence: list[IndexedCitation]
+    evidence: list[IndexedCitation] = Field(min_length=1)
 
 
 class _Run(ScenarioRun):

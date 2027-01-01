@@ -1762,7 +1762,7 @@ async def draft_sections(
                         len(outline.sections),
                         use_compact,
                         failure.error_code,
-                        str(getattr(failure, "detail", failure))[:300],
+                        str(getattr(failure, "detail", failure))[:1000],
                     )
                     failure.retry_stopped = True
                     if failure is error:
@@ -1776,7 +1776,7 @@ async def draft_sections(
                     len(outline.sections),
                     use_compact,
                     failure.error_code,
-                    detail[:300],
+                    detail[:1000],
                 )
                 if (
                     isinstance(error, StructuredResponseError)

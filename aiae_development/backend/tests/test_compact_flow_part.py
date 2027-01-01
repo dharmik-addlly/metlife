@@ -131,3 +131,19 @@ class CompactFlowPartTests(unittest.TestCase):
         self.assertEqual(source_field((b, a, b))["maximum"], 2)
         self.assertEqual(source_field((a, a))["maximum"], 1)
         self.assertNotIn("maximum", source_field(()))
+
+    def test_step_constraints_match_data_flow_step(self):
+        from core.v1.services.data_design.flow_part import StepDetails, _Step
+        from core.v1.services.data_design.schemas import DataFlowStep
+
+        expected = DataFlowStep.model_json_schema()["properties"]
+        for model in (StepDetails, _Step):
+            props = model.model_json_schema()["properties"]
+            with self.subTest(model=model.__name__):
+                self.assertEqual(props["actor"], expected["actor"])
+                self.assertEqual(props["description"], expected["description"])
+                self.assertEqual(props["evidence"]["minItems"], 1)
+        self.assertEqual(
+            StepDetails.model_json_schema()["properties"]["step_id"]["pattern"],
+            expected["step_id"]["pattern"],
+        )
