@@ -115,13 +115,13 @@ class MissingFeatureFiles(BuildModel):
 
 
 def _merge_missing_files(
-    proposal: FeaturePatch | None, missing: set[str], files: MissingFeatureFiles
-) -> FeaturePatch:
+    proposal: ProjectRepair | None, missing: set[str], files: MissingFeatureFiles
+) -> ProjectRepair:
     """Retain the original operations and accept each requested file exactly once."""
     paths = [file.path for file in files.new_files]
     if proposal is None or set(paths) != missing or len(paths) != len(missing):
         raise ValueError("Return each missing file exactly once.")
-    return FeaturePatch.model_validate(
+    return type(proposal).model_validate(
         {
             **proposal.model_dump(),
             "new_files": [*proposal.new_files, *files.new_files],
@@ -359,9 +359,10 @@ def apply_repair(
         if not set(task.paths) <= files.keys()
     }
     if missing:
-        raise ValueError(
+        raise MissingTaskLinks(
             f"Task links reference absent source files: {missing}. Create the required "
-            "files or update task paths to actual retained/renamed files."
+            "files or update task paths to actual retained/renamed files.",
+            set().union(*missing.values()),
         )
     result = project.model_copy(
         update={
@@ -378,7 +379,7 @@ def apply_repair(
 
 
 def _feature_correction(
-    request: AIRequest, project: BuildProject, patch: FeaturePatch, error: ValueError
+    request: AIRequest, project: BuildProject, patch: ProjectRepair, error: ValueError
 ) -> AIRequest | None:
     """Keep the full proposal and task contract, but omit unrelated file bodies."""
     from core.v1.services.build.runtime_seeds import host_preserved_file, prompt_project
@@ -431,7 +432,7 @@ def _feature_correction(
     )
     return replace(
         request,
-        response_schema=MissingFeatureFiles if missing else FeaturePatch,
+        response_schema=MissingFeatureFiles if missing else type(patch),
         messages=(
             *messages,
             AIMessage(role="assistant", text=patch.model_dump_json()),
@@ -725,7 +726,7 @@ async def repair_project(
         + "\n\n"
         + load_agent_prompt(AgentPromptName.BUILD_REPAIR),
     )
-    rejected_feature: FeaturePatch | None = None
+    rejected_feature: ProjectRepair | None = None
     scoped_retry_used = False
     missing_paths: set[str] = set()
     candidate: BuildProject | None = None
@@ -741,7 +742,7 @@ async def repair_project(
         try:
             candidate = assemble(value)
         except MissingTaskLinks, SourceAnchorMismatch:
-            if isinstance(value, FeaturePatch):
+            if isinstance(value, ProjectRepair):
                 rejected_feature = value
             raise
         return validate(candidate)

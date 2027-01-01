@@ -949,3 +949,39 @@ class AnchoredRepairTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             apply_repair(original, ProjectRepair(new_files=[original.files[0]]))
         self.assertEqual(original.model_dump(), project().model_dump())
+
+    def test_project_repair_scopes_missing_task_links_to_missing_files_only(self):
+        import asyncio
+
+        from core.v1.services.agents.runtime.contracts import AIRequest
+        from core.v1.services.build.editing import MissingFeatureFiles
+        from tests.agent_stream_results import LifecycleProvider
+
+        original = project()
+        updated_task = original.tasks[0].model_copy(
+            update={"paths": [*original.tasks[0].paths, "extra.py"]}
+        )
+        initial = ProjectRepair(tasks=[updated_task])
+        missing_reply = MissingFeatureFiles(
+            new_files=[{"path": "extra.py", "content": "VALUE = 1\n"}]
+        )
+        provider = LifecycleProvider(
+            [
+                _agent_result(initial, "first"),
+                _agent_result(missing_reply, "missing"),
+            ]
+        )
+        request = AIRequest("Repair", (), (), ProjectRepair, "fixture", "v1", "medium")
+        repaired = asyncio.run(
+            repair_project(
+                provider,
+                request,
+                original,
+                lambda candidate: None,
+            )
+        )
+        self.assertEqual(
+            [r.response_schema for r in provider.requests],
+            [ProjectRepair, MissingFeatureFiles],
+        )
+        self.assertIn("extra.py", {f.path for f in repaired.files})

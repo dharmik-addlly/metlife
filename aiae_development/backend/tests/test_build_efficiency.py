@@ -3422,9 +3422,6 @@ class BuildEfficiencyTests(unittest.IsolatedAsyncioTestCase):
                         "response",
                         "status",
                         "error",
-                        "500",
-                        "def",
-                        "return",
                     )
                 ],
                 _agent_result(
@@ -3501,7 +3498,8 @@ class BuildEfficiencyTests(unittest.IsolatedAsyncioTestCase):
             for r in provider.requests
             if "The previous coding window stopped" in r.system_instruction
         ]
-        self.assertEqual(len(recovery_requests), 9)
+        # Capped at inspection_limit=3 (from a0e949d6): 1 invalid + 4 reads + 1 finish.
+        self.assertEqual(len(recovery_requests), 6)
         self.assertIn("Anchor occurs 0 times", recovery_requests[0].messages[-2].text)
         self.assertIn(
             "snapshot-bound line_edits", recovery_requests[1].messages[-1].text
