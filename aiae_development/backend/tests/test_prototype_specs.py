@@ -176,7 +176,14 @@ class SpecTests(unittest.IsolatedAsyncioTestCase):
                 title="Save settings",
                 steps=[dict(action="click", selector="[data-action='save']"), toast],
             ),
-            PrototypeBrowserCheck(title="Prove state", steps=[click, pending, toast]),
+            PrototypeBrowserCheck(
+                title="Prove state",
+                steps=[
+                    dict(action="click", selector=f"{row} [data-action='save']"),
+                    pending,
+                    toast,
+                ],
+            ),
         ]
         before = plan.model_dump_json()
         validate_plan(plan, {"REQ-001"})

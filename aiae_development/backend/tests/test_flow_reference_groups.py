@@ -4,6 +4,7 @@ import json
 import unittest
 from types import SimpleNamespace
 
+from core.v1.integrations.gemini.schema_compatibility import compact_schema
 from core.v1.services.agents.runtime.contracts import AIRequest
 from core.v1.services.agents.runtime.quality_review import (
     InvalidReviewResponseError,
@@ -24,6 +25,14 @@ from tests.test_data_design_lifecycle import flow_result
 
 
 class FlowReferenceGroupsTests(unittest.IsolatedAsyncioTestCase):
+    def wire_references(self, request, row="CoverageCheck"):
+        schema = compact_schema(
+            request.response_schema,
+            candidate_reference_ids=request.candidate_reference_ids,
+        )
+        reference = schema["$defs"][row]["properties"]["candidate_reference"]
+        return set(reference["anyOf"][0]["enum"])
+
     def setUp(self):
         self.graph = flow_result().output
         step = self.graph.steps[0]
@@ -100,6 +109,10 @@ class FlowReferenceGroupsTests(unittest.IsolatedAsyncioTestCase):
             },
         )
         self.assertNotIn("transitions/1/condition", grouped[self.group])
+        self.assertEqual(
+            self.wire_references(self.calls[0]),
+            {field for fields in grouped.values() for field in fields},
+        )
         legacy = await self.review("ref", self.valid)
         self.assertEqual(first.output, legacy.output)
         self.assertEqual(first.output, cached.output)
@@ -107,6 +120,14 @@ class FlowReferenceGroupsTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(row.candidate_reference, self.valid)
         self.assertEqual(row.candidate_location, "/steps/0/rules/1")
         self.assertEqual(row.candidate_quote, self.graph.steps[0].rules[1])
+
+    async def test_flat_flow_schema_still_offers_complete_keys(self):
+        self.graph.steps[0].rules = []
+        self.index = flow_fields(self.graph)
+        refs = self.index.scoped_references({self.case})
+        self.assertLess(len(refs), 16)
+        await self.review("ref", next(iter(refs)))
+        self.assertEqual(self.wire_references(self.calls[0]), set(refs))
 
     async def test_global_exclusion_requires_its_own_case_and_independent_parent(self):
         self.graph.non_flow_scenarios = [
@@ -151,6 +172,9 @@ class FlowReferenceGroupsTests(unittest.IsolatedAsyncioTestCase):
                         ].splitlines()[0]
                     )
                     self.assertEqual(choices, {"1": [repair]})
+                    self.assertEqual(
+                        self.wire_references(request, "CoverageCorrection"), {repair}
+                    )
                     evidence = json.loads(
                         message.partition("Rows: ")[2].splitlines()[0]
                     )[0]["evidence"]
@@ -302,6 +326,29 @@ class FlowReferenceGroupsTests(unittest.IsolatedAsyncioTestCase):
                 )
 
     async def test_grouped_citation_failure_supports_existing_scoped_correction(self):
-        result = await self.review(self.group, "rules/123", repair=True)
+        with self.assertNoLogs(
+            "core.v1.services.agents.runtime.quality_review", level="WARNING"
+        ):
+            result = await self.review(self.group, "rules/123", repair=True)
         self.assertEqual(len(self.calls), 2)
+        self.assertEqual(
+            self.wire_references(self.calls[1], "CoverageCorrection"),
+            set(self.index.scoped_references({self.case})),
+        )
         self.assertEqual(result.output.coverage[0].candidate_reference, self.valid)
+
+    async def test_invalid_correction_still_warns_and_blocks_approval(self):
+        self.valid = "STEP-001/rules/1@0000000000"
+        with (
+            self.assertLogs(
+                "core.v1.services.agents.runtime.quality_review", level="WARNING"
+            ) as logs,
+            self.assertRaises(InvalidReviewResponseError) as failure,
+        ):
+            await self.review(self.group, "rules/123", repair=True)
+        self.assertIn("Artifact review validation failed", logs.output[-1])
+        attempts = failure.exception.diagnostics["attempts"]
+        self.assertEqual(
+            attempts[0]["issues"][0]["code"], "candidate_reference_mismatch"
+        )
+        self.assertEqual(len(attempts), 3)

@@ -10,7 +10,7 @@ import hashlib
 import json
 import logging
 import re
-from collections.abc import Callable, Set
+from collections.abc import Callable, Collection, Set
 from contextlib import suppress
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
@@ -622,7 +622,7 @@ class ReviewFieldIndex:
 
     def batch_bytes(self, output: BaseModel, keys: set[str]) -> int:
         """Count the variable candidate, checklist and citation bytes for a batch."""
-        messages = _reference_messages(
+        messages, _ = _reference_messages(
             self.scoped_references(keys), output, field_index=self, evidence_scope=None
         )
         return (
@@ -660,7 +660,7 @@ class ReviewFieldIndex:
         rows: str,
         *,
         context_rules: bool,
-    ) -> AIMessage:
+    ) -> tuple[AIMessage, tuple[str, ...]]:
         """Offer each disputed row only the references eligible for its claim."""
         by_path = {path: key for key, path in self.references.items() if path in fields}
         choices = {}
@@ -698,7 +698,7 @@ class ReviewFieldIndex:
                 choices=json.dumps(choices),
                 fields=field_text,
             )
-        return AIMessage("user", text)
+        return AIMessage("user", text), _flow_reference_ids(output, by_path.values())
 
 
 def _apply_coverage_patch(
@@ -2896,7 +2896,14 @@ def _review_fields(
     return field_refs
 
 
-def _group_flow_references(refs: dict[str, str]) -> str | None:
+def _flow_reference_ids(output: BaseModel, keys: Collection[str]) -> tuple[str, ...]:
+    """Bound the provider enum by the number of distinct choices on the wire."""
+    if type(output).__name__ == "DataFlowDesign" and len(keys) <= 128:
+        return tuple(keys)
+    return ()
+
+
+def _group_flow_references(refs: dict[str, str]) -> tuple[str, tuple[str, ...]] | None:
     """Send repeated step IDs and digests once, preserving every offered field."""
     groups: dict[str, list[str]] = {}
     for ref in refs:
@@ -2906,7 +2913,10 @@ def _group_flow_references(refs: dict[str, str]) -> str | None:
             return None
         groups.setdefault(f"{owner}@{digest}", []).append(field)
     packed = json.dumps(groups, separators=(",", ":"))
-    return packed if len(packed) < sum(map(len, refs)) else None
+    if len(packed) >= sum(map(len, refs)):
+        return None
+    fields = dict.fromkeys(name for names in groups.values() for name in names)
+    return packed, tuple(fields)
 
 
 def _reference_messages(
@@ -2915,10 +2925,10 @@ def _reference_messages(
     *,
     field_index: ReviewFieldIndex | None,
     evidence_scope: ReviewEvidenceScope | None,
-) -> tuple[AIMessage, ...]:
-    """Select the citation format for the supplied scope only."""
+) -> tuple[tuple[AIMessage, ...], tuple[str, ...]]:
+    """Keep the prompt and candidate_reference enum in the same citation format."""
     if not refs:
-        return ()
+        return (), ()
     if (
         field_index
         and not evidence_scope
@@ -2926,12 +2936,13 @@ def _reference_messages(
         and len(refs) >= 16
         and (grouped := _group_flow_references(refs))
     ):
+        packed, fields = grouped
         text = render_prompt(
             "shared/quality_review_messages",
             "grouped_flow_references",
-            references=grouped,
+            references=packed,
         )
-        return (AIMessage(role="user", text=text),)
+        return (AIMessage(role="user", text=text),), _flow_reference_ids(output, fields)
     references = json.dumps(list(refs) if field_index else refs, separators=(",", ":"))
     if evidence_scope:
         text = render_prompt(
@@ -2957,7 +2968,7 @@ def _reference_messages(
             "flow_references" if field_index else "field_references",
             references=references,
         )
-    return (AIMessage(role="user", text=text),)
+    return (AIMessage(role="user", text=text),), _flow_reference_ids(output, refs)
 
 
 def _expand_partition_matches(
@@ -3139,7 +3150,11 @@ def _review_response_diagnostic(
 
 
 def _record_review_diagnostic(
-    diagnostics: dict, diagnostic: dict, *, grouped_recheck: bool = False
+    diagnostics: dict,
+    diagnostic: dict,
+    *,
+    grouped_recheck: bool = False,
+    retrying_flow_citation: bool = False,
 ) -> None:
     """Retain every attempt and distinguish routine rechecks from failed reviews."""
     diagnostics["attempts"].append(diagnostic)
@@ -3147,6 +3162,11 @@ def _record_review_diagnostic(
         logger.info(
             "Rechecking grouped Data Flow claims individually: diagnostic=%s",
             json.dumps(diagnostic),
+        )
+        return
+    if retrying_flow_citation:
+        logger.info(
+            "Retrying Data Flow citations: diagnostic=%s", json.dumps(diagnostic)
         )
         return
     logger.warning(
@@ -3453,7 +3473,7 @@ class _GroupedFlowClaims:
         indices: set[int],
         missing: set[str],
         locations: dict[str, object],
-    ) -> tuple[tuple[AISource, ...], tuple[AIMessage, ...]] | None:
+    ) -> tuple[tuple[AISource, ...], tuple[AIMessage, ...], tuple[str, ...]] | None:
         """Send only the selected rules and candidate fields for this recheck."""
         if indices or not missing or not self.headings or not self.index:
             return None
@@ -3479,7 +3499,7 @@ class _GroupedFlowClaims:
                 ),
             ),
         )
-        return sources, messages
+        return sources, messages, tuple(bindings)
 
 
 def _prepare_indexed_review_sources(
@@ -3733,7 +3753,9 @@ async def review_artifact(
         automatic=not (compact or coverage_citations or coverage_references),
     )
 
-    def reference_index(refs: dict[str, str]) -> tuple[AIMessage, ...]:
+    def reference_index(
+        refs: dict[str, str],
+    ) -> tuple[tuple[AIMessage, ...], tuple[str, ...]]:
         """Format the available candidate references for the reviewer."""
         return _reference_messages(
             refs,
@@ -3819,8 +3841,8 @@ async def review_artifact(
         visible_refs = {
             key: path for key, path in visible_refs.items() if path in citation_paths
         }
-    reference_messages = (
-        ()
+    reference_messages, reference_ids = (
+        ((), ())
         if line_matches or story_pointers or inline_checklist
         else reference_index(visible_refs)
     )
@@ -3906,11 +3928,7 @@ async def review_artifact(
         and require_candidate_quotes
         and not field_refs
         else None,
-        candidate_reference_ids=tuple(visible_refs)
-        if type(output).__name__ == "DataFlowDesign"
-        and visible_refs
-        and len(visible_refs) <= 128
-        else (),
+        candidate_reference_ids=reference_ids,
         prompt_version=request.prompt_version
         if review_instruction is not None
         else (
@@ -4054,6 +4072,7 @@ async def review_artifact(
             ensure_ascii=False,
         )
         sources = full_review_request.sources
+        patch_reference_ids = reference_ids
         citation_only = False
         if case_only:
             messages = (
@@ -4068,19 +4087,19 @@ async def review_artifact(
                 ),
             )
         elif scoped := grouped.patch(request, indices, missing_ids, locations):
-            sources, messages = scoped
+            sources, messages, keys = scoped
+            patch_reference_ids = _flow_reference_ids(output, keys)
         elif fields and patch_index:
-            messages = (
-                patch_index.citation_message(
-                    output,
-                    partial_review,
-                    indices,
-                    fields,
-                    rows,
-                    context_rules=context_statements is not None
-                    and field_index is None,
-                ),
+            # Scoped corrections ask for complete keys, even after a grouped review.
+            message, patch_reference_ids = patch_index.citation_message(
+                output,
+                partial_review,
+                indices,
+                fields,
+                rows,
+                context_rules=context_statements is not None and field_index is None,
             )
+            messages = (message,)
             if story_partition and not story_case_keys:
                 # The previous explanation may itself contain the invalid
                 # reference. Recheck against the approved obligation instead.
@@ -4102,8 +4121,9 @@ async def review_artifact(
                 for key, path in field_refs.items()
                 if repair_quote and path in fields
             }
+            patch_references, patch_reference_ids = reference_index(scoped_refs)
             messages = (
-                *reference_index(scoped_refs),
+                *patch_references,
                 AIMessage(
                     role="user",
                     text=render_prompt(
@@ -4139,7 +4159,7 @@ async def review_artifact(
             ):
                 citation_only = True
                 sources = evidence_scope.patch_sources(affected_ids)
-                patch_references = reference_index(
+                patch_references, patch_reference_ids = reference_index(
                     {
                         ref: path
                         for ref, path in field_refs.items()
@@ -4147,7 +4167,10 @@ async def review_artifact(
                             evidence_scope.permits(key, path) for key in affected_ids
                         )
                     }
-                ) + (AIMessage("user", evidence_scope.patch_guidance(affected_ids)),)
+                )
+                patch_references += (
+                    AIMessage("user", evidence_scope.patch_guidance(affected_ids)),
+                )
             messages = (
                 *(message for message in request.messages if message.role == "user"),
                 *patch_references,
@@ -4178,6 +4201,7 @@ async def review_artifact(
             if (fields or case_only or citation_only) and not retrying_citation
             else full_review_request.thinking_level,
             response_schema=ReviewCoveragePatch,
+            candidate_reference_ids=patch_reference_ids,
             messages=messages,
         )
 
@@ -4611,6 +4635,11 @@ async def review_artifact(
                 usage=tuple(review_results),
                 locations=locations or None,
             )
+        patchable = (
+            can_patch
+            and not validation.duplicate_bound_subject
+            and not incomplete_index
+        )
         if attempt < 0:
             resumed_gaps = (validation.invalid_indices.copy(), set(missing_review_ids))
         else:
@@ -4626,12 +4655,17 @@ async def review_artifact(
                 grouped_recheck=attempt == 0
                 and not validation.invalid
                 and grouped.requested == set(missing_review_ids),
+                retrying_flow_citation=patchable
+                and attempt == 0
+                and type(output).__name__ == "DataFlowDesign"
+                and not missing_review_ids
+                and bool(validation.issues)
+                and all(
+                    issue["code"] == "candidate_reference_mismatch"
+                    for issue in validation.issues
+                ),
             )
-        if (
-            can_patch
-            and not validation.duplicate_bound_subject
-            and not incomplete_index
-        ):
+        if patchable:
             if (
                 html_review
                 and partial_review is not None

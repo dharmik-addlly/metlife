@@ -37,6 +37,7 @@ from core.v1.services.agents.runtime.contracts import (
     AIRequest,
     AIResult,
     AISource,
+    output_progress,
     request_metrics,
 )
 from core.v1.services.agents.runtime.model_deadlines import (
@@ -556,6 +557,7 @@ class GeminiAIProvider:
         usage = None
         stopped = False
         thought_parts: list[types.Part] = []
+        count_output = output_progress.get()
         async with aclosing(stream):
             async for frame in stream:
                 if progress is not None:
@@ -583,6 +585,8 @@ class GeminiAIProvider:
                 if not text:
                     continue
                 raw += text
+                if count_output is not None:
+                    count_output(len(raw))
                 if emit is None:
                     # Large artifacts can exceed the chat limit. Parse them once
                     # at completion with the original, unabridged local schema.
@@ -623,9 +627,7 @@ class GeminiAIProvider:
             candidates=[
                 types.Candidate(
                     finish_reason=types.FinishReason.STOP,
-                    content=types.Content(
-                        parts=[*thought_parts, types.Part(text=raw)]
-                    ),
+                    content=types.Content(parts=[*thought_parts, types.Part(text=raw)]),
                 )
             ],
             usage_metadata=usage,

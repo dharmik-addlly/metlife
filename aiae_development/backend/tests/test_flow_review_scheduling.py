@@ -490,12 +490,12 @@ class FlowReviewSchedulingTests(unittest.IsolatedAsyncioTestCase):
         original = quality_review._reference_messages
 
         def reference_messages(refs, output, **options):
-            messages = original(refs, output, **options)
+            messages, reference_ids = original(refs, output, **options)
             if len(output.scenario_paths) > 16:
                 messages = tuple(
                     replace(m, text=m.text + "x" * 20000) for m in messages
                 )
-            return messages
+            return messages, reference_ids
 
         with patch.object(quality_review, "_reference_messages", reference_messages):
             await self.review(6)
@@ -688,6 +688,7 @@ class FlowReviewSchedulingTests(unittest.IsolatedAsyncioTestCase):
         text = request.messages[-1].text
         self.assertIn("Candidate keys and field text: ", text)
         refs = json.loads(text.partition("Candidate keys and field text: ")[2])
+        self.assertCountEqual(request.candidate_reference_ids, refs)
         self.assertCountEqual([ref.partition("/")[0] for ref in refs], selected)
         self.assertCountEqual(
             refs.values(), [r.reason for r in self.graph.non_flow_scenarios]

@@ -7,6 +7,8 @@ generated code nor expand the set of files the coding agent may change.
 import hashlib
 import json
 from collections import defaultdict
+from dataclasses import dataclass
+from functools import cached_property
 
 from core.v1.services.agents.prompts import render_prompt
 from core.v1.services.build.coding_contracts import (
@@ -106,9 +108,18 @@ def _trim_results(data: dict, pages: list[dict], size: int) -> None:
         if len(output) > size:
             execution["output"] = output[: size // 2] + "\n…\n" + output[-size // 2 :]
             execution["output_truncated"] = True
+        excerpt_limit = max(1, size // 4)
         for cmd in [*execution.get("commands", []), *execution.get("diagnostics", [])]:
-            if "output_excerpt" in cmd:
-                cmd["output_excerpt"] = cmd["output_excerpt"][-max(1, size // 4) :]
+            excerpt = cmd.get("output_excerpt", "")
+            if len(excerpt) > excerpt_limit:
+                # Keep the first failing location as well as the final diagnosis
+                # so the next coding turn can act without rerunning the command.
+                head = (excerpt_limit - 3) // 2
+                cmd["output_excerpt"] = (
+                    excerpt[:head] + "\n…\n" + excerpt[-(excerpt_limit - head - 3) :]
+                    if head > 0
+                    else excerpt[-excerpt_limit:]
+                )
             if failures := cmd.get("test_failures"):
                 per_failure = max(200, size // max(2, len(failures) * 2))
                 cmd["test_failures"] = [
@@ -148,11 +159,37 @@ def read_evidence(artifacts: dict[str, str | dict], request: EvidenceRead) -> di
     }
 
 
-def source_inventory(project: BuildProject | None) -> dict[str, int]:
-    """Keep the current path index. Exact hashes accompany numbered reads."""
-    if project is None:
-        return {}
-    return {file.path: len(file.content.splitlines()) for file in project.files}
+@dataclass(frozen=True)
+class _SourceText:
+    """Retain immutable bytes as text even if the project is edited in place."""
+
+    content: str
+
+    @cached_property
+    def lines(self) -> list[str]:
+        return self.content.splitlines()
+
+    @cached_property
+    def digest(self) -> str:
+        return hashlib.sha256(self.content.encode()).hexdigest()
+
+
+class SourceIndex:
+    """Share line tables and digests only within one coding session."""
+
+    def __init__(self, project: BuildProject, previous: SourceIndex | None = None):
+        self.files: dict[str, _SourceText] = {}
+        for file in project.files:
+            prior = previous.files.get(file.path) if previous else None
+            self.files[file.path] = (
+                prior
+                if prior and prior.content == file.content
+                else _SourceText(file.content)
+            )
+
+    def inventory(self) -> dict[str, int]:
+        """Preserve project order when exposing the current paths."""
+        return {path: len(file.lines) for path, file in self.files.items()}
 
 
 def check_changed_python(
@@ -172,17 +209,23 @@ def check_changed_python(
         raise ValueError("Source not saved. Fix Python syntax:\n" + "\n".join(errors))
 
 
-def read_source(project: BuildProject, request: SourceRead) -> dict:
+def read_source(project: BuildProject | SourceIndex, request: SourceRead) -> dict:
     """Return numbered, bounded lines and explicit truncation information."""
-    file = next((f for f in project.files if f.path == request.path), None)
+    if isinstance(project, SourceIndex):
+        file = project.files.get(request.path)
+    else:
+        file = next(
+            (_SourceText(f.content) for f in project.files if f.path == request.path),
+            None,
+        )
     if file is None:
         raise ValueError("Read requires an existing source path: " + request.path)
-    lines = file.content.splitlines()
+    lines = file.lines
     start, end = request.start_line - 1, request.start_line - 1 + request.line_count
     text = "\n".join(f"{i + 1}: {lines[i]}" for i in range(start, min(end, len(lines))))
     page = {
-        "path": file.path,
-        "sha256": hashlib.sha256(file.content.encode()).hexdigest(),
+        "path": request.path,
+        "sha256": file.digest,
         "start_line": request.start_line,
         "total_lines": len(lines),
         "text": text,
@@ -231,18 +274,20 @@ def replace_source_lines(
     return replacements
 
 
-def search_source(project: BuildProject, request: SourceSearch) -> dict:
+def search_source(project: BuildProject | SourceIndex, request: SourceSearch) -> dict:
     """Literal search is bounded and never claims exhaustive dependency discovery."""
-    paths = {file.path for file in project.files}
-    if not set(request.paths) <= paths:
+    index = project if isinstance(project, SourceIndex) else SourceIndex(project)
+    if not set(request.paths) <= index.files.keys():
         raise ValueError("Search names a path outside the candidate inventory.")
     matches = []
-    for file in project.files:
-        if request.paths and file.path not in request.paths:
+    for path, file in index.files.items():
+        if request.paths and path not in request.paths:
             continue
-        for number, line in enumerate(file.content.splitlines(), 1):
+        if request.text not in file.content:
+            continue
+        for number, line in enumerate(file.lines, 1):
             if request.text in line:
-                matches.append({"path": file.path, "line": number, "text": line[:800]})
+                matches.append({"path": path, "line": number, "text": line[:800]})
                 if len(matches) == 41:
                     return {"matches": matches[:40], "truncated": True}
     return {"matches": matches, "truncated": False}

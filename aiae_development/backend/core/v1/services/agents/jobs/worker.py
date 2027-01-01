@@ -74,6 +74,7 @@ from model.api.v1.context import RetryCurrentStepAction
 from model.database.v1 import AgentRun, AgentRunEvent, System
 from utils.v1.connections import DatabaseManager
 from utils.v1.connections.signals import PostgresSignals
+from utils.v1.enum import ContextDecision
 from utils.v1.errors import ConflictError
 from utils.v1.section_access import require_command_editor
 
@@ -345,7 +346,13 @@ class AgentRunWorker(AgentRunWorkerState):
                     "decide_requirements",
                     "start_data_design",
                 }
-                or (run.action == "decide_data_design" and request.revise_after_request)
+                or (
+                    run.action == "decide_data_design"
+                    and (
+                        request.revise_after_request
+                        or request.decision is ContextDecision.APPROVE
+                    )
+                )
             )
             and recovery_checkpoint_id is None
         )

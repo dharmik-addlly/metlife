@@ -112,7 +112,7 @@ class AgentRunStore:
             if isinstance(message, str):
                 run.current_message = message
         conversation_id = payload.get("conversation_id")
-        if run.conversation_id is None and isinstance(conversation_id, str):
+        if isinstance(conversation_id, str) and run.conversation_id is None:
             with suppress(ValueError):
                 run.conversation_id = UUID(conversation_id)
         event = AgentRunEvent(

@@ -15,6 +15,7 @@ from core.v1.services.agents.prompts import render_prompt
 from core.v1.services.agents.runtime.concurrency import run_independent
 from core.v1.services.agents.runtime.contracts import AIProvider, AIRequest, AIResult
 from core.v1.services.agents.runtime.quality_review import (
+    COVERAGE_ID,
     QualityReviewError,
     review_artifact,
 )
@@ -56,8 +57,13 @@ def group_review_jobs(
     storage: ArtifactStorage | None,
 ) -> list[Callable]:
     """Keep original task indices and all owners for each multi-task outcome."""
-    if plan.open_decisions or any(t.blockers or t.open_decisions for t in plan.tasks):
-        return []
+    # Tasks with blockers or open decisions stay with the full shared graph review,
+    # while independent clean tasks still review their obligations in parallel.
+    blocked = {
+        i
+        for i, task in enumerate(plan.tasks)
+        if task.blockers or task.open_decisions
+    }
     jobs = []
     positions = {
         key: {int(i) for i in re.findall(r"tasks\[(\d+)\]", path)}
@@ -66,8 +72,9 @@ def group_review_jobs(
     }
     if any(not ids or max(ids) >= len(plan.tasks) for ids in positions.values()):
         return []
+    eligible = {key for key, ids in positions.items() if not (ids & blocked)}
     for group in batched(range(len(plan.tasks)), 2, strict=False):
-        keys = {key for key, ids in positions.items() if ids and min(ids) in group}
+        keys = {key for key in eligible if min(positions[key]) in group}
         if not keys:
             continue
         indices = set().union(*(positions[key] for key in keys))
@@ -106,7 +113,9 @@ def group_review_jobs(
                 },
             },
         )
-        jobs.append(partial(_review, call, usage))
+        job = partial(_review, call, usage)
+        job.coverage_keys = frozenset(keys)
+        jobs.append(job)
     return jobs
 
 
@@ -123,7 +132,16 @@ async def finish_review(
     if not groups and not pending:
         usage.append(await cross_review())
         return
-    remaining = {k: v for k, v in subjects.items() if not k.startswith("OBL-")}
+    delegated = {
+        key
+        for job in pending
+        for key in getattr(job, "coverage_keys", ())
+    }
+    for review, _ in groups:
+        for row in review.coverage:
+            if (match := COVERAGE_ID.match(row.evidence)) and match[1] in subjects:
+                delegated.add(match[1])
+    remaining = {k: v for k, v in subjects.items() if k not in delegated}
     # The complete graph still needs an independent check when all named
     # subjects are obligations. Do not ask for their verdicts a second time.
     if subjects:

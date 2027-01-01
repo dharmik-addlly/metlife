@@ -851,6 +851,7 @@ async def draft_task_series(
             settings.AIAE_BUILD_PARALLEL_TASKS
             or gemini_config.GEMINI_EVIDENCE_MAX_CONCURRENCY,
             draft_build,
+            plan=scheduled,
         ) as independent,
     ):
         client = GitHubClient(git_settings, http)

@@ -111,6 +111,13 @@ title, ID, quote from another requirement, or example is not evidence of scope.
 ui_impact is screens or no_ui: it describes whether the task needs a user interface.
 readiness is ready, blocked or proposed: it describes implementation readiness.
 Use blocked with concrete blockers and open_decisions for unresolved dependencies.
+Do not mark a task blocked solely for missing non-secret static content assets
+(such as email/message templates, wording catalogs, localized copy, or sample
+lookup/seed data). Have the task generate clearly labeled default/placeholder
+local files (JSON/YAML/module) so development and offline acceptance proceed
+unblocked, and keep replacement with final owner-supplied copy as an optional
+deployment handoff note. Reserve blocked strictly for missing real credentials,
+external cloud/billing approvals, or unresolved business-policy contradictions.
 Write one answerable question per decision and omit duplicates;
 propagate blocked prerequisites. Use proposed for unapproved technical design choices.
 Readiness refers to completing this task's stated work, not enabling a future product
@@ -161,4 +168,5 @@ features have independent modules. Use the same key for a common router,
 shared model, migration, service or screen that both tasks must modify.
 Check the ready tasks after each prerequisite and identify any remaining
 shared edits before deciding whether they can run together.
-Do not introduce placeholder behavior to create parallel work.
+Do not introduce fake business logic or stub security checks to create parallel work;
+clearly labeled default static content/templates are allowed when non-secret copy is not yet supplied.

@@ -31,6 +31,36 @@ class Bounded(BaseModel):
 
 
 class GeminiSchemaCompatibilityTests(unittest.IsolatedAsyncioTestCase):
+    def test_grammar_keeps_removed_bounds_visible_to_the_model(self):
+        class Nested(BaseModel):
+            rows: list[Bounded] = Field(max_length=7, description="Ordered rows.")
+
+        wire = compact_schema(Nested)
+        self.assertEqual(
+            wire["properties"]["rows"]["description"], "Ordered rows. At most 7 items."
+        )
+        props = wire["$defs"]["Bounded"]["properties"]
+        self.assertEqual(props["name"]["description"], "At most 3 characters.")
+        self.assertEqual(props["values"]["description"], "At most 1 item.")
+        self.assertEqual(
+            Nested.model_json_schema()["properties"]["rows"]["description"],
+            "Ordered rows.",
+        )
+
+    def test_repair_diagnostic_has_actual_bound_without_the_rejected_data(self):
+        from core.v1.services.agents.runtime.structured_response import (
+            StructuredResponseError,
+            parse_response,
+        )
+
+        with self.assertRaises(StructuredResponseError) as caught:
+            parse_response('{"values":[1,2],"name":"secret"}', Bounded)
+        issues = caught.exception.diagnostics["issues"]
+        self.assertEqual(
+            [i["expected"] for i in issues], ["at most 1 item", "at most 3 characters"]
+        )
+        self.assertNotIn("secret", caught.exception.detail)
+
     def test_fixture_review_requires_a_pointer_or_draft_key_in_the_location(self):
         for schema, row in (
             (ArtifactQualityReview, "CoverageCheck"),

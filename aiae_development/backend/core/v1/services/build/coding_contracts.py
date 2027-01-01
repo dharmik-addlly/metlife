@@ -73,6 +73,14 @@ class CodingTurn(BuildModel):
     line_edits: list[SourceLineEdit] = Field(default_factory=list, max_length=80)
     commands: list[int] = Field(default_factory=list, max_length=20)
     diagnostics: list[RuntimeCommand] = Field(default_factory=list, max_length=4)
+    next_step_complex: bool | None = Field(
+        default=None,
+        description=(
+            "For a continuing turn, indicate whether the next action needs deeper "
+            "reasoning based on the work remaining. Omit when uncertain."
+        ),
+        exclude_if=lambda value: value is None,
+    )
 
     @field_validator("plan", mode="before")
     @classmethod
@@ -127,6 +135,9 @@ class CodingObservation(BuildModel):
     rationale: str = ""
     progress_sha256: str | None = None
     executor_sha256: str | None = None
+    next_step_complex: bool | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
 
 class PendingSourceWrite(BuildModel):

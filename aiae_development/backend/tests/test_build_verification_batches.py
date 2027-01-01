@@ -2389,3 +2389,35 @@ class VerificationBatchTests(unittest.IsolatedAsyncioTestCase):
                     for s in request.sources
                 )
                 self.assertNotEqual(path(replace(request, sources=sources)), original)
+
+    async def test_local_validation_failure_uses_repair_reviewed_patch(self):
+        from core.v1.services.build.structured_generation import generate_checked
+
+        request = replace(
+            initial_request(build_evidence()), response_schema=VerificationSuite
+        )
+        suite = verification()
+        provider = AsyncMock()
+        provider.generate.return_value = _agent_result(suite, "initial")
+        calls = 0
+
+        def check(candidate):
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                raise ValueError("One fixture helper violated a local rule.")
+
+        patched = AsyncMock(return_value=suite)
+        result = await generate_checked(
+            provider,
+            request,
+            check,
+            max_attempts=5,
+            repair_reviewed=patched,
+        )
+        self.assertEqual(result.model_dump(), suite.model_dump())
+        provider.generate.assert_awaited_once()
+        patched.assert_awaited_once()
+        self.assertIn(
+            "One fixture helper violated a local rule.", patched.await_args.args[1]
+        )

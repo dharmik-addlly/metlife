@@ -209,7 +209,9 @@ class CorpusIndexTests(IsolatedAsyncioTestCase):
         changed = await self.manifest(ctx)
         self.assertEqual(inspect(ctx, prepared, 3, "shared")["missing_assertions"], 0)
         self.assertTrue(recheck.calls["map"])
-        self.assertLess(recheck.calls["map"], fresh.calls["map"])
+        # Parallel indexing persists sibling document receipts before failure, so
+        # recovery may map as few groups as a single-paragraph edit (1 call).
+        self.assertLessEqual(recheck.calls["map"], fresh.calls["map"])
         self.assertTrue(
             all(
                 b["dependency_sha256"] != c["dependency_sha256"]

@@ -113,6 +113,7 @@ class CodingWorkspace:
             approve=self._authorize,
         )
         self.started = self.prepared = False
+        self._startup: asyncio.Task[tuple[int, bool, str]] | None = None
         self._failed_quality_check: tuple[tuple[str, tuple[int, ...]], dict] | None = (
             None
         )
@@ -125,8 +126,56 @@ class CodingWorkspace:
             default=0,
         )
 
+    def prewarm(self, timeout: float) -> None:
+        """Start only the pinned idle controller while the model is working."""
+        if not self.started and self._startup is None:
+            self._startup = asyncio.create_task(self._launch(timeout))
+
+    async def _launch(self, timeout: float) -> tuple[int, bool, str]:
+        """Keep application setup and commands behind the developer tool policy."""
+        await _disk_io(self._prepare)
+        self.started = True
+        return await run_container(
+            ProfileBuildRunner(
+                self.profile, self.image_id, max(1, int(timeout))
+            ).command(self.root, self.name),
+            self.name,
+            timeout,
+            cleanup=False,
+        )
+
+    async def start(self, timeout: float) -> tuple[int, bool, str]:
+        """Join an in-flight launch within the remaining developer check budget."""
+        if self.started and self._startup is None:
+            return 0, False, ""
+        try:
+            async with asyncio.timeout(timeout) as budget:
+                if self._startup is not None:
+                    try:
+                        result = await self._startup
+                    except OSError:
+                        pass
+                    else:
+                        if not result[0] and not result[1]:
+                            return result
+                    # A failed speculative startup gets one ordinary launch.
+                    self._startup = None
+                    await self.close()
+                    timeout = max(
+                        0.01, budget.when() - asyncio.get_running_loop().time()
+                    )
+                return await self._launch(timeout)
+        except TimeoutError:
+            return 1, True, "Developer container startup timed out."
+        finally:
+            self._startup = None
+
     async def close(self) -> None:
         """Cleanup runs even when a model call or a developer command is cancelled."""
+        if self._startup is not None:
+            self._startup.cancel()
+            await asyncio.gather(self._startup, return_exceptions=True)
+            self._startup = None
         if self.started:
             await asyncio.shield(remove_container(self.name))
         self.started = self.prepared = False
@@ -322,9 +371,7 @@ class CodingWorkspace:
             failed = {c["index"]: c for c in cached[1]["commands"] if c["exit_code"]}
             if set(indices) <= failed.keys():
                 # Only echo measured failures. No successful check is inferred.
-                output = "\n".join(
-                    failed[i].get("output_excerpt", "") for i in indices
-                )
+                output = "\n".join(failed[i].get("output_excerpt", "") for i in indices)
                 return {
                     "source_sha256": source_sha,
                     "commands": [failed[i] for i in indices],
@@ -344,17 +391,7 @@ class CodingWorkspace:
             """Apply one deadline to startup, setup, networking and commands."""
             return max(0.01, timeout - (perf_counter() - start))
 
-        if not self.started:
-            await _disk_io(self._prepare)
-            self.started = True
-            code, expired, log = await run_container(
-                ProfileBuildRunner(
-                    self.profile, self.image_id, max(1, int(timeout))
-                ).command(self.root, self.name),
-                self.name,
-                remaining(),
-                cleanup=False,
-            )
+        code, expired, log = await self.start(remaining())
         setup = (
             [
                 i

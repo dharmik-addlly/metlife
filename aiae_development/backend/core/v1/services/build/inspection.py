@@ -22,6 +22,7 @@ from core.v1.services.build.coding_contracts import (
     SourceSearch,
 )
 from core.v1.services.build.coding_tools import (
+    SourceIndex,
     read_evidence,
     read_source,
     search_source,
@@ -68,23 +69,24 @@ class SourcePage(Contract):
 
 
 async def inspect_batch(
-    scope: BuildProject | dict, requests: Sequence[BaseModel]
+    scope: BuildProject | SourceIndex | dict, requests: Sequence[BaseModel]
 ) -> list[dict]:
     """Preflight all source or evidence operations against one approved snapshot."""
     if not requests:
         return []
-    if isinstance(scope, BuildProject):
+    if isinstance(scope, (BuildProject, SourceIndex)):
+        index = scope if isinstance(scope, SourceIndex) else SourceIndex(scope)
         small = (
-            len(scope.files) <= 32
-            and sum(len(f.content) for f in scope.files) <= 16_384
+            len(index.files) <= 32
+            and sum(len(f.content) for f in index.files.values()) <= 16_384
         )
 
         async def inspect(item: SourceSearch | SourceRead) -> dict:
             """Keep large file hashing and indexing off the event loop."""
             operation = read_source if isinstance(item, SourceRead) else search_source
             if small:
-                return operation(scope, item)
-            return await asyncio.to_thread(operation, scope, item)
+                return operation(index, item)
+            return await asyncio.to_thread(operation, index, item)
 
         tools = [
             Tool(

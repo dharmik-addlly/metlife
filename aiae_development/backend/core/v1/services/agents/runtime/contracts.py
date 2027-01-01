@@ -7,7 +7,7 @@ compliant asynchronous model integration.
 
 import hashlib
 import json
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from contextvars import ContextVar
 from copy import deepcopy
 from dataclasses import asdict, dataclass, field, replace
@@ -25,6 +25,10 @@ if TYPE_CHECKING:
 # Per-invocation transport counters. Never attach payloads or cache handles.
 request_metrics: ContextVar[dict[str, int | str | bool] | None] = ContextVar(
     "request_metrics", default=None
+)
+# Only response length crosses this boundary, including on incomplete streams.
+output_progress: ContextVar[Callable[[int], None] | None] = ContextVar(
+    "output_progress", default=None
 )
 
 

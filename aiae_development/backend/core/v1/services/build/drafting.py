@@ -68,7 +68,7 @@ from core.v1.services.build.editing import (
     repair_diagnosed_source,
     repair_project,
 )
-from core.v1.services.build.formatting import format_project
+from core.v1.services.build.formatting import FormatAhead, format_project
 from core.v1.services.build.incremental_checks import affected_cases
 from core.v1.services.build.model_generation import (
     BuildProvider,
@@ -87,7 +87,9 @@ from core.v1.services.build.outcome_review import link_task_edits
 from core.v1.services.build.profile_runner import parallel_acceptance
 from core.v1.services.build.prompt_context import (
     prototype_context,
+    repair_context,
     source_gate_context,
+    stable_build_prefix,
 )
 from core.v1.services.build.python_layout import normalize_python_layout
 from core.v1.services.build.readiness import assess_readiness, readiness_basis
@@ -2243,8 +2245,10 @@ def _preload_fixed_profile_assets(
         return None, None
     profiles = {p.id: p for p in settings.AIAE_BUILD_PROFILES}
     profile = profiles.get(profile_id)
-    if profile is None or profile.allow_project_commands or len(profiles) != len(
-        settings.AIAE_BUILD_PROFILES
+    if (
+        profile is None
+        or profile.allow_project_commands
+        or len(profiles) != len(settings.AIAE_BUILD_PROFILES)
     ):
         return None, None
 
@@ -2392,6 +2396,7 @@ async def _draft_build(
         usage,
         settings.AIAE_BUILD_ROOT / "telemetry" / (uuid4().hex + ".json"),
         task_id=task_scope.task.task_id if task_scope else None,
+        progress=progress,
     )
     request = initial_request(evidence)
     request, baseline_project, repository_baseline = _repository_request(
@@ -3303,8 +3308,16 @@ async def _draft_build(
                                     apply_repair,
                                 )
 
+                                # Use the same active cases, design and visual
+                                # evidence as the tool-enabled coder. Both sides
+                                # receive the complete seed and API contract.
+                                context = (
+                                    stable_build_prefix(repair_context(generation))
+                                    if task_metadata and task_metadata.active_test_ids
+                                    else generation
+                                )
                                 expand_req = replace(
-                                    generation,
+                                    context,
                                     response_schema=FeaturePatch,
                                     system_instruction=generation.system_instruction
                                     + "\n\n"
@@ -3350,6 +3363,11 @@ async def _draft_build(
                                         return None
                                     raise
 
+                        coding_workspace.prewarm(settings.AIAE_BUILD_TIMEOUT_SECONDS)
+                        ahead = None
+                        if profile.formatter_entrypoint:
+                            ahead = FormatAhead(canonicalize)
+                            verification_work.push_async_callback(ahead.close)
                         return await code_with_tools(
                             provider,
                             generation,
@@ -3358,7 +3376,7 @@ async def _draft_build(
                             coding_workspace,
                             settings,
                             active_journal,
-                            canonicalize,
+                            ahead or canonicalize,
                             validate_finish,
                             retain_tool_source,
                             allowed_tasks=allowed_tasks,

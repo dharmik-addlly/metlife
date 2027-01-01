@@ -216,7 +216,8 @@ class TaskSourceHandoffTests(unittest.IsolatedAsyncioTestCase):
                 provider, evidence, settings, progress.append, task_scope=retry
             )
         self.assertIn(
-            "Resuming the saved build at checks", [p["message"] for p in progress]
+            "Resuming the saved build at automated checks",
+            [p["message"] for p in progress],
         )
         self.assertEqual(native.await_count, 2)
         self.assertEqual(review.await_count, 2)

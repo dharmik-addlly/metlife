@@ -1218,10 +1218,64 @@ class ContextChatService:
                 revision = current_grounding.approved_revisions[
                     stage_change.artifact_id
                 ]
-                response_body = (
-                    f"{title} Version {revision} is already approved. "
-                    "I left the diagram unchanged."
+                reopen_er_in_place = (
+                    should_apply
+                    and stage_change.kind == "entity_relationship_design"
+                    and is_project_conversation(locked_conversation.view_key)
+                    and (
+                        review_section_kind == "entity_relationship_design"
+                        or locked_conversation.view_key == "data_model"
+                    )
                 )
+                if reopen_er_in_place:
+                    from core.v1.services.agents.jobs.service import AgentRunService
+                    from core.v1.services.lifecycle.reopening import (
+                        reopen_artifact_for_qa,
+                    )
+                    from model.api.v1.data_design import (
+                        DataDesignStep,
+                        ReviseDataDesignAction,
+                    )
+
+                    try:
+                        change_correlation = uuid4()
+                        async with session.begin_nested():
+                            reopened = await reopen_artifact_for_qa(
+                                session,
+                                principal,
+                                system_id,
+                                stage_change.artifact_id,
+                                stage_change.change,
+                                change_correlation,
+                                artifact_kind="entity_relationship_design",
+                                commit=False,
+                            )
+                            await session.flush()
+                            run = await AgentRunService.submit(
+                                session,
+                                principal,
+                                system_id,
+                                ReviseDataDesignAction(
+                                    action="revise_data_design",
+                                    step=DataDesignStep.MODEL,
+                                    conversation_id=UUID(reopened["conversation_id"]),
+                                ),
+                                change_correlation,
+                                idempotency_key=f"chat-change-{current_human_turn.id}",
+                                commit=False,
+                            )
+                        change_run_id = run.id
+                        response_body = (
+                            f"I reopened {title} Version {revision} and started "
+                            "preparing a revised ER diagram for your review."
+                        )
+                    except DomainError as error:
+                        response_body = error.message
+                else:
+                    response_body = (
+                        f"{title} Version {revision} is already approved. "
+                        "I left the diagram unchanged."
+                    )
                 stage_change = None
                 should_apply = False
             elif not explicit_save and not should_apply and (proposal or stage_change):

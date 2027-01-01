@@ -31,6 +31,197 @@ from utils.v1.errors import ProviderUnavailableError, SavedBuildRepairError
 
 
 class RepairBudgetTests(unittest.IsolatedAsyncioTestCase):
+    async def test_format_and_lint_repairs_keep_the_assembled_feature(self):
+        app = project()
+        a = ProjectFile(path="backend/new.py", content="x = (1))\n")
+        b = ProjectFile(path="frontend/src/new.ts", content="let x = 1;\n")
+        linked = app.tasks[0].model_copy(update={"paths": [a.path, b.path]})
+        proposal = ProjectRepair(new_files=[a, b], tasks=[linked])
+        errors = [
+            ValueError(
+                "Provisioned formatter rejected source: Traceback\nRuntimeError: "
+                "Import formatting failed for backend/new.py: invalid-syntax"
+            ),
+            ValueError("Native lint preflight:\nfrontend/src/new.ts:1:1 prefer-const"),
+        ]
+        validate = AsyncMock(side_effect=[*errors, None])
+        provider = AsyncMock()
+        provider.generate.side_effect = [
+            _agent_result(proposal, "proposal"),
+            _agent_result(
+                DiagnosedSourceEdits(
+                    edits=[FileEdit(path=a.path, old_text="(1))", new_text="(1)")]
+                ),
+                "syntax",
+            ),
+            _agent_result(
+                DiagnosedSourceEdits(
+                    edits=[FileEdit(path=b.path, old_text="let x", new_text="const x")]
+                ),
+                "lint",
+            ),
+        ]
+        request = replace(
+            initial_request(build_evidence()),
+            messages=(
+                AIMessage("assistant", prompt_project(app)),
+                AIMessage("user", "full task context"),
+            ),
+        )
+        result = await repair_project(provider, request, app, validate)
+        self.assertEqual(validate.await_count, 3)
+        self.assertEqual(
+            [f.content for f in result.files[-2:]], ["x = (1)\n", "const x = 1;\n"]
+        )
+        self.assertEqual(result.tasks[0].paths[-2:], [a.path, b.path])
+        self.assertEqual(app, project())
+        for call, file, other in zip(
+            provider.generate.await_args_list[1:], [a, b], [b, a], strict=True
+        ):
+            req = call.args[0]
+            self.assertIs(req.response_schema, DiagnosedSourceEdits)
+            self.assertTrue(req.recovery)
+            self.assertFalse(req.sources)
+            self.assertIn(file.path, str(req.messages))
+            self.assertNotIn(other.path, str(req.messages))
+            self.assertNotIn("full task context", str(req.messages))
+
+    async def test_preflight_edit_must_target_a_diagnosed_file(self):
+        app = project()
+        proposal = ProjectRepair(
+            new_files=[ProjectFile(path="ui.ts", content="let n = 1;")]
+        )
+        unrelated = DiagnosedSourceEdits(
+            edits=[FileEdit(path="app.py", old_text="200 OK", new_text="201 OK")]
+        )
+        provider = AsyncMock()
+        provider.generate.side_effect = [
+            _agent_result(proposal, "proposal"),
+            _agent_result(unrelated, "unrelated"),
+            _agent_result(
+                proposal.model_copy(update={"limitations": ["corrected"]}), "fallback"
+            ),
+        ]
+        validate = AsyncMock(
+            side_effect=[
+                ValueError("Native lint preflight:\nui.ts:1:1 prefer-const"),
+                None,
+            ]
+        )
+        result = await repair_project(
+            provider, initial_request(build_evidence()), app, validate
+        )
+        self.assertEqual(result.files[0], app.files[0])
+        self.assertEqual(validate.await_count, 2)
+        self.assertEqual(
+            [
+                call.args[0].response_schema
+                for call in provider.generate.await_args_list
+            ],
+            [ProjectRepair, DiagnosedSourceEdits, ProjectRepair],
+        )
+
+    async def test_writer_retries_while_sibling_runs_and_merged_lint_fix_resumes(self):
+        app = project()
+        owner = app.tasks[0].model_copy(update={"task_id": "TASK-099"})
+        allowed = {t.task_id: set(t.requirement_ids) for t in [*app.tasks, owner]}
+        for side in ("frontend", "backend"):
+            app.files.append(ProjectFile(path=f"{side}/entry.py", content="x = 1\n"))
+        retry_started = asyncio.Event()
+
+        async def generate(request):
+            if request.response_schema is DiagnosedSourceEdits:
+                raise asyncio.CancelledError
+            side = request.prompt_version.split("-")[-1]
+            if side == "frontend":
+                await asyncio.wait_for(retry_started.wait(), 2)
+            elif not request.recovery:
+                raise ProviderUnavailableError("provider_invalid_response")
+            else:
+                retry_started.set()
+            path = f"{side}/entry.py"
+            return _agent_result(
+                FeaturePatch(
+                    edits=[FileEdit(path=path, old_text="x = 1", new_text="x = 2")],
+                    tasks=[owner.model_copy(update={"paths": [path]})],
+                ),
+                "feature",
+            )
+
+        provider = AsyncMock()
+        provider.generate.side_effect = generate
+        validate = AsyncMock(
+            side_effect=[
+                ValueError("Native lint preflight:\nfrontend/entry.py:1:1: F401"),
+                None,
+            ]
+        )
+        request = initial_request(build_evidence())
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "source.json"
+            options = dict(
+                selected_cases={"TC-001"},
+                allowed_tasks=allowed,
+                parallel_feature=True,
+                repair_checkpoint=path,
+            )
+            with self.assertRaises(asyncio.CancelledError):
+                await repair_project(provider, request, app, validate, **options)
+            stored = FeaturePatch.model_validate(
+                json.loads(path.read_text())["candidate"]
+            )
+            self.assertEqual(len(stored.edits), 2)
+            provider.generate.side_effect = [
+                _agent_result(
+                    DiagnosedSourceEdits(
+                        edits=[
+                            FileEdit(
+                                path="frontend/entry.py",
+                                old_text="x = 2",
+                                new_text="value = 2",
+                            )
+                        ]
+                    ),
+                    "corrected",
+                )
+            ]
+            repaired = await repair_project(provider, request, app, validate, **options)
+            self.assertFalse(path.exists())
+        self.assertEqual(provider.generate.await_count, 5)
+        self.assertIs(
+            provider.generate.await_args.args[0].response_schema, DiagnosedSourceEdits
+        )
+        self.assertEqual(
+            [f.content for f in repaired.files[-2:]], ["value = 2\n", "x = 2\n"]
+        )
+        validate.assert_awaited_with(repaired)
+
+    async def test_large_patch_retries_one_stale_anchor_on_intermediate_bytes(self):
+        app = project()
+        app.files[0].content = "value = 1\n"
+        first = FileEdit(path="app.py", old_text="value = 1", new_text="value = 2")
+        stale = FileEdit(path="app.py", old_text="value = 0", new_text="value = 3")
+        retained = ProjectFile(path="unrelated.ts", content="// retained\n" * 1500)
+        proposal = ProjectRepair(edits=[first, stale], new_files=[retained])
+        correction = stale.model_copy(update={"old_text": "value = 2"})
+        provider = AsyncMock()
+        provider.generate.side_effect = [
+            _agent_result(proposal, "proposal"),
+            _agent_result(correction, "corrected"),
+        ]
+        validate = AsyncMock()
+        result = await repair_project(
+            provider, initial_request(build_evidence()), app, validate
+        )
+        retry = provider.generate.await_args.args[0]
+        self.assertIs(retry.response_schema, FileEdit)
+        self.assertFalse(retry.sources)
+        self.assertNotIn("retained", str(retry.messages))
+        self.assertIn("value = 2", str(retry.messages))
+        self.assertEqual(result.files[0].content, "value = 3\n")
+        self.assertEqual(result.files[-1], retained)
+        validate.assert_awaited_once_with(result)
+
     async def test_feature_writers_join_before_validation_or_fall_back(self):
         app = project()
         app.files.extend(
@@ -949,3 +1140,39 @@ class AnchoredRepairTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             apply_repair(original, ProjectRepair(new_files=[original.files[0]]))
         self.assertEqual(original.model_dump(), project().model_dump())
+
+    def test_project_repair_scopes_missing_task_links_to_missing_files_only(self):
+        import asyncio
+
+        from core.v1.services.agents.runtime.contracts import AIRequest
+        from core.v1.services.build.editing import MissingFeatureFiles
+        from tests.agent_stream_results import LifecycleProvider
+
+        original = project()
+        updated_task = original.tasks[0].model_copy(
+            update={"paths": [*original.tasks[0].paths, "extra.py"]}
+        )
+        initial = ProjectRepair(tasks=[updated_task])
+        missing_reply = MissingFeatureFiles(
+            new_files=[{"path": "extra.py", "content": "VALUE = 1\n"}]
+        )
+        provider = LifecycleProvider(
+            [
+                _agent_result(initial, "first"),
+                _agent_result(missing_reply, "missing"),
+            ]
+        )
+        request = AIRequest("Repair", (), (), ProjectRepair, "fixture", "v1", "medium")
+        repaired = asyncio.run(
+            repair_project(
+                provider,
+                request,
+                original,
+                lambda candidate: None,
+            )
+        )
+        self.assertEqual(
+            [r.response_schema for r in provider.requests],
+            [ProjectRepair, MissingFeatureFiles],
+        )
+        self.assertIn("extra.py", {f.path for f in repaired.files})

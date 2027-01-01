@@ -64,6 +64,7 @@ from core.v1.services.delivery_stages.schemas import (
     ArchitectureRevision,
 )
 from core.v1.services.lifecycle.evidence_service import ArtifactEvidenceService
+from core.v1.services.lifecycle.reopening import reopen_artifact_for_qa
 from core.v1.services.lifecycle.review_draft import (
     ER_ANSWERS_REQUIRED,
     FLOW_REVIEW_PENDING,
@@ -91,6 +92,7 @@ from model.database.v1 import (
     ArtifactObject,
     AuditEvent,
     Conversation,
+    Execution,
     Message,
     SourceCategory,
     WorkItem,
@@ -2718,6 +2720,73 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
             )
         )
 
+    async def test_er_chat_reopens_and_revises_approved_er_diagram(self):
+        thread = await self._complete_requirements()
+        endpoint = f"/systems/{self.system.id}/agent-stream"
+        self.provider = LifecycleProvider(
+            [
+                data_sources_result(),
+                mapping_result(),
+                flow_result(self.requirement_baseline_id),
+                model_result(),
+            ]
+        )
+        started = await self.client.post(
+            endpoint,
+            json={"action": "start_data_design", "conversation_id": str(thread)},
+        )
+        mapping = self._event_data(started, "data_mapping_completed")[
+            "data_design_artifact_id"
+        ]
+        reached = await self._decide_data(thread, "mapping", mapping)
+        flow = self._event_data(reached, "data_flow_completed")[
+            "data_design_artifact_id"
+        ]
+        model_stream = await self._decide_data(thread, "flow", flow)
+        model = self._event_data(model_stream, "data_model_completed")[
+            "data_design_artifact_id"
+        ]
+        await self._decide_data(thread, "model", model)
+        change = 'use "id" as the term for primary key in each table'
+        self.provider = LifecycleProvider(
+            [
+                _agent_result(
+                    GroundedChatOutput(
+                        answer="I can update the primary key naming.",
+                        evidence_basis="conversation",
+                        change_intent="apply",
+                        stage_change=StageChangeOutput(
+                            kind="entity_relationship_design", change=change
+                        ),
+                    ),
+                    "er-change",
+                )
+            ]
+        )
+        response = await self.client.post(
+            endpoint,
+            json={
+                "action": "chat",
+                "view_key": "project-conversation:entity_relationship_design",
+                "section_kind": "entity_relationship_design",
+                "stage_key": "data_design",
+                "message": change,
+            },
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        event = self._event_data(response, "chat_completed")
+        reply = await self.session.get(Message, UUID(event["chat_message_id"]))
+        self.assertEqual(
+            reply.body,
+            "I reopened ER diagram Version 1 and started preparing "
+            "a revised ER diagram for your review.",
+        )
+        self.assertIsNotNone(reply.change_run_id)
+        queued = await self.session.get(AgentRun, reply.change_run_id)
+        self.assertIsNotNone(queued)
+        self.assertEqual(queued.action, "revise_data_design")
+        self.assertEqual(queued.request_payload["step"], "model")
+
     async def _rename_flow_from_requirements(self):
         rename = (
             'Rename "Display Candidate Lead Results List" to '
@@ -2979,8 +3048,6 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
         self.assertFalse(self.provider.requests)
 
     async def test_reopened_er_keeps_thread_and_patches_architecture(self):
-        from core.v1.services.lifecycle.reopening import reopen_artifact_for_qa
-
         thread = await self._complete_requirements()
         self.provider = LifecycleProvider(
             [
@@ -3057,9 +3124,7 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
             regenerated.text,
         )
 
-    async def test_reopen_er_after_prototype_preserves_signed_decisions(self):
-        from core.v1.services.lifecycle.reopening import reopen_artifact_for_qa
-
+    async def _approve_er_and_architecture(self):
         thread = await self._complete_requirements()
         self.provider = LifecycleProvider(
             [
@@ -3083,8 +3148,6 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
             "architecture_artifact_id"
         ]
         await self.decide(thread, "decide_architecture", architecture_id)
-        from core.v1.services.agents.jobs.service import AgentRunService
-
         next_run = await self.session.scalar(
             select(AgentRun).where(
                 AgentRun.system_id == self.system.id,
@@ -3093,6 +3156,157 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
             )
         )
         self.assertIsNotNone(next_run)
+        return thread, artifact_id, architecture_id, next_run
+
+    async def test_er_chat_after_architecture_revises_the_original_thread(self):
+        thread, model, _, next_run = await self._approve_er_and_architecture()
+        await AgentRunService.cancel(
+            self.session, self.principal, self.system.id, next_run.id
+        )
+        change = "use id as the primary key in each table"
+        self.provider = LifecycleProvider(
+            [
+                _agent_result(
+                    GroundedChatOutput(
+                        answer="I can revise the diagram.",
+                        evidence_basis="conversation",
+                        change_intent="apply",
+                        stage_change=StageChangeOutput(
+                            kind="entity_relationship_design", change=change
+                        ),
+                    ),
+                    "er-change",
+                )
+            ]
+        )
+        response = await self.client.post(
+            f"/systems/{self.system.id}/agent-stream",
+            json={
+                "action": "chat",
+                "view_key": "project-conversation",
+                "section_kind": "entity_relationship_design",
+                "stage_key": "data_design",
+                "message": "Request changes to ER diagram: " + change,
+            },
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        event = self._event_data(response, "chat_completed")
+        reply = await self.session.get(Message, UUID(event["chat_message_id"]))
+        self.assertIsNotNone(reply.change_run_id, reply.body)
+        run = await self.session.get(AgentRun, reply.change_run_id)
+        self.assertEqual(run.conversation_id, thread)
+        self.assertEqual(run.action, "revise_data_design")
+        self.assertEqual(run.request_payload["step"], "model")
+        entity = model_result().output.entities[0]
+        entity.fields.append(
+            EntityField(
+                name="id",
+                data_type="integer",
+                required=True,
+                primary_key=True,
+                unique=True,
+                mapping_ids=[],
+                data_classification="internal",
+                evidence_status="proposed",
+                rationale="Requested surrogate key.",
+            )
+        )
+        self.provider = LifecycleProvider(
+            [
+                _agent_result(
+                    DataModelRevision(
+                        entities=[entity], relationships=[], remove_ids=[]
+                    ),
+                    "revised-er",
+                )
+            ]
+        )
+        revision = await self._stream(run.request_payload)
+        self.assertEqual(
+            parse_sse(revision.text)[-1][0],
+            "waiting_for_data_model_approval",
+            revision.text,
+        )
+        self.assertTrue(
+            any(change in m.text for r in self.provider.requests for m in r.messages)
+        )
+        new_id = self._event_data(revision, "data_model_completed")[
+            "data_design_artifact_id"
+        ]
+        self.assertNotEqual(new_id, model)
+        for key, expected in ((model, []), (new_id, ["id"])):
+            obj = await self.session.scalar(
+                select(ArtifactObject).where(ArtifactObject.artifact_id == UUID(key))
+            )
+            saved = EntityRelationshipDesign.model_validate_json(
+                await ArtifactEvidenceService.read_verified(self.storage, obj)
+            )
+            self.assertEqual(
+                [f.name for f in saved.entities[0].fields if f.primary_key], expected
+            )
+
+    async def test_er_reopen_guards_active_work_and_stops_before_uat(self):
+        thread, model, _, next_run = await self._approve_er_and_architecture()
+        system_id = self.system.id
+
+        async def reopen():
+            return await reopen_artifact_for_qa(
+                self.session,
+                self.principal,
+                system_id,
+                UUID(model),
+                "Use id as the primary key in each table.",
+                uuid4(),
+                artifact_kind="entity_relationship_design",
+                commit=False,
+            )
+
+        with self.assertRaisesRegex(ConflictError, "active run"):
+            await reopen()
+        await AgentRunService.cancel(
+            self.session, self.principal, system_id, next_run.id
+        )
+        for stage, run_type in (
+            (LifecycleStage.INTERACTIVE_PROTOTYPE, "html_prototype"),
+            (LifecycleStage.PLANNING, "implementation_plan"),
+            (LifecycleStage.BUILD, "task_build_candidate"),
+            (LifecycleStage.TEST, "final_test_report"),
+        ):
+            with self.subTest(stage=stage):
+                await self.session.refresh(self.system)
+                self.system.current_stage = stage
+                # A direct stream may be executing without a queued agent run.
+                async with self.session.begin_nested() as active:
+                    self.session.add(
+                        Execution(
+                            system_id=system_id,
+                            system_version_id=self.system.working_version_id,
+                            run_type=run_type,
+                            status="running",
+                        )
+                    )
+                    await self.session.flush()
+                    with self.assertRaisesRegex(ConflictError, "active"):
+                        await reopen()
+                    await active.rollback()
+                async with self.session.begin_nested() as idle:
+                    opened = await reopen()
+                    self.assertEqual(opened["conversation_id"], str(thread))
+                    self.assertEqual(opened["current_stage"], "data_design")
+                    await idle.rollback()
+        await self.session.refresh(self.system)
+        self.system.current_stage = LifecycleStage.UAT
+        await self.session.flush()
+        with self.assertRaisesRegex(ConflictError, "current stage"):
+            await reopen()
+
+    async def test_reopen_er_after_prototype_preserves_signed_decisions(self):
+        (
+            thread,
+            artifact_id,
+            architecture_id,
+            next_run,
+        ) = await self._approve_er_and_architecture()
         await AgentRunService.cancel(
             self.session, self.principal, self.system.id, next_run.id
         )
