@@ -222,9 +222,15 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(app.html, first.messages[-1].text)
         self.assertIn("starting state", second.messages[-3].text)
         self.assertNotEqual(first.messages, second.messages)
-        self.assertEqual(
-            second.thinking_level, gemini_config.GEMINI_REVIEW_THINKING_LEVEL
+        rank = {"low": 0, "medium": 1, "high": 2}
+        expected_level = max(
+            (
+                gemini_config.GEMINI_COMPLEX_THINKING_LEVEL,
+                gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
+            ),
+            key=lambda level: rank.get(level, 1),
         )
+        self.assertEqual(second.thinking_level, expected_level)
 
     async def test_repair_prechecks_shared_controls_and_linked_cases(self):
         from core.v1.services.prototype.browser_review import precheck_failed_journeys
@@ -289,9 +295,15 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(second.requests[0].thinking_level, "low")
         restored = third.generate.await_args.args[0]
         self.assertIn("starting state", restored.messages[-3].text)
-        self.assertEqual(
-            restored.thinking_level, gemini_config.GEMINI_REVIEW_THINKING_LEVEL
+        rank = {"low": 0, "medium": 1, "high": 2}
+        expected_level = max(
+            (
+                gemini_config.GEMINI_COMPLEX_THINKING_LEVEL,
+                gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
+            ),
+            key=lambda level: rank.get(level, 1),
         )
+        self.assertEqual(restored.thinking_level, expected_level)
 
     async def test_only_selected_controls_are_inlined_before_validation_and_repair(
         self,

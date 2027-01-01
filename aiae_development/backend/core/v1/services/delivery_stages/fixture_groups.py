@@ -11,6 +11,7 @@ from uuid import NAMESPACE_URL, uuid5
 
 from pydantic import BaseModel, ValidationError
 
+from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.prompts import render_prompt
 from core.v1.services.agents.runtime.contracts import (
     AIMessage,
@@ -441,6 +442,13 @@ async def draft_case_setups(
                     ),
                 ),
                 response_schema=FixtureSetups,
+                thinking_level=(
+                    gemini_config.GEMINI_REVIEW_THINKING_LEVEL
+                    if not request.recovery
+                    and request.thinking_level == "medium"
+                    and gemini_config.GEMINI_REVIEW_THINKING_LEVEL == "low"
+                    else request.thinking_level
+                ),
                 fixture_case_ids=tuple(group),
                 prompt_version=request.prompt_version + "-case-setups",
                 system_instruction=render_prompt(

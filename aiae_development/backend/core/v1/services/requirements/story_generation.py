@@ -854,7 +854,7 @@ def _routine_draft(request: AIRequest) -> AIRequest:
             if not isinstance(source.content, str):
                 return request
             body_size += len(source.content.encode())
-        if body_size > gemini_config.GEMINI_MAX_PREPARED_SOURCE_BYTES:
+        if body_size > max(gemini_config.GEMINI_MAX_PREPARED_SOURCE_BYTES, 360_000):
             return request
     else:
         size = len(request.system_instruction.encode()) + sum(

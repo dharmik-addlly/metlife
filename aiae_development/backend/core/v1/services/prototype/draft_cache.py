@@ -568,6 +568,19 @@ def _business_failure_steps(detail: str) -> set[tuple[str, str]]:
     )
 
 
+def _escalated_repair_level(current: str) -> str:
+    """Escalate repeated or no-op prototype repairs without ever downgrading."""
+    rank = {"low": 0, "medium": 1, "high": 2}
+    return max(
+        (
+            current,
+            gemini_config.GEMINI_COMPLEX_THINKING_LEVEL,
+            gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
+        ),
+        key=lambda level: rank.get(level, 1),
+    )
+
+
 def _application_repair(
     request: AIRequest,
     candidate: PrototypeApplication,
@@ -683,7 +696,9 @@ def _application_repair(
                 if any(steps & _business_failure_steps(note) for note in notes[:-1]):
                     repair_input = replace(
                         repair_input,
-                        thinking_level=gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
+                        thinking_level=_escalated_repair_level(
+                            repair_input.thinking_level
+                        ),
                         messages=(
                             *repair_input.messages,
                             AIMessage(
@@ -754,7 +769,8 @@ def _application_repair(
         notes = [*notes[:-2], notes[-1], browser_finding or notes[-2]]
         if request.thinking_level == "low":
             repair_input = replace(
-                repair_input, thinking_level=gemini_config.GEMINI_REVIEW_THINKING_LEVEL
+                repair_input,
+                thinking_level=_escalated_repair_level(repair_input.thinking_level),
             )
     if browser_finding and (hint := nested_action_hint(candidate.html)):
         notes = [*notes[:-1], notes[-1] + "\n" + hint]
