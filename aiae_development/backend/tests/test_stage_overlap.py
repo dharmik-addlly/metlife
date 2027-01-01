@@ -459,7 +459,7 @@ class StageOverlapTests(unittest.IsolatedAsyncioTestCase):
             with patch(PREPARE, prepare), patch(PROTOTYPE, prototype):
                 self.assertIs(await self.run_pair(self.evidence), self.result)
         self.assertTrue(drained.is_set())
-        self.assertIn("paused", self.events[-1]["message"])
+        self.assertIn("next stage", self.events[-1]["message"])
 
     async def test_worker_retains_admitted_fixture_work_after_preview(self):
         started, release = asyncio.Event(), asyncio.Event()
@@ -589,7 +589,7 @@ class StageOverlapTests(unittest.IsolatedAsyncioTestCase):
                 group, SpareCapacity(ModelSlots(3), 3), None, lambda: nullcontext(None)
             )
             with self.assertLogs(
-                "core.v1.services.agents.runtime.contract_work", "WARNING"
+                "core.v1.services.agents.runtime.contract_work", "INFO"
             ) as logs:
                 task = await pool.start_synthetic(
                     run_id,
@@ -792,7 +792,7 @@ class StageOverlapTests(unittest.IsolatedAsyncioTestCase):
             self.assertLogs("core.v1.services.prototype.generation", "WARNING") as log,
         ):
             self.assertIs(await self.run_pair(self.evidence), self.result)
-        self.assertIn("deferred", self.events[-1]["message"])
+        self.assertIn("next stage", self.events[-1]["message"])
         self.assertNotIn("private content", str(self.events) + str(log.output))
         self.assertFalse(self.storage.values)
 

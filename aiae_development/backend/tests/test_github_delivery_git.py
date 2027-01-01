@@ -245,3 +245,33 @@ class GitDeliveryTests(unittest.IsolatedAsyncioTestCase):
             ).decode()
             self.assertIn("refs/heads/development", refs)
             self.assertNotIn("refs/heads/main", refs)
+
+    async def test_workflow_scope_rejection_surfaces_safe_hint(self):
+        async def fail_push(*args, **kwargs):
+            if "push" in args:
+                raise ConflictError(
+                    "Git command failed: refusing to allow a Personal Access Token "
+                    "to create or update workflow `.github/workflows/ci.yml` "
+                    "without `workflow` scope (secret-token-value)"
+                )
+            if "ls-remote" in args:
+                return b""
+            return b""
+
+        with (
+            patch(
+                "core.v1.services.github.delivery_git.git_bytes", side_effect=fail_push
+            ),
+            self.assertRaises(ConflictError) as caught,
+        ):
+            await publish_snapshot(
+                project(),
+                "example/repo",
+                "feature/aiae-" + str(uuid4()),
+                "secret-token-value",
+                None,
+                None,
+            )
+        msg = str(caught.exception)
+        self.assertIn("workflow", msg)
+        self.assertNotIn("secret-token-value", msg)

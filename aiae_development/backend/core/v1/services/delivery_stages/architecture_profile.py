@@ -273,11 +273,12 @@ def record_architecture_profile(
         if profile
         else set()
     )
-    for item in output.technology_stack:
-        if item.layer in {"azure", "deployment"} or (
-            item.layer == "backend" and item.name.casefold() in features
-        ):
-            stack.append(item)
+    stack.extend(
+        item
+        for item in output.technology_stack
+        if item.layer in {"azure", "deployment"}
+        or (item.layer == "backend" and item.name.casefold() in features)
+    )
     views = output.views
     if profile_id == "react-fastapi":
         front = {"label": "React frontend", "technology": "React, TypeScript and Vite"}

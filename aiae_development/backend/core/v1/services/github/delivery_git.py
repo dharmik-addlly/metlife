@@ -108,6 +108,18 @@ async def publish_snapshot(
                 if isinstance(error.__cause__, TimeoutError):
                     raise GitHubUnavailableError(reason="timeout") from error
                 # Git may echo a credential helper or remote failure. Never forward it.
+                detail = str(error).lower()
+                if "workflow" in detail and (
+                    "personal access token" in detail
+                    or "scope" in detail
+                    or "permission" in detail
+                    or "refusing to allow" in detail
+                ):
+                    raise ConflictError(
+                        "Git delivery could not push .github/workflows/ci.yml. "
+                        "Reconnect GitHub with the 'workflow' PAT scope "
+                        "(or GitHub App workflows: write permission) and retry."
+                    ) from error
                 raise ConflictError(
                     "Git delivery failed; verify repository access and retry."
                 ) from error

@@ -312,13 +312,13 @@ def discarded_setup_calls(
                 continue
             locations = {}
             scopes = [(fn.lineno, fn)]
-            for call in _fixture_scope_nodes(fn):
-                if (
-                    isinstance(call, ast.Call)
-                    and isinstance(call.func, ast.Name)
-                    and call.func.id in helpers
-                ):
-                    scopes.append((call.lineno, helpers[call.func.id]))
+            scopes.extend(
+                (call.lineno, helpers[call.func.id])
+                for call in _fixture_scope_nodes(fn)
+                if isinstance(call, ast.Call)
+                and isinstance(call.func, ast.Name)
+                and call.func.id in helpers
+            )
             for call_line, scope in scopes:
                 if lines := _discarded_loop_lines(scope, error_results):
                     locations[f"{file.path}:{call_line} → {scope.name}"] = lines

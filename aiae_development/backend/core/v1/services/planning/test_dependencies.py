@@ -975,8 +975,7 @@ async def audit_test_dependencies(
         prompt_version=request.prompt_version + "-test-prerequisites-v6",
         model=gemini_config.GEMINI_REVIEW_MODEL or request.model,
         thinking_level=gemini_config.GEMINI_THINKING_LEVEL
-        if (light_first_pass and review_with_plan)
-        or (refresh_feedback and len(case_ids or ()) <= AUDIT_BATCH_SIZE)
+        if light_first_pass and review_with_plan
         else gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
     )
 
