@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { acceptanceRepairHistory, buildActivity, buildPauseDetail, buildPauseEvidence, buildRunStatus, buildTaskPercent, buildTaskProgress, buildTaskTimings, liveBuildOutput, logSeverity, pausedBuildTasks, pausedTaskStage, reviewForCheck, taskPresentation, taskStageDurations, technicalBuildReason } from "../src/Components/System/Build/buildPresentation.js";
+import { acceptanceRepairHistory, buildActivity, buildPauseDetail, buildPauseEvidence, buildRunStatus, buildTaskPercent, buildTaskProgress, buildTaskTimings, liveBuildOutput, logSeverity, pausedBuildTasks, pausedTaskStage, reviewForCheck, taskPresentation, taskStageDurations, technicalBuildReason } from "../../src/Components/System/Lifecycle/Build/buildPresentation.js";
 
 test("only this run's current attempt identifies the paused stage, with a public reason", () => {
   const run = { id: "new", message: "private repair details", error_code: "provider_unavailable" };

@@ -3,8 +3,8 @@ import useConnectedRun from "../System/Lifecycle/Shared/state/useConnectedRun.js
 import { useSelector } from "react-redux";
 import { canEditSection } from "../System/Lifecycle/Shared/state/reviewAuthority.js";
 import { RunProgressPanel } from "../../util/ContentLoader";
-import useRunProgress from "../../features/context/useRunProgress";
-import { currentRunSteps, sourceEvidenceFailure } from "../../features/context/runProgress";
+import useRunProgress from "../System/Lifecycle/Shared/state/useRunProgress.js";
+import { currentRunSteps, sourceEvidenceFailure } from "../System/Lifecycle/Shared/state/runProgress.js";
 import { selectAuthUser } from "../../features/auth/authSlice";
 import { projectSearchEntries } from "../../util/projectSearch";
 import { attachChangeRequest, combineChangeRequests, removeChangeRequest } from "../../util/reviewWorkspace";
@@ -30,7 +30,7 @@ import FilesPanel from "../System/Files/FilesPanel.jsx";
 import FilePreview from "../System/Files/FilePreview.jsx";
 import ConversationPanel from "../System/conversation/ConversationPanel.jsx";
 import ConversationHistory from "../System/conversation/ConversationHistory.jsx";
-import { liveBuildOutput } from "../System/Build/buildPresentation";
+import { liveBuildOutput } from "../System/Lifecycle/Build/buildPresentation.js";
 
 import PageLoader from "../../util/PageLoader";
 import { finishContextView, reopenClarification } from "../System/Lifecycle/Requirements/contextProgress.js";
