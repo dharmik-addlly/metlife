@@ -18,7 +18,7 @@ from core.v1.services.planning.validation import requirement_sections
 
 type Subjects = dict[str, tuple[str, str]]
 _OWNER = re.compile(
-    r"tasks\[(\d+)\]\.source_criteria\[\d+\]\.acceptance_criteria\[\d+\]"
+    r"tasks\[(\d+)\]\.source_criteria\[\d+\]\.(?:criterion_indexes|acceptance_criteria)\[\d+\]"
 )
 _REFERENCE = re.compile(r"\b(?:TASK|REQ|TC|SCR|OBL)-\d+\b", re.IGNORECASE)
 _LOCAL = {"description", "acceptance_criteria", "source_criteria", "ui_intent"}

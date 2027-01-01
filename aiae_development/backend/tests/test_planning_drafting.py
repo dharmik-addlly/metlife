@@ -1289,7 +1289,16 @@ class PlanningDraftingTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("provides no PostgreSQL service or driver", final_review_context)
         self.assertIn("Clarify the affected permission outcome", final_review_context)
         self.assertIn("Preserve the original scope.", final_review_context)
-        self.assertEqual(requests[5].sources[-1].content, repaired.model_dump_json())
+        from core.v1.services.planning.schemas import compact_plan_payload
+
+        self.assertEqual(
+            requests[5].sources[-1].content,
+            json.dumps(
+                compact_plan_payload(repaired.model_dump(mode="json")),
+                ensure_ascii=False,
+                separators=(",", ":"),
+            ),
+        )
         self.assertEqual(len(result.output.inputs), 3)
         cached_provider = AsyncMock()
         cached = await draft_implementation_plan(
@@ -1354,7 +1363,11 @@ class PlanningDraftingTests(unittest.IsolatedAsyncioTestCase):
             if s.category == "planning_test_prerequisites"
         )
         self.assertIn("This case verifies the UI outcome only.", audit.content)
-        reviewed = TaskPlan.model_validate_json(requests[-1].sources[-1].content)
+        from core.v1.services.planning.schemas import expand_plan_payload
+
+        reviewed = TaskPlan.model_validate(
+            expand_plan_payload(json.loads(requests[-1].sources[-1].content))
+        )
         reviewer_instructions = " ".join(
             [requests[-1].system_instruction, *(m.text for m in requests[-1].messages)]
         )
@@ -1466,7 +1479,7 @@ class PlanningDraftingTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.output.plan.tasks[0].depends_on, ["TASK-002"])
         self.assertNotIn("planning_obligations", {s.category for s in final.sources})
         checklist = final.messages[-1].text
-        self.assertIn("tasks[1].source_criteria[0].acceptance_criteria[0]", checklist)
+        self.assertIn("tasks[1].source_criteria[0].criterion_indexes[0]", checklist)
         self.assertIn("test-prerequisites.json[0]", checklist)
         self.assertNotIn(audit.cases[0].reason, checklist)
         self.assertNotIn(ledger.criteria[0].source_quote, checklist)

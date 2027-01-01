@@ -885,6 +885,7 @@ def _candidate_json(
     field_index: ReviewFieldIndex | None,
     *,
     scoped: dict | None = None,
+    compact_task_plan: bool = False,
 ) -> str:
     """Share source IDs for transport only. Preserve quote paths and hidden rows."""
     if scoped is None and field_index and field_index.prompt_content:
@@ -895,6 +896,14 @@ def _candidate_json(
         original = output.statement_json()
     else:
         original = output.model_dump_json()
+    if compact_task_plan and type(output).__name__ == "TaskPlan":
+        from core.v1.services.planning.schemas import compact_plan_payload
+
+        return json.dumps(
+            compact_plan_payload(json.loads(original)),
+            ensure_ascii=False,
+            separators=(",", ":"),
+        )
     if type(output).__name__ not in _CITATION_CANDIDATES:
         return original
     body = json.loads(original)
@@ -2374,7 +2383,12 @@ def _review_candidate(
                 {"out_of_scope": True} if item is None else item
                 for item in visible[name]
             ]
-    candidate = _candidate_json(output, field_index, scoped=scoped)
+    candidate = _candidate_json(
+        output,
+        field_index,
+        scoped=scoped,
+        compact_task_plan=not require_candidate_quotes,
+    )
     if require_candidate_quotes and not locations:
         locations = _candidate_locations(visible)
     return candidate, locations

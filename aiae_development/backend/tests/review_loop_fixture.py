@@ -96,7 +96,11 @@ class Reviewer:
                 for m in request.messages
                 if "Coverage subjects: " in m.text
             )
-            candidate = TaskPlan.model_validate_json(request.sources[-1].content)
+            from core.v1.services.planning.schemas import expand_plan_payload
+
+            candidate = TaskPlan.model_validate(
+                expand_plan_payload(json.loads(request.sources[-1].content))
+            )
             current = candidate.tasks[0].description
             self.rows.append(len(subjects))
             assert "OBL-001" in subjects

@@ -203,18 +203,32 @@ def _criterion_key(row: dict[str, Any]) -> tuple[str, str, tuple[str, ...]]:
 
 def compact_plan_payload(plan: dict[str, Any]) -> dict[str, Any]:
     """Replace duplicated source_criteria strings with indexes into task criteria."""
+    raw_tasks = plan.get("tasks")
+    if not isinstance(raw_tasks, list):
+        return plan
     tasks = []
-    for task in plan.get("tasks", ()):
+    for task in raw_tasks:
+        if not isinstance(task, dict):
+            tasks.append(task)
+            continue
         criteria = task.get("acceptance_criteria", ())
+        if not isinstance(criteria, list):
+            tasks.append(task)
+            continue
         index_by_text: dict[str, int] = {}
         for idx, text in enumerate(criteria):
             index_by_text.setdefault(text, idx)
         compacted_sources = []
         changed = False
         for row in task.get("source_criteria", ()):
+            if not isinstance(row, dict):
+                compacted_sources.append(row)
+                continue
             items = row.get("acceptance_criteria")
-            if isinstance(items, list) and items and all(
-                item in index_by_text for item in items
+            if (
+                isinstance(items, list)
+                and items
+                and all(item in index_by_text for item in items)
             ):
                 compacted_sources.append(
                     {
@@ -234,17 +248,28 @@ def compact_plan_payload(plan: dict[str, Any]) -> dict[str, Any]:
 
 def expand_plan_payload(plan: dict[str, Any]) -> dict[str, Any]:
     """Restore full source_criteria acceptance_criteria arrays from v2 indexes."""
+    raw_tasks = plan.get("tasks")
+    if not isinstance(raw_tasks, list):
+        raise ValueError("Invalid tasks list in TaskPlan v2.")
     tasks = []
-    for task in plan.get("tasks", ()):
+    for task in raw_tasks:
+        if not isinstance(task, dict):
+            raise ValueError("Invalid task entry in TaskPlan v2.")
         criteria = task.get("acceptance_criteria")
+        raw_sources = task.get("source_criteria", ())
+        if not isinstance(raw_sources, list):
+            raise ValueError("Invalid source_criteria list in TaskPlan v2.")
         expanded_sources = []
         changed = False
-        for row in task.get("source_criteria", ()):
+        for row in raw_sources:
             if isinstance(row, dict) and "criterion_indexes" in row:
-                if "acceptance_criteria" in row:
+                if set(row) != {
+                    "requirement_id",
+                    "source_quote",
+                    "criterion_indexes",
+                }:
                     raise ValueError(
-                        "source_criteria entry cannot contain both "
-                        "criterion_indexes and acceptance_criteria."
+                        "Invalid keys in TaskPlan v2 source_criteria entry."
                     )
                 indexes = row["criterion_indexes"]
                 if (

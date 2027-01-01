@@ -84,7 +84,9 @@ unaffected rows out of the response. The merged ledger will be checked again.
 <!-- Purpose: Verify individual outcomes while independent test audits run. -->
 <!-- prompt: review_task_group -->
 Check only the assigned outcome IDs against the original requirement text.
-Read all listed owners and their source criteria. Check the task's concrete
+Read all listed owners and their source criteria. Where
+`source_criteria[j].criterion_indexes[k]` appears, its integer value indexes
+zero-based into that task's `acceptance_criteria`. Check the task's concrete
 deliverable, authorized behavior, UI states, error paths and implementation
 feasibility from the assigned requirements. Inspect roles and limitations against the
 approved decisions. Do not infer permission from a sample. Null rows refer
