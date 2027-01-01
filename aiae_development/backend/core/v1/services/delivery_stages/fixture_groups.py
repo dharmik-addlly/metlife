@@ -181,9 +181,10 @@ async def draft_catalog_groups(
     directory = plan.model_dump_json()
     groups: list[list[str]] = []
     weight = 0
+    catalog_weight = max(REVIEW_BATCH_SIZE * 2, 16)
     for key in entities:
         size = max(len(owners[key].test_ids), len(owners[key].records), 1)
-        if not groups or weight + size > REVIEW_BATCH_SIZE or len(groups[-1]) >= 4:
+        if not groups or weight + size > catalog_weight or len(groups[-1]) >= 10:
             groups.append([])
             weight = 0
         groups[-1].append(key)

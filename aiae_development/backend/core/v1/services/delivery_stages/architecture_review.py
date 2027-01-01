@@ -356,7 +356,7 @@ def _claim_repair_request(
         sources=sources,
         response_schema=ArchitectureEvidenceRevision,
         system_instruction=load_agent_prompt(AgentPromptName.SHARED_EVIDENCE_CONTRACT),
-        thinking_level=gemini_config.GEMINI_FLOW_ARCHITECTURE_THINKING_LEVEL,
+        thinking_level=gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
         messages=(*messages, AIMessage("user", prompt)),
     )
 
@@ -507,7 +507,7 @@ async def review_control_edit(
         include_generation_contract=False,
         enforce_source_inventory=False,
         require_candidate_quotes=True,
-        thinking_level=gemini_config.GEMINI_FLOW_ARCHITECTURE_THINKING_LEVEL,
+        thinking_level=gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
         storage=storage,
     )
 
@@ -717,6 +717,7 @@ def architecture_repair_request(
             replace(request, sources=sources), draft, visible, global_check=True
         )
     edit = None
+    local = False
     for index in reversed(range(len(history))):
         try:
             review = ArtifactQualityReview.model_validate_json(history[index])
@@ -780,7 +781,11 @@ def architecture_repair_request(
         request,
         system_instruction=instruction,
         response_schema=ArchitectureRevision,
-        thinking_level=gemini_config.GEMINI_FLOW_ARCHITECTURE_THINKING_LEVEL,
+        thinking_level=(
+            gemini_config.GEMINI_REVIEW_THINKING_LEVEL
+            if local
+            else gemini_config.GEMINI_FLOW_ARCHITECTURE_THINKING_LEVEL
+        ),
         sources=sources,
         messages=(
             *request.messages,
@@ -1281,7 +1286,7 @@ async def check_permissions(
                 enforce_source_inventory=False,
                 resume_coverage=True,
                 require_candidate_quotes=True,
-                thinking_level=gemini_config.GEMINI_FLOW_ARCHITECTURE_THINKING_LEVEL,
+                thinking_level=gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
                 storage=storage,
             )
         )
@@ -1502,13 +1507,13 @@ async def review_architecture_claims(
     contract = dict(
         contract="architecture-claims-v4",
         global_check=cross_review is not None,
-        local_thinking=gemini_config.GEMINI_FLOW_ARCHITECTURE_THINKING_LEVEL,
+        local_thinking=gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
         focus=focus,
         instruction=instruction,
         workspace_policy=policy,
         schema=_schema_contract(ArtifactQualityReview),
         reviewer=gemini_config.GEMINI_REVIEW_MODEL,
-        thinking=gemini_config.GEMINI_FLOW_ARCHITECTURE_THINKING_LEVEL,
+        thinking=gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
     )
     scope = request_digest(request, provider, **contract)
     proof_scope = None
@@ -1573,7 +1578,7 @@ async def review_architecture_claims(
                 view,
                 coverage_subjects=pending,
                 review_rows=rows,
-                thinking_level=gemini_config.GEMINI_FLOW_ARCHITECTURE_THINKING_LEVEL,
+                thinking_level=gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
                 storage=storage,
                 review_instruction=instruction,
                 focus=(

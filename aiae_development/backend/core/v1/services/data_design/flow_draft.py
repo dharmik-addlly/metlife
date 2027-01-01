@@ -343,6 +343,7 @@ async def _repair_topology(
         ),
         messages=(*planner.messages[:-1], AIMessage("user", prompt)),
         response_schema=OutlineRepair,
+        thinking_level=gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
         recovery=True,
         prompt_version=planner.prompt_version + "-routes",
     )
@@ -732,6 +733,7 @@ async def _repair_links(
         ),
         messages=(*request.messages, AIMessage("user", prompt)),
         response_schema=ScenarioLinks,
+        thinking_level=gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
         recovery=True,
         prompt_version=request.prompt_version + "-links",
     )
@@ -1010,6 +1012,7 @@ async def _complete_paths(
             *(s for s in approved if s.category == "context_package"),
         ),
         recovery=True,
+        thinking_level=gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
         prompt_version=request.prompt_version + "-coverage",
     )
     key = None

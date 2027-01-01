@@ -486,7 +486,7 @@ async def review_screens(
         if not source.cacheable:
             cacheable.discard((source.artifact_id, source.category))
     for group in batched(
-        range(len(plan.screens)), 3 if minimum >= 6 else 1, strict=False
+        range(len(plan.screens)), 3, strict=False
     ):
         screens = [plan.screens[i] for i in group]
         ids = {s.screen_id for s in screens}

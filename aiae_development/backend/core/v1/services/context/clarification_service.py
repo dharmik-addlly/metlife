@@ -132,15 +132,15 @@ class _SubmittedReply:
 def _compact_initial_batch(
     context: SourceContext, messages: tuple[AIMessage, ...]
 ) -> bool:
-    """Limit lighter reasoning to text evidence that fits one preparation chunk."""
-    if context.sources_skipped or len(context.sources) > 2:
+    """Allow lighter reasoning on bounded text packs under the prepared cap."""
+    if context.sources_skipped or len(context.sources) > 6:
         return False
     size = sum(len(message.text.encode()) for message in messages)
     for source in context.sources:
         if not isinstance(source.content, str):
             return False
         size += len(source.content.encode())
-    return 0 < size <= gemini_config.GEMINI_EVIDENCE_CHUNK_BYTES
+    return 0 < size <= gemini_config.GEMINI_MAX_PREPARED_SOURCE_BYTES
 
 
 def _history_without_decisions(

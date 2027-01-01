@@ -594,11 +594,14 @@ class ClarificationRequestTests(unittest.TestCase):
             gemini_config,
             GEMINI_THINKING_LEVEL="medium",
             GEMINI_CLARIFICATION_THINKING_LEVEL="low",
-            GEMINI_EVIDENCE_CHUNK_BYTES=45000,
+            GEMINI_MAX_PREPARED_SOURCE_BYTES=45000,
         ):
             self.assertEqual(request("a" * 12000, "日" * 10999), "low")
             self.assertEqual(request("a" * 12001, "日" * 10999), "medium")
-            self.assertEqual(request("brief", "rules", "examples"), "medium")
+            self.assertEqual(request("brief", "rules", "examples"), "low")
+            self.assertEqual(
+                request("d1", "d2", "d3", "d4", "d5", "d6", "d7"), "medium"
+            )
             self.assertEqual(request(b"binary"), "medium")
             self.assertEqual(request("brief", follow_up=True), "medium")
 
