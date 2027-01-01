@@ -28,7 +28,10 @@ from utils.v1.errors import ProviderUnavailableError
 class FormatAhead:
     """Overlap one isolated formatting and lint pass with the next coding turn."""
 
-    def __init__(self, normalize: Callable[[BuildProject], Awaitable[BuildProject]]):
+    def __init__(
+        self, normalize: Callable[[BuildProject], Awaitable[BuildProject]]
+    ) -> None:
+        """Start with no pending snapshot or formatting task."""
         self.normalize = normalize
         self.pending: asyncio.Task[BuildProject] | None = None
         self.snapshot: BuildProject | None = None
@@ -82,6 +85,7 @@ class FormatterSession:
     """Keep one isolated, non-networked formatter alive for one build."""
 
     def __init__(self) -> None:
+        """Allocate a private session and defer startup until the first command."""
         self.name = "aiae-source-format-" + uuid4().hex
         self.process = None
         self.command = None

@@ -66,6 +66,7 @@ class PermissionRepair:
     def from_error(
         cls, schema: type[StructuredOutput], error: StructuredResponseError
     ) -> Self | None:
+        """Select only oversized grant fields from the matching response schema."""
         info = error.diagnostics
         if (
             info["category"] != "schema"

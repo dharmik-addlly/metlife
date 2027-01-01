@@ -2,6 +2,14 @@
 
 # Quality review prompts
 
+<!-- Purpose: Recheck unresolved citations when the first patch made no progress. -->
+<!-- prompt: reassess_coverage -->
+The same checks remain unresolved ({checks}). Start from the supplied
+evidence for each requested row. Verify the owner, allowed reference and
+exact supporting words before selecting a citation. Do not resubmit the
+rejected selection. Preserve all restrictions on changing verdicts.
+<!-- /prompt -->
+
 <!-- Purpose: Grounds a citation correction in the exact executable body of its own case. -->
 <!-- prompt: scoped_citation_repair -->
 Correct only the invalid review citations listed below. Each entry supplies the

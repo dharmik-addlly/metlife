@@ -23,7 +23,10 @@ from core.v1.services.agents.runtime.quality_review_models import (
     IndexedReview,
     ReviewCoveragePatch,
 )
-from core.v1.services.agents.runtime.structured_response import StructuredResponseError
+from core.v1.services.agents.runtime.structured_response import (
+    StructuredResponseError,
+    parse_response,
+)
 from core.v1.services.agents.runtime.transitions import Step, current_step
 from core.v1.services.delivery_stages.schemas import ArchitectureDesign
 from core.v1.services.telemetry.observations import (
@@ -325,6 +328,111 @@ class ObservationTests(unittest.IsolatedAsyncioTestCase):
             )
         journal.deadline(request, row)
         self.assertEqual(row["expected_first_frame_ms"], 40000)
+
+    async def test_exact_schema_retry_uses_safe_feedback_once_across_worker_resume(
+        self,
+    ):
+        request = AIRequest("check", (), (), ReviewCoveragePatch, "test", "v1", "low")
+        with self.assertRaises(StructuredResponseError) as bad:
+            parse_response(
+                '{"corrections":"private draft","missing_coverage":[]}',
+                ReviewCoveragePatch,
+            )
+        source = AsyncMock()
+        ok = _agent_result(
+            ReviewCoveragePatch(corrections=[], missing_coverage=[]), "valid"
+        )
+        source.generate.side_effect = [bad.exception, ok, ok, ok, ok]
+        journal = WorkflowObservations()
+        with self.assertRaises(StructuredResponseError):
+            await ObservedProvider(source, journal).generate(request)
+        self.assertEqual(source.generate.await_count, 1)
+        resumed = WorkflowObservations(journal.rows)
+        provider = ObservedProvider(source, resumed)
+        await provider.generate(replace(request, recovery_task="other"))
+        await provider.generate(replace(request, system_instruction="different input"))
+        await provider.generate(request)
+        await provider.generate(request)
+        sent = [call.args[0] for call in source.generate.await_args_list]
+        self.assertEqual([len(r.messages) for r in sent], [0, 0, 0, 1, 0])
+        self.assertIn("corrections", sent[3].messages[-1].text)
+        self.assertIn("list_type", sent[3].messages[-1].text)
+        self.assertIn('"expected":"array"', sent[3].messages[-1].text)
+        self.assertNotIn("private draft", str(sent[3].messages))
+        self.assertTrue(sent[3].recovery)
+        row = resumed.rows[2]
+        self.assertEqual(row["input_hash"], journal.rows[0]["input_hash"])
+        self.assertNotEqual(row["retry_input_hash"], row["input_hash"])
+
+    async def test_resumed_feedback_cannot_cross_schema_or_bypass_retry_limits(self):
+        provider = AsyncMock()
+        request = AIRequest("review", (), (), ReviewCoveragePatch, "test", "v1", "low")
+        with self.assertRaises(StructuredResponseError) as caught:
+            parse_response(
+                '{"corrections":[],"missing_coverage":[],"secret-field":"private"}',
+                ReviewCoveragePatch,
+            )
+        provider.generate.side_effect = caught.exception
+        journal = WorkflowObservations()
+        with patch.object(agent_run_config, "AIAE_IDENTICAL_DEFECT_LIMIT", 2):
+            for _ in range(2):
+                with self.assertRaises(StructuredResponseError):
+                    await ObservedProvider(provider, journal).generate(request)
+            retry = provider.generate.await_args.args[0]
+            self.assertNotIn("secret-field", str(retry.messages))
+            self.assertNotIn("private", str(retry.messages))
+            self.assertIn("extra_forbidden", str(retry.messages))
+            with self.assertRaisesRegex(ProviderUnavailableError, "identical defects"):
+                await ObservedProvider(
+                    provider, WorkflowObservations(journal.rows)
+                ).generate(request)
+        self.assertEqual(provider.generate.await_count, 2)
+
+    async def test_validation_feedback_stays_in_its_own_stage(self):
+        nodes = (
+            "clarification_agent",
+            "context_package_agent",
+            "requirements_agent",
+            "data_sources_agent",
+            "data_mapping_agent",
+            "data_flow_agent",
+            "data_model_agent",
+            "architecture_agent",
+            "test_cases_agent",
+            "prototype_agent",
+            "synthetic_data_agent",
+            "planning_agent",
+            "build_agent",
+            "final_tests_agent",
+            "handover_agent",
+        )
+        request = AIRequest("review", (), (), ReviewCoveragePatch, "test", "v1", "low")
+        journal = WorkflowObservations()
+        source = AsyncMock()
+        observed = ObservedProvider(source, journal)
+        source.generate.side_effect = StructuredResponseError(
+            ReviewCoveragePatch, "json", "Bad JSON", raw="private draft"
+        )
+        for node in nodes:
+            with (
+                current_step.set(Step(None, node, lambda _: None, None)),
+                self.assertRaises(StructuredResponseError),
+            ):
+                await observed.generate(request)
+            self.assertFalse(source.generate.await_args.args[0].messages)
+        source.generate.side_effect = None
+        source.generate.return_value = _agent_result(
+            ReviewCoveragePatch(corrections=[], missing_coverage=[]), "ok"
+        )
+        resumed = ObservedProvider(source, WorkflowObservations(journal.rows))
+        for node in nodes:
+            with current_step.set(Step(None, node, lambda _: None, None)):
+                await resumed.generate(request)
+            messages = source.generate.await_args.args[0].messages
+            self.assertEqual(len(messages), 1)
+            self.assertIn("invalid JSON", messages[0].text)
+            self.assertNotIn("private draft", messages[0].text)
+        self.assertEqual(source.generate.await_count, len(nodes) * 2)
 
     async def test_repeated_defect_stops_only_identical_recovery_on_resume(self):
         request = AIRequest("check", (), (), IndexedReview, "test", "v1", "low")

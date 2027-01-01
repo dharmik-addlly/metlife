@@ -806,8 +806,10 @@ source phrase with required IDs and one zero-based ref. For implementation
 details use D0.<detail index>, e.g. D0.2 for
 /requirements/0/implementation_details/2/detail. Use T0.2 for the third
 scenario's outcome, /requirements/0/acceptance_scenarios/2/then.
-Use JSON Pointers for other fields. The sole story is at
-index 0 regardless of its ID. Verify the scenario owner and actual result.
+Use P0 for the description, G0.2 and W0.2 for the third scenario's Given
+and When, and X0.2 for the third exclusion. Use exact JSON pointers for
+fields without a short key. The sole story is at index 0 regardless of
+its ID. Verify the scenario owner and actual result.
 Use description, a detail field, given, when, then or an individual exclusion
 as appropriate. Never cite a title, an ID, a container or the word "ref".
 For each missing, conflicting or unsupported outcome return a gap once
@@ -949,6 +951,15 @@ the other conditions against the surrounding story before deciding.
 For a rule governing multiple outcomes, apply it to every visible contrasting
 example. Reject a condition that would stop an expected continuation or
 permit two exclusive outcomes, even if the examples themselves are correct.
+<!-- /prompt -->
+
+<!-- Purpose: Bind the actual visible story IDs to their zero-based coordinates. -->
+<!-- prompt: story_coordinates -->
+Description references for this draft are {descriptions}.
+Use the index shown for each story. Copy its P key only when its description
+proves the claim. For story index i and row index j, Xi.j is the exclusion
+and Ri.j is the scenario's coverage rationale. Select one allowed ref for
+each match. Report a gap if the story lacks support.
 <!-- /prompt -->
 
 <!-- Purpose: Check complete coverage while a separate reviewer challenges cross-story behavior. -->

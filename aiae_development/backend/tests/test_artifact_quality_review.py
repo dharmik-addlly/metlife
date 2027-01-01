@@ -30,13 +30,20 @@ from core.v1.services.agents.runtime.quality_review import (
     review_artifact,
     source_need_inventory,
 )
-from core.v1.services.agents.runtime.quality_review_models import IndexedContextReview
+from core.v1.services.agents.runtime.quality_review_models import (
+    IndexedContextReview,
+    ReviewCoveragePatch,
+)
 from core.v1.services.agents.runtime.schemas import (
     ContextPackageOutput,
     ContextPackageSectionOutput,
     ContextPackageStatementOutput,
     GroundedChatOutput,
     SourceInventoryItem,
+)
+from core.v1.services.agents.runtime.structured_response import (
+    StructuredResponseError,
+    parse_response,
 )
 from core.v1.services.build.schemas import VerificationSuite
 from core.v1.services.data_design.schemas import NonDataRequirement
@@ -3141,6 +3148,150 @@ class QualityReviewTests(unittest.IsolatedAsyncioTestCase):
             )
         )
         self.assertFalse(any(k.endswith(".pending") for k in storage.values))
+
+    async def test_stalled_citation_gets_field_feedback_within_the_same_budget(self):
+        candidate = GroundedChatOutput(
+            answer="Actual saved answer", evidence_basis="none"
+        )
+        row = self._coverage("REQ-001", "/answer", "Unsupported quote")
+        initial = self._review_result([row])
+
+        def answer(quote):
+            edit = dict(row, coverage_index=0, candidate_quote=quote)
+            return replace(
+                initial, output=dict(corrections=[edit], missing_coverage=[])
+            )
+
+        provider = AsyncMock()
+        # A well-formed patch can still repeat the same unsupported quote.
+        provider.generate.side_effect = [
+            initial,
+            answer(row["candidate_quote"]),
+            answer(candidate.answer),
+        ]
+        result = await review_artifact(
+            provider,
+            self._review_request(candidate),
+            candidate,
+            require_candidate_quotes=True,
+            resume_coverage=True,
+            repair_quote_at_claimed_field=True,
+        )
+        self.assertEqual(result.output.coverage[0].candidate_quote, candidate.answer)
+        self.assertEqual(provider.generate.await_count, 3)
+        correction, recheck = [
+            call.args[0] for call in provider.generate.await_args_list[1:]
+        ]
+        self.assertIn("same checks remain unresolved", recheck.messages[0].text)
+        self.assertIn("candidate_quote_mismatch", recheck.messages[0].text)
+        self.assertEqual(correction.sources, recheck.sources)
+
+    async def test_misrouted_reference_cannot_discard_a_sibling_or_change_its_verdict(
+        self,
+    ):
+        class Inventory(BaseModel):
+            stories: list[dict]
+
+        candidate = Inventory(
+            stories=[dict(outcome=text) for text in ("Save one.", "Save two.")]
+        )
+        rows = [
+            self._coverage(f"Row {i}", f"/stories/{i}/outcome", "Wrong quotation")
+            for i in range(2)
+        ]
+        provider = AsyncMock()
+        initial = self._review_result(rows)
+
+        async def respond(sent):
+            if provider.generate.await_count == 1:
+                return initial
+            refs = self._field_refs(sent)
+            if provider.generate.await_count == 2:
+                targets = (0, 1)
+            else:
+                self.assertNotIn(rows[0]["candidate_location"], refs)
+                targets = (1,)
+            corrections = []
+            for i in targets:
+                ref = refs[rows[i]["candidate_location"]]
+                if i == 1 and len(targets) == 2:
+                    ref = "unknown"
+                corrections.append(
+                    dict(
+                        rows[i],
+                        candidate_location="ref",
+                        candidate_quote=None,
+                        candidate_reference=ref,
+                        coverage_index=i,
+                    )
+                )
+            return replace(
+                initial, output=dict(corrections=corrections, missing_coverage=[])
+            )
+
+        provider.generate.side_effect = respond
+        result = await review_artifact(
+            provider,
+            self._review_request(candidate),
+            candidate,
+            require_candidate_quotes=True,
+            resume_coverage=True,
+            repair_quote_at_claimed_field=True,
+        )
+        self.assertEqual(
+            [entry.candidate_quote for entry in result.output.coverage],
+            ["Save one.", "Save two."],
+        )
+
+    async def test_review_retry_preserves_valid_siblings_in_bad_patches(self):
+        candidate = flow_result().output
+        location = "/steps/0/description"
+        quote = candidate.steps[0].description
+        rows = [self._coverage(f"REQ-00{i}", "/steps/0/typo", quote) for i in (1, 2)]
+        fixes = [
+            dict(row, coverage_index=i, candidate_location=location)
+            for i, row in enumerate(rows)
+        ]
+        initial = self._review_result(rows)
+        for defect in ("omitted", "duplicate", "wrong owner", "malformed"):
+            with self.subTest(defect=defect):
+                provider = AsyncMock()
+                edits = [fixes[0]]
+                if defect == "duplicate":
+                    edits.extend([fixes[1], fixes[1]])
+                elif defect == "wrong owner":
+                    edits.append(dict(fixes[1], evidence="REQ-999"))
+                elif defect == "malformed":
+                    edits.append(dict(fixes[1], status="invalid"))
+                payload = dict(corrections=edits, missing_coverage=[])
+                if defect == "malformed":
+                    with self.assertRaises(StructuredResponseError) as bad:
+                        parse_response(json.dumps(payload), ReviewCoveragePatch)
+                    partial = bad.exception
+                else:
+                    partial = replace(initial, output=payload)
+                provider.generate.side_effect = [
+                    initial,
+                    partial,
+                    replace(
+                        initial,
+                        output=dict(corrections=[fixes[1]], missing_coverage=[]),
+                    ),
+                ]
+                result = await review_artifact(
+                    provider,
+                    self._review_request(candidate),
+                    candidate,
+                    require_candidate_quotes=True,
+                    resume_coverage=True,
+                )
+                self.assertEqual(
+                    [item.candidate_location for item in result.output.coverage],
+                    [location, location],
+                )
+                retry = provider.generate.await_args.args[0]
+                self.assertNotIn("REQ-001", retry.messages[-1].text)
+                self.assertIn("REQ-002", retry.messages[-1].text)
 
     async def test_citation_repair_sends_only_fields_from_the_cited_step(self):
         candidate = flow_result().output

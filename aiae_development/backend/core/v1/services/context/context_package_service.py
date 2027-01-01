@@ -79,6 +79,11 @@ from core.v1.services.context.context_records import (
     save_context_record,
 )
 from core.v1.services.context.early_draft import early_drafts
+from core.v1.services.context.evidence_repair import (
+    apply_corrections,
+    partial_corrections,
+    repair_request,
+)
 from core.v1.services.context.input_fingerprint import (
     InputFingerprint,
 )
@@ -252,10 +257,15 @@ class ContextStatementError(ProviderUnavailableError):
     """Keep precise repair instructions separate from public diagnostics."""
 
     def __init__(
-        self, issues: dict[tuple[int, int], str], package: ContextPackageOutput
+        self,
+        issues: dict[tuple[int, int], str],
+        package: ContextPackageOutput,
+        *,
+        rule_mismatch: bool = False,
     ) -> None:
         """Identify failed statements and bind the findings to this candidate."""
         self.issues = issues
+        self.rule_mismatch = rule_mismatch
         self.validation_locations = [
             f"sections[{i}].statements[{j}]" for i, j in issues
         ]
@@ -271,7 +281,9 @@ class ContextStatementError(ProviderUnavailableError):
         locations = ", ".join(self.validation_locations[:4])
         reasons = []
         for detail in issues.values():
-            if "needs a supplied source" in detail:
+            if rule_mismatch:
+                reason = "permission rule and source mismatch"
+            elif "needs a supplied source" in detail:
                 reason = "missing evidence"
             else:
                 reason = "invalid evidence reference"
@@ -481,7 +493,7 @@ def _validate_traceability(request: AIRequest, package: ContextPackageOutput) ->
         and rules.get(row.permission.rule_id, set()).isdisjoint(row.source_references)
     }
     if issues:
-        raise ContextStatementError(issues, package)
+        raise ContextStatementError(issues, package, rule_mismatch=True)
 
 
 async def _audit_edits(
@@ -2893,6 +2905,18 @@ class ContextPackageService:
         )
 
     @staticmethod
+    def _evidence_ids(
+        sources: SourceContext,
+        answers: tuple[Message, ...],
+        notes: tuple[GroundingRecord, ...],
+    ) -> list[str]:
+        """Return only the authorized document, answer and project note IDs."""
+        ids = [str(source.artifact_id) for source in sources.sources]
+        ids.extend(str(answer.id) for answer in answers)
+        ids.extend(str(note.id) for note in notes if not note.answered_question)
+        return list(dict.fromkeys(ids))
+
+    @staticmethod
     def _expand_draft_references(
         result: AIResult,
         sources: SourceContext,
@@ -2900,33 +2924,44 @@ class ContextPackageService:
         notes: tuple[GroundingRecord, ...],
     ) -> AIResult:
         """Expand short IDs before validation, repair, review or persistence."""
-        allowed = {
-            *(str(source.artifact_id) for source in sources.sources),
-            *(str(answer.id) for answer in answers),
-            *(str(note.id) for note in notes if not note.answered_question),
-        }
+        allowed = ContextPackageService._evidence_ids(sources, answers, notes)
         by_key: dict[str, set[str]] = {}
+        filenames = {s.display_name.casefold() for s in sources.sources}
         for value in allowed:
             by_key.setdefault("@" + value[:8], set()).add(value)
+            # A bare prefix is safe only when it cannot also name a document.
+            choices = by_key.setdefault(value[:8], set())
+            if value[:8] not in filenames:
+                choices.add(value)
+            by_key["@" + value] = {value}
+        aliases = {
+            key: next(iter(ids)) if len(ids) == 1 else "" for key, ids in by_key.items()
+        }
         package = ContextPackageService._context_output(result)
-        if not any(
-            ref.startswith("@")
+        inventory = {
+            i: ref
+            for i, item in enumerate(package.source_inventory)
+            if (ref := aliases.get(item.source_reference.casefold()))
+        }
+        if not inventory and not any(
+            ref.startswith("@") or ref.casefold() in aliases
             for section in package.sections
             for row in section.statements
             for ref in row.source_references
         ):
             return result
         candidate = package.model_copy(deep=True)
+        for index, value in inventory.items():
+            candidate.source_inventory[index] = package.source_inventory[
+                index
+            ].model_copy(update={"source_reference": value})
         for section in candidate.sections:
             for row in section.statements:
                 for i, ref in enumerate(row.source_references):
-                    if not ref.startswith("@"):
-                        continue
-                    choices = by_key.get(ref.casefold())
                     # An unresolved alias must never fall through to a filename
                     # that happens to look like a short ID.
-                    row.source_references[i] = (
-                        next(iter(choices)) if choices and len(choices) == 1 else ""
+                    row.source_references[i] = aliases.get(
+                        ref.casefold(), "" if ref.startswith("@") else ref
                     )
         return replace(
             result,
@@ -3050,61 +3085,99 @@ class ContextPackageService:
         notes: tuple[GroundingRecord, ...],
         save_draft: Callable[..., Awaitable[None]] | None = None,
     ) -> tuple[AIResult, str]:
-        """Repair all rejected rows together, preserving every accepted statement."""
-        package = ContextPackageService._context_output(original)
-        targets = set(failure.issues)
-
-        async def on_partial(
-            result: AIResult, error: ProviderUnavailableError
-        ) -> tuple[ContextPackageOutput, str]:
-            """Retain verified replacements when all remaining errors are in scope."""
-            nonlocal package, targets
-            if not isinstance(error, ContextStatementError):
-                raise error
-            if set(error.issues) <= targets:
-                package = ContextPackageService._context_output(result)
-                targets = set(error.issues)
-                if save_draft is not None:
-                    await save_draft(result, pending=True)
-            return error.repair_view(package), error.detail
-
-        validated_markdown = None
-
-        def validate(result: AIResult) -> None:
-            """Verify the repair preserves every accepted row and all citations."""
-            nonlocal validated_markdown
-            candidate = ContextPackageService._context_output(result)
-            if len(candidate.sections) != len(package.sections):
-                raise ValueError("Keep the original topics.")
-            for i, (before, after) in enumerate(
-                zip(package.sections, candidate.sections, strict=True)
-            ):
-                if before.heading != after.heading or len(before.statements) != len(
-                    after.statements
-                ):
-                    raise ValueError("Replace only the listed statements in place.")
-                for j, (old, new) in enumerate(
-                    zip(before.statements, after.statements, strict=True)
-                ):
-                    if (i, j) not in targets and old != new:
-                        raise ValueError("Preserve all accepted statements.")
-            _validate_traceability(request, candidate)
-            validated_markdown = ContextPackageService._render_markdown(
-                result, sources, answers, notes
+        """Repair citations first. Reconsider only claims that still fail."""
+        evidence = ContextPackageService._evidence_ids(sources, answers, notes)
+        current = original
+        statements = failure.rule_mismatch
+        attempts = agent_run_config.AIAE_CORRECTION_ATTEMPTS
+        retry_detail = ""
+        rejected = set()
+        for attempt in range(attempts):
+            package = ContextPackageService._context_output(current)
+            targets = dict(
+                zip(failure.validation_locations, failure.issues, strict=True)
             )
-
-        repaired = await revise_package(
-            provider,
-            request,
-            package,
-            failure.detail,
-            validate,
-            visible=failure.repair_view(package),
-            on_partial=on_partial,
+            correction = repair_request(
+                request,
+                package,
+                targets,
+                evidence,
+                statements=statements,
+                findings="\n".join(dict.fromkeys(failure.issues.values()))
+                + retry_detail,
+            )
+            try:
+                reply = await provider.generate(correction)
+                edits = correction.response_schema.model_validate(
+                    reply.output
+                ).corrections
+            except StructuredResponseError as error:
+                if error.retry_stopped:
+                    raise
+                edits = partial_corrections(error, correction.response_schema)
+                reply = current
+            except ValidationError:
+                edits = []
+            candidate = apply_corrections(package, targets, evidence, edits, request)
+            if candidate == package:
+                reason = "no applicable edits"
+            else:
+                revised = ContextPackageService._expand_draft_references(
+                    replace(
+                        reply,
+                        output=candidate,
+                        response_hash=hashlib.sha256(
+                            candidate.model_dump_json().encode()
+                        ).hexdigest(),
+                    ),
+                    sources,
+                    answers,
+                    notes,
+                )
+                try:
+                    _validate_traceability(request, revised.output)
+                    return revised, ContextPackageService._render_markdown(
+                        revised, sources, answers, notes
+                    )
+                except ContextStatementError as remaining:
+                    # Fixing rule bindings may expose other citation errors.
+                    if failure.issues.keys() - remaining.issues.keys() or (
+                        failure.rule_mismatch and not remaining.rule_mismatch
+                    ):
+                        current = revised
+                        failure = remaining
+                        if save_draft is not None:
+                            await save_draft(current, pending=True)
+                        statements = failure.rule_mismatch
+                        retry_detail = ""
+                        rejected.clear()
+                        reason = "partial correction"
+                        continue
+                    reason = "unverified evidence"
+            signature = (
+                correction.response_schema,
+                tuple(e.model_dump_json() for e in edits),
+            )
+            if signature in rejected:
+                reason = "repeated rejected edits"
+                break
+            if attempt == attempts - 1:
+                break
+            rejected.add(signature)
+            statements = True
+            retry_detail = "\n" + render_prompt(
+                "context/package_revision_messages",
+                "recheck_statements",
+                reason=reason,
+            )
+        logger.warning(
+            "Context evidence repair stopped: %s attempts=%d remaining=%d paths=%s",
+            reason,
+            attempt + 1,
+            len(failure.issues),
+            failure.validation_locations[:4],
         )
-        # revise_package validates the exact replacement before returning it.
-        assert validated_markdown is not None
-        return repaired, validated_markdown
+        raise failure
 
     @staticmethod
     def _context_output(result: AIResult) -> ContextPackageOutput:

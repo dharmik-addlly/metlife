@@ -112,6 +112,11 @@ def compact_schema(
             changed = True
     if candidate_reference_ids and isinstance(result, dict):
         refs = list(dict.fromkeys(candidate_reference_ids))
+        match = result.get("$defs", {}).get("StatementMatch")
+        if match is not None:
+            # Only positive matches choose evidence. Gaps can name absent fields.
+            match["properties"]["ref"]["enum"] = refs
+            changed = True
         for name in ("CoverageCheck", "CoverageCorrection"):
             row = result.get("$defs", {}).get(name)
             if row is None:

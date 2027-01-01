@@ -167,17 +167,22 @@ class _SourceText:
 
     @cached_property
     def lines(self) -> list[str]:
+        """Split this source snapshot once for repeated line reads."""
         return self.content.splitlines()
 
     @cached_property
     def digest(self) -> str:
+        """Identify the exact file content used for an edit."""
         return hashlib.sha256(self.content.encode()).hexdigest()
 
 
 class SourceIndex:
     """Share line tables and digests only within one coding session."""
 
-    def __init__(self, project: BuildProject, previous: SourceIndex | None = None):
+    def __init__(
+        self, project: BuildProject, previous: SourceIndex | None = None
+    ) -> None:
+        """Reuse cached line tables only for files whose contents match."""
         self.files: dict[str, _SourceText] = {}
         for file in project.files:
             prior = previous.files.get(file.path) if previous else None

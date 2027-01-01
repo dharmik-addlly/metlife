@@ -33,6 +33,7 @@ from core.v1.services.agents.runtime.budget import (
     payload_components,
 )
 from core.v1.services.agents.runtime.contracts import (
+    AIMessage,
     AIProvider,
     AIRequest,
     AIResult,
@@ -72,7 +73,10 @@ from core.v1.services.agents.runtime.request_policy import (
     request_profile,
 )
 from core.v1.services.agents.runtime.stage_time import stage_remaining_ms
-from core.v1.services.agents.runtime.structured_response import StructuredResponseError
+from core.v1.services.agents.runtime.structured_response import (
+    StructuredResponseError,
+    retry_feedback,
+)
 from core.v1.services.agents.runtime.transitions import current_step
 from core.v1.services.telemetry.calibration import (
     MIN_SAMPLES,
@@ -143,6 +147,7 @@ class WorkflowObservations:
         self.recovery_calls: Counter[str] = Counter()
         self.seen_requests: Counter[tuple[str, str]] = Counter()
         self.repeated_defects: dict[tuple[str, str], tuple[str, int]] = {}
+        self.schema_failures: dict[tuple[str, str], dict] = {}
         self.interruptions: Counter[tuple[str, str]] = Counter()
         self.interrupted_ms: Counter[tuple[str, str]] = Counter()
         self.first_frame_stalls: set[tuple[str, str]] = set()
@@ -194,6 +199,14 @@ class WorkflowObservations:
                 self.interruptions.pop(identity, None)
                 self.interrupted_ms.pop(identity, None)
                 previous, count = self.repeated_defects.pop(identity, ("", 0))
+                self.schema_failures.pop(identity, None)
+                validation = row.get("validation")
+                if (
+                    row.get("schema_defect_hash")
+                    and not row.get("retry_stopped")
+                    and isinstance(validation, dict)
+                ):
+                    self.schema_failures[identity] = validation
                 defect = row.get("schema_defect_hash") or row.get("defect_hash")
                 if isinstance(defect, str) and defect:
                     self.repeated_defects[identity] = (
@@ -753,6 +766,20 @@ class ObservedProvider:
                     request, sources=retry.sources, thinking_level=retry.thinking_level
                 )
                 retry_hash = request_digest(request, self.provider)
+            elif on_text is None and (
+                failure := self.journal.schema_failures.get(
+                    (attempt.scope, attempt.digest)
+                )
+            ):
+                # Only enrich a retry the caller already requested. A changed
+                # draft, task or schema has a different logical identity.
+                if feedback := retry_feedback(request.response_schema, failure):
+                    request = replace(
+                        request,
+                        recovery=True,
+                        messages=(*request.messages, AIMessage("user", feedback)),
+                    )
+                    retry_hash = request_digest(request, self.provider)
             request = attempt.route.resolve(request)
             step = (
                 "ArtifactQualityReview"

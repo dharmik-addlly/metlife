@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
 from config.v1.metiq_config import gemini_config
+from core.v1.integrations.gemini.schema_compatibility import compact_schema
 from core.v1.services.agents.runtime.contracts import AIRequest, AISource
 from core.v1.services.agents.runtime.evidence_scope import bind_evidence_selection
 from core.v1.services.agents.runtime.quality_review import (
@@ -24,6 +25,7 @@ from core.v1.services.agents.runtime.quality_review_models import (
     IndexedReview,
     ReviewCoveragePatch,
     ReviewGap,
+    _story_pointer,
 )
 from core.v1.services.lifecycle.evidence_index import index_source
 from core.v1.services.requirements import story_generation
@@ -100,6 +102,130 @@ class IndexedRequirementsReviewTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             second.candidate_quote,
             self.draft.requirements[1].acceptance_scenarios[1].then,
+        )
+
+    async def test_indexed_review_offers_only_visible_proof_in_the_provider_schema(
+        self,
+    ):
+        self.draft.requirements[0].exclusions = ["No external writes."]
+        self.draft.requirements[1].acceptance_scenarios[
+            1
+        ].coverage_rationale = "Verify consent."
+        await self.review(parallel_story_check=True)
+        sent = self.provider.generate.await_args.args[0]
+        refs = sent.candidate_reference_ids
+        self.assertIn("P0", refs)
+        self.assertIn("P8", refs)
+        self.assertIn("D1.0", refs)
+        self.assertIn("T1.1", refs)
+        self.assertIn("R1.1", refs)
+        self.assertEqual(
+            _story_pointer("R1.1"),
+            "/requirements/1/acceptance_scenarios/1/coverage_rationale",
+        )
+        self.assertIn("X0.0", refs)
+        self.assertNotIn("P9", refs)
+        self.assertNotIn("/requirements/0/dependencies/0", refs)
+        self.assertNotIn("/requirements/0/title", refs)
+        self.assertIn("REQ-009=P8", str(sent.messages))
+        wire = compact_schema(sent.response_schema, candidate_reference_ids=refs)
+        props = wire["$defs"]["StatementMatch"]["properties"]
+        self.assertEqual(props["ref"]["enum"], list(refs))
+        self.assertNotIn("enum", props["evidence"])
+        self.assertNotIn(
+            "enum",
+            IndexedReview.model_json_schema()["$defs"]["StatementMatch"]["properties"][
+                "ref"
+            ],
+        )
+
+    async def test_qualified_story_fields_recover_six_citations_in_one_review(self):
+        self.draft.requirements = self.draft.requirements[:6]
+        matches = [
+            dict(evidence="REQ-002-SC-02", ref="T1.1"),
+            *(dict(evidence=f"CHECK_{i}", ref="D0.0") for i in range(32)),
+            *(
+                dict(
+                    evidence=row.requirement_id, ref=row.requirement_id + ".description"
+                )
+                for row in self.draft.requirements
+            ),
+        ]
+        self.verdict = IndexedReview(matches=matches, gaps=[], decision_checks=[])
+        result = await self.review(parallel_story_check=True)
+        self.provider.generate.assert_awaited_once()
+        self.assertEqual(len(result.output.coverage), 39)
+        for i, row in enumerate(result.output.coverage[33:]):
+            self.assertEqual(row.candidate_location, f"/requirements/{i}/description")
+            self.assertEqual(
+                row.candidate_quote, self.draft.requirements[i].description
+            )
+        for bad in (
+            "REQ-001",
+            "REQ-002.description",
+            "REQ-001.title",
+            "REQ-001.description.extra",
+        ):
+            with self.subTest(bad=bad), self.assertRaises(InvalidReviewResponseError):
+                self.verdict.matches[33].ref = bad
+                await self.review(parallel_story_check=True)
+
+    async def test_borrowed_reference_is_rechecked_only_for_its_owner(self):
+        self.verdict.matches[0].ref = "P1"
+        correction = ReviewCoveragePatch(
+            corrections=[
+                dict(
+                    coverage_index=0,
+                    evidence="REQ-001",
+                    status="covered",
+                    explanation="Matched",
+                    candidate_location="ref",
+                    candidate_reference="/requirements/0/description",
+                )
+            ],
+            missing_coverage=[],
+        )
+        self.provider.generate.side_effect = [
+            _agent_result(self.verdict, "review"),
+            _agent_result(correction, "patch"),
+        ]
+        with self.assertLogs(
+            "core.v1.services.agents.runtime.quality_review", level="INFO"
+        ) as logs:
+            result = await review_artifact(
+                self.provider,
+                self.request,
+                self.draft,
+                review_instruction=story_review_instruction(single=False),
+                include_generation_contract=False,
+                require_candidate_quotes=True,
+                parallel_story_check=True,
+                resume_coverage=True,
+            )
+        self.assertIn("owner_mismatch", str(logs.output))
+        self.assertNotIn(self.draft.requirements[1].description, str(logs.output))
+        self.assertTrue(all(row.levelname == "INFO" for row in logs.records))
+        self.assertEqual(self.provider.generate.await_count, 2)
+        repair = self.provider.generate.await_args.args[0]
+        self.assertIn("/requirements/0/description", repair.candidate_reference_ids)
+        self.assertTrue(
+            all(
+                path.startswith("/requirements/0/")
+                for path in repair.candidate_reference_ids
+            )
+        )
+        self.assertEqual(
+            result.output.coverage[0].candidate_location, "/requirements/0/description"
+        )
+
+    async def test_oversized_reference_set_keeps_all_valid_fields_available(self):
+        with patch.object(gemini_config, "GEMINI_STORY_REFERENCE_LIMIT", 2):
+            result = await self.review(parallel_story_check=True)
+        sent = self.provider.generate.await_args.args[0]
+        self.assertFalse(sent.candidate_reference_ids)
+        self.assertIn("REQ-009=P8", str(sent.messages))
+        self.assertEqual(
+            result.output.coverage[-1].candidate_location, "/requirements/8/description"
         )
 
     def test_partition_schema_diagnostics_do_not_log_candidate_text(self):
@@ -241,6 +367,14 @@ class IndexedRequirementsReviewTests(unittest.IsolatedAsyncioTestCase):
             call.args[0] for call in self.provider.generate.await_args_list
         ]
         self.assertIn("X1.0", initial.system_instruction)
+        self.assertIn("REQ-002=P1", str(initial.messages))
+        self.assertNotIn("REQ-001=P0", str(initial.messages))
+        self.assertNotIn("P0", initial.candidate_reference_ids)
+        self.assertNotIn("R1.0", initial.candidate_reference_ids)
+        self.assertEqual(
+            set(repair.candidate_reference_ids),
+            {"/requirements/1/exclusions/0", "/requirements/1/exclusions/1"},
+        )
         self.assertFalse(repair.sources)
         self.assertIn("No external delivery. [CHECK_1]", str(repair.messages))
         self.assertNotIn("Unrelated policy", str(repair.messages))
@@ -248,7 +382,13 @@ class IndexedRequirementsReviewTests(unittest.IsolatedAsyncioTestCase):
         for i in range(2):
             self.assertIn(f"/requirements/1/exclusions/{i}", str(repair.messages))
         self.provider.generate.side_effect = None
-        for ref in ("X0.0", "X1.2", "X1.01", "REQ-002.exclusions"):
+        for ref in (
+            "X0.0",
+            "X1.2",
+            "X1.01",
+            "REQ-002.exclusions",
+            "REQ-001.description",
+        ):
             verdict.matches[0].ref = ref
             self.provider.generate.return_value = _agent_result(verdict, "invalid")
             with self.subTest(ref=ref), self.assertRaises(InvalidReviewResponseError):
@@ -309,13 +449,21 @@ class IndexedRequirementsReviewTests(unittest.IsolatedAsyncioTestCase):
             story_case_keys=keys,
             resume_coverage=True,
         )
-        result = await review_artifact(
-            self.provider, self.request, self.draft, **options
-        )
+        with self.assertNoLogs(
+            "core.v1.services.agents.runtime.quality_review", level="WARNING"
+        ):
+            result = await review_artifact(
+                self.provider, self.request, self.draft, **options
+            )
         initial, repair = [
             call.args[0] for call in self.provider.generate.await_args_list
         ]
         examples = json.loads(initial.sources[-1].content)
+        self.assertIn("T5.1", initial.candidate_reference_ids)
+        self.assertNotIn("P5", initial.candidate_reference_ids)
+        self.assertNotIn("T0.0", initial.candidate_reference_ids)
+        self.assertNotIn("T2.0", repair.candidate_reference_ids)
+        self.assertIn("T5.1", repair.candidate_reference_ids)
         self.assertEqual(examples[1]["G5.1"], first.given)
         self.assertEqual(examples[1]["T5.1"], first.then)
         self.assertNotIn(first.title, initial.sources[-1].content)

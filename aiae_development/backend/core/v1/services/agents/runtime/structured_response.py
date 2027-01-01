@@ -7,12 +7,13 @@ contain the contract identity, validation rule and redacted location.
 import hashlib
 import json
 import re
+from collections import Counter
 from enum import Enum
 from functools import cache
-from typing import Any
+from typing import Any, get_args
 
 from pydantic import BaseModel, ValidationError
-from pydantic_core import PydanticCustomError
+from pydantic_core import ErrorType, PydanticCustomError
 
 from core.v1.services.agents.prompts import render_prompt
 from utils.v1.errors import ProviderUnavailableError
@@ -192,6 +193,59 @@ class StructuredResponseError(ProviderUnavailableError):
         ).hexdigest()
 
 
+def recover_corrections[T: BaseModel](
+    error: StructuredResponseError, schema: type[T], key: str
+) -> T | None:
+    """Keep unique, independently valid edits from a syntax-checked patch.
+
+    Require the exact schema and validate all sibling fields. A malformed
+    duplicate must also invalidate the apparently valid edit for its target.
+    Callers still enforce authorization, applicability and full validation.
+    """
+    info = error.diagnostics
+    if (
+        error.retry_stopped
+        or info["category"] != "schema"
+        or info["schema_sha256"] != schema_digest(schema)
+        or not error.raw_response
+    ):
+        return None
+    data = json.loads(error.raw_response)
+    if not isinstance(data, dict) or not isinstance(data.get("corrections"), list):
+        return None
+    try:
+        schema.model_validate_json(error.raw_response, strict=True, extra="forbid")
+    except ValidationError as exc:
+        invalid = set()
+        for finding in exc.errors(include_input=False, include_url=False):
+            match finding["loc"]:
+                case ("corrections", int(index), *_):
+                    invalid.add(index)
+                case _:
+                    return None  # An unrelated field or the whole patch is invalid.
+    else:
+        return None
+    items = data["corrections"]
+    targets = []
+    for item in items:
+        target = item.get(key) if isinstance(item, dict) else None
+        if isinstance(target, str):
+            target = target.strip()
+        targets.append(target if isinstance(target, (str, int)) else None)
+    counts = Counter(targets)
+    data["corrections"] = [
+        items[i]
+        for i, target in enumerate(targets)
+        if i not in invalid and target is not None and counts[target] == 1
+    ]
+    if not data["corrections"]:
+        return None
+    try:
+        return schema.model_validate_json(json.dumps(data), strict=True, extra="forbid")
+    except ValidationError:
+        return None
+
+
 @cache
 def schema_digest(schema: type[BaseModel]) -> str:
     """Identify the exact response contract across prompt and deployment changes."""
@@ -218,6 +272,67 @@ def schema_field_names(schema: type[BaseModel]) -> frozenset[str]:
     return frozenset(names)
 
 
+_EXPECTED = {
+    "extra_forbidden": "only fields declared by the schema",
+    "missing": "a required field",
+    "literal_error": "a declared literal value",
+    "enum": "a declared enum value",
+    "string_type": "string",
+    "int_type": "integer",
+    "float_type": "number",
+    "list_type": "array",
+    "dict_type": "object",
+    "model_type": "object",
+    "bool_type": "boolean",
+    "uuid_parsing": "UUID",
+    "string_pattern_mismatch": "the declared string format",
+    **{rule.name: rule.value for rule in OutputRule},
+}
+_ISSUE_CODES = frozenset(get_args(ErrorType)) | OutputRule.__members__.keys()
+
+
+def retry_feedback(schema: type[BaseModel], diagnostics: dict) -> str | None:
+    """Rebuild a bounded correction from this contract's trusted fields and rules.
+
+    A resumed worker reads persisted observations. Never replay the model's
+    text, unknown property names or free-form diagnostic messages.
+    """
+    if diagnostics.get("schema_sha256") != schema_digest(schema):
+        return None
+    category = diagnostics.get("category")
+    if category == "json":
+        return render_prompt("shared/provider_messages", "retry_json")
+    failures = diagnostics.get("issues")
+    if category != "schema" or not isinstance(failures, list):
+        return None
+    fields = schema_field_names(schema)
+    issues = []
+    for item in failures[:20]:
+        if not isinstance(item, dict) or not isinstance(item.get("path"), list):
+            continue
+        code = item.get("issue")
+        if not isinstance(code, str) or code not in _ISSUE_CODES:
+            continue
+        path = [
+            part
+            if type(part) is int or (isinstance(part, str) and part in fields)
+            else "<unknown>"
+            for part in item["path"]
+        ]
+        issue = {"path": path, "issue": code}
+        if rule := _EXPECTED.get(code):
+            issue["expected"] = rule
+        issues.append(issue)
+    if not issues:
+        return None
+    return render_prompt(
+        "shared/provider_messages",
+        "schema_correction",
+        schema=schema.__name__,
+        issues=json.dumps(issues, separators=(",", ":")),
+    )
+
+
 def length_hint(limit: int, unit: str) -> str:
     """Describe a schema bound identically during generation and correction."""
     return f"at most {limit} {unit}{'' if limit == 1 else 's'}"
@@ -232,27 +347,11 @@ def schema_error(
     """Expose only declared paths and trusted validation rules."""
     fields = schema_field_names(schema)
     issues = []
-    expected = {
-        "extra_forbidden": "only fields declared by the schema",
-        "missing": "a required field",
-        "literal_error": "a declared literal value",
-        "enum": "a declared enum value",
-        "string_type": "string",
-        "int_type": "integer",
-        "float_type": "number",
-        "list_type": "array",
-        "dict_type": "object",
-        "model_type": "object",
-        "bool_type": "boolean",
-        "uuid_parsing": "UUID",
-        "string_pattern_mismatch": "the declared string format",
-        **{rule.name: rule.value for rule in OutputRule},
-    }
     for item in cause.errors(include_url=False)[:20]:
         location = [
             x if isinstance(x, int) or x in fields else "<unknown>" for x in item["loc"]
         ]
-        rule = expected.get(item["type"], "the declared schema constraint")
+        rule = _EXPECTED.get(item["type"], "the declared schema constraint")
         # Never copy arbitrary validator context into telemetry or prompts.
         limit = item.get("ctx", {}).get("max_length")
         if type(limit) is int and item["type"] in {"too_long", "string_too_long"}:

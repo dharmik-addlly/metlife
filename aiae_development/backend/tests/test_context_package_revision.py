@@ -37,6 +37,10 @@ from core.v1.services.context.context_package_service import (
     _review_level,
     _validate_traceability,
 )
+from core.v1.services.context.evidence_repair import (
+    CitationCorrections,
+    StatementCorrections,
+)
 from core.v1.services.context.package_draft import DraftSection, PackageDraft
 from core.v1.services.context.package_passages import number_passages
 from core.v1.services.context.package_review import (
@@ -93,6 +97,53 @@ class ContextPackageRevisionTests(unittest.IsolatedAsyncioTestCase):
                 )
             ]
         )
+
+    async def test_repeated_citation_patch_recovers_without_rewriting_valid_rows(self):
+        source = AISource(uuid4(), "Brief", "source_document", "text/plain", "Rules")
+        sources = SourceContext(
+            uuid4(), "test", (source.artifact_id,), (source,), (), (), None, ()
+        )
+        request = ContextPackageService._provider_request(sources, ())
+        rows = self.package.sections[0].statements
+        rows[:] = [statement("Same text") for _ in range(12)]
+        rows.append(statement("Accepted private statement"))
+        rows[-1].source_references = [str(source.artifact_id)]
+        calls = []
+
+        async def generate(req):
+            calls.append(req)
+            if len(calls) == 1:
+                return _agent_result(self.package, "draft")
+            self.assertNotIn(rows[-1].text, req.messages[-1].text)
+            if len(calls) <= 3:
+                self.assertIs(req.response_schema, CitationCorrections)
+                edits = [
+                    dict(path=f"sections[0].statements[{i}]", sources=[0])
+                    for i in range(11)
+                ]
+            else:
+                self.assertIs(req.response_schema, StatementCorrections)
+                self.assertNotIn("statements[0]", req.messages[-1].text)
+                edits = [
+                    dict(
+                        path="sections[0].statements[11]",
+                        statement=dict(
+                            text="Same text",
+                            classification="supported",
+                            source_references=[str(source.artifact_id)],
+                        ),
+                    )
+                ]
+            return _agent_result(req.response_schema(corrections=edits), "repair")
+
+        result, _ = await ContextPackageService._request_markdown(
+            SimpleNamespace(generate=generate), request, sources, ()
+        )
+        self.assertEqual(len(calls), 4)
+        self.assertEqual(len(result.output.sections[0].statements), 13)
+        for row in result.output.sections[0].statements:
+            self.assertEqual(row.source_references, [str(source.artifact_id)])
+        self.assertEqual(rows[0].source_references, ["source-id"])
 
     def test_large_revision_anchors_retain_exact_text_and_ordered_evidence(self):
         ref, answer = str(uuid4()), str(uuid4())
@@ -775,19 +826,25 @@ class ContextPackageRevisionTests(unittest.IsolatedAsyncioTestCase):
             )
             for row in rows
         ]
-        bad = PackageRevision(edits=edits).model_dump(mode="json")
-        bad["edits"][1]["statement"].update(
-            text="Permission",
-            permission={"role": "Manager", "action": "x" * 81, "scope": "tasks"},
-        )
+        bad = {
+            "corrections": [
+                {"path": "sections[0].statements[0]", "sources": [0]},
+                {"path": "sections[0].statements[1]", "sources": ["invalid"]},
+            ]
+        }
         with self.assertRaises(StructuredResponseError) as rejected:
-            parse_response(json.dumps(bad), PackageRevision)
+            parse_response(json.dumps(bad), CitationCorrections)
         provider = AsyncMock()
         provider.generate.side_effect = [
             _agent_result(self.package, "draft"),
             rejected.exception,
             ProviderUnavailableError("provider_timeout"),
-            _agent_result(PackageRevision(edits=edits[1:]), "repair"),
+            _agent_result(
+                CitationCorrections(
+                    corrections=[dict(path="sections[0].statements[1]", sources=[0])]
+                ),
+                "repair",
+            ),
         ]
         options = dict(storage=MemoryArtifactStorage(), checkpoint_scope="same-source")
         with patch(
@@ -814,7 +871,7 @@ class ContextPackageRevisionTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(
                 request.thinking_level, gemini_config.GEMINI_DESIGN_THINKING_LEVEL
             )
-            self.assertIs(request.response_schema, PackageRevision)
+            self.assertIs(request.response_schema, CitationCorrections)
             self.assertNotIn(rows[0].text, request.messages[-1].text)
             self.assertIn(rows[1].text, request.messages[-1].text)
         self.assertEqual(
@@ -833,20 +890,11 @@ class ContextPackageRevisionTests(unittest.IsolatedAsyncioTestCase):
         rows[0].source_references = [str(source.artifact_id)]
         rows.append(statement("Third rule"))
         rows[2].source_references = []
-        edits = [
-            StatementEdit(
-                heading="Rules",
-                old_text=row.text,
-                statement=row.model_copy(
-                    update={"source_references": [str(source.artifact_id)]}
-                ),
-            )
-            for row in rows[1:]
-        ]
+        edits = [dict(path=f"sections[0].statements[{i}]", sources=[0]) for i in (1, 2)]
         provider = AsyncMock()
         provider.generate.side_effect = [
             _agent_result(self.package, "draft"),
-            _agent_result(PackageRevision(edits=edits), "patch"),
+            _agent_result(CitationCorrections(corrections=edits), "patch"),
         ]
         with patch.object(
             ContextPackageService,
@@ -860,13 +908,122 @@ class ContextPackageRevisionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(render.call_count, 2)
         self.assertEqual(provider.generate.await_count, 2)
         correction = provider.generate.await_args.args[0]
-        self.assertIs(correction.response_schema, PackageRevision)
+        self.assertIs(correction.response_schema, CitationCorrections)
         prompt = correction.messages[-1].text
         self.assertNotIn(rows[0].text, prompt)
         self.assertIn("statements[1]", prompt)
         self.assertIn("statements[2]", prompt)
         self.assertEqual(result.output.sections[0].statements[0], rows[0])
         self.assertEqual(markdown.split("## Source register")[0].count("[source 1]"), 3)
+
+    @patch.object(agent_run_config, "AIAE_CORRECTION_ATTEMPTS", 1)
+    async def test_partial_final_correction_keeps_only_verified_targets(self):
+        src = AISource(uuid4(), "Brief", "source_document", "text/plain", "Rules")
+        sources = SourceContext(
+            uuid4(), "test", (src.artifact_id,), (src,), (), (), None, ()
+        )
+        rows = self.package.sections[0].statements
+        rows.extend([statement("Private"), statement("Accepted")])
+        rows[-1].source_references = [str(src.artifact_id)]
+        answer = Message(id=uuid4(), body="Approved")
+        request = ContextPackageService._provider_request(sources, (answer,))
+        patch = CitationCorrections(
+            corrections=[
+                dict(path=f"sections[0].statements[{index}]", sources=indices)
+                for index, indices in [
+                    (0, [1, 1]),
+                    (1, [0]),
+                    (1, [1]),
+                    (2, [-1]),
+                    (3, [1]),
+                    (99, [0]),
+                ]
+            ]
+        )
+        provider = AsyncMock()
+        provider.generate.side_effect = [
+            _agent_result(self.package, "draft"),
+            _agent_result(patch, "patch"),
+        ]
+        save = AsyncMock()
+        with (
+            self.assertLogs(
+                "core.v1.services.context.context_package_service", level="WARNING"
+            ) as logs,
+            self.assertRaises(ContextStatementError) as caught,
+        ):
+            await ContextPackageService._request_markdown(
+                provider, request, sources, (answer,), save_draft=save
+            )
+        self.assertEqual(provider.generate.await_count, 2)
+        self.assertEqual(set(caught.exception.issues), {(0, 1), (0, 2)})
+        self.assertNotIn("Private", caught.exception.message + str(logs.output))
+        self.assertIn("partial correction", str(logs.output))
+        save.assert_awaited_once()
+        self.assertTrue(save.await_args.kwargs["pending"])
+        saved = save.await_args.args[0].output.sections[0].statements
+        self.assertEqual(saved[0].source_references, [str(answer.id)])
+        self.assertEqual(saved[1:], rows[1:])
+
+    async def test_grant_repair_requires_a_verified_need_then_rechecks_citations(self):
+        text = "R1: Managers view their cases."
+        src = AISource(uuid4(), "Rules", "source_document", "text/plain", text)
+        sources = SourceContext(
+            uuid4(), "test", (src.artifact_id,), (src,), (), (), None, ()
+        )
+        request = ContextPackageService._provider_request(sources, ())
+        ref = str(src.artifact_id)
+        grant = ContextPackageStatementOutput(
+            text="Permission",
+            classification="supported",
+            source_references=[ref],
+            permission=ContextPermission(
+                role="Managers", action="view", scope="their cases", rule_id="R1"
+            ),
+        )
+        self.package.sections[0].statements[0] = grant
+
+        def fix(quote):
+            return _agent_result(
+                StatementCorrections(
+                    corrections=[
+                        dict(
+                            path="sections[0].statements[0]",
+                            statement=grant,
+                            need=dict(
+                                identifier="R1",
+                                kind="need",
+                                source_reference=ref,
+                                quote=quote,
+                            ),
+                        )
+                    ]
+                ),
+                "repair",
+            )
+
+        provider = AsyncMock()
+        provider.generate.side_effect = [
+            _agent_result(self.package, "draft"),
+            fix("R1: Invented."),
+            fix(text),
+            _agent_result(
+                CitationCorrections(
+                    corrections=[dict(path="sections[0].statements[1]", sources=[0])]
+                ),
+                "citations",
+            ),
+        ]
+        result, _ = await ContextPackageService._request_markdown(
+            provider, request, sources, ()
+        )
+        calls = [c.args[0] for c in provider.generate.await_args_list]
+        self.assertIs(calls[1].response_schema, StatementCorrections)
+        self.assertNotEqual(calls[1].messages, calls[2].messages)
+        self.assertIs(calls[3].response_schema, CitationCorrections)
+        self.assertEqual(result.output.source_inventory[0].quote, text)
+        self.assertEqual(result.output.sections[0].statements[0], grant)
+        self.assertFalse(self.package.source_inventory)
 
     def test_short_draft_references_are_local_and_reject_ambiguous_ids(self):
         from uuid import UUID
@@ -887,10 +1044,59 @@ class ContextPackageRevisionTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(row.source_references[0], "@ab123456")
         self.assertNotEqual(result.response_hash, raw.response_hash)
+        row.source_references = ["AB123456", "@" + str(answer.id)]
+        self.assertEqual(expand(raw, sources, (answer,), ()).output, result.output)
+        row.source_references = ["ab123456"]
+        named = replace(source, artifact_id=uuid4(), display_name="AB123456")
+        collision = replace(sources, sources=(source, named))
+        ambiguous = expand(raw, collision, (), ()).output.sections[0].statements[0]
+        with self.assertRaises(ProviderUnavailableError):
+            ContextPackageService._render_statement(ambiguous, collision, ())
+        conflict = Message(id=second, body="Other")
+        self.assertEqual(
+            expand(raw, sources, (conflict,), ())
+            .output.sections[0]
+            .statements[0]
+            .source_references,
+            [""],
+        )
+        row.source_references = ["@ab123456", "@" + str(answer.id)[:8]]
         for other in ((), (Message(id=second, body="Other"),)):
             ambiguous = expand(raw, sources, other, ()).output.sections[0].statements[0]
             with self.assertRaises(ProviderUnavailableError):
                 ContextPackageService._render_statement(ambiguous, sources, other)
+
+    async def test_short_ids_skip_repair_only_after_exact_quote_validation(self):
+        text = "R1: Keep this rule"
+        source = AISource(uuid4(), "Rules", "source_document", "text/plain", text)
+        sources = SourceContext(
+            uuid4(), "test", (source.artifact_id,), (source,), (), (), None, ()
+        )
+        request = ContextPackageService._provider_request(sources, ())
+        ref = str(source.artifact_id)
+        row = statement(text)
+        row.source_references = [ref[:8]]
+        self.package.sections[0].statements = [row]
+        self.package.source_inventory = [
+            SourceInventoryItem(
+                identifier="R1", kind="need", source_reference=ref[:8], quote=text
+            )
+        ]
+        provider = AsyncMock()
+        provider.generate.return_value = _agent_result(self.package, "draft")
+        result, _ = await ContextPackageService._request_markdown(
+            provider, request, sources, ()
+        )
+        provider.generate.assert_awaited_once()
+        self.assertEqual(result.output.source_inventory[0].source_reference, ref)
+        self.assertEqual(
+            result.output.sections[0].statements[0].source_references, [ref]
+        )
+        result.output.source_inventory[0] = result.output.source_inventory[
+            0
+        ].model_copy(update={"quote": "R1: Invented quote"})
+        with self.assertRaises(InvalidInventoryEvidence):
+            _validate_traceability(request, result.output)
 
     async def test_an_invented_grant_is_retracted_without_an_owner_question(self):
         source = AISource(

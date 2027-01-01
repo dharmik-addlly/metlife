@@ -122,17 +122,36 @@ class ContextGap(ReviewGap):
     )
 
 
+_SCENARIO_FIELDS = {"G": "given", "W": "when", "T": "then", "R": "coverage_rationale"}
+_SCENARIO_CODES = {name: code for code, name in _SCENARIO_FIELDS.items()}
+
+
+def _story_coordinate(path: str) -> str:
+    """Encode visible fields in the coordinate system decoded by _story_pointer."""
+    match path.split("/"):
+        case ["", "requirements", i, "description"]:
+            return f"P{i}"
+        case ["", "requirements", i, "implementation_details", j, "detail"]:
+            return f"D{i}.{j}"
+        case ["", "requirements", i, "exclusions", j]:
+            return f"X{i}.{j}"
+        case ["", "requirements", i, "acceptance_scenarios", j, field_name]:
+            if key := _SCENARIO_CODES.get(field_name):
+                return f"{key}{i}.{j}"
+    return path
+
+
 def _story_pointer(ref: str) -> str:
     """Expand exact rule or outcome coordinates before field and owner checks."""
     if re.fullmatch(r"P(0|[1-9][0-9]*)", ref):
         return f"/requirements/{ref[1:]}/description"
-    match = re.fullmatch(r"([DXGWT])(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", ref)
+    match = re.fullmatch(r"([DXGWTR])(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", ref)
     if not match:
         return ref
     if match[1] == "X":
         return f"/requirements/{match[2]}/exclusions/{match[3]}"
     if match[1] != "D":
-        field = {"G": "given", "W": "when", "T": "then"}[match[1]]
+        field = _SCENARIO_FIELDS[match[1]]
         return f"/requirements/{match[2]}/acceptance_scenarios/{match[3]}/{field}"
     return f"/requirements/{match[2]}/implementation_details/{match[3]}/detail"
 
