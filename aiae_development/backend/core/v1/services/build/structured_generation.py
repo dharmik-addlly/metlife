@@ -9,11 +9,12 @@ import json
 from collections.abc import Awaitable, Callable, Iterable
 from contextlib import suppress
 from dataclasses import replace
+from functools import cache
 from inspect import isawaitable
 from pathlib import Path
 from time import perf_counter
 
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, ConfigDict, ValidationError, create_model
 
 from core.v1.services.agents.prompts import render_prompt
 from core.v1.services.agents.runtime.contracts import (
@@ -23,16 +24,21 @@ from core.v1.services.agents.runtime.contracts import (
     AIResult,
     ProviderMeter,
     json_safe_asdict,
+    output_progress,
 )
 from core.v1.services.agents.runtime.contracts import (
     request_digest as request_digest,
 )
+from core.v1.services.agents.runtime.progress import ProgressReporter, report_progress
 from core.v1.services.agents.runtime.quality_review import (
     QualityReviewError,
     candidate_contract_id,
 )
 from core.v1.services.agents.runtime.request_policy import sanitized_request_trace
-from core.v1.services.agents.runtime.structured_response import StructuredResponseError
+from core.v1.services.agents.runtime.structured_response import (
+    StructuredResponseError,
+    parse_response,
+)
 from core.v1.services.build.checkpoint import save_snapshot
 from core.v1.services.build.schemas import (
     GenerationFeedback,
@@ -61,6 +67,79 @@ def checkpoint_rejection_identity(
     )
 
 
+@cache
+def _note_schema(schema: type[BaseModel], fields: tuple[str, ...]) -> type[BaseModel]:
+    """Require all selected notes and retain their actual field constraints."""
+    return create_model(
+        schema.__name__ + "Notes_" + "_".join(fields),
+        __config__=ConfigDict(extra="forbid"),
+        **{
+            name: (schema.model_fields[name].rebuild_annotation(), ...)
+            for name in fields
+        },
+    )
+
+
+def _note_correction(
+    request: AIRequest, error: StructuredResponseError, allowed: frozenset[str]
+) -> tuple[AIRequest, dict] | None:
+    """Restrict regeneration to oversized annotations on a complete JSON reply."""
+    diagnostics = error.diagnostics
+    if not (
+        allowed
+        and error.raw_response
+        and diagnostics.get("category") == "schema"
+        and diagnostics.get("schema") == request.response_schema.__name__
+        and diagnostics.get("response_source") == "visible_text"
+    ):
+        return None
+    fields = set()
+    for issue in diagnostics["issues"]:
+        path = issue.get("path")
+        if (
+            not path
+            or path[0] not in allowed
+            or issue["issue"] not in {"too_long", "string_too_long"}
+        ):
+            return None
+        fields.add(path[0])
+    if not fields or not fields <= request.response_schema.model_fields.keys():
+        return None
+    # Only schema errors have already cleared the duplicate-key and JSON gates.
+    original = json.loads(error.raw_response)
+    if not isinstance(original, dict) or not fields <= original.keys():
+        return None
+    names = tuple(sorted(fields))
+    notes = {key: original.pop(key) for key in names}
+    try:
+        parse_response(json.dumps(original), request.response_schema)
+    except StructuredResponseError:
+        return None
+    return AIRequest(
+        system_instruction=render_prompt(
+            "build/structured_generation_messages", "shorten_notes"
+        ),
+        messages=(
+            AIMessage(
+                "user",
+                json.dumps(
+                    {"notes": notes, "issues": diagnostics["issues"]},
+                    ensure_ascii=False,
+                ),
+            ),
+        ),
+        sources=(),
+        response_schema=_note_schema(request.response_schema, names),
+        model=request.model,
+        prompt_version=request.prompt_version + "-notes",
+        thinking_level=request.thinking_level,
+        recovery=True,
+        recovery_task=request.recovery_task,
+        timeout_seconds=request.timeout_seconds,
+        max_output_tokens=request.max_output_tokens,
+    ), original
+
+
 async def generate_checked(
     provider: AIProvider,
     request: AIRequest,
@@ -70,12 +149,15 @@ async def generate_checked(
     retry_request: Callable[[Exception], AIRequest | None] | None = None,
     review: Callable[[BaseModel, AIRequest], Awaitable[None] | None] | None = None,
     max_attempts: int = 3,
+    editable_notes: frozenset[str] = frozenset(),
     resume_source_repair: bool = False,
     source_observation: Callable[[BaseModel], AIMessage | None] | None = None,
     source_invocation: Callable[[AIRequest], AIRequest] | None = None,
     regenerate_on_repeat: bool = False,
     initial_candidate: BaseModel | None = None,
     patchable_review: Callable[[QualityReviewError], bool] | None = None,
+    patchable_validation: Callable[[BaseModel, Exception], bool] | None = None,
+    assembled_source: BaseModel | None = None,
     repair_reviewed: Callable[[BaseModel, tuple[str, ...]], Awaitable[BaseModel]]
     | None = None,
 ) -> BaseModel:
@@ -122,6 +204,12 @@ async def generate_checked(
         # Older workers could leave a partial scratch file on interruption.
         with suppress(FileNotFoundError, json.JSONDecodeError):
             saved = json.loads(repair_checkpoint.read_text())
+    # Parallel writers already paid for the first proposal. Run the same
+    # validation, checkpoint and correction loop as a single source writer.
+    if assembled_source is not None and not saved:
+        if not resume_source_repair or initial_candidate is not None:
+            raise ValueError("Expected a single assembled source repair.")
+        pending = request.response_schema.model_validate(assembled_source)
     if initial_candidate is not None and not saved:
         if review is None:
             raise ValueError("An imported draft requires independent review.")
@@ -166,6 +254,7 @@ async def generate_checked(
     if max_attempts < 1:
         raise ValueError("A generation cycle needs at least one attempt.")
     observations: tuple[AIMessage, ...] = ()
+    note_retry = None
     attempt = 0
     while attempt < max_attempts:
         edit_error = None
@@ -177,6 +266,16 @@ async def generate_checked(
             )
             if pending is not None:
                 raw_output, pending = pending, None
+            elif note_retry is not None:
+                (scoped, retained), note_retry = note_retry, None
+                notes = (await provider.generate(scoped)).output
+                checked_notes = parse_response(
+                    notes.model_dump_json(), scoped.response_schema
+                )
+                raw_output = parse_response(
+                    json.dumps(retained | checked_notes.model_dump(mode="json")),
+                    current.response_schema,
+                )
             elif repair_base is not None and repair_reviewed is not None:
                 # Keep the complete reviewed candidate on disk until edits have
                 # assembled successfully. A bad edit spends one normal attempt
@@ -202,6 +301,9 @@ async def generate_checked(
                 error_message=getattr(error, "detail", error.message),
             )
             if resume_source_repair and repair_checkpoint and saved and corrections:
+                # After malformed narrow edits, resume the complete proposal
+                # with provider feedback instead of replaying the same request.
+                saved.pop("repair_reviewed", None)
                 saved["provider_feedback"] = feedback
                 write_text_atomic(repair_checkpoint, json.dumps(saved))
                 if attempt == max_attempts - 1:
@@ -214,6 +316,8 @@ async def generate_checked(
                         ) from error
             if attempt == max_attempts - 1:
                 raise
+            if attempt == 0 and isinstance(error, StructuredResponseError):
+                note_retry = _note_correction(invocation, error, editable_notes)
             correction = AIMessage(role="user", text=feedback)
             if correction not in current.messages:
                 current = replace(current, messages=(*current.messages, correction))
@@ -283,17 +387,18 @@ async def generate_checked(
                 and attempt + 1 < max_attempts
             )
             regenerate = regenerate or switch_strategy
-            if (
-                repair_reviewed
-                and output is not None
-                and not regenerate
-            ):
+            if repair_reviewed and output is not None and not regenerate:
                 # Default edits reserve a complete fallback. Patch local
                 # validation errors too so a 15K-token suite never re-emits
                 # verbatim just to fix one broken file. Callers that recognize
                 # repairable review fields can still opt into one patch even
                 # after a late first review, within the same attempt cap.
-                if patchable_review is None:
+                if patchable_validation is not None:
+                    # Source patches can be corrected in place while each new
+                    # preflight diagnostic still names an editable file.
+                    if patchable_validation(output, error):
+                        repair_base = output
+                elif patchable_review is None:
                     if (
                         isinstance(error, (QualityReviewError, ValueError, SyntaxError))
                         and attempt + 2 < max_attempts
@@ -346,7 +451,8 @@ async def generate_checked(
                 current = repair_request()
                 continue
             if (
-                retry_request is not None
+                repair_base is None
+                and retry_request is not None
                 and (scoped := retry_request(error)) is not None
             ):
                 # A scoped replacement owns its evidence and resets the read
@@ -391,6 +497,16 @@ def _recovery_task(task_id: str, request: AIRequest) -> str:
     return task_id
 
 
+_STREAM_LABELS = {
+    "CodingTurn": "Generating coding actions",
+    "BuildProject": "Drafting application",
+    "FeaturePatch": "Writing feature changes",
+    "ProjectRepair": "Preparing code changes",
+    "DiagnosedSourceEdits": "Correcting source",
+    "FileEdit": "Correcting an edit",
+}
+
+
 class BuildProvider(ProviderMeter):
     """Count every real model response, including rejected verifier reviews."""
 
@@ -400,6 +516,7 @@ class BuildProvider(ProviderMeter):
         usage: list[AIResult],
         trace_path: Path | None = None,
         task_id: str | None = None,
+        progress: ProgressReporter | None = None,
     ) -> None:
         """Scope metering to this build without changing provider behaviour."""
         self.provider = provider
@@ -408,6 +525,7 @@ class BuildProvider(ProviderMeter):
         self.feedback: list[GenerationFeedback] = []
         self.trace_path = trace_path
         self.task_id = task_id
+        self.progress = progress
         self.started = perf_counter()
 
     def save_trace(self) -> None:
@@ -483,7 +601,30 @@ class BuildProvider(ProviderMeter):
                 request = replace(
                     request, recovery_task=_recovery_task(self.task_id, request)
                 )
-            result = await self.provider.generate(request)
+            label = _STREAM_LABELS.get(request.response_schema.__name__)
+            if request.response_schema.__name__ == "FeaturePatch":
+                side = request.prompt_version.rsplit("-", 1)[-1]
+                if side in {"frontend", "backend"}:
+                    label = f"Writing {side} changes"
+            last_update = None
+
+            def on_output(characters: int) -> None:
+                """Show the first frame immediately and bound durable event writes."""
+                nonlocal last_update
+                now = perf_counter()
+                if last_update is not None and now - last_update < 5:
+                    return
+                last_update = now
+                report_progress(
+                    self.progress,
+                    stage="build",
+                    step="coding_output",
+                    task_id=self.task_id,
+                    message=f"{label} · {characters:,} characters received",
+                )
+
+            with output_progress.set(on_output if label and self.progress else None):
+                result = await self.provider.generate(request)
             usage = result
             self.usage.append(result)
             return result

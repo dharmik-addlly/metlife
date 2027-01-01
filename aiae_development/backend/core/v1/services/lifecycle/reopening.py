@@ -21,7 +21,20 @@ from model.api.v1.conversation import ConversationCreateRequest
 from model.database.v1 import AgentRun, Approval, AuditEvent, Conversation, Execution
 from utils.v1.enum import ApprovalStatus, ConversationStatus, LifecycleStage, ReviewGate
 from utils.v1.errors import ConflictError
+from utils.v1.review_gates import REVIEW_GATE_KINDS
 from utils.v1.section_access import require_section_editor
+
+# Every stage through application testing consumes the approved ER model.
+# Keep the reopen window, in-flight checks and stale reviews in sync.
+_ER_DOWNSTREAM = {
+    LifecycleStage.SOLUTION_DESIGN: ReviewGate.ARCHITECTURE,
+    LifecycleStage.TEST_CASES: ReviewGate.TEST_CASES,
+    LifecycleStage.INTERACTIVE_PROTOTYPE: ReviewGate.PROTOTYPE,
+    LifecycleStage.SYNTHETIC_DATA: ReviewGate.SYNTHETIC_DATA,
+    LifecycleStage.PLANNING: ReviewGate.IMPLEMENTATION_PLANNING,
+    LifecycleStage.BUILD: ReviewGate.BUILD,
+    LifecycleStage.TEST: ReviewGate.FINAL_TESTS,
+}
 
 
 async def reopen_artifact_for_qa(
@@ -82,7 +95,7 @@ async def reopen_artifact_for_qa(
     if artifact_kind == "html_prototype":
         allowed_stages.update({LifecycleStage.SYNTHETIC_DATA, LifecycleStage.PLANNING})
     if artifact_kind == "entity_relationship_design":
-        allowed_stages.add(LifecycleStage.SYNTHETIC_DATA)
+        allowed_stages.update(_ER_DOWNSTREAM)
     if (
         scope.system.working_version_id != version_id
         or scope.system.current_stage not in allowed_stages
@@ -95,6 +108,9 @@ async def reopen_artifact_for_qa(
     if approved.id != artifact.id:
         raise ConflictError("The newest revision has no matching approved content.")
     guarded_runs = {"build_candidate"}
+    if artifact_kind == "entity_relationship_design":
+        guarded_runs.update(REVIEW_GATE_KINDS[gate] for gate in _ER_DOWNSTREAM.values())
+        guarded_runs.add("task_build_candidate")
     if artifact_kind == "synthetic_dataset":
         guarded_runs.add("implementation_plan")
     active = await session.scalar(
@@ -111,10 +127,12 @@ async def reopen_artifact_for_qa(
         raise ConflictError(
             "Finish the active planning run before reopening its inputs."
         )
-    if active is not None:
+    if active in {"build_candidate", "task_build_candidate"}:
         raise ConflictError(
             "Stop or finish the active Build execution before reopening its inputs."
         )
+    if active is not None:
+        raise ConflictError("Finish the active run before reopening this input.")
     if artifact_kind == "architecture_design":
         downstream = await session.scalar(
             select(Execution.id)
@@ -179,13 +197,10 @@ async def reopen_artifact_for_qa(
         conversation.status = ConversationStatus.OPEN
         conversation.resolved_at = None
         conversation.resolution_summary = None
-        affected_gates = {"architecture"}
-        if scope.system.current_stage == LifecycleStage.SYNTHETIC_DATA:
-            affected_gates.update({"test_cases", "prototype", "synthetic_data"})
         downstream_reviews = update(Approval).where(
             Approval.system_id == system_id,
             Approval.system_version_id == version_id,
-            Approval.gate_key.in_(affected_gates),
+            Approval.gate_key.in_(_ER_DOWNSTREAM.values()),
             Approval.invalidated_at.is_(None),
             Approval.superseded_by_id.is_(None),
         )

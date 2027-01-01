@@ -49,10 +49,10 @@ from core.v1.services.build.coding_memory import (
     update_plan,
 )
 from core.v1.services.build.coding_tools import (
+    SourceIndex,
     check_changed_python,
     read_source,
     replace_source_lines,
-    source_inventory,
     tool_context,
 )
 from core.v1.services.build.coding_workspace import CodingWorkspace, _disk_io
@@ -61,6 +61,7 @@ from core.v1.services.build.editing import (
     SourceAnchorMismatch,
     apply_repair,
 )
+from core.v1.services.build.formatting import FormatAhead
 from core.v1.services.build.incremental_checks import DeveloperChecks
 from core.v1.services.build.inspection import inspect_batch
 from core.v1.services.build.model_generation import generate_checked
@@ -87,6 +88,10 @@ from core.v1.services.requirements.baseline_contract import (
 from core.v1.services.requirements.case_baseline import (
     case_requirement_links,
     case_sections,
+)
+from core.v1.services.telemetry.observations import (
+    execution_profile,
+    select_adaptive_request,
 )
 from model.api.v1.build_runtime import BuildRuntimeProfile
 from utils.v1.errors import ConflictError
@@ -200,9 +205,7 @@ class CodingProgress:
         code_advanced = (
             changed
             and self.unverified_edits <= 3
-            and (
-                self.unchecked_limit is None or self.unchecked <= self.unchecked_limit
-            )
+            and (self.unchecked_limit is None or self.unchecked <= self.unchecked_limit)
         ) or bool(outcomes - self.checks)
         if code_advanced:
             self.evidence_resets = 0
@@ -795,9 +798,14 @@ def _pack_coding_plan(
 
 
 def history_budget(
-    tokens: int, prefix_bytes: int, context: dict, *, output_tokens: int = 2048
+    tokens: int,
+    prefix_bytes: int,
+    context: dict,
+    *,
+    output_tokens: int = 2048,
+    target_bytes: int | None = None,
 ) -> int:
-    """Estimate three UTF-8 bytes per token and reserve the current response."""
+    """Use the measured text window when available and reserve the response."""
     fixed = (
         prefix_bytes
         + 64
@@ -805,7 +813,7 @@ def history_budget(
     )
     # Oversize approved inputs must not crowd out the tool response that
     # the agent needs to make its next edit. Bound this fallback to 16 KiB.
-    window = 3 * (tokens - output_tokens)
+    window = target_bytes if target_bytes is not None else 3 * (tokens - output_tokens)
     return min(32000, max(_MIN_HISTORY_BYTES, min(16384, window // 3), window - fixed))
 
 
@@ -979,7 +987,9 @@ def _measured_turn(
 
     def encode(value: dict, fixed_bytes: int) -> tuple[AIRequest, int]:
         """Allocate history after charging the selected policy's current state."""
-        budget = history_budget(tokens, fixed_bytes, value, output_tokens=output)
+        budget = history_budget(
+            tokens, fixed_bytes, value, output_tokens=output, target_bytes=target
+        )
         recent = _recent_tool_results(session, project, budget=budget, history=history)
         _restore_inspected_pages(recent, session, project, budget, required=restore)
         value["recent_tool_results"] = recent
@@ -1082,26 +1092,26 @@ async def _read_batch(
     recent: list[dict],
     observed: dict,
     searches: tuple[SourceSearch, ...] = (),
+    index: SourceIndex | None = None,
 ) -> None:
     """Reuse only requested lines still in the prompt for this exact file."""
-    snapshot = files_hash(project.files)
-    current = {file.path: file for file in project.files}
-    hashes = {}
+    if not reads and not searches:
+        return
+    index = SourceIndex(project, index)
+    snapshot = None
     visible = []
     for row in recent:
         for page in row["observations"].get("reads", []):
             path = page.get("path")
-            if path not in current or page.get("partial_line"):
+            if path not in index.files or page.get("partial_line"):
                 continue
             if page.get("sha256"):
-                if path not in hashes:
-                    hashes[path] = hashlib.sha256(
-                        current[path].content.encode()
-                    ).hexdigest()
-                if page["sha256"] != hashes[path]:
+                if page["sha256"] != index.files[path].digest:
                     continue
-            elif row["source_sha256"] != snapshot:
-                continue
+            else:
+                snapshot = snapshot or files_hash(project.files)
+                if row["source_sha256"] != snapshot:
+                    continue
             start = page["start_line"]
             visible.append(
                 (
@@ -1122,7 +1132,7 @@ async def _read_batch(
             reused.append(read.path)
         else:
             missing.append(read)
-    pages = await inspect_batch(project, [*missing, *searches])
+    pages = await inspect_batch(index, [*missing, *searches])
     observed["reads"] = pages[: len(missing)]
     observed["searches"] = pages[len(missing) :]
     if reused:
@@ -1425,6 +1435,45 @@ async def _normalize_if_changed(
     return project, new_sha
 
 
+def _next_turn_request(
+    provider: AIProvider,
+    request: AIRequest,
+    session: CodingSession,
+    progress: CodingProgress,
+) -> AIRequest:
+    """Use the coder's assessment only within this task and approved effort range."""
+    if (
+        gemini_config.GEMINI_BUILD_THINKING_LEVEL != "adaptive"
+        or request.thinking_level == "high"
+        or len(session.observations) <= session.progress_epoch_start
+    ):
+        return request
+    previous = session.observations[-1]
+    observed = json.loads(previous.observations_json or "{}")
+    execution = observed.get("execution") or {}
+    # A useful source read still counts against the no-edit stall budget.
+    inspected = any(observed.get(k) for k in ("reads", "searches", "evidence_reads"))
+    if (
+        previous.next_step_complex
+        or progress.failing_commands
+        or (progress.stalled and not inspected)
+        or observed.get("repeated_inspection")
+        or observed.get("tool_error")
+        or execution.get("timed_out")
+        or execution.get("exit_code") not in (0, None)
+    ):
+        if request.thinking_level == "low":
+            return replace(
+                request, thinking_level=gemini_config.GEMINI_COMPLEX_THINKING_LEVEL
+            )
+        return request
+    if previous.next_step_complex is False or inspected:
+        return select_adaptive_request(
+            provider, replace(request, thinking_level="low"), request
+        )
+    return request
+
+
 async def code_with_tools(
     provider: AIProvider,
     request: AIRequest,
@@ -1472,6 +1521,7 @@ async def code_with_tools(
         session.progress_epoch_start = len(session.observations)
         await _disk_io(journal.save, session)
     inventory_base = None
+    source_index = None
     normalized_sha: str | None = None
     prefix_bytes = request_payload_bytes(request)
     catalog = [
@@ -1547,10 +1597,12 @@ async def code_with_tools(
                 if source_sha
                 else []
             )
-            paths = source_inventory(project)
+            source_index = SourceIndex(project, source_index) if project else None
+            paths = source_index.inventory() if source_index else {}
             if inventory_base is None and paths:
                 request, inventory_base = _inventory_base(request, paths)
                 prefix_bytes = request_payload_bytes(request)
+            latest_commands = _latest_command_outcomes(executions, required_commands)
             context = {
                 "source_sha256": source_sha,
                 "inventory": _inventory_update(inventory_base or {}, paths),
@@ -1562,11 +1614,7 @@ async def code_with_tools(
                 else [],
                 "memory": session.memory,
                 "successful_developer_commands": sorted(
-                    index
-                    for index, code in _latest_command_outcomes(
-                        executions, required_commands
-                    ).items()
-                    if code == 0
+                    index for index, code in latest_commands.items() if code == 0
                 ),
                 "turns_without_progress": stalled,
                 "unchecked_edits": progress.unchecked,
@@ -1593,9 +1641,7 @@ async def code_with_tools(
             remaining = (
                 0
                 if repeated
-                else max(
-                    0, (1 if project is None else inspection_limit) - streak
-                )
+                else max(0, (1 if project is None else inspection_limit) - streak)
             )
             context["inspection_only_turns_remaining"] = remaining
             # Alternating successful commands must not buy unlimited inspection
@@ -1609,11 +1655,25 @@ async def code_with_tools(
                 and bool(context["successful_developer_commands"])
                 and not progress.failing_commands
             )
+            # A known failure on these bytes needs an edit. Allow new checks,
+            # explicit diagnostics and finish, but don't let alternating failed
+            # commands buy another batch of reads on the same source.
+            measured_failures = (
+                {index for index, code in latest_commands.items() if code}
+                if scoped and not remaining
+                else set()
+            )
             if baseline_checked:
                 context["inspection_guidance"] = (
                     "The selected checks passed on the inherited source. Apply the "
                     "first scoped edit now. Include essential reads and checks with "
                     "the edit, or explain a concrete blocker."
+                )
+            elif measured_failures:
+                context["inspection_guidance"] = (
+                    f"Checks {sorted(measured_failures)} failed on these bytes. "
+                    "Apply a repair before repeating them with more reads. "
+                    "You can still run a new check or a targeted diagnostic."
                 )
             elif not remaining:
                 context["inspection_guidance"] = (
@@ -1629,48 +1689,50 @@ async def code_with_tools(
                 context["plan"] = plan_progress(
                     session, project, context["successful_developer_commands"]
                 )
+            target = target_bytes
+            reserve = output_tokens
+            turn_request = _next_turn_request(provider, request, session, progress)
+            if gemini_config.GEMINI_BUILD_THINKING_LEVEL == "adaptive":
+                measured = execution_profile(provider, turn_request)
+                if request.max_output_tokens is None and measured.output_tokens:
+                    reserve = max(reserve, measured.output_tokens)
+                # Only narrow optional history. Keep the approved inputs and
+                # never increase the configured working target on a cache hit.
+                target = max(
+                    1,
+                    min(
+                        target,
+                        int(
+                            (measured.bytes_per_token or 3)
+                            * (settings.AIAE_BUILD_AGENT_CONTEXT_TOKENS - reserve)
+                        ),
+                    ),
+                )
             current = _measured_turn(
-                request,
+                turn_request,
                 context,
                 session,
                 project,
                 evidence,
                 selector,
-                target=target_bytes,
+                target=target,
                 prefix=prefix_bytes,
                 projection_delta=projection_delta,
                 tokens=settings.AIAE_BUILD_AGENT_CONTEXT_TOKENS,
-                output=output_tokens,
+                output=reserve,
                 history=history,
                 restore=bool(scoped and not remaining),
                 show_lines=bool(scoped and (streak or not remaining)),
                 prepare_started=prepare_started,
             )
-            if (
-                gemini_config.GEMINI_BUILD_THINKING_LEVEL == "adaptive"
-                and current.thinking_level != "low"
-                and project is not None
-                and stalled < 2
-                and session.observations
-            ):
-                prior_obs = json.loads(
-                    session.observations[-1].observations_json or "{}"
-                )
-                prior_exec = prior_obs.get("execution") or {}
-                prior_failed = bool(prior_obs.get("tool_error")) or (
-                    prior_exec.get("exit_code") not in (0, None)
-                )
-                # Keep full thinking on first drafts, stalls, tool errors and
-                # failing checks; use low thinking on clean read/follow-up turns.
-                if not prior_failed and (
-                    prior_obs.get("reads")
-                    or prior_obs.get("searches")
-                    or prior_obs.get("evidence_reads")
-                ):
-                    current = replace(current, thinking_level="low")
             model_started = perf_counter()
             try:
-                turn = await generate_checked(provider, current, lambda _: None)
+                turn = await generate_checked(
+                    provider,
+                    current,
+                    lambda _: None,
+                    editable_notes=frozenset({"handoff", "memory", "plan"}),
+                )
             except StructuredResponseError as error:
                 if (
                     error.diagnostics.get("category") != "truncated"
@@ -1678,12 +1740,21 @@ async def code_with_tools(
                 ):
                     raise
                 truncation_retries += 1
+                used = error.output_token_count
+                prior = execution_profile(provider, current)
+                observed_size = (
+                    f"The provider reported {used} output tokens. " if used else ""
+                )
+                if prior.output_tokens and (not used or prior.output_tokens < used):
+                    observed_size += (
+                        "Comparable complete turns used a median of "
+                        f"{prior.output_tokens} output tokens. "
+                    )
                 observed = {
-                    "tool_error": (
-                        "Your previous CodingTurn hit the output token limit before "
-                        "finishing and was discarded. Emit at most 4 to 6 concise "
-                        "files (under 12,000 output tokens total) in this turn; add "
-                        "remaining modules, UI features, and tests in follow-up turns."
+                    "tool_error": render_prompt(
+                        "build/coding_tools_messages",
+                        "smaller_turn",
+                        observed_size=observed_size,
                     ),
                     "edit_attempted": True,
                 }
@@ -1714,6 +1785,16 @@ async def code_with_tools(
             observed: dict = {}
             before = project
             try:
+                check_advances = turn.commands and (
+                    turn.decision == "finish"
+                    or (
+                        not baseline_checked
+                        and (
+                            not measured_failures
+                            or set(turn.commands) - latest_commands.keys()
+                        )
+                    )
+                )
                 if (
                     not remaining
                     and (turn.reads or turn.searches or turn.evidence_reads)
@@ -1721,15 +1802,12 @@ async def code_with_tools(
                         turn.draft
                         or turn.patch
                         or turn.line_edits
-                        or (
-                            turn.commands
-                            and (not baseline_checked or turn.decision == "finish")
-                        )
+                        or check_advances
                         or turn.diagnostics
                     )
                 ):
                     observed["inspection_rejected"] = True
-                    if baseline_checked:
+                    if baseline_checked or measured_failures:
                         raise ValueError(context["inspection_guidance"])
                     raise ValueError(
                         "Repeated inspection of unchanged source is exhausted; "
@@ -1753,12 +1831,9 @@ async def code_with_tools(
                     project = await normalize(turn.draft)
                     normalized_sha = files_hash(project.files)
                     validate_files(project.files)
-                    if (
-                        parallel_expand is not None
-                        and all(
-                            any(f.path.startswith(side + "/") for f in project.files)
-                            for side in ("frontend", "backend")
-                        )
+                    if parallel_expand is not None and all(
+                        any(f.path.startswith(side + "/") for f in project.files)
+                        for side in ("frontend", "backend")
                     ):
                         expanded = await parallel_expand(project)
                         if expanded is not None:
@@ -1823,6 +1898,12 @@ async def code_with_tools(
                     await _commit_source(commit, project, None)
                     observed["patch"] = "saved"
                     checks_session.batches.clear()
+                    if (
+                        not turn.commands
+                        and not turn.diagnostics
+                        and isinstance(normalize, FormatAhead)
+                    ):
+                        normalize.prefetch(project)
                 if (
                     turn.decision == "continue"
                     and session.pending_write
@@ -1867,6 +1948,7 @@ async def code_with_tools(
                         context["recent_tool_results"],
                         observed,
                         tuple(turn.searches),
+                        source_index,
                     )
                 if turn.commands or turn.diagnostics:
                     timeout = min(
@@ -1927,8 +2009,9 @@ async def code_with_tools(
             update_plan(session, turn.plan, before, project, observed)
             session.memory = turn.memory or session.memory
             execution = observed.get("execution", {})
+            observed_sha = files_hash(project.files) if project else None
             progress_key = {
-                "source": files_hash(project.files) if project else None,
+                "source": observed_sha,
                 "reads": [read.model_dump() for read in turn.reads],
                 "searches": [search.model_dump() for search in turn.searches],
                 "evidence_reads": [item.model_dump() for item in turn.evidence_reads],
@@ -1948,7 +2031,7 @@ async def code_with_tools(
             }
             result = CodingObservation(
                 sequence=sequence,
-                source_sha256=files_hash(project.files) if project else None,
+                source_sha256=observed_sha,
                 decision=turn.decision,
                 observations_json=json.dumps(
                     observed, ensure_ascii=False, separators=(",", ":")
@@ -1956,6 +2039,7 @@ async def code_with_tools(
                 latency_ms=int((perf_counter() - started) * 1000),
                 model_latency_ms=model_latency_ms,
                 rationale=turn.rationale,
+                next_step_complex=turn.next_step_complex,
                 progress_sha256=hashlib.sha256(
                     json.dumps(progress_key, sort_keys=True).encode()
                 ).hexdigest(),

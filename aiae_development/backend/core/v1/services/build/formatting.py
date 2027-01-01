@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 from uuid import uuid4
 
@@ -21,6 +22,40 @@ from core.v1.services.build.schemas import BuildProject
 from core.v1.services.build.validation import files_hash
 from model.api.v1.build_runtime import BuildRuntimeProfile
 from utils.v1.errors import ProviderUnavailableError
+
+
+class FormatAhead:
+    """Overlap one isolated formatting and lint pass with the next coding turn."""
+
+    def __init__(self, normalize: Callable[[BuildProject], Awaitable[BuildProject]]):
+        self.normalize = normalize
+        self.pending: asyncio.Task[BuildProject] | None = None
+        self.snapshot: BuildProject | None = None
+
+    def prefetch(self, project: BuildProject) -> None:
+        """Bound speculation to one saved patch at a time."""
+        if self.pending is not None:
+            if not self.pending.done() or project == self.snapshot:
+                return
+            if not self.pending.cancelled():
+                self.pending.exception()
+        self.snapshot = project.model_copy(deep=True)
+        self.pending = asyncio.create_task(self.normalize(self.snapshot))
+
+    async def __call__(self, project: BuildProject) -> BuildProject:
+        """Only return a matching result. The caller still runs all formal checks."""
+        if self.pending is not None and self.snapshot == project:
+            task, self.pending, self.snapshot = self.pending, None, None
+            return await task
+        await self.close()
+        return await self.normalize(project)
+
+    async def close(self) -> None:
+        """Discard stale diagnostics and stop any unpublished formatter."""
+        if self.pending is not None:
+            self.pending.cancel()
+            await asyncio.gather(self.pending, return_exceptions=True)
+            self.pending = self.snapshot = None
 
 
 class FormattedSource(RuntimeSeeds):
@@ -140,16 +175,15 @@ async def format_project(
             "Formatter changed file identity or a protected runtime asset."
         )
     normalized = project.model_copy(update={"files": value.files})
+    if not cached:
+        # Cache diagnostics with the formatted bytes even when validation
+        # rejects them. A repeat must still surface the same lint errors.
+        await asyncio.to_thread(save_snapshot, path, value)
+        normalized_path = path.with_name(cache_key(files_hash(value.files)) + ".json")
+        if normalized_path != path:
+            await asyncio.to_thread(save_snapshot, normalized_path, value)
     if validate_lint and value.lint_errors:
         raise ValueError(
             "Native lint preflight:\n" + "\n".join(value.lint_errors)[:1800]
         )
-    if cached:
-        return normalized
-    # Normalization is idempotent. Validation and later unchanged checks must not
-    # launch another formatter container for the already normalized source.
-    await asyncio.to_thread(save_snapshot, path, value)
-    normalized_path = path.with_name(cache_key(files_hash(value.files)) + ".json")
-    if normalized_path != path:
-        await asyncio.to_thread(save_snapshot, normalized_path, value)
     return normalized

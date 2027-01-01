@@ -11,6 +11,7 @@ from uuid import UUID
 
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import load_only
 
 from core.v1.services.agents.jobs.build_runs import build_runs
 from core.v1.services.conversation.scope_service import ConversationScopeService
@@ -111,6 +112,7 @@ async def _version_task_activity(
             list(
                 await session.scalars(
                     build_runs(system_id, version_id, include_unstaged=True)
+                    .options(load_only(AgentRun.id, AgentRun.status))
                     .where(AgentRun.created_at >= plan.uploaded_at)
                     .order_by(AgentRun.created_at.desc(), AgentRun.id.desc())
                     .limit(20)
@@ -120,6 +122,15 @@ async def _version_task_activity(
     )
     activity = await session.scalars(
         select(AgentRunEvent)
+        .options(
+            load_only(
+                AgentRunEvent.run_id,
+                AgentRunEvent.sequence,
+                AgentRunEvent.event_type,
+                AgentRunEvent.created_at,
+                AgentRunEvent.payload,
+            )
+        )
         .where(
             AgentRunEvent.run_id.in_([run.id for run in runs]),
             or_(
@@ -387,6 +398,18 @@ def project_task_events(
                 task["status"] = "needs_attention"
             elif task["status"] != "completed" or task_start:
                 task["status"] = "in_progress" if run.status in _ACTIVE else "stopped"
-            task["logs"].append(log)
+            # The durable stream retains every count. Keep the timeline compact
+            # without losing tool results, retry boundaries or task ownership.
+            logs = task["logs"]
+            if (
+                step == "coding_output"
+                and logs
+                and logs[-1].get("step") == step
+                and logs[-1]["run_id"] == run.id
+                and logs[-1]["earlier_attempt"] == earlier
+            ):
+                logs[-1] = log
+            else:
+                logs.append(log)
 
     return project_logs

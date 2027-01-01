@@ -101,6 +101,23 @@ class LintFeedbackTests(unittest.TestCase):
     "Enable Docker tool integration checks",
 )
 class CodingWorkspaceTests(unittest.IsolatedAsyncioTestCase):
+    async def test_prewarm_starts_only_idle_controller_then_reuses_it(self):
+        with TemporaryDirectory() as root:
+            workspace = CodingWorkspace(
+                coding_profile(), "python:3.14-slim", Path(root)
+            )
+            try:
+                workspace.prewarm(30)
+                code, expired, _ = await workspace.start(30)
+                self.assertEqual((code, expired), (0, False))
+                self.assertFalse(workspace.prepared)
+                self.assertFalse((Path(root) / "project/coding-input.json").exists())
+                result = await workspace.execute(coding_project(), [1], 30)
+                self.assertEqual(result["exit_code"], 0)
+                self.assertTrue(workspace.prepared)
+            finally:
+                await workspace.close()
+
     async def test_parallel_checks_keep_diagnostics_in_command_order(self):
         profile = coding_profile()
         profile.parallel_static_checks = True

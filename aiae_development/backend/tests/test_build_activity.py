@@ -15,6 +15,32 @@ from tests.build_fixture import build_evidence
 
 
 class BuildActivityTests(unittest.IsolatedAsyncioTestCase):
+    def test_partial_generation_keeps_latest_count_per_task_and_tool_milestones(self):
+        run = SimpleNamespace(id=uuid4(), status="running")
+        rows = {key: {"status": "pending", "logs": []} for key in ("one", "two")}
+        events = [
+            SimpleNamespace(
+                run_id=run.id,
+                event_type="workflow_progress",
+                sequence=i,
+                created_at=datetime.now(UTC),
+                payload={"step": step, "task_id": task, "message": str(i)},
+            )
+            for i, (task, step) in enumerate(
+                [
+                    ("one", "coding_output"),
+                    ("two", "coding_output"),
+                    ("one", "coding_output"),
+                    ("one", "coding_tools"),
+                    ("one", "coding_output"),
+                ],
+                1,
+            )
+        ]
+        project_task_events(rows, [run], events)
+        self.assertEqual([e["sequence"] for e in rows["one"]["logs"]], [3, 4, 5])
+        self.assertEqual([e["sequence"] for e in rows["two"]["logs"]], [2])
+
     async def failure_activity(
         self,
         message,

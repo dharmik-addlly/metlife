@@ -73,7 +73,8 @@ Capture what the evidence establishes. Do not turn examples into requirements.
   supplied yet, record a working assumption to generate clearly labeled
   default/placeholder local files (JSON/YAML/module) so build and offline
   testing proceed unblocked. Reserve open items and blockers for genuine
-  policy gaps, conflicts, real credentials, or external approvals.
+  policy gaps, conflicts, missing access provisioning, or external approvals.
+  Never include secret values.
 
 ## Authority
 

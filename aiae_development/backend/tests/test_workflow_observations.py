@@ -167,6 +167,117 @@ class ObservationTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertNotIn(source.content, json.dumps(row))
 
+    def test_stalled_opening_learns_a_lower_bound_only_for_comparable_work(self):
+        request = AIRequest("Draft", (), (), ArchitectureDesign, "test", "v1", "low")
+        journal = WorkflowObservations()
+        row = dict(
+            stage="generation",
+            step="ArchitectureDesign",
+            model="test",
+            thinking_level="low",
+            source_bytes=1000,
+            message_bytes=0,
+            instruction_bytes=5,
+            prompt_version="v1",
+            route="local",
+        )
+        stall = dict(
+            row,
+            id="stall",
+            kind="model_request",
+            status="failed",
+            error_code="provider_timeout",
+            timeout_origin="first_frame",
+            latency_ms=120100,
+            first_response_limit_ms=120000,
+        )
+        journal._record_timing(stall)
+        for fields in (
+            {"model": "new"},
+            {"thinking_level": "high"},
+            {"source_bytes": 50000},
+            {"prompt_version": "v2"},
+            {"route": "alternate"},
+        ):
+            other = row | fields
+            journal.deadline(request, other)
+            self.assertNotIn("expected_first_frame_ms", other)
+        retry = row.copy()
+        journal.deadline(replace(request, timeout_seconds=300), retry)
+        self.assertGreater(retry["expected_first_frame_ms"], 120000)
+        self.assertLessEqual(retry["expected_first_frame_ms"], 300000)
+        shorter = row.copy()
+        journal.deadline(replace(request, timeout_seconds=45), shorter)
+        self.assertLessEqual(shorter.get("expected_first_frame_ms", 0), 45000)
+        for i in range(5):
+            journal._record_timing(
+                dict(
+                    row,
+                    kind="model_request",
+                    id=str(i),
+                    status="completed",
+                    first_frame_ms=4000,
+                    latency_ms=9000,
+                )
+            )
+        journal._record_timing(
+            dict(
+                row,
+                kind="model_request",
+                id="missing-size",
+                status="completed",
+                message_bytes=None,
+                first_frame_ms=100000,
+                latency_ms=120000,
+            )
+        )
+        journal.deadline(request, row)
+        self.assertEqual(row["expected_first_frame_ms"], 5000)
+
+    def test_slow_stream_and_slow_opening_are_independent(self):
+        request = AIRequest("Draft", (), (), ArchitectureDesign, "test", "v1", "low")
+        row = dict(
+            stage="generation",
+            step="ArchitectureDesign",
+            model="test",
+            thinking_level="low",
+            source_bytes=12,
+            message_bytes=0,
+            instruction_bytes=5,
+        )
+        journal = WorkflowObservations()
+        journal._record_timing(
+            dict(
+                row,
+                kind="model_request",
+                id="stall",
+                status="failed",
+                error_code="provider_timeout",
+                timeout_origin="idle",
+                latency_ms=150000,
+                idle_limit_ms=90000,
+            )
+        )
+        journal.deadline(request, row)
+        self.assertGreater(row["expected_frame_gap_ms"], 90000)
+        self.assertNotIn("expected_first_frame_ms", row)
+        journal._record_timing(
+            dict(
+                row,
+                kind="model_request",
+                id="opening",
+                status="failed",
+                error_code="provider_timeout",
+                timeout_origin="first_frame",
+                latency_ms=120000,
+                first_response_limit_ms=120000,
+            )
+        )
+        row.pop("expected_frame_gap_ms")
+        journal.deadline(request, row)
+        self.assertGreater(row["expected_frame_gap_ms"], 90000)
+        self.assertGreater(row["expected_first_frame_ms"], 120000)
+
     def test_large_story_does_not_inherit_shorter_peer_opening_limit(self):
         journal = WorkflowObservations()
         request = AIRequest("Draft", (), (), ArchitectureDesign, "test", "v1", "low")
@@ -193,6 +304,20 @@ class ObservationTests(unittest.IsolatedAsyncioTestCase):
             )
         journal.deadline(request, row)
         self.assertNotIn("expected_first_frame_ms", row)
+        other = row | {"step": "NewResponseType"}
+        for i in range(5):
+            journal._record_timing(
+                dict(
+                    other,
+                    id=f"other-{i}",
+                    source_bytes=12000,
+                    message_bytes=21507,
+                    latency_ms=20000,
+                    first_frame_ms=10000,
+                )
+            )
+        journal.deadline(request, other)
+        self.assertNotIn("expected_first_frame_ms", other)
         for i in range(5):
             journal._record_timing(
                 dict(row, id=f"large-{i}", latency_ms=50000, first_frame_ms=32000)

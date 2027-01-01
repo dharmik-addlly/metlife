@@ -4,6 +4,7 @@ import { useSelector } from "react-redux";
 import { canEditSection } from "../../features/context/reviewAuthority";
 import { RunProgressPanel } from "../../util/ContentLoader";
 import useRunProgress from "../../features/context/useRunProgress";
+import { liveBuildOutput } from "../System/Build/buildPresentation";
 import { currentRunSteps, sourceEvidenceFailure } from "../../features/context/runProgress";
 import { selectAuthUser } from "../../features/auth/authSlice";
 import { projectSearchEntries } from "../../util/projectSearch";
@@ -440,6 +441,7 @@ function SystemLayoutContent({ visible }) {
         </div>
       ) : liveState ? (
         <LifecycleStage key={`${system.id}:${viewId}`} system={system} state={liveState}
+          generationMessage={liveBuildOutput(activeWorkflow, progressEvents)}
           onRefreshWorkflow={() => workflow.refetch().unwrap()}
           view={liveView} files={inputFiles} filesLoading={filesLoading} onFiles={() => setPanel({ kind: "files" })}
           onOpenFile={(file) => setPanel({ kind: "preview", file, returnTo: null })}

@@ -67,6 +67,34 @@ class ModelExecutionTests(unittest.IsolatedAsyncioTestCase):
         self.enterContext(patch(f"{_RUNTIME}.model_work.uniform", return_value=0))
         self.enterContext(patch.object(settings, "AIAE_MODEL_TIMEOUT_SECONDS", 600))
 
+    async def test_matching_silent_retry_uses_measured_headroom_under_one_cap(self):
+        journal = WorkflowObservations()
+        provider = ObservedProvider(self.primary, journal)
+
+        async def generate(request):
+            async with stream_watch() as progress:
+                if not request.recovery:
+                    await asyncio.Event().wait()
+                progress()
+                return self.result
+
+        self.primary.generate.side_effect = generate
+        with (
+            patch.object(settings, "AIAE_MODEL_TIMEOUT_SECONDS", 2),
+            patch.object(settings, "AIAE_MODEL_FIRST_RESPONSE_SECONDS", 0.02),
+        ):
+            await asyncio.wait_for(provider.generate(self.request), 2)
+        first, retry = journal.rows
+        self.assertEqual(first["timeout_origin"], "first_frame")
+        self.assertGreater(
+            retry["first_response_limit_ms"], first["first_response_limit_ms"]
+        )
+        self.assertLessEqual(
+            retry["first_response_limit_ms"], retry["timeout_seconds"] * 1000
+        )
+        self.assertLessEqual(retry["timeout_seconds"] + first["latency_ms"] / 1000, 2)
+        self.assertEqual(first["input_hash"], retry["input_hash"])
+
     async def test_progress_estimate_does_not_cancel_productive_stream(self):
         async def send(_request):
             async with stream_watch() as progress:

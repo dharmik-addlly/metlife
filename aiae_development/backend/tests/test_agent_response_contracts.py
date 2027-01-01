@@ -212,6 +212,16 @@ class AgentResponseContractTests(unittest.TestCase):
     def test_nested_wire_contracts_match_the_local_schema(self):
         def compare(local, wire, path=()):
             if isinstance(local, dict):
+                # Upper bounds may move into the provider's prose, but the
+                # original description and every numeric limit must survive.
+                for key, unit in (("maxItems", "item"), ("maxLength", "character")):
+                    if type(limit := local.get(key)) is int:
+                        hint = f"At most {limit} {unit}{'' if limit == 1 else 's'}."
+                        description = local.get("description", "")
+                        local = {
+                            **local,
+                            "description": f"{description} {hint}".strip(),
+                        }
                 removed = set(local) - set(wire)
                 self.assertTrue(removed <= {"maxItems", "maxLength"}, (path, removed))
                 self.assertFalse(set(wire) - set(local), path)

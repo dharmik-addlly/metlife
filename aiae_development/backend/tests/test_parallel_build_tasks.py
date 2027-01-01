@@ -16,6 +16,25 @@ from utils.v1.errors import ConflictError, ProviderUnavailableError
 
 
 class ParallelTasksTests(unittest.IsolatedAsyncioTestCase):
+    def test_second_slot_goes_to_the_longest_unblocked_chain(self):
+        plan = PlanningBundle.model_validate_json(
+            build_evidence().additional[-1].source.content
+        )
+        base = project()
+        base.tasks = []
+        scope = TaskBuildScope(plan.plan.tasks[0], (), SimpleNamespace(project=base))
+        tasks = [
+            scope.task.model_copy(
+                update={"task_id": f"TASK-{i:03d}", "depends_on": deps}
+            )
+            for i, deps in enumerate([[], [], [], ["TASK-003"], ["TASK-004"]], 1)
+        ]
+        pool = IndependentTasks(2, plan=tasks)
+        self.assertEqual(pool.launchable(tasks[:3], scope), [tasks[0], tasks[2]])
+        tasks[0].shared_writes = ["backend"]
+        tasks[2].shared_writes = ["backend/app.py"]
+        self.assertEqual(pool.launchable(tasks[:3], scope), tasks[:2])
+
     def test_common_prerequisite_prepares_for_a_real_split_only(self):
         row = next(
             i

@@ -1,14 +1,16 @@
 """Reduce provider grammar complexity without relaxing local output validation.
 
 Gemini can reject nested bounded collections before generation. Omit upper size
-bounds from the initial wire schema; the original Pydantic model still
-validates every returned value and retains all application limits.
+bounds from the grammar and express them in field descriptions. The original
+Pydantic model validates every returned value and retains all application limits.
 """
 
 from copy import deepcopy
 from functools import lru_cache
 
 from pydantic import BaseModel
+
+from core.v1.services.agents.runtime.structured_response import length_hint
 
 
 @lru_cache(maxsize=128)
@@ -35,6 +37,11 @@ def _transport_schema(schema: type[BaseModel]) -> tuple[dict, bool]:
                     result[key] = child
                 else:
                     result[key] = visit(child)
+            for key, unit in (("maxItems", "item"), ("maxLength", "character")):
+                if type(bound := value.get(key)) is int:
+                    hint = length_hint(bound, unit).capitalize() + "."
+                    description = result.get("description", "")
+                    result["description"] = f"{description} {hint}".strip()
             return result
         if isinstance(value, list):
             return [visit(child) for child in value]

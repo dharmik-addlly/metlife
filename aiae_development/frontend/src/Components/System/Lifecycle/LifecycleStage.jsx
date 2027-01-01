@@ -101,13 +101,15 @@ function reviewFailureState({ historical, busy, currentIndex, stageIndex, latest
   return { failedHere, retryCaseRevision };
 }
 
-function buildStopState({ isBuild, historical, latest, failedHere, showBuildTasks }) {
+function buildStopState({ isBuild, historical, latest, failedHere, showBuildTasks, activeInView, cancellingRun }) {
+  const buildingHere = isBuild && !historical && activeInView && isActiveRun(latest);
+  const stoppingBuild = cancellingRun.isLoading || Boolean(latest?.cancel_requested_at);
   const waitingForDecision = isBuild && !historical && latest?.error_code === "build_decision_required" && latest?.status === "waiting_human";
   const technicalBuildPause = isBuild && isTechnicalBuildPause(latest);
   const buildNeedsDecision = waitingForDecision || isBuild && failedHere && !technicalBuildPause && latest.message?.startsWith("Build needs a decision");
   const buildStopMessage = technicalBuildPause ? technicalBuildReason(latest) : latest?.message || "Build stopped.";
   const buildFailureMessage = showBuildTasks && failedHere && !buildNeedsDecision ? buildStopMessage : undefined;
-  return { waitingForDecision, technicalBuildPause, buildNeedsDecision, buildStopMessage, buildFailureMessage };
+  return { buildingHere, stoppingBuild, waitingForDecision, technicalBuildPause, buildNeedsDecision, buildStopMessage, buildFailureMessage };
 }
 
 function buildRetryButton({ isBuild, retryAllowed, failedHere, technicalBuildPause,
@@ -167,7 +169,7 @@ function PendingSection({ view, base, editable, stage, mapping, repair }) {
   </div>;
 }
 
-export default function LifecycleStage({ system, state, view, files, filesLoading, onOpenFile, onRequestChanges, onReviewNotes, onOpenReviewNotes, onOpenBuildDecisions, reviewAttachments = [], linkedRequirement, linkedTaskId, onRefreshWorkflow }) {
+export default function LifecycleStage({ system, state, view, files, filesLoading, onOpenFile, onRequestChanges, onReviewNotes, onOpenReviewNotes, onOpenBuildDecisions, reviewAttachments = [], linkedRequirement, linkedTaskId, onRefreshWorkflow, generationMessage }) {
   const user = useSelector(selectAuthUser);
   const editable = canEditSection(system, user, view.kind);
   const latestArtifact = state.artifacts[view.kind];
@@ -252,8 +254,8 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
     }, { replace: false });
   };
   const mayInspectBuild = Boolean(user?.is_workspace_admin);
-  const { waitingForDecision, technicalBuildPause, buildNeedsDecision, buildStopMessage, buildFailureMessage } =
-    buildStopState({ isBuild, historical, latest, failedHere, showBuildTasks });
+  const { buildingHere, stoppingBuild, waitingForDecision, technicalBuildPause, buildNeedsDecision, buildStopMessage, buildFailureMessage } =
+    buildStopState({ isBuild, historical, latest, failedHere, showBuildTasks, activeInView, cancellingRun });
   const sourceFailure = failedHere && sourceEvidenceFailure(latest);
   const centeredFailure = failedHere && !artifact && !isDataSources && !isHandover && !showBuildTasks;
   const isPrototype = view.kind === "html_prototype";
@@ -603,8 +605,6 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
     }
   }
 
-  const buildingHere = isBuild && !historical && activeInView && isActiveRun(latest);
-  const stoppingBuild = cancellingRun.isLoading || Boolean(latest?.cancel_requested_at);
   const retryAllowed = editable && (!technicalBuildPause || mayInspectBuild) && !repositoryNeeded;
   const retryBuildAction = buildRetryButton({
     isBuild, retryAllowed, failedHere, technicalBuildPause, retryCommand, artifact, latest, busy, start,
@@ -737,6 +737,7 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
       {showLoader && !output && <div role="status"><p className="sr-only">{loaderTitle}</p><ContentLoadingSkeleton /></div>}
       {isBuild && (showBuildTasks || artifact) ? <>
         <BuildViewTabs idPrefix={buildTabsId} view={buildDetail} onChange={changeBuildTab} showActivity={showBuildTasks} />
+        {buildingHere && generationMessage && <p role="status" className="shrink-0 text-ui text-ink-2">{generationMessage}</p>}
         <div id={`${buildTabsId}-panel-${buildDetail}`} role="tabpanel" aria-labelledby={`${buildTabsId}-tab-${buildDetail}`}
           tabIndex={-1} className={`min-w-0 ${["activity", "checks"].includes(buildDetail) ? "flex min-h-0 flex-1 flex-col" : ""}`}>
           <Suspense fallback={loadingSection}>

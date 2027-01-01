@@ -757,7 +757,8 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
             "same failure after two corrections", result.output.blocking_reason
         )
         self.assertIn(
-            "Resuming the saved build at checks", [item["message"] for item in progress]
+            "Resuming the saved build at automated checks",
+            [item["message"] for item in progress],
         )
         self.assertNotIn(ProjectRepair, [r.response_schema for r in provider.requests])
         *prior, latest = result.output.checks
@@ -1103,7 +1104,7 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
                 second, evidence, changed_limits, progress.append
             )
             self.assertIn(
-                "Resuming the saved build at assessment",
+                "Resuming the saved build at review",
                 [item["message"] for item in progress],
             )
             self.assertEqual(result.output.status, "checks_passed")

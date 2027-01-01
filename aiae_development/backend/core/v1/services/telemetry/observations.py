@@ -27,11 +27,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from config.v1.agent_run_config import agent_run_config
 from config.v1.metiq_config import gemini_config
-from core.v1.services.agents.runtime.budget import ProjectBudget, charged_output
+from core.v1.services.agents.runtime.budget import (
+    ProjectBudget,
+    charged_output,
+    payload_components,
+)
 from core.v1.services.agents.runtime.contracts import (
     AIProvider,
     AIRequest,
     AIResult,
+    ProviderMeter,
     request_digest,
     request_metrics,
 )
@@ -40,6 +45,7 @@ from core.v1.services.agents.runtime.model_routes import (
     TRANSPORT_ERRORS,
     Dispatch,
     ModelHealth,
+    RoutedProvider,
 )
 from core.v1.services.agents.runtime.model_work import (
     ModelWork,
@@ -68,6 +74,12 @@ from core.v1.services.agents.runtime.request_policy import (
 from core.v1.services.agents.runtime.stage_time import stage_remaining_ms
 from core.v1.services.agents.runtime.structured_response import StructuredResponseError
 from core.v1.services.agents.runtime.transitions import current_step
+from core.v1.services.telemetry.calibration import (
+    MIN_SAMPLES,
+    ExecutionProfile,
+    calibrate_stream,
+    summarize,
+)
 from core.v1.storage.artifact_storage import ArtifactStorage
 from core.v1.storage.bytes_reader import BytesAsyncReader
 from model.database.v1 import Execution
@@ -407,7 +419,13 @@ class WorkflowObservations:
             and isinstance(identity := row.get("id"), str)
             and (
                 row.get("status") == "completed"
-                or row.get("error_code") == "provider_timeout"
+                or row.get("error_code")
+                in {
+                    "provider_timeout",
+                    "provider_invalid_request",
+                    "provider_invalid_response",
+                    "provider_output_truncated",
+                }
             )
         ):
             self._timings[identity] = row
@@ -460,62 +478,30 @@ class WorkflowObservations:
             if row.get("timeout_origin") == "first_frame":
                 self.first_frame_stalls.add(identity)
 
+    def profile(self, request: AIRequest, route: str) -> ExecutionProfile:
+        """Limit policy decisions to the current step and measured request shape."""
+        node = preparation_scope.get() or _active_node()
+        target = dict(
+            **payload_components(request),
+            node=node,
+            stage=canonical_stage(node),
+            step=request.response_schema.__name__,
+            model=request.model,
+            route=route,
+            thinking_level=request.thinking_level,
+            prompt_version=request.prompt_version,
+        )
+        return summarize(reversed(self._timings.values()), target)
+
     def deadline(self, request: AIRequest, row: dict) -> float:
         """Estimate a soft progress checkpoint. It must never cancel generation."""
         ceiling = request_limit(request)
-        sizes = ("source_bytes", "message_bytes", "instruction_bytes")
-        input_size = sum(row[key] for key in sizes)
-        samples = []
-        first_frames = []
-        for prior in reversed(self._timings.values()):
-            if any(
-                prior.get(k) != row.get(k)
-                for k in (
-                    "model",
-                    "stage",
-                    "step",
-                    "thinking_level",
-                    "review_timing_group",
-                )
-            ):
-                continue
-            # Relearn the estimate after a timeout. One fast recovery cannot
-            # establish that the previous deadline is safe again.
-            if prior.get("error_code") == "provider_timeout":
-                break
-            if prior.get("provider") in {"reviewed-cache", "saved-draft"}:
-                continue
-            if any(
-                prior.get(k) and row.get(k) and prior[k] != row[k]
-                for k in ("prompt_version", "node", "route")
-            ):
-                continue
-            elapsed = prior.get("latency_ms")
-            if type(elapsed) is int and elapsed > 0:
-                # A much larger prompt needs its own measurements.
-                previous_size = sum(
-                    prior[key] for key in sizes if type(prior.get(key)) is int
-                )
-                if previous_size / 2 <= input_size <= previous_size * 2:
-                    samples.append(elapsed)
-                    if type(first := prior.get("first_frame_ms")) is int and (
-                        row["step"] != "RequirementOutput"
-                        or all(
-                            0.8 * row[key] <= prior.get(key, -1) <= 1.25 * row[key]
-                            for key in ("source_bytes", "message_bytes")
-                        )
-                    ):
-                        first_frames.append(first)
-                    if len(samples) == 64:
-                        break
+        samples = calibrate_stream(reversed(self._timings.values()), row, ceiling)
         # One premature timeout cancels sibling QA partitions. A handful of
         # short suites cannot estimate the slow tail of a parallel batch.
         partitioned = "/qa-" in (request.recovery_task or "")
-        if len(samples) < 5:
+        if len(samples) < MIN_SAMPLES:
             return ceiling
-        if len(first_frames) >= 5:
-            slow = sorted(first_frames)[ceil(len(first_frames) * 0.95) - 1]
-            row["expected_first_frame_ms"] = ceil(slow * 1.25)
         recent = sorted(samples)
         if row.get("stage_remaining_ms") is not None:
             # A forecast is evidence for tuning, never proof that a required
@@ -1019,8 +1005,9 @@ class ObservedProvider:
             soft = self.journal.deadline(bounded, row)
             row["timeout_seconds"] = request_limit(bounded)
             row["soft_timeout_seconds"] = soft
-            if expected := row.get("expected_first_frame_ms"):
-                metrics["expected_first_frame_ms"] = expected
+            for field in ("expected_first_frame_ms", "expected_frame_gap_ms"):
+                if expected := row.get(field):
+                    metrics[field] = expected
             message = "Model request started"
             if retry_hash:
                 subject = {
@@ -1218,3 +1205,38 @@ class ObservedProvider:
 
     async def aclose(self) -> None:
         """The request-scoped provider factory remains responsible for closing."""
+
+
+def execution_profile(provider: AIProvider, request: AIRequest) -> ExecutionProfile:
+    """Resolve the configured primary model without admitting or sending work."""
+    while isinstance(provider, ProviderMeter):
+        provider = provider.provider
+    if not isinstance(provider, ObservedProvider):
+        return ExecutionProfile()
+    target = provider.provider
+    if isinstance(target, RoutedProvider):
+        if not target.primary.accepts(request):
+            return ExecutionProfile()
+        return provider.journal.profile(
+            target.primary.resolve(request), target.primary.name
+        )
+    route = getattr(type(target), "route_name", type(target).__name__)
+    return provider.journal.profile(request, route)
+
+
+def select_adaptive_request(
+    provider: AIProvider, preferred: AIRequest, alternative: AIRequest
+) -> AIRequest:
+    """Choose between caller-approved settings before request identity is computed."""
+    if (preferred.model, preferred.thinking_level) == (
+        alternative.model,
+        alternative.thinking_level,
+    ):
+        return preferred
+    current = execution_profile(provider, preferred)
+    other = execution_profile(provider, alternative)
+    if not other.rejected_route and (
+        current.rejected_route or other.improves_on(current)
+    ):
+        return alternative
+    return preferred

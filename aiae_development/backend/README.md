@@ -102,6 +102,14 @@ for design work, `GEMINI_COMPLEX_THINKING_LEVEL` for complex requirements and
 implementation, and `GEMINI_FLOW_ARCHITECTURE_THINKING_LEVEL` for flow and
 architecture. Other independent reviews use `GEMINI_REVIEW_THINKING_LEVEL`.
 
+The worker learns first-response and idle allowances from recent calls in the
+same project version. It compares the route, model, reasoning effort, workflow
+step, prompt version and input size. A timeout establishes a lower bound for
+the affected timer. A subsequent comparable call can use more of its remaining
+budget until fresh measurements replace the estimate. A model or effort with
+no matching history starts with the configured allowances. The request,
+stage and project limits still apply across retries.
+
 For a Build task that passes its tests but needs code review changes, the
 worker can patch the checked source directly. The findings must match the
 saved source and verification suite. Projects with more than 200,000 source
@@ -610,6 +618,41 @@ Required evidence and the latest check status can exceed this target.
 During repairs the built-in React/FastAPI profile can defer repeating unchanged
 component lint checks. Finishing still requires exact-source checks. Acceptance
 runs prioritize new and affected cases and retain the full cumulative suite.
+
+The worker indexes source lines and file hashes for one coding session. It
+starts the idle Docker controller during generation and can format a saved
+patch while the model prepares its next action. A changed snapshot invalidates
+the pending result. Setup and developer commands still require an authorized
+tool call. Each task owns its container and cleans it up on exit.
+
+With spare model capacity, independent tasks that unlock longer dependency
+chains get priority after the first ready task. Shared writes remain serialized.
+Set `AIAE_BUILD_PARALLEL_TASKS=1` to run tasks sequentially.
+
+Set `GEMINI_BUILD_THINKING_LEVEL=adaptive` to let Build use measured input
+density and output size when budgeting optional tool history. The coding agent
+can flag its next step as routine or complex. Failed checks and stalled work
+take precedence over a suggestion to reduce effort. Explicit high effort
+stays high. An optional
+`GEMINI_BUILD_ROUTINE_MODEL` permits a separate model for isolated anchor and
+formatter corrections. Leave it unset to keep the Build model. When both
+choices have sufficient comparable history, the worker favors shorter time
+per schema-valid response at equal or better validation rates. It compares
+token cost when rates and usage are known. A rejected optional route can be
+bypassed on subsequent matching requests.
+
+The provider receives field limits as guidance even when its grammar cannot
+express them. If only a coding plan, memory or handoff exceeds its bounds,
+one existing retry can condense those fields. The worker retains the original
+actions and validates the entire assembled response before executing any tool.
+Stream updates show response length, beginning with the
+first text frame and continuing at most once every five seconds per call.
+
+Run `uv run python -m scripts.benchmark_build_generation --live` from the
+backend directory to time a synthetic correction through the configured
+provider. This consumes model quota and requires the installed Python
+pytest image. The command reports the first progress event, complete model
+response and Docker verification times. It never starts a project workflow.
 
 ## Dockerfiles
 

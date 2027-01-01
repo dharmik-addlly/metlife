@@ -665,9 +665,7 @@ def _check_groups(
         """Keep static checks, builds and tests in order with safe stage parallelism."""
         static = [c for c in items if c["stage"] in {"lint", "typecheck"}]
         tests = [c for c in items if c["stage"] == "test"]
-        others = [
-            c for c in items if c["stage"] not in {"lint", "typecheck", "test"}
-        ]
+        others = [c for c in items if c["stage"] not in {"lint", "typecheck", "test"}]
         if parallel and len(static) > 1:
             yield static
         else:
@@ -695,7 +693,9 @@ def _check_groups(
 
     installs: list[dict] = []
     for command in commands:
-        if command["stage"] == "build":
+        # Finish all developer test lanes before acceptance consumes their
+        # reports. A failing probe still needs the developer evidence.
+        if command["stage"] in {"build", "acceptance"}:
             if installs:
                 if parallel_installs:
                     remaining = list(installs)

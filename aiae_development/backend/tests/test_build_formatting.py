@@ -1,5 +1,6 @@
 """Normalization cache avoids repeatedly starting an unchanged formatter."""
 
+import asyncio
 import json
 import runpy
 import subprocess
@@ -11,7 +12,11 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
-from core.v1.services.build.formatting import FormattedSource, format_project
+from core.v1.services.build.formatting import (
+    FormatAhead,
+    FormattedSource,
+    format_project,
+)
 from core.v1.services.build.runtime_seeds import RuntimeSeeds
 from tests.native_build_fixture import native_profile, native_project
 from utils.v1.errors import ProviderUnavailableError
@@ -85,6 +90,35 @@ class ImportFormattingTests(unittest.TestCase):
 
 
 class FormattingCacheTests(unittest.IsolatedAsyncioTestCase):
+    async def test_format_ahead_joins_only_identical_source_and_drains_on_stop(self):
+        started = asyncio.Event()
+        release = asyncio.Event()
+        calls = []
+
+        async def normalize(project):
+            calls.append(project.files[0].content)
+            started.set()
+            await release.wait()
+            return project
+
+        source = native_project("python")
+        ahead = FormatAhead(normalize)
+        ahead.prefetch(source)
+        await asyncio.wait_for(started.wait(), 1)
+        release.set()
+        self.assertEqual(await ahead(source), source)
+        self.assertEqual(len(calls), 1)
+        ahead.prefetch(source)
+        source.files[0].content += "\n"
+        self.assertEqual(await ahead(source), source)
+        self.assertEqual(calls[-1], source.files[0].content)
+        started.clear()
+        release.clear()
+        ahead.prefetch(source)
+        await asyncio.wait_for(started.wait(), 1)
+        await asyncio.wait_for(ahead.close(), 1)
+        self.assertIsNone(ahead.pending)
+
     async def test_lint_feedback_survives_cached_formatting_until_validation(self):
         profile = native_profile("python")
         profile.formatter_entrypoint = "/opt/format.py"
@@ -104,6 +138,8 @@ class FormattingCacheTests(unittest.IsolatedAsyncioTestCase):
             patch("core.v1.services.build.formatting.remove_container", AsyncMock()),
         ):
             args = (source, profile, "sha256:one", Path(directory))
+            with self.assertRaisesRegex(ValueError, "foo.ts:5:1 require-await"):
+                await format_project(*args, validate_lint=True)
             self.assertEqual(await format_project(*args), source)
             with self.assertRaisesRegex(ValueError, "foo.ts:5:1 require-await"):
                 await format_project(*args, validate_lint=True)

@@ -6,6 +6,7 @@ assembles and validates the complete candidate. Protected verification stays imm
 
 import hashlib
 import json
+import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
 from difflib import SequenceMatcher
@@ -14,13 +15,19 @@ from typing import TYPE_CHECKING
 
 from pydantic import Field, ValidationError
 
+from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.prompts import (
     AgentPromptName,
     load_agent_prompt,
     render_prompt,
 )
 from core.v1.services.agents.runtime.concurrency import gather_ordered
-from core.v1.services.agents.runtime.contracts import AIMessage, AIProvider, AIRequest
+from core.v1.services.agents.runtime.contracts import (
+    AIMessage,
+    AIProvider,
+    AIRequest,
+    AIResult,
+)
 from core.v1.services.build.schemas import (
     BuildModel,
     BuildProject,
@@ -28,6 +35,7 @@ from core.v1.services.build.schemas import (
     TaskImplementation,
 )
 from core.v1.services.build.structured_generation import generate_checked
+from core.v1.services.telemetry.observations import select_adaptive_request
 from utils.v1.errors import ProviderUnavailableError
 
 if TYPE_CHECKING:
@@ -133,6 +141,48 @@ class DiagnosedSourceEdits(BuildModel):
     """Return exact textual edits to existing files implicated by a failed check."""
 
     edits: list[FileEdit] = Field(min_length=1)
+
+
+def _preflight_paths(detail: str) -> set[str]:
+    """Recognize only file diagnostics from the provisioned formatters."""
+    if detail.startswith("Native lint preflight:\n"):
+        # Ruff separates the location and rule with a colon, ESLint a space.
+        return set(re.findall(r"(?m)^([\w@+./-]+):\d+:\d+:?[ \t]", detail))
+    if detail.startswith("Provisioned formatter rejected source: "):
+        if match := re.search(
+            r"(?:Import|Python) formatting failed for ([\w@+./-]+): ", detail
+        ):
+            return {match[1]}
+        _, _, failures = detail.partition("Frontend formatting failed: ")
+        return set(re.findall(r"(?m)^([\w@+./-]+): ", failures))
+    return set()
+
+
+def _merge_preflight_edits(
+    proposal: ProjectRepair,
+    candidate: BuildProject,
+    paths: set[str],
+    correction: DiagnosedSourceEdits,
+) -> ProjectRepair:
+    """Fold exact edits into the original patch so checkpoints stay replayable."""
+    if any(edit.path not in paths for edit in correction.edits):
+        raise ValueError("Preflight edits must target the diagnosed files.")
+    revised = apply_repair(candidate, ProjectRepair(edits=correction.edits))
+    by_path = {file.path: file for file in revised.files if file.path in paths}
+    written = {file.path for file in (*proposal.new_files, *proposal.replace_files)}
+    return type(proposal).model_validate(
+        {
+            **proposal.model_dump(),
+            "new_files": [by_path.get(file.path, file) for file in proposal.new_files],
+            "replace_files": [
+                by_path.get(file.path, file) for file in proposal.replace_files
+            ],
+            "edits": [
+                *proposal.edits,
+                *(edit for edit in correction.edits if edit.path not in written),
+            ],
+        }
+    )
 
 
 def apply_repair(
@@ -378,6 +428,82 @@ def apply_repair(
     return result
 
 
+def _large_anchor_failure(patch: ProjectRepair, error: SourceAnchorMismatch) -> bool:
+    """Avoid re-emitting thousands of characters unrelated to one stale edit."""
+    if error.failed_edit is None:
+        return False
+    index, _ = error.failed_edit
+    return (
+        len(patch.model_dump_json()) - len(patch.edits[index].model_dump_json()) > 4096
+    )
+
+
+async def _generate_local_edit(provider: AIProvider, request: AIRequest) -> AIResult:
+    """Use a configured fast route only for isolated mechanical corrections."""
+    if (
+        gemini_config.GEMINI_BUILD_THINKING_LEVEL != "adaptive"
+        or request.thinking_level == "high"
+        or request.sources
+        or request.response_schema not in (FileEdit, DiagnosedSourceEdits)
+    ):
+        return await provider.generate(request)
+    model = gemini_config.GEMINI_BUILD_ROUTINE_MODEL or request.model
+    selected = select_adaptive_request(
+        provider, replace(request, model=model, thinking_level="low"), request
+    )
+    try:
+        return await provider.generate(selected)
+    except ProviderUnavailableError as error:
+        if selected.model == request.model or error.error_code not in {
+            "provider_invalid_request",
+            "provider_invalid_response",
+        }:
+            raise
+        return await provider.generate(request)
+
+
+async def _correct_anchor[T: ProjectRepair](
+    provider: AIProvider, request: AIRequest, proposal: T, error: SourceAnchorMismatch
+) -> T:
+    """Bind a single replacement to the exact bytes seen by the failed edit."""
+    assert error.failed_edit is not None
+    index, file = error.failed_edit
+    scoped = replace(
+        request,
+        sources=(),
+        recovery=True,
+        response_schema=FileEdit,
+        prompt_version=request.prompt_version + "-anchor",
+        system_instruction=render_prompt(
+            "build/drafting_messages", "repair_one_anchor"
+        ),
+        messages=(
+            AIMessage(
+                "user",
+                json.dumps(
+                    {
+                        "proposal": proposal.edits[index].model_dump(),
+                        "current_file": file.model_dump(),
+                    },
+                    ensure_ascii=False,
+                ),
+            ),
+        ),
+    )
+    corrected = FileEdit.model_validate(
+        (await _generate_local_edit(provider, scoped)).output
+    )
+    if (
+        corrected.path != file.path
+        or corrected.expected_occurrences != 1
+        or corrected.old_text == corrected.new_text
+    ):
+        raise ValueError("A corrected anchor must change one match in the same file.")
+    edits = proposal.edits.copy()
+    edits[index] = corrected
+    return proposal.model_copy(update={"edits": edits})
+
+
 def _feature_correction(
     request: AIRequest, project: BuildProject, patch: ProjectRepair, error: ValueError
 ) -> AIRequest | None:
@@ -391,7 +517,7 @@ def _feature_correction(
     missing = isinstance(error, MissingTaskLinks)
     if not has_snapshot and not missing:
         return None
-    paths = {path for task in patch.tasks for path in task.paths}
+    paths = {path for task in patch.tasks or () for path in task.paths}
     paths.update(edit.path for edit in patch.edits)
     paths.update(file.path for file in patch.replace_files)
     paths.update(patch.rename_files)
@@ -495,9 +621,7 @@ async def _parallel_feature(
         ):
             raise ValueError("Feature changes must stay within the assigned directory.")
         if not changed <= linked:
-            raise _SingleSideError(
-                "Link every changed file on the assigned side."
-            )
+            raise _SingleSideError("Link every changed file on the assigned side.")
         try:
             apply_repair(
                 project, patch, allowed_tasks=owners, protected_paths=protected
@@ -532,6 +656,12 @@ async def _parallel_feature(
             try:
                 check_side(side, patch)
             except (SourceAnchorMismatch, MissingTaskLinks) as error:
+                if isinstance(error, SourceAnchorMismatch) and _large_anchor_failure(
+                    patch, error
+                ):
+                    corrected = await _correct_anchor(provider, scoped, patch, error)
+                    check_side(side, corrected)
+                    return corrected
                 correction = _feature_correction(scoped, project, patch, error)
                 if correction is not None:
                     if isinstance(error, MissingTaskLinks):
@@ -566,15 +696,14 @@ async def _parallel_feature(
         check_side(side, patch)
         return patch
 
+    async def finish_side(side: str) -> FeaturePatch:
+        """Start the local correction as soon as this writer returns."""
+        result = await write(side)
+        return await retry(side, result) if isinstance(result, _SideRetry) else result
+
     frontend, backend = await gather_ordered(
-        write(side) for side in ("frontend", "backend")
+        finish_side(side) for side in ("frontend", "backend")
     )
-    if isinstance(frontend, _SideRetry) and isinstance(backend, _SideRetry):
-        raise ValueError("Both feature writers require a coordinated correction.")
-    if isinstance(frontend, _SideRetry):
-        frontend = await retry("frontend", frontend)
-    if isinstance(backend, _SideRetry):
-        backend = await retry("backend", backend)
     ui, api = frontend.tasks[0], backend.tasks[0]
     return FeaturePatch(
         edits=frontend.edits + backend.edits,
@@ -606,6 +735,7 @@ async def repair_project(
     """Let the model choose repairs; validate the assembled complete project."""
     from core.v1.services.build.coding_contracts import SourceLineEdit
     from core.v1.services.build.prompt_context import (
+        pack_build_sources,
         prototype_context,
         repair_context,
         stable_build_prefix,
@@ -691,6 +821,9 @@ async def repair_project(
         context = verification_context(
             request, selected_cases, include_visual_reference=True
         )
+        # Both feature writers use the same frozen design, task scope and
+        # executable cases. Pack this once before spawning either writer.
+        context = stable_build_prefix(pack_build_sources(context, executable_only=True))
         existing = {task.task_id for task in project.tasks}
         new_tasks = {
             key: sorted(requirements)
@@ -728,62 +861,102 @@ async def repair_project(
     )
     rejected_feature: ProjectRepair | None = None
     scoped_retry_used = False
-    missing_paths: set[str] = set()
     candidate: BuildProject | None = None
 
-    def check_patch(
-        value: ProjectRepair | MissingFeatureFiles,
-    ) -> Awaitable[None] | None:
-        """Assemble missing files and validate the merged project."""
-        nonlocal rejected_feature, candidate
-        if isinstance(value, MissingFeatureFiles):
-            value = _merge_missing_files(rejected_feature, missing_paths, value)
-        rejected_feature = None
+    def can_fix_source(value: object, error: Exception) -> bool:
+        """Only use narrow edits when a complete source patch can be retained."""
+        if not isinstance(value, ProjectRepair):
+            return False
+        if isinstance(error, MissingTaskLinks):
+            return True
+        if isinstance(error, SourceAnchorMismatch):
+            return not scoped_retry_used and _large_anchor_failure(value, error)
+        paths = _preflight_paths(str(error))
+        return bool(
+            paths
+            and not value.rename_files
+            and not paths.intersection(protected_paths)
+            and candidate is not None
+            and paths <= {file.path for file in candidate.files}
+        )
+
+    async def fix_source(
+        proposal: ProjectRepair, details: tuple[str, ...]
+    ) -> ProjectRepair:
+        """Reassemble on resume and keep a full proposal through every correction."""
+        nonlocal scoped_retry_used
         try:
-            candidate = assemble(value)
-        except MissingTaskLinks, SourceAnchorMismatch:
-            if isinstance(value, ProjectRepair):
-                rejected_feature = value
-            raise
+            snapshot = assemble(proposal)
+        except SourceAnchorMismatch as error:
+            if not _large_anchor_failure(proposal, error):
+                raise
+            scoped_retry_used = True
+            return await _correct_anchor(provider, current, proposal, error)
+        except MissingTaskLinks as error:
+            scoped_retry_used = True
+            scoped = _feature_correction(current, project, proposal, error)
+            assert scoped is not None
+            result = await provider.generate(replace(scoped, recovery=True))
+            return _merge_missing_files(
+                proposal, error.paths, MissingFeatureFiles.model_validate(result.output)
+            )
+        paths = _preflight_paths(details[-1])
+        files = [file.model_dump() for file in snapshot.files if file.path in paths]
+        if (
+            not paths
+            or len(files) != len(paths)
+            or paths.intersection(protected_paths)
+            or proposal.rename_files
+        ):
+            raise ValueError("Preflight correction requires current editable files.")
+        scoped = replace(
+            current,
+            sources=(),
+            response_schema=DiagnosedSourceEdits,
+            system_instruction=render_prompt(
+                "build/drafting_messages", "repair_preflight"
+            ),
+            messages=(
+                AIMessage(
+                    "user",
+                    json.dumps(
+                        {"diagnostic": details[-1], "files": files},
+                        ensure_ascii=False,
+                        separators=(",", ":"),
+                    ),
+                ),
+            ),
+            recovery=True,
+            prompt_version=current.prompt_version + "-preflight",
+        )
+        result = await _generate_local_edit(provider, scoped)
+        return _merge_preflight_edits(
+            proposal,
+            snapshot,
+            paths,
+            DiagnosedSourceEdits.model_validate(result.output),
+        )
+
+    def check_patch(value: ProjectRepair) -> Awaitable[None] | None:
+        """Validate the complete project including retained and corrected files."""
+        nonlocal rejected_feature, candidate
+        rejected_feature = value
+        candidate = assemble(value)
         return validate(candidate)
 
     def retry_patch(error: Exception) -> AIRequest | None:
-        """Limit a retry to omitted files or invalid source anchors where possible."""
-        nonlocal scoped_retry_used, missing_paths
-        if missing_paths:
-            missing_paths = set()
-            proposal = (
-                (AIMessage(role="assistant", text=rejected_feature.model_dump_json()),)
-                if rejected_feature is not None
-                else ()
-            )
-            return replace(
-                current,
-                messages=(
-                    *current.messages,
-                    *proposal,
-                    AIMessage(
-                        role="user",
-                        text=render_prompt(
-                            "build/drafting_messages",
-                            "correct_full_feature_patch",
-                            error=str(error),
-                        ),
-                    ),
-                ),
-            )
+        """Limit a rejected anchor to the referenced source once."""
+        nonlocal scoped_retry_used
         if (
             scoped_retry_used
             or rejected_feature is None
-            or not isinstance(error, ValueError)
+            or not isinstance(error, SourceAnchorMismatch)
         ):
             return None
         scoped_retry_used = True
-        if isinstance(error, MissingTaskLinks):
-            missing_paths = error.paths
         return _feature_correction(current, project, rejected_feature, error)
 
-    repair_start = current
+    combined = None
     if (
         parallel_feature
         and len(new_tasks) == 1
@@ -794,7 +967,6 @@ async def repair_project(
             for side in ("frontend", "backend")
         )
     ):
-        combined: FeaturePatch | None = None
         try:
             combined = await _parallel_feature(
                 provider,
@@ -804,7 +976,6 @@ async def repair_project(
                 allowed_tasks,
                 protected_paths,
             )
-            candidate = assemble(combined)
         except ValueError:
             # A cross-directory dependency requires one coordinated patch.
             combined = None
@@ -812,37 +983,16 @@ async def repair_project(
             if not _can_retry_side(error):
                 raise
             combined = None
-        if combined is not None and candidate is not None:
-            try:
-                checked = validate(candidate)
-                if checked is not None:
-                    await checked
-                return candidate
-            except ValueError as error:
-                # Keep the completed parallel patch and send the exact lint or
-                # validation diagnostic instead of regenerating both sides blind.
-                rejected_feature = combined
-                repair_start = replace(
-                    current,
-                    messages=(
-                        *current.messages,
-                        AIMessage(role="assistant", text=combined.model_dump_json()),
-                        AIMessage(
-                            role="user",
-                            text=render_prompt(
-                                "build/drafting_messages",
-                                "correct_full_feature_patch",
-                                error=str(error),
-                            ),
-                        ),
-                    ),
-                )
     try:
         await generate_checked(
             provider,
-            repair_start,
+            current,
             check_patch,
+            assembled_source=combined,
+            max_attempts=4 if combined is not None else 3,
             retry_request=retry_patch,
+            repair_reviewed=fix_source,
+            patchable_validation=can_fix_source,
             repair_checkpoint=repair_checkpoint,
             resume_source_repair=True,
         )

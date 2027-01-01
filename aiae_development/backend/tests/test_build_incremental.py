@@ -578,6 +578,21 @@ class IncrementalBuildTests(unittest.TestCase):
 
         self.assertEqual(_run_group(groups[1], run), [0, 3])
 
+    def test_acceptance_waits_for_all_developer_reports(self):
+        commands = [
+            dict(stage="build", cwd="."),
+            dict(stage="test", cwd="backend"),
+            dict(stage="test", cwd="frontend"),
+            dict(stage="acceptance", cwd="."),
+        ]
+        self.assertEqual(
+            list(_check_groups(commands, False)), [[cmd] for cmd in commands]
+        )
+        self.assertEqual(
+            list(_check_groups(commands, True, parallel_tests=True)),
+            [commands[:1], commands[1:3], commands[3:]],
+        )
+
     def test_independent_static_checks_overlap_and_keep_failure_order(self):
         commands = [
             dict(stage=stage, cwd=path)

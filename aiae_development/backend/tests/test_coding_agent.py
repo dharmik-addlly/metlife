@@ -473,11 +473,20 @@ class CodingAgentTests(unittest.IsolatedAsyncioTestCase):
             "execution": {
                 "output": "z" * 12000,
                 "exit_code": 1,
-                "commands": [{"index": 4, "exit_code": 1}],
+                "commands": [
+                    {
+                        "index": 4,
+                        "exit_code": 1,
+                        "output_excerpt": "first site" + "a" * 1700 + "last error",
+                    }
+                ],
             },
         }
         raw = json.dumps(data)
         compact = tool_context(raw)
+        excerpt = json.loads(compact)["execution"]["commands"][0]["output_excerpt"]
+        self.assertTrue(excerpt.startswith("first site"))
+        self.assertTrue(excerpt.endswith("last error"))
         self.assertLess(len(compact), 40000)
         self.assertEqual(json.loads(compact)["execution"]["exit_code"], 1)
         self.assertTrue(json.loads(compact)["reads"][0]["truncated"])
@@ -834,9 +843,7 @@ class CodingAgentTests(unittest.IsolatedAsyncioTestCase):
             )
             self.assertEqual(
                 next(
-                    s
-                    for s in retained.sources
-                    if s.category == "requirement_baseline"
+                    s for s in retained.sources if s.category == "requirement_baseline"
                 ).content,
                 stories,
             )
@@ -991,9 +998,9 @@ class CodingAgentTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(value, self.source)
         for request in provider.requests:
-            compact = [
-                s for s in request.sources if s.category == "data_flow_design"
-            ][-1].content
+            compact = [s for s in request.sources if s.category == "data_flow_design"][
+                -1
+            ].content
             self.assertLess(len(compact), len(pretty))
             self.assertEqual(json.loads(compact), approved)
         first = self.saved["observations"][0]
@@ -1623,6 +1630,60 @@ class CodingAgentTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(rejected["inspection_rejected"])
         self.assertNotIn("reads", rejected)
 
+    def test_coder_can_request_deeper_effort_without_changing_model_or_policy(self):
+        from config.v1.metiq_config import gemini_config
+        from core.v1.services.build.coding_agent import _next_turn_request
+
+        request = replace(self.request, thinking_level="low")
+        proposal = self.turn(next_step_complex=True)
+        session = CodingSession(
+            observations=[
+                CodingObservation(
+                    sequence=0,
+                    decision="continue",
+                    source_sha256=None,
+                    observations_json='{"reads":[{}]}',
+                    latency_ms=0,
+                    next_step_complex=proposal.next_step_complex,
+                )
+            ]
+        )
+        with (
+            patch.object(gemini_config, "GEMINI_BUILD_THINKING_LEVEL", "adaptive"),
+            patch.object(gemini_config, "GEMINI_COMPLEX_THINKING_LEVEL", "medium"),
+        ):
+            selected = _next_turn_request(
+                None, request, session, CodingProgress(session)
+            )
+            self.assertEqual(selected, replace(request, thinking_level="medium"))
+            session.progress_epoch_start = 1
+            self.assertIs(
+                _next_turn_request(None, request, session, CodingProgress(session)),
+                request,
+            )
+            session.progress_epoch_start = 0
+            session.observations[0].next_step_complex = False
+            for issue in (
+                {"tool_error": "read failed"},
+                {"repeated_inspection": True},
+                {"execution": {"timed_out": True}},
+            ):
+                session.observations[0].observations_json = json.dumps(
+                    {"reads": [{}], **issue}
+                )
+                self.assertIs(
+                    _next_turn_request(
+                        None, selected, session, CodingProgress(session)
+                    ),
+                    selected,
+                )
+            session.observations[0].observations_json = '{"reads":[{}]}'
+        with patch.object(gemini_config, "GEMINI_BUILD_THINKING_LEVEL", "inherit"):
+            self.assertIs(
+                _next_turn_request(None, selected, session, CodingProgress(session)),
+                selected,
+            )
+
     async def test_adaptive_routine_read_turn_uses_low_thinking(self):
         from config.v1.metiq_config import gemini_config
 
@@ -1782,6 +1843,45 @@ class CodingAgentTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(workspace.execute.await_args.args[1], self.indices)
         self.assertIn("201 OK", workspace.execute.await_args.args[0].files[0].content)
 
+    async def test_failed_checks_cannot_extend_inspection_of_unchanged_source(self):
+        scope = replace(
+            self.request.sources[0],
+            artifact_id=uuid4(),
+            category="build_task_scope",
+            content=json.dumps({"active_test_ids": ["TC-001"]}),
+        )
+        self.request = replace(self.request, sources=(*self.request.sources, scope))
+        app = self.source.files[0]
+        app.content += "\n" + "# section\n" * 30
+        passed = self.result
+
+        def execute(value, indices, timeout):
+            result = passed(value, indices, timeout)
+            if "200 OK" in value.files[0].content:
+                result["exit_code"] = result["commands"][0]["exit_code"] = 1
+            return result
+
+        self.result = execute
+        turns = [
+            self.turn(
+                reads=[SourceRead(path=app.path, start_line=n, line_count=1)],
+                commands=[self.index] if n in (1, 4) else [],
+            )
+            for n in range(1, 5)
+        ]
+        edit = FileEdit(path=app.path, old_text="200 OK", new_text="201 OK")
+        _, _, workspace = await self.run_agent(
+            [
+                *turns,
+                self.turn(patch=ProjectRepair(edits=[edit])),
+                CodingTurn(decision="finish", commands=self.indices),
+            ]
+        )
+        rejected = json.loads(self.saved["observations"][3]["observations_json"])
+        self.assertTrue(rejected["inspection_rejected"])
+        self.assertEqual(workspace.execute.await_count, 2)
+        self.assertEqual(workspace.execute.await_args.args[1], self.indices)
+
     async def test_search_failure_is_not_a_rejected_edit_on_resume(self):
         turns = [
             self.turn(searches=[SourceSearch(text="test", paths=["missing.py"])]),
@@ -1896,6 +1996,7 @@ class CodingAgentTests(unittest.IsolatedAsyncioTestCase):
         truncated = StructuredResponseError(
             CodingTurn, "truncated", "visible_text", [], "{}"
         )
+        truncated.output_token_count = 7381
         calls = 0
 
         class TruncatingProvider:
@@ -1935,10 +2036,12 @@ class CodingAgentTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(
             "output token limit", saved["observations"][0]["observations_json"]
         )
+        self.assertIn("7381", saved["observations"][0]["observations_json"])
 
         always_truncated = AsyncMock(side_effect=truncated)
-        with TemporaryDirectory() as directory, self.assertRaises(
-            StructuredResponseError
+        with (
+            TemporaryDirectory() as directory,
+            self.assertRaises(StructuredResponseError),
         ):
             await code_with_tools(
                 SimpleNamespace(generate=always_truncated),

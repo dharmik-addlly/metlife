@@ -161,6 +161,11 @@ def schema_field_names(schema: type[BaseModel]) -> frozenset[str]:
     return frozenset(names)
 
 
+def length_hint(limit: int, unit: str) -> str:
+    """Describe a schema bound identically during generation and correction."""
+    return f"at most {limit} {unit}{'' if limit == 1 else 's'}"
+
+
 def schema_error(
     schema: type[BaseModel],
     cause: ValidationError,
@@ -185,17 +190,22 @@ def schema_error(
         "uuid_parsing": "UUID",
         "string_pattern_mismatch": "the declared string format",
     }
-    for item in cause.errors(include_url=False, include_context=False)[:20]:
+    for item in cause.errors(include_url=False)[:20]:
         location = [
             x if isinstance(x, int) or x in fields else "<unknown>" for x in item["loc"]
         ]
+        rule = expected.get(item["type"], "the declared schema constraint")
+        # Never copy arbitrary validator context into telemetry or prompts.
+        limit = item.get("ctx", {}).get("max_length")
+        if type(limit) is int and item["type"] in {"too_long", "string_too_long"}:
+            rule = length_hint(
+                limit, "item" if item["type"] == "too_long" else "character"
+            )
         issues.append(
             {
                 "path": location,
                 "issue": item["type"],
-                "expected": expected.get(
-                    item["type"], "the declared schema constraint"
-                ),
+                "expected": rule,
                 "actual_type": "missing"
                 if item["type"] == "missing"
                 else type(item.get("input")).__name__,

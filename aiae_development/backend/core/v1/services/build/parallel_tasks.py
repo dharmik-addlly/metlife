@@ -12,6 +12,7 @@ import asyncio
 import hashlib
 from collections.abc import Awaitable, Callable, Coroutine
 from dataclasses import replace
+from graphlib import TopologicalSorter
 
 from config.v1.build_config import BuildConfig
 from core.v1.services.agents.runtime.contracts import AIProvider, AIResult
@@ -46,10 +47,20 @@ class IndependentTasks:
         builder: Callable[..., Coroutine[object, object, AIResult[BuildBundle]]] = (
             draft_build
         ),
+        *,
+        plan: list[ImplementationTask] | None = None,
     ) -> None:
         """Keep a per-run candidate pool; no shared SQLAlchemy session is used."""
         self.limit = limit
         self.builder = builder
+        # Estimate the longest downstream chain in the validated plan once.
+        deps = {task.task_id: task.depends_on for task in plan or ()}
+        self.depth = dict.fromkeys(deps, 0)
+        for child in reversed(list(TopologicalSorter(deps).static_order())):
+            for parent in deps.get(child, ()):
+                self.depth[parent] = max(
+                    self.depth.get(parent, 0), self.depth[child] + 1
+                )
         self.pending_writes: dict[str, set[str]] = {}
         self.pending: dict[
             str, tuple[asyncio.Future[AIResult[BuildBundle]], BuildBundle]
@@ -110,7 +121,14 @@ class IndependentTasks:
             return []
         claimed = set().union(*self.pending_writes.values())
         wave = []
-        for task in eligible:
+        # Keep the integration owner first. Spend spare slots on tasks that
+        # unblock longer chains, preserving plan order for equal priorities.
+        candidates = eligible
+        if limit and len(eligible) + len(self.pending) > limit and self.depth:
+            candidates = eligible[:1] + sorted(
+                eligible[1:], key=lambda task: -self.depth.get(task.task_id, 0)
+            )
+        for task in candidates:
             if limit is not None and len(self.pending) + len(wave) >= limit:
                 break
             if task.task_id in self.pending or _shared_write(claimed, task.write_keys):

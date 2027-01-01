@@ -63,6 +63,7 @@ async def stream_watch() -> AsyncIterator[Callable[[], None]]:
     # it after a run of small requests. The outer request cap remains absolute.
     if metrics is not None:
         first = max(first, int(metrics.get("expected_first_frame_ms", 0)) / 1000)
+        idle = max(idle, int(metrics.get("expected_frame_gap_ms", 0)) / 1000)
         metrics["first_response_limit_ms"] = round(first * 1000)
         metrics["idle_limit_ms"] = round(idle * 1000)
     timer = asyncio.timeout(first)

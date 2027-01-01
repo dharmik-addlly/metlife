@@ -28,7 +28,7 @@ export function duration(milliseconds) {
 
 const stages = [
   ["Setup", ["readiness", "environment", "image", "verification"]],
-  ["Code generation", ["coding", "coding_tools", "generating"]],
+  ["Code generation", ["coding", "coding_tools", "coding_output", "generating"]],
   ["Recovery", ["recovery"]],
   ["Checks", ["checks"]],
   ["Diagnosis", ["diagnosis"]],
@@ -120,6 +120,15 @@ export function taskStageDurations(logs) {
     start = event.step === "completed" || event.step === "task_completed" ? undefined : event;
   }
   return durations;
+}
+
+/** Reuse the layout stream while the task activity snapshot catches up. */
+export function liveBuildOutput(run, steps) {
+  const latest = steps.at(-1);
+  if (run?.status !== "running" || run.cancel_requested_at ||
+      latest?.stage !== "build" || latest.step !== "coding_output" ||
+      latest.status !== "current" || latest.sequence < (run.event_sequence ?? 0)) return null;
+  return latest.taskId ? `${latest.taskId} · ${latest.message}` : latest.message;
 }
 
 export function buildTaskProgress(tasks) {

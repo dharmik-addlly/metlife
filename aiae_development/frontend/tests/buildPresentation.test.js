@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { acceptanceRepairHistory, buildActivity, buildPauseDetail, buildPauseEvidence, buildRunStatus, buildTaskPercent, buildTaskProgress, buildTaskTimings, logSeverity, pausedBuildTasks, pausedTaskStage, reviewForCheck, taskPresentation, taskStageDurations, technicalBuildReason } from "../src/Components/System/Build/buildPresentation.js";
+import { acceptanceRepairHistory, buildActivity, buildPauseDetail, buildPauseEvidence, buildRunStatus, buildTaskPercent, buildTaskProgress, buildTaskTimings, liveBuildOutput, logSeverity, pausedBuildTasks, pausedTaskStage, reviewForCheck, taskPresentation, taskStageDurations, technicalBuildReason } from "../src/Components/System/Build/buildPresentation.js";
 
 test("only this run's current attempt identifies the paused stage, with a public reason", () => {
   const run = { id: "new", message: "private repair details", error_code: "provider_unavailable" };
@@ -266,4 +266,19 @@ test("rechecking a task keeps its earlier delivery distinct from its new checks"
   assert.equal(taskPresentation(task).checks.label, "Not run");
   assert.equal(taskPresentation(task).delivery.label, "Previously merged");
   assert.equal(taskPresentation({ ...task, status: "completed", artifact_id: "earlier" }).delivery.label, "Merged");
+});
+
+test("live model output belongs to code generation", () => {
+  const logs = [{ run_id: "current", step: "coding_output" }];
+  assert.equal(pausedTaskStage({ id: "current" }, { logs }), "Code generation");
+});
+
+test("only current streamed coding output newer than the snapshot is shown", () => {
+  const run = { status: "running", event_sequence: 5 };
+  const output = { sequence: 6, stage: "build", step: "coding_output", status: "current",
+    taskId: "TASK-001", message: "Writing frontend changes · 120 characters received" };
+  assert.equal(liveBuildOutput(run, [output]), "TASK-001 · " + output.message);
+  assert.equal(liveBuildOutput(run, [{ ...output, sequence: 4 }]), null);
+  assert.equal(liveBuildOutput(run, [output, { step: "checks", sequence: 7 }]), null);
+  assert.equal(liveBuildOutput({ ...run, status: "cancelled" }, [output]), null);
 });
