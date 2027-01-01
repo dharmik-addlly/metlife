@@ -214,7 +214,10 @@ async def _cancelled_generation(
     if (
         snapshot.interrupts
         or len(snapshot.tasks) != 1
-        or snapshot.tasks[0].name not in _RECOVERABLE_GENERATION_NODES
+        # Build persists its own durable checkpoint/journal, so manual retry
+        # can resume a cancelled build_agent whose cancel fenced the head write.
+        or snapshot.tasks[0].name
+        not in (_RECOVERABLE_GENERATION_NODES | {"build_agent"})
         or snapshot.tasks[0].error is not None
         or not snapshot.config.get("configurable", {}).get("fence")
     ):

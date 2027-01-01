@@ -1065,6 +1065,34 @@ class AgentGraphTests(unittest.IsolatedAsyncioTestCase):
                     state, runtime, resume_interrupted_build=True
                 )
 
+    async def test_manual_retry_resumes_cancelled_build_agent_head(self):
+        store = MemoryStore()
+        manager = AgentGraphManager(native_store=store)
+        await manager.connect()
+        self.addAsyncCleanup(manager.disconnect)
+        state = self._state("build")
+        prior_command = uuid4()
+        session = AsyncMock()
+        session.scalar.return_value = uuid4()
+        runtime = replace(self._runtime(), session=session)
+        await store.save(
+            Transition(
+                thread=graph_config(state)["configurable"]["thread_id"],
+                command=str(prior_command),
+                kind="started",
+                node="build_agent",
+                values={**state, "phase": "starting"},
+            ),
+            None,
+        )
+        with patch.object(manager, "_updates", return_value="resumed") as updates:
+            result = await manager.prepare_retry_stream(state, runtime)
+        self.assertEqual(result, "resumed")
+        updates.assert_called_once()
+        session.scalar.return_value = None
+        with self.assertRaisesRegex(ConflictError, "no failed agent step"):
+            await manager.prepare_retry_stream(state, runtime)
+
     async def test_manager_connect_and_disconnect_are_idempotent(self) -> None:
         await self.manager.connect()
         self.assertTrue(self.manager.is_connected)
