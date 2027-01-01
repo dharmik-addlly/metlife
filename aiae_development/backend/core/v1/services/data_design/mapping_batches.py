@@ -84,6 +84,7 @@ logger = logging.getLogger(__name__)
 
 # Bound the number of verbose mapping rows a single response must carry.
 _BATCH_SIZE = 64
+_ROUTE_BATCH_SIZE = 32
 _COMBINED_FIELDS = 16
 # Tiny first drafts save little repeated output relative to the wire instructions.
 _MIN_COMPACT_FIELDS = 16
@@ -303,7 +304,10 @@ def _entity_groups(
     return [
         part
         for sources in groups.values()
-        for part in _balanced_groups(catalog.model_copy(update={"sources": sources}))
+        for part in _balanced_groups(
+            catalog.model_copy(update={"sources": sources}),
+            size_limit=_ROUTE_BATCH_SIZE,
+        )
     ]
 
 
@@ -646,17 +650,19 @@ def _request_bytes(request: AIRequest) -> int:
     )
 
 
-def _balanced_groups(catalog: DataSourceCatalog) -> list[DataSourceCatalog]:
+def _balanced_groups(
+    catalog: DataSourceCatalog, *, size_limit: int = _BATCH_SIZE
+) -> list[DataSourceCatalog]:
     """Prefer whole sources while keeping the minimum number of bounded calls."""
     remaining = sum(len(source.fields) for source in catalog.sources)
-    count = max(1, ceil(remaining / _BATCH_SIZE))
+    count = max(1, ceil(remaining / size_limit))
     target = max(1, ceil(remaining / count))
     groups = []
     start = 0
     size = 0
     for i, source in enumerate(catalog.sources):
         width = len(source.fields)
-        if size and (size + width > _BATCH_SIZE or size + width / 2 > target):
+        if size and (size + width > size_limit or size + width / 2 > target):
             groups.append(
                 catalog.model_copy(update={"sources": catalog.sources[start:i]})
             )
@@ -664,7 +670,7 @@ def _balanced_groups(catalog: DataSourceCatalog) -> list[DataSourceCatalog]:
         size += width
     if size:
         groups.append(catalog.model_copy(update={"sources": catalog.sources[start:]}))
-    if len(groups) > count or any(len(s.fields) > _BATCH_SIZE for s in catalog.sources):
+    if len(groups) > count or any(len(s.fields) > size_limit for s in catalog.sources):
         return list(_groups(catalog, target))
     return groups
 
@@ -1268,9 +1274,19 @@ class _MappingRun:
             m for m in request.messages if m.role == "user" or schema is MappingPlan
         )
         assessment = schema in (MappingAssessment, AssessmentRevision)
+        thinking = request.thinking_level
+        if (
+            schema in (RouteDecisions, MappingAssessment)
+            and not request.recovery
+            and thinking == "medium"
+            and gemini_config.GEMINI_REVIEW_THINKING_LEVEL == "low"
+        ):
+            # Frozen routes and initial assessments are audited independently.
+            thinking = gemini_config.GEMINI_REVIEW_THINKING_LEVEL
         return replace(
             request,
             response_schema=schema,
+            thinking_level=thinking,
             sources=sources,
             system_instruction=_phase_instruction(
                 request.system_instruction, assessment=assessment

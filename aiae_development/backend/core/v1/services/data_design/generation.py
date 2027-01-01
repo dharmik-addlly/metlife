@@ -1014,6 +1014,11 @@ async def _repair_catalog(
     patch_request = replace(
         request,
         response_schema=SourceNameRevision,
+        thinking_level=(
+            gemini_config.GEMINI_REVIEW_THINKING_LEVEL
+            if request.thinking_level == "medium"
+            else request.thinking_level
+        ),
         recovery=True,
         messages=(
             *evidence.generation_messages,

@@ -85,7 +85,7 @@ Repeat an input only for distinct destinations. Keep the entity plan complete.
 <!-- Purpose: Preserve exact endpoint names in a compact routing plan. -->
 <!-- prompt: qualified_routes -->
 Use meaning for each target field's business meaning and type for its data type.
-Keep the meaning concise. Describe shared rules once in the design rationale;
+Keep meaning to one short phrase (<=12 words). Describe shared rules once in the design rationale;
 repeat a rule on a field only when needed to define its own behavior.
 Give each route's source as SRC-001.field_name and target as ENT-001.field_name
 with their actual IDs. Preserve all dots and table prefixes in the field name.
