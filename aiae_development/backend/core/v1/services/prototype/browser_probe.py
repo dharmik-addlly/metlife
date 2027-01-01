@@ -191,7 +191,7 @@ def capture_view(
     page: Page, screen: str | None, views: dict[str, str], width: int
 ) -> None:
     """Sample a desktop/phone pair and one more desktop destination in this pass."""
-    if width == 768 or len(views) >= 3:
+    if width not in (1440, 390) or len(views) >= 3:
         return
     try:
         if not isinstance(screen, str) or not re.fullmatch(r"SCR-\d{3,8}", screen):
@@ -215,12 +215,16 @@ def viewport_issues(
     *,
     signals: dict | None = None,
     outcome: str | None = None,
+    status_screens: tuple[str, ...] = (),
 ) -> list[str]:
     """Check page overflow on the open screen without replaying its journey."""
     issues = []
     desktop_actions: dict[str, set[int]] = {}
+    check_narrow = False
     try:
-        for width in (1440, 768, 390):
+        for width in (1440, 768, 390, 320):
+            if width == 320 and not check_narrow:
+                break
             if width != 1440:
                 page.set_viewport_size({"width": width, "height": 850})
             # Read the same layout snapshot for all checks, including the
@@ -231,7 +235,7 @@ def viewport_issues(
                 const screen = [...document.querySelectorAll('[data-screen-id]')]
                     .find(visible);
                 const nav = document.querySelector('nav[data-primary-nav]');
-                const phone = innerWidth === 390;
+                const phone = innerWidth <= 390;
                 const closed = phone && !!nav?.offsetWidth &&
                     getComputedStyle(nav).visibility === 'hidden' &&
                     !!screen && screen.offsetWidth < innerWidth / 2 &&
@@ -329,7 +333,10 @@ def viewport_issues(
                     if (!phone && [...screen.querySelectorAll(
                         'button, [role=button], [data-tone], [class*="badge"]'
                     )].some(el => {
-                        if (el.disabled || el.childElementCount ||
+                        // Decorative SVGs share the label's ink. A nested text
+                        // element could have a different fill or foreground.
+                        if (el.disabled ||
+                            el.querySelector(':scope > :not(svg[aria-hidden=true])') ||
                             !el.textContent.trim() || !visible(el)) return false;
                         const css = getComputedStyle(el);
                         if (css.backgroundImage !== 'none') return false;
@@ -370,21 +377,22 @@ def viewport_issues(
             if signals is not None and layout.get("hints"):
                 signals[f"{name}-{width}"] = layout["hints"]
             if width == 1440:
+                check_narrow = name in status_screens
                 desktop_actions[name] = set(layout["activeRows"])
             if (
-                width == 390
+                width <= 390
                 and outcome
                 and not frame.locator(f"css={outcome}").filter(visible=True).count()
             ):
                 issues.append(
-                    f"Phone layout hides the final checked result at 390px on {name}. "
-                    f"Keep {outcome} visible with its record."
+                    f"Phone layout hides the final checked result at {width}px "
+                    f"on {name}. Keep {outcome} visible with its record."
                 )
-            if width == 390 and desktop_actions.get(name, set()).intersection(
+            if width <= 390 and desktop_actions.get(name, set()).intersection(
                 layout["lostRows"]
             ):
                 issues.append(
-                    f"At 390px on {name} a visible table row loses all actions. "
+                    f"At {width}px on {name} a visible table row loses all actions. "
                     "Scope column hiding to that table and preserve its actions."
                 )
             if layout["clipped"]:
@@ -394,12 +402,12 @@ def viewport_issues(
                 )
             if layout["closed"]:
                 issues.append(
-                    "At 390px the closed navigation leaves less than half the "
+                    f"At {width}px the closed navigation leaves less than half the "
                     "viewport for the active screen. Remove its layout space."
                 )
             if layout["offscreen"]:
                 issues.append(
-                    f"Phone layout hides a row action at 390px on {name}. "
+                    f"Phone layout hides a row action at {width}px on {name}. "
                     "Keep the record identity, status and action in view together."
                 )
             if width == 1440 and layout.get("placeholder"):
@@ -653,6 +661,7 @@ def run_browser_check(
     *,
     report: Callable[[int], None] | None = None,
     views: dict | None = None,
+    status_screens: tuple[str, ...] = (),
 ) -> list[str]:
     """Keep the simulated clock local to its check, including page initialization."""
     timed = any(step["action"] == "idle_seconds" for step in check["steps"])
@@ -675,7 +684,7 @@ def run_browser_check(
             else None
         )
         return viewport_issues(
-            target, frame, views, outcome=outcome
+            target, frame, views, outcome=outcome, status_screens=status_screens
         ) + translation_issues(frame)
     finally:
         if timed:
@@ -1339,6 +1348,7 @@ def main() -> int:
                 broken = []
                 views = {}
                 signals = {}
+                status_screens = tuple(payload.get("status_screens", ()))
                 inspected = {}
                 findings = []
                 entry = payload.get("entry_transitions") or []
@@ -1399,7 +1409,11 @@ def main() -> int:
                             )
                             if target not in inspected:
                                 layout = viewport_issues(
-                                    page, frame, views, signals=signals
+                                    page,
+                                    frame,
+                                    views,
+                                    signals=signals,
+                                    status_screens=status_screens,
                                 )
                                 findings.extend(
                                     f"{target}: {issue}" for issue in layout
@@ -1436,7 +1450,13 @@ def main() -> int:
                     try:
                         frame = preview_frame(page, payload["current"])
                         findings.extend(
-                            viewport_issues(page, frame, views, signals=signals)
+                            viewport_issues(
+                                page,
+                                frame,
+                                views,
+                                signals=signals,
+                                status_screens=status_screens,
+                            )
                         )
                         findings.extend(translation_issues(frame))
                     except Error:
@@ -1461,6 +1481,7 @@ def main() -> int:
                             check,
                             errors,
                             views=None if payload.get("business_only") else views,
+                            status_screens=status_screens,
                             report=lambda step, i=index: progress(
                                 payload, "check", i, step
                             ),

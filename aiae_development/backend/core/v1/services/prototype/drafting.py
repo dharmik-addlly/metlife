@@ -264,9 +264,7 @@ def _inventory_request(
 
     sources = tuple(
         pack_scenario_routes(source)
-        for source in compact_flow_sources(
-            sources, include_flow=True, include_er=True
-        )
+        for source in compact_flow_sources(sources, include_flow=True, include_er=True)
     )
     writer = bind_evidence_selection(
         replace(request, sources=sources),
@@ -353,6 +351,8 @@ async def _run_navigation_and_shared(
 
     async def _run_nav() -> tuple[AISource, ...] | None:
         """Execute offline Chromium navigation and business checks."""
+        status_screens = [s.screen_id for s in plan_screens if s.system_status]
+        options = {"status_screens": status_screens} if status_screens else {}
         report_progress(
             progress,
             stage="prototype",
@@ -363,6 +363,7 @@ async def _run_navigation_and_shared(
             return await verify_rendered_navigation(
                 html,
                 transitions,
+                **options,
                 entry_transitions=entry_transitions,
                 journeys=journeys,
                 browser_image=browser_image,
@@ -375,7 +376,9 @@ async def _run_navigation_and_shared(
                 ),
                 **browser_cache,
             )
-        return await verify_rendered_navigation(html, transitions, **browser_cache)
+        return await verify_rendered_navigation(
+            html, transitions, **options, **browser_cache
+        )
 
     async def _run_shared() -> None:
         """Verify protected screens match the prior approved prototype."""
@@ -836,7 +839,11 @@ async def draft_prototype(
                 and validate_markup_scope(prior_application.html, value.html, protected)
             )
             has_nav = bool(
-                transitions or entry_transitions or checks or appearance_target
+                transitions
+                or entry_transitions
+                or checks
+                or appearance_target
+                or any(s.system_status for s in plan.screens)
             )
             key = hashlib.sha256(value.html.encode()).digest()
             needs_nav = has_nav and key not in verified_navigation
@@ -915,6 +922,13 @@ async def draft_prototype(
 
         async def build_application(base: PrototypeApplication | None) -> BaseModel:
             """Bind each HTML review and browser run to the current checks."""
+            review = render_prompt(
+                "interactive_prototype/drafting_messages", "application_review"
+            )
+            if any(screen.system_status for screen in plan.screens):
+                review += "\n\n" + render_prompt(
+                    "interactive_prototype/drafting_messages", "system_status_review"
+                )
             return await generate(
                 replace(
                     request,
@@ -944,9 +958,7 @@ async def draft_prototype(
                     ),
                 ),
                 check_application,
-                render_prompt(
-                    "interactive_prototype/drafting_messages", "application_review"
-                ),
+                review,
                 max_attempts=2 if recheck_notes else 5,
                 precheck=precheck,
                 simple_preview=simple and bool(checks) and _simple_screen_plan(plan),

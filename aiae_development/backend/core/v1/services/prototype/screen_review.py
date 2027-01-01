@@ -115,7 +115,7 @@ def _relevant_layout(source: AISource, screens: set[str]) -> bool:
     """Keep an observation intact for its owners and the full shared review."""
     if source.category != "prototype_layout" or not isinstance(source.content, str):
         return True
-    measured = set(re.findall(r'"(SCR-[0-9]{3,8})-(?:390|1440)"', source.content))
+    measured = set(re.findall(r'"(SCR-[0-9]{3,8})-(?:320|390|1440)"', source.content))
     return not measured or not measured.isdisjoint(screens)
 
 
@@ -485,9 +485,7 @@ async def review_screens(
     for source in (*request.sources, *designs):
         if not source.cacheable:
             cacheable.discard((source.artifact_id, source.category))
-    for group in batched(
-        range(len(plan.screens)), 3, strict=False
-    ):
+    for group in batched(range(len(plan.screens)), 3, strict=False):
         screens = [plan.screens[i] for i in group]
         ids = {s.screen_id for s in screens}
         if affected is not None and ids.isdisjoint(affected):

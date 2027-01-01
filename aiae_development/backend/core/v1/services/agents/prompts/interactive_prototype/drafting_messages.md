@@ -2,6 +2,49 @@
 
 # Drafting prompts
 
+<!-- Purpose: Apply operational design defaults only to monitoring screens. -->
+<!-- prompt: system_status_design -->
+## System status design
+
+Only for screens marked system_status. Follow the user's own design, scoped
+feedback and approved brand first. Fill gaps with these shared defaults.
+
+- Lead with overall health, critical incidents, service availability and
+  last update. Align operational metrics and compact service rows in clearly
+  grouped panels. Avoid repeated cards, decorative graphics and wasted space.
+  Use one readable type scale, tabular numerals and a 4px spacing grid
+  (8, 12, 16, 24, 32px). Reuse the product's badges, alerts, timestamps,
+  progress indicators and keyboard-accessible tooltips.
+- Give every state a visible label and icon. Pair success green with healthy,
+  warning amber with degraded, danger red with critical/error and neutral grey
+  with inactive/unknown. Show unavailable, loading and stale readings distinctly.
+  Keep health separate from freshness. Show last-known time and timezone,
+  distinguish live, delayed and unavailable data, and identify simulated
+  monitoring. Never present unknown readings as healthy, zero or live.
+  Use only supported metrics and update rules.
+- Use only Heroicons 24px outline with native 1.5 stroke by default. No emoji
+  or mixing icon sets. For a full document place <!--aiae:status-icons-->
+  once inside body. In a screen module omit the slot, the host provides it.
+  Pair text with
+  <svg width="24" height="24" aria-hidden="true"><use href="#aiae-check-circle"></use></svg>.
+  Other IDs use the same aiae- prefix with exclamation-triangle, x-circle,
+  no-symbol, question-mark-circle, clock or arrow-path.
+- At 320, 768 and 1440px keep critical health, incident labels, freshness
+  and actions visible together. Target WCAG 2.2 AA with readable contrast,
+  keyboard access, visible focus, accessible names and clear hover, selected,
+  disabled and busy states. Announce meaningful changes through a concise
+  role="status" region, reserving alerts for urgent incidents. Avoid repeated
+  announcements and unnecessary motion. Respect prefers-reduced-motion.
+<!-- /prompt -->
+
+<!-- Purpose: Check status readability while honoring the chosen design. -->
+<!-- prompt: system_status_review -->
+For system_status screens check that health, incident severity and freshness
+remain distinguishable without color at narrow widths. Verify visible labels
+and accessible change feedback. Do not require unsupported metrics, live
+connections or a particular theme.
+<!-- /prompt -->
+
 <!-- Purpose: Generate a single independent module for the reviewed host shell. -->
 <!-- prompt: independent_screen -->
 Return only the assigned screen. The host supplies the document, navigation,
@@ -14,6 +57,10 @@ the body of a function receiving the section element as root. Query only root,
 use addEventListener and keep state local to this screen. Avoid global state,
 shared storage, cross-screen navigation and duplicate script or style tags.
 Use the assigned selectors and behavior. No demo shortcuts or test-only code.
+Honor the user's design and reviewed design_guidance. Use styles for shared
+theme variables and scope local CSS to the assigned screen.
+The host pairs the MetLife mark with the product title. Match its established
+palette and type scale. Leave the shared identity in the host.
 <!-- /prompt -->
 
 ## Identify the user s goals and journeys
@@ -178,6 +225,9 @@ only. Match primary_bounds to the exact element and starting state. A lower
 record action can coexist with visible metrics and a usable main workflow.
 Check the actual task impact before requesting changes to either.
 Flag demonstrated usability defects only. Style preferences are advisory.
+Honor explicit custom designs over visual defaults. Keep the MetLife mark
+visible alongside the product identity across sign-in and workspaces.
+The host supplies the mark when the HTML omits it.
 Corroborate material defects with exact /html fragments. Group shared layout
 defects into one local CSS or component fix. Images sample a single state,
 never prove behavior and are not repair_source_ids. Preserve working routes.
@@ -305,7 +355,8 @@ repair_source_ids so the full review can run.
 <!-- prompt: appearance_edit -->
 Apply the requested appearance change to {screen} by editing inline style attributes
 on existing elements of its supplied container. Use colors, font styling, borders,
-box shadows or spacing. Preserve text, shared stylesheets, HTML structure,
+box shadows or spacing. For data-tone colors use paired --tone-*-ink and
+--tone-*-bg hex values on the selected screen. Preserve text, shared stylesheets, HTML structure,
 non-style attributes, navigation, scripts and all other screens.
 <!-- /prompt -->
 

@@ -224,6 +224,7 @@ _PAINT_PROPERTY = re.compile(
     r"(?:-(?:color|width|style|radius))?|border-radius|box-shadow|"
     r"(?:padding|margin)(?:-(?:top|right|bottom|left))?|(?:row-|column-)?gap)"
 )
+_TONE_PROPERTY = re.compile(r"--tone-(?:success|warning|danger|neutral)-(?:ink|bg)")
 _ATTRIBUTE = re.compile(
     r"""\s+([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?"""
 )
@@ -255,6 +256,10 @@ def _paint_signature(tag: str) -> str:
             if not declaration.strip():
                 continue
             name, _, value = declaration.partition(":")
+            if _TONE_PROPERTY.fullmatch(name.strip()) and re.fullmatch(
+                r"#(?:[a-fA-F0-9]{3}|[a-fA-F0-9]{6})", value.strip()
+            ):
+                continue
             if not (
                 _PAINT_PROPERTY.fullmatch(name.strip().lower())
                 and re.fullmatch(r"""[\w\s.#,%()/'"+-]+""", value, re.ASCII)

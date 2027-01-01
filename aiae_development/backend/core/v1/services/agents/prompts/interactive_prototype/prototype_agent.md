@@ -76,6 +76,24 @@ fields or states. Trace each action named in a browser check through its steps.
 
 ## Design
 
+Record the user's own design, approved brand and existing components in
+`design_guidance`. Apply explicit design feedback within its requested scope.
+The visual suggestions below fill gaps only. Keep accessibility, approved
+behavior and the offline boundary intact.
+
+Use the real product name for title. Plan a consistent MetLife identity
+across sign-in, workspaces and detail views. Pair the blue and green mark
+with the product name. Adapt its position, scale, typography and surrounding
+surfaces to the task and the user's theme. Keep the mark itself unchanged.
+Use navy ink, white or slate surfaces and a deep blue action color by default.
+
+Set `system_status=true` on screens whose job is monitoring system health,
+service availability or operational incidents. Omit it for ordinary record
+statuses. Default to a compact enterprise view with health, critical incidents,
+availability and freshness first. Identify supported states and timestamps
+in fields and behavior. Keep `states` for the existing UI lifecycle values.
+Never invent monitoring capabilities or thresholds.
+
 Set independent_screens only when a single public role may freely switch
 between sections and every action is local to one screen. Each screen must
 own distinct requirements, data and tasks. No login, shared search, common
@@ -91,8 +109,8 @@ In `design_guidance`, establish a concrete domain-native visual direction in 2â€
 tight sentences: best surface archetype and why (queue for triage, split
 master-detail for inspection, comparison matrix for choices, guided canvas for
 submission, editorial editor for creation), surface polarity (light / warm-paper
-/ dark console), bespoke hex palette with 4.5:1 contrast (never default SaaS
-blue-on-gray), offline font stack pairing, density (`compact` / `comfortable` /
+/ dark console), accessible palette with 4.5:1 text contrast,
+offline font stack pairing, density (`compact` / `comfortable` /
 `spacious`), and corner radius character. Honor approved brand, locale,
 navigation and accessibility.
 

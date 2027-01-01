@@ -21,7 +21,7 @@ from core.v1.services.agents.runtime.contracts import (
     request_digest,
 )
 from core.v1.services.agents.runtime.draft_groups import repair_groups
-from core.v1.services.prototype.controls import assemble_controls
+from core.v1.services.prototype.controls import assemble_controls, status_guidance
 from core.v1.services.prototype.schemas import (
     PrototypeApplication,
     PrototypeModel,
@@ -163,11 +163,15 @@ def _assemble(
         ):
             styles.append(module.styles.strip())
     theme_css = f"<style>{chr(10).join(styles)}</style>" if styles else ""
+    icons = (
+        "<!--aiae:status-icons-->" if any(s.system_status for s in plan.screens) else ""
+    )
     html = f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{escape(plan.title)}</title><!--aiae:layout--><!--aiae:shell-->{theme_css}</head>
-<body><main class="app-shell">
+<body>{icons}<main class="app-shell">
 <nav class="top-bar" data-primary-nav aria-label="Sections">
+<strong class="product-name"><!--aiae:brand--><bdi>{escape(plan.title)}</bdi></strong>
 {"".join(links)}</nav>{"".join(sections)}</main><!--aiae:errors--><!--aiae:runtime-->
 <script>(() => {{
   const links = document.querySelectorAll('nav[data-primary-nav] button');
@@ -242,7 +246,8 @@ async def draft_independent_screens(
                     scoped,
                     sources=sources,
                     response_schema=ScreenModule,
-                    system_instruction=instruction,
+                    system_instruction=instruction
+                    + ("\n\n" + status_guidance() if screen.system_status else ""),
                     prompt_version=request.prompt_version + "-screen-v1",
                 )
             )

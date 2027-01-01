@@ -197,21 +197,35 @@ Unicode. Keep host controls, internal IDs and test notes out of product copy.
 
 ## Interaction quality
 
+Use the user's design and approved components first. Apply explicit visual
+feedback to its target and preserve existing design decisions elsewhere.
+All styling suggestions below are defaults for unspecified details. On
+system_status screens the monitoring guidance takes priority over generic
+decoration, spacing, motion and icon suggestions. Preserve accessibility,
+approved behavior and offline operation across all themes.
+
+Place <!--aiae:brand--> once beside the product name in a shared, always
+visible header, including sign-in. It embeds the offline MetLife mark.
+Size with --brand-height (24–44px). Keep its proportions and colors, clear
+space and a contrasting surface. Keep private navigation separate. Never
+draw another logo or substitute an action icon. Carry the same identity,
+typography, control styling and spacing through every screen. Adapt these
+to the user's theme. Default to slate surfaces, navy text and #0b57ae
+actions. Reserve logo blue #0090da and green #a4ce4e for accents.
+
 Put <!--aiae:layout--> in head before product CSS for hidden, focus, reduced
 motion, 44px phone actions and optional status spans with
-data-tone="warning|danger|success" (override --tone-*-ink/--tone-*-bg when using
+data-tone="warning|danger|success|neutral" (override --tone-*-ink/--tone-*-bg when using
 a dark or bespoke theme so contrast stays >=4.5:1).
 For fresh previews you may put <!--aiae:shell--> after layout to reuse
 accessible baseline mechanics for body, headings, labels, form controls,
 tables (.table-wrap), tabs, dialogs, .badge, .empty-state, .app-shell, .card,
 .field, .btn, .btn-primary, .btn-danger, .btn-sm, .btn-row and .feedback with
 data-feedback="error|success". Use .top-bar and .nav-actions for a compact
-header. Treat the shell as a neutral skeleton only: ALWAYS override --accent,
+header. When using the shell, map the approved design to --accent,
 --accent-hover, --accent-soft, --accent-ink, --bg, --surface, --surface-subtle,
 --ink, --ink-muted, --border, --font-sans, --font-display, --radius and
---shell-width in product CSS to give this product its own domain-authentic
-identity (warm paper, crisp slate, high-contrast ops dark, editorial serif, etc.)
-instead of leaving default variables untouched. For a distinct custom design
+--shell-width in product CSS where appropriate. For a distinct custom design
 omit the shell slot. Keep all navigation, permissions and state handling in the app.
 Hide private navigation AND its trigger until sign-in. Show each global action
 once. Collapse before translations wrap. Put phone account details in the menu.

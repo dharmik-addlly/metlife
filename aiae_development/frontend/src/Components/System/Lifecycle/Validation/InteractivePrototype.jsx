@@ -12,10 +12,10 @@ export function PrototypeFeedbackActions({ screen, onRequest }) {
     label="Request changes" className="btn--secondary" align="end" width={272} items={[
       ...(screen ? [{
         id: "screen", label: "This screen", detail: screen.title, onSelect: () => onRequest(screen),
-      }, { id: "appearance", label: "Appearance only", detail: screen.title,
+      }, { id: "appearance", label: "Appearance only", detail: "Colors, type and spacing here",
         onSelect: () => onRequest(screen, "appearance_only"),
       }] : []),
-      { id: "prototype", label: "Entire prototype", onSelect: () => onRequest() },
+      { id: "prototype", label: "Entire prototype", detail: "Apply your own design", onSelect: () => onRequest() },
     ]} />;
 }
 

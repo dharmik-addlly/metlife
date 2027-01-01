@@ -160,6 +160,7 @@ async def verify_rendered_navigation(
     checks: list[dict] | None = None,
     shared_transitions: list[tuple[str, str]] | None = None,
     screen_roles: dict[str, list[str]] | None = None,
+    status_screens: list[str] | None = None,
     storage: ArtifactStorage | None = None,
     cache_scope: str = "",
 ) -> tuple[AISource, ...]:
@@ -173,6 +174,7 @@ async def verify_rendered_navigation(
             "checks": checks or [],
             "shared_transitions": shared_transitions or [],
             **({"screen_roles": screen_roles} if screen_roles is not None else {}),
+            **({"status_screens": status_screens} if status_screens else {}),
         },
         browser_image=browser_image,
         storage=storage,
@@ -232,9 +234,9 @@ def _review_images(detail: str) -> tuple[AISource, ...]:
         grouped: dict[str, list[str]] = {}
         measurements = {}
         for key, codes in hints.items():
-            if not re.fullmatch(r"SCR-[0-9]{3,8}-(1440|390)", key) or not isinstance(
-                codes, list
-            ):
+            if not re.fullmatch(
+                r"SCR-[0-9]{3,8}-(1440|390|320)", key
+            ) or not isinstance(codes, list):
                 continue
             for code in codes:
                 if isinstance(code, str) and code in allowed:

@@ -201,6 +201,25 @@ response with equal or better validation success and no increase in known
 cost per success, or when the preferred route rejected the request settings.
 Recovery, revisions and high-reasoning drafts retain their requested level.
 
+## Prototype design overrides
+
+Include a preferred visual design in the brief or use **Request changes**
+on a prototype. Choose **Appearance only** for one screen's colors, typography
+and spacing. Use **This screen** for structural changes to one screen or
+**Entire prototype** for a shared layout or theme. Feedback remains subject
+to the approved behavior, access rules and offline preview constraints.
+
+Place `<!--aiae:brand-->` next to the product name in the shared header.
+The host embeds the same MetLife SVG as the workspace for offline use.
+Set `--brand-height` between 24px and 44px to match the product's header.
+When the header is hidden or missing, the preview places the mark by the
+visible heading without rewriting the saved draft.
+
+The screen planner marks monitoring views with `system_status`. Their writers
+receive the status design defaults and can include the offline Heroicons
+symbols. The browser checks those views at 320px in addition to 390px, 768px
+and 1440px. A status field on a business record alone doesn't qualify.
+
 ## Measure the work
 
 `GET /api/v1/systems/{system_id}/workflow-metrics` reports the working version.

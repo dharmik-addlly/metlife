@@ -84,6 +84,11 @@ class PrototypeScreenSpec(PrototypeModel):
         description="Unique local path like /items/detail. No parameters."
     )
     purpose: str = Field(min_length=1)
+    system_status: bool = Field(
+        default=False,
+        exclude_if=lambda enabled: not enabled,
+        description="Only for system health, availability or incident monitoring.",
+    )
     roles: list[str] = Field(min_length=1)
     requirement_ids: list[str] = Field(min_length=1)
     task_ids: list[str] = Field(default_factory=list)

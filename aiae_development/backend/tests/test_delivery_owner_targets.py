@@ -119,7 +119,13 @@ class OwnerTargetTests(unittest.IsolatedAsyncioTestCase):
             '<h1 style="color: navy; padding: 10px">Contact review',
         )
         validate_appearance(html, painted, "SCR-001")
+        themed = painted.replace(
+            "color: navy", "--tone-warning-ink:#541; --tone-warning-bg:#fff8d0"
+        )
+        validate_appearance(html, themed, "SCR-001")
         for wrong in (
+            themed.replace("#541", "url(https://example.invalid)"),
+            themed.replace("--tone-warning-ink", "--hidden-control"),
             painted.replace("10px", "10px;display:none"),
             painted.replace("<h1>Confirmation", '<h1 style="color: red">Confirmation'),
             painted.replace("Contact review</h1>", "Redacted</h1>"),

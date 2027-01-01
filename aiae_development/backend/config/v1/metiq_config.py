@@ -76,7 +76,7 @@ class GeminiConfig(BaseSettingsWrapper):
     GEMINI_DATA_FLOW_PROMPT_VERSION: str = "data-flow-v41"
     GEMINI_DATA_MODEL_PROMPT_VERSION: str = "data-model-v23"
     GEMINI_IMPLEMENTATION_PLAN_PROMPT_VERSION: str = "implementation-plan-v23"
-    GEMINI_PROTOTYPE_PROMPT_VERSION: str = "prototype-v55"
+    GEMINI_PROTOTYPE_PROMPT_VERSION: str = "prototype-v57"
     GEMINI_PROTOTYPE_THINKING_LEVEL: Literal["low", "adaptive", "inherit"] = "inherit"
     GEMINI_HISTORY_MESSAGE_LIMIT: int = Field(default=40, gt=0)
     GEMINI_MAX_SOURCE_ARTIFACTS: int = Field(default=20, gt=0)

@@ -10,7 +10,7 @@ import re
 from html import escape
 from pathlib import Path
 
-from core.v1.services.prototype.controls import label_support
+from core.v1.services.prototype.controls import brand_mark, label_support
 from core.v1.services.prototype.schemas import PrototypeBundle
 from core.v1.services.prototype.validation import PREVIEW_CSP
 
@@ -96,7 +96,7 @@ def uses_reload(checks: list[dict]) -> bool:
 
 
 def application_document(html: str, notice: str, states: dict[str, list[str]]) -> str:
-    """Apply trusted containment without adding product chrome or replacing state."""
+    """Use the same contained, branded document for browser checks and exports."""
     html = runnable_application_html(html)
     policy = (
         '<meta http-equiv="Content-Security-Policy" content="'
@@ -111,7 +111,33 @@ def application_document(html: str, notice: str, states: dict[str, list[str]]) -
     html = re.sub(
         r"(<head\b[^>]*>)", lambda match: match[0] + policy, html, count=1, flags=re.I
     )
-    bridge = """<script>(()=>{
+    # Keep old drafts immutable. If the writer omitted the shared mark, place
+    # it next to the visible heading without rewriting user text or handlers.
+    fallback = "" if brand_mark() in html else f"<template>{brand_mark()}</template>"
+    bridge = (
+        fallback
+        + """<script>(()=>{
+const sharedMark=document.querySelector('img[data-aiae-control="brand"]');
+const mark=sharedMark?.cloneNode() ||
+    document.currentScript.previousElementSibling?.content?.firstElementChild;
+const visible=el=>el?.checkVisibility({visibilityProperty:true,opacityProperty:true});
+function showBrand(view){
+  if(!(mark instanceof HTMLImageElement))return;
+  if(visible(sharedMark)){
+    if(mark.isConnected)mark.remove();
+    return;
+  }
+  const root=view || document.body;
+  if(root.contains(mark) && visible(mark))return;
+  const heading=[...root.querySelectorAll('h1,h2,[role=heading]')].find(visible);
+  // Keep positional selectors on the screen's controls intact when there
+  // is no heading. A footer mark stays outside the product's own layout.
+  const target=heading || document.body;
+  if(mark.parentElement===target)return;
+  mark.style.marginInlineEnd='8px';
+  if(heading)heading.prepend(mark);
+  else target.append(mark);
+}
 document.querySelectorAll('dialog,[role="dialog"]').forEach((dialog,index)=>{
 if(dialog.getAttribute('aria-label')||dialog.getAttribute('aria-labelledby'))return;
 const title=dialog.querySelector('h1,h2,h3,[data-dialog-title]');if(!title)return;
@@ -119,12 +145,17 @@ if(!title.id){let id='aiae-dialog-title-'+index;
 while(document.getElementById(id))id+='-title';title.id=id;}
 dialog.setAttribute('aria-labelledby',title.id);});
 const api=window.prototypePreview;
+const activeView=()=>[...document.querySelectorAll('[data-screen-id]')].find(
+element=>!element.hidden&&element.checkVisibility());
+window.addEventListener('resize',()=>showBrand(activeView()));
+if(!api)showBrand(activeView());
 if(api){
-api.currentScreen=()=>[...document.querySelectorAll('[data-screen-id]')].find(
-element=>!element.hidden&&element.checkVisibility())?.dataset.screenId||null;
+api.currentScreen=()=>activeView()?.dataset.screenId||null;
 let reportedScreen=null;
 const reportScreen=()=>{
-const screen=api.currentScreen();
+const view=activeView();
+showBrand(view);
+const screen=view?.dataset.screenId||null;
 if(screen===reportedScreen)return;
 reportedScreen=screen;
 parent.postMessage({type:'prototype-screen-changed',screen_id:screen},'*');
@@ -181,6 +212,7 @@ document.addEventListener('keydown',event=>{
 if(event.altKey&&event.shiftKey&&event.code==='KeyP'){
 event.preventDefault();const tools=document.querySelector('[data-preview-tools]');
 if(tools)tools.hidden=!tools.hidden;}});})();</script>"""
+    )
     bridge = bridge.replace(
         "__AIAE_STATES__", json.dumps(states, ensure_ascii=True).replace("<", "\\u003c")
     )
@@ -238,7 +270,7 @@ iframe{{display:block;width:100%;height:calc(100vh - 65px);
 border:0;background:#fff;margin:auto}}
 small{{color:#526778}}details{{padding:12px 20px}}
 pre{{white-space:pre-wrap;max-height:40vh;overflow:auto}}
-</style></head><body><header><strong>{escape(bundle.plan.title)}</strong>
+</style></head><body><header>{brand_mark()}<strong>{escape(bundle.plan.title)}</strong>
 <small>{escape(notice)}</small><label>Screen
 <select id="screens">{options}</select></label>
 <button id="desktop">Desktop</button><button id="mobile">Mobile</button></header>

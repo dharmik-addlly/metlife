@@ -22,6 +22,7 @@ ol[data-aiae-steps] > li[aria-current="step"] { border-color:currentColor; font-
 :is(span,small,mark,output)[data-tone="warning"] { color: var(--tone-warning-ink, #854d0e) !important; background-color: var(--tone-warning-bg, #fffbeb) !important }
 :is(span,small,mark,output)[data-tone="danger"] { color: var(--tone-danger-ink, #991b1b) !important; background-color: var(--tone-danger-bg, #fef2f2) !important }
 :is(span,small,mark,output)[data-tone="success"] { color: var(--tone-success-ink, #166534) !important; background-color: var(--tone-success-bg, #f0fdf4) !important }
+:is(span,small,mark,output)[data-tone="neutral"] { color: var(--tone-neutral-ink, #374151) !important; background-color: var(--tone-neutral-bg, #f3f4f6) !important }
 @media (max-width: 600px) {
   [data-aiae-metrics] { grid-template-columns:repeat(2,minmax(0,1fr)) }
   [data-aiae-metrics] > :first-child:nth-last-child(odd) { grid-column:1/-1; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between }

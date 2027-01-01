@@ -556,6 +556,97 @@ class PrototypeBrowserAvailabilityTests(IsolatedAsyncioTestCase):
     "Set AIAE_RUN_CONTAINER_TESTS=1 to run offline Chromium.",
 )
 class PrototypeNavigationTests(IsolatedAsyncioTestCase):
+    async def test_brand_follows_login_and_shared_navigation_without_duplicate_marks(
+        self,
+    ):
+        from core.v1.services.prototype.controls import assemble_controls
+        from core.v1.services.prototype.schemas import PrototypeApplication
+
+        source = """<!doctype html><html><head><title>Claims</title>
+        <!--aiae:layout--><style>
+        body {--brand-height:32px;background:#16202b;color:white}
+        </style></head><body><header hidden><!--aiae:brand-->Claims</header>
+        <section data-screen-id="SCR-001"><h1>Sign in</h1>
+        <button id="open">Open</button></section>
+        <section data-screen-id="SCR-002" hidden><h1>Inbox</h1>
+        <button id="exit">Exit</button></section>
+        <script>
+        const [login, inbox] = document.querySelectorAll('section');
+        function navigate(id){
+          login.hidden=id!=='SCR-001';
+          inbox.hidden=!login.hidden;
+          document.querySelector('header').hidden=!login.hidden;
+        }
+        window.prototypePreview={navigate};
+        document.querySelector('#open').addEventListener('click',()=>navigate('SCR-002'));
+        document.querySelector('#exit').addEventListener('click',()=>navigate('SCR-001'));
+        window.addEventListener('load',()=>{
+          const icon = login.querySelector('img');
+          if (!icon?.naturalWidth || icon.height!==32) throw new Error('Brand missing');
+        });
+        </script></body></html>"""
+        icon = "img[alt=MetLife]"
+        unique = {"action": "count", "selector": icon, "value": "1"}
+        for slot, target in (("<!--aiae:brand-->", "header"), ("", "h1")):
+            html = source.replace("<!--aiae:brand-->", slot)
+            app = assemble_controls(PrototypeApplication(html=html))
+            check = {
+                "title": "Keep the product mark visible across sign-in and sign-out",
+                "steps": [
+                    {"action": "visible", "selector": f"h1 {icon}"},
+                    unique,
+                    {"action": "click", "selector": "#open"},
+                    {"action": "visible", "selector": f"{target} {icon}"},
+                    unique,
+                    {"action": "click", "selector": "#exit"},
+                    {"action": "visible", "selector": f"h1 {icon}"},
+                    unique,
+                ],
+            }
+            await verify_rendered_navigation(app.html, [], checks=[check])
+
+    async def test_status_layout_checks_320_and_respects_custom_badge_palette(self):
+        from core.v1.services.prototype.controls import assemble_controls
+        from core.v1.services.prototype.schemas import PrototypeApplication
+
+        html = """<!doctype html><html><head><title>Availability</title>
+        <!--aiae:layout--><style>
+        body {margin:0}
+        [data-screen-id] {--tone-neutral-ink:#e2e8f0;--tone-neutral-bg:#172033}
+        </style></head><body><!--aiae:status-icons-->
+        <section data-screen-id="SCR-001">
+        <span data-tone="neutral"><svg width="24" height="24" aria-hidden="true">
+        <use href="#aiae-question-mark-circle"></use></svg>Unknown</span>
+        <output role="status">Last reading unavailable</output></section>
+        <script>
+        window.prototypePreview={navigate(){}};
+        const label = document.querySelector('[data-tone]');
+        if (getComputedStyle(label).color !== 'rgb(226, 232, 240)' ||
+            getComputedStyle(label).backgroundColor !== 'rgb(23, 32, 51)' ||
+            !document.querySelector('use').getBBox().width)
+          throw new Error('Status icon or custom theme missing');
+        </script></body></html>"""
+        app = assemble_controls(PrototypeApplication(html=html))
+        evidence = await verify_rendered_navigation(
+            app.html, [], status_screens=["SCR-001"]
+        )
+        self.assertFalse([s for s in evidence if s.category == "prototype_layout"])
+        faint = app.html.replace("#e2e8f0", "#202840").replace(
+            "rgb(226, 232, 240)", "rgb(32, 40, 64)"
+        )
+        evidence = await verify_rendered_navigation(
+            faint, [], status_screens=["SCR-001"]
+        )
+        layout = next(s for s in evidence if s.category == "prototype_layout")
+        self.assertIn("SCR-001-1440", json.loads(layout.content)["text_contrast"])
+        overflow = app.html.replace(
+            "body {margin:0}", "body {margin:0;min-width:350px}"
+        )
+        await verify_rendered_navigation(overflow, [])
+        with self.assertRaises(ProviderUnavailableError) as caught:
+            await verify_rendered_navigation(overflow, [], status_screens=["SCR-001"])
+        self.assertIn("320px on SCR-001", caught.exception.detail)
+
     async def test_reload_restores_an_isolated_record_then_resets_the_next_preview(
         self,
     ):

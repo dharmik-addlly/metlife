@@ -3,23 +3,36 @@
 Only explicit slots may select the fixed control scripts shipped with AIAE.
 """
 
+import base64
 import hashlib
 import re
 from functools import lru_cache
 from pathlib import Path
 
-from core.v1.services.agents.prompts import AgentPromptName, load_agent_prompt
+from core.v1.services.agents.prompts import (
+    AgentPromptName,
+    load_agent_prompt,
+    render_prompt,
+)
 from core.v1.services.prototype.schemas import PrototypeApplication, PrototypePlan
 
 _SCRIPT_NAMES = ("table", "errors", "decision", "intake", "runtime")
-_SLOT = re.compile(
-    r"<!--\s*aiae:(" + "|".join((*_SCRIPT_NAMES, "layout", "shell")) + r")\s*-->"
-)
+_CONTROLS = (*_SCRIPT_NAMES, "layout", "shell", "status-icons", "brand")
+_SLOT = re.compile(r"<!--\s*aiae:(" + "|".join(_CONTROLS) + r")\s*-->")
+
+
+def status_guidance() -> str:
+    """Share the same optional design rules across connected and local writers."""
+    return render_prompt(
+        "interactive_prototype/drafting_messages", "system_status_design"
+    )
 
 
 def application_instruction(plan: PrototypePlan, prior_html: str = "") -> str:
     """Select helper documentation from the reviewed screens and existing UI."""
     instruction = load_agent_prompt(AgentPromptName.PROTOTYPE_APPLICATION)
+    if any(screen.system_status for screen in plan.screens):
+        instruction += "\n\n" + status_guidance()
     controls = {"runtime"}
     capabilities: set[str] = set()
     if prior_html:
@@ -121,8 +134,36 @@ def _style(name: str) -> str:
     return f'<style data-aiae-control="{name}">{css}</style>'
 
 
+@lru_cache(maxsize=1)
+def brand_mark() -> str:
+    """Embed the workspace mark as an isolated image in the offline preview."""
+    svg = Path(__file__).with_name("metlife-logo.svg").read_bytes()
+    source = base64.b64encode(svg).decode("ascii")
+    return (
+        '<img data-aiae-control="brand" alt="MetLife" width="34" height="36" '
+        'style="height:clamp(24px,var(--brand-height,28px),44px);width:auto;'
+        'flex:none;vertical-align:middle;object-fit:contain" '
+        f'src="data:image/svg+xml;base64,{source}">'
+    )
+
+
+@lru_cache(maxsize=1)
+def _status_icons() -> str:
+    """Keep the licensed Heroicons symbols local to the offline document."""
+    return (
+        Path(__file__)
+        .with_name("control-status-icons.svg")
+        .read_text(encoding="utf-8")
+        .strip()
+    )
+
+
 def compact_controls(html: str) -> str:
     """Keep repair anchors for custom code and abbreviate only exact host assets."""
+    if 'data-aiae-control="brand"' in html:
+        html = html.replace(brand_mark(), "<!--aiae:brand-->")
+    if 'data-aiae-control="status-icons"' in html:
+        html = html.replace(_status_icons(), "<!--aiae:status-icons-->")
     for name in ("layout", "shell"):
         if f'data-aiae-control="{name}"' in html:
             html = html.replace(_style(name), f"<!--aiae:{name}-->")
@@ -167,9 +208,7 @@ def refresh_preview_controls(html: str) -> str:
 def assemble_controls(application: PrototypeApplication) -> PrototypeApplication:
     """Inline selected helpers once. All later edits operate on the actual HTML."""
     included = {
-        name
-        for name in _SCRIPT_NAMES
-        if f'data-aiae-control="{name}"' in application.html
+        name for name in _CONTROLS if f'data-aiae-control="{name}"' in application.html
     }
 
     def embed(match: re.Match[str]) -> str:
@@ -178,6 +217,10 @@ def assemble_controls(application: PrototypeApplication) -> PrototypeApplication
         if name in included:
             return ""
         included.add(name)
+        if name == "brand":
+            return brand_mark()
+        if name == "status-icons":
+            return _status_icons()
         if name in {"layout", "shell"}:
             labels = label_support(application.html) if name == "layout" else ""
             return _style(name) + labels

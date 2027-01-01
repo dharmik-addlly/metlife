@@ -1,23 +1,32 @@
 """Check independent writers through the ordinary application draft pipeline."""
 
 import asyncio
+import base64
+from pathlib import Path
 from unittest import IsolatedAsyncioTestCase
 from uuid import uuid4
 
 from core.v1.services.agents.runtime.contracts import AIRequest, AISource
-from core.v1.services.prototype.controls import application_instruction
+from core.v1.services.prototype.controls import (
+    application_instruction,
+    assemble_controls,
+    brand_mark,
+    compact_controls,
+    status_guidance,
+)
 from core.v1.services.prototype.draft_cache import reviewed_draft
 from core.v1.services.prototype.schemas import PrototypeApplication, PrototypePlan
 from core.v1.services.prototype.screen_drafting import ScreenModule
 from core.v1.services.prototype.validation import validate_navigation, validate_plan
 from tests.agent_stream_fakes import MemoryArtifactStorage
 from tests.agent_stream_results import _agent_result
-from tests.prototype_fixture import application_output
+from tests.prototype_fixture import application_output, prototype_plan
 
 
 class IndependentScreenTests(IsolatedAsyncioTestCase):
     def setUp(self):
         self.calls = []
+        self.instructions = {}
         self.active = self.peak = 0
         self.checked = []
         self.usage = []
@@ -129,6 +138,10 @@ class IndependentScreenTests(IsolatedAsyncioTestCase):
         local = PrototypePlan.model_validate_json(source.content)
         self.assertEqual(len(local.browser_checks), 1)
         (screen,) = local.screens
+        self.instructions[screen.screen_id] = (
+            request.system_instruction,
+            local.design_guidance,
+        )
         return _agent_result(
             ScreenModule(
                 screen_id=screen.screen_id,
@@ -163,6 +176,68 @@ class IndependentScreenTests(IsolatedAsyncioTestCase):
             prototype_scope="scope",
             edit_prior=False,
         )
+
+    def test_brand_uses_the_workspace_asset_and_round_trips_for_repair(self):
+        mark = brand_mark()
+        encoded = mark.split("data:image/svg+xml;base64,")[1].split('"')[0]
+        asset = (
+            Path(__file__).resolve().parents[2] / "frontend/src/assets/metlife-logo.svg"
+        )
+        self.assertEqual(base64.b64decode(encoded), asset.read_bytes())
+        slot = "<!--aiae:brand-->"
+        source = application_output()
+        original = source.html.replace(
+            "<body>", f"<body><header>{slot}Policies</header>"
+        )
+        app = assemble_controls(
+            source.model_copy(update={"html": original.replace(slot, slot * 2)})
+        )
+        self.assertEqual(app.html.count(mark), 1)
+        self.assertEqual(compact_controls(app.html), original)
+        self.assertEqual(assemble_controls(app), app)
+        self.assertIn(slot, application_instruction(self.plan))
+        validate_navigation(app, prototype_plan(), defer_rendered_navigation=True)
+
+    async def test_independent_screens_share_one_escaped_product_identity(self):
+        self.plan.title = "Claims & Care <West>"
+        app = await self.draft()
+        self.assertEqual(app.html.count(brand_mark()), 1)
+        self.assertIn("<bdi>Claims &amp; Care &lt;West&gt;</bdi>", app.html)
+        self.assertIn("--accent: #0b57ae", app.html)
+        self.assertNotIn("<!--aiae:brand-->", app.html)
+
+    def test_status_symbols_are_local_reversible_and_embedded_once(self):
+        slot = "<!--aiae:status-icons-->"
+        html = (
+            "<!doctype html><html><head><title>Health</title></head>"
+            f'<body>{slot}<svg aria-hidden="true"><use href="#aiae-clock"></use></svg>'
+            "Delayed</body></html>"
+        )
+        app = assemble_controls(PrototypeApplication(html=html.replace(slot, slot * 2)))
+        self.assertEqual(app.html.count('data-aiae-control="status-icons"'), 1)
+        self.assertEqual(app.html.count('<symbol id="aiae-'), 7)
+        self.assertIn("Copyright (c) Tailwind Labs", app.html)
+        self.assertEqual(compact_controls(app.html), html)
+        self.assertEqual(assemble_controls(app), app)
+
+    async def test_only_monitoring_screens_receive_defaults_and_keep_the_users_design(
+        self,
+    ):
+        self.plan.design_guidance = "Use our dark plum brand and wide rows."
+        self.plan.screens[1].purpose = "Look up the status of one order"
+        self.assertNotIn("system_status", self.plan.model_dump_json())
+        self.assertNotIn(status_guidance(), application_instruction(self.plan))
+        self.plan.screens[0].system_status = True
+        instruction = application_instruction(self.plan)
+        self.assertEqual(instruction.count(status_guidance()), 1)
+        self.assertIn("Heroicons", instruction)
+        self.assertIn("320, 768 and 1440px", instruction)
+        app = await self.draft()
+        self.assertEqual(app.html.count('data-aiae-control="status-icons"'), 1)
+        for key, (instruction, guidance) in self.instructions.items():
+            self.assertEqual(status_guidance() in instruction, key == "SCR-001")
+            self.assertEqual(guidance, self.plan.design_guidance)
+        self.assertEqual(set(self.instructions), {"SCR-001", "SCR-002"})
 
     async def test_parallel_screens_merge_before_regular_check(self):
         app = await self.draft()

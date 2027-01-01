@@ -1,20 +1,20 @@
-/* Optional neutral token skeleton for generated previews. Override domain palette, type and density below. */
+/* MetLife defaults. Products can override surface, type, density and action tokens. */
 :root {
   --shell-width: 72rem;
   --font-sans: "Inter", "Segoe UI", ui-sans-serif, system-ui, -apple-system, sans-serif;
   --font-display: var(--font-sans);
   --font-mono: ui-monospace, "SF Mono", "Cascadia Code", Menlo, monospace;
-  --bg: #f8f8f6;
+  --bg: #f4f6f9;
   --surface: #ffffff;
-  --surface-subtle: #f1f1ed;
+  --surface-subtle: #edf0f5;
   --surface-elevated: #ffffff;
-  --ink: #18181b;
-  --ink-muted: #52525b;
-  --border: #e4e4e0;
-  --border-strong: #c8c8c2;
-  --accent: #0f766e;
-  --accent-hover: #115e59;
-  --accent-soft: #f0fdfa;
+  --ink: #16202b;
+  --ink-muted: #566579;
+  --border: #d2d9e4;
+  --border-strong: #74829a;
+  --accent: #0b57ae;
+  --accent-hover: #0a478c;
+  --accent-soft: #e9f2fd;
   --accent-ink: #ffffff;
   --focus-ring: var(--accent);
   --danger: #b42318;
@@ -69,6 +69,16 @@ body {
   margin-bottom: var(--space-4);
 }
 .top-bar[hidden] { display: none }
+.product-name {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-inline-end: auto;
+  min-width: 0;
+  max-width: 100%;
+  font: 650 1rem/1.3 var(--font-display);
+  overflow-wrap: anywhere;
+}
 .nav-actions, .btn-row {
   display: flex;
   align-items: center;

@@ -3,10 +3,12 @@
 import unittest
 
 from core.v1.services.prototype.application_revision import ScreenRoute, assignment_hint
+from core.v1.services.prototype.controls import brand_mark
 from core.v1.services.prototype.preview import (
     render_preview,
     render_screen_tour,
     runnable_application_html,
+    standalone_html,
 )
 from core.v1.services.prototype.schemas import (
     PrototypeBrowserCheck,
@@ -462,6 +464,9 @@ class PrototypeValidationTests(unittest.TestCase):
             application=application_output(),
         )
         html = render_preview(bundle)
+        self.assertIn(brand_mark(), html)
+        self.assertIn("data:image/svg+xml;base64,", standalone_html(bundle))
+        self.assertEqual(bundle.application.html, application_output().html)
         self.assertNotIn("<iframe", html)
         self.assertIn("window.prototypePreview", html)
         self.assertIn("form-action &#x27;none&#x27;", html)
@@ -666,6 +671,7 @@ class PrototypeValidationTests(unittest.TestCase):
             screens=[screen_output(), screen_output("SCR-002")],
         )
         html = render_preview(bundle)
+        self.assertIn(brand_mark(), html)
         self.assertIn('sandbox="allow-scripts allow-forms"', html)
         self.assertIn("form-action &#x27;none&#x27;", html)
         self.assertNotIn("allow-same-origin", html)
