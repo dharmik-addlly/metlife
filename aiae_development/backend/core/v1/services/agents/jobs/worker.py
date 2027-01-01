@@ -216,7 +216,9 @@ class AgentRunWorker(AgentRunWorkerState):
         run_id = run.id
         sponsor = contract_workers.get()
         completed = retry = False
-        with current_claim.set((run.id, self._worker_id, run.attempt_count)):
+        # A cancelled transaction can expire the ORM object before release.
+        claim = (run_id, self._worker_id, run.attempt_count)
+        with current_claim.set(claim):
             try:
                 await self._run_owned(run)
                 completed = True
@@ -225,7 +227,7 @@ class AgentRunWorker(AgentRunWorkerState):
                 # A crash still uses the ordinary lease expiry for recovery.
                 try:
                     async with self._database.session() as session:
-                        await AgentRunQueue.release(session, run, self._worker_id)
+                        await AgentRunQueue.release(session, claim)
                 except Exception:
                     logger.exception("Could not release worker lease for %s", run_id)
                 raise

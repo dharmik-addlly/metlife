@@ -1525,6 +1525,41 @@ class DurableAgentRunTests(AgentLifecycleCase):
             )
         )
 
+    async def test_shutdown_releases_lease_after_execution_expires_the_run(self):
+        submitted = await AgentRunService.submit(
+            self.session,
+            self.principal,
+            self.system.id,
+            StartContextAction(action="start_context"),
+            uuid4(),
+        )
+
+        @asynccontextmanager
+        async def sessions():
+            yield self.session
+
+        async def cancel(run):
+            self.session.expire(run)
+            raise asyncio.CancelledError
+
+        worker = AgentRunWorker(
+            SimpleNamespace(session=sessions),
+            self.graph,
+            Mock(),
+            self.storage,
+            worker_id="stopping",
+            lease_seconds=120,
+            poll_seconds=1,
+        )
+        with (
+            patch.object(worker, "_run_owned", cancel),
+            self.assertRaises(asyncio.CancelledError),
+        ):
+            await worker.run_once()
+        recovered = await AgentRunQueue.claim(self.session, "next", 120)
+        self.assertIsNotNone(recovered)
+        self.assertEqual(recovered.id, submitted.id)
+
     async def test_graceful_release_allows_recovery_without_releasing_new_attempt(self):
         await AgentRunService.submit(
             self.session,
@@ -1549,8 +1584,9 @@ class DurableAgentRunTests(AgentLifecycleCase):
         self.session.add(interrupted)
         await self.session.commit()
         self.session.expunge(first)
+        claim = (first.id, "worker", first.attempt_count)
         before = datetime.now(UTC)
-        await AgentRunQueue.release(self.session, first, "worker")
+        await AgentRunQueue.release(self.session, claim)
         after = datetime.now(UTC)
         await self.session.refresh(interrupted)
         self.assertEqual(interrupted.status, "failed")
@@ -1563,7 +1599,7 @@ class DurableAgentRunTests(AgentLifecycleCase):
         active = task()
         self.session.add(active)
         await self.session.commit()
-        await AgentRunQueue.release(self.session, first, "worker")
+        await AgentRunQueue.release(self.session, claim)
         await self.session.refresh(active)
         self.assertEqual(active.status, "running")
         self.assertIsNone(await AgentRunQueue.claim(self.session, "other", 120))

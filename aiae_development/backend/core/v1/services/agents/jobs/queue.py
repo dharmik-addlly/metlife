@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 from sqlalchemy.orm.util import AliasedClass
 
-from core.v1.services.agents.claim import current_claim
+from core.v1.services.agents.claim import Claim, current_claim
 from core.v1.services.agents.jobs.build_runs import is_build_execution
 from core.v1.services.agents.jobs.store import AgentRunStore
 from model.database.v1 import AgentRun, System, SystemVersion
@@ -266,15 +266,16 @@ class AgentRunQueue:
         return True
 
     @staticmethod
-    async def release(session: AsyncSession, run: AgentRun, worker_id: str) -> None:
+    async def release(session: AsyncSession, claim: Claim) -> None:
         """Allow immediate recovery after a graceful shutdown has drained work."""
+        run_id, worker_id, attempt = claim
         released = await session.scalar(
             update(AgentRun)
             .where(
-                AgentRun.id == run.id,
+                AgentRun.id == run_id,
                 AgentRun.status == "running",
                 AgentRun.lease_owner == worker_id,
-                AgentRun.attempt_count == run.attempt_count,
+                AgentRun.attempt_count == attempt,
             )
             .values(
                 lease_expires_at=func.least(
