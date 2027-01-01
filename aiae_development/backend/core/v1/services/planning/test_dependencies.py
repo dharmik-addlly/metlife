@@ -855,13 +855,14 @@ def _audit_parts(
             # Count repeated instructions and the schema, not just the test text.
             # Keep the whole approved evidence set behind every reference.
             if widest >= 2:
-                expanded = partition(2, compact)
-                after = [size(part) for part, _ in expanded]
-                if (
-                    sum(after) <= size(request) * 1.2
-                    and max(after) <= size(request) * 0.8
-                ):
-                    return expanded
+                for limit in range(widest, 1, -1):
+                    expanded = partition(limit, compact)
+                    after = [size(part) for part, _ in expanded]
+                    if (
+                        sum(after) <= size(request) * 1.2
+                        and max(after) <= size(request) * 0.8
+                    ):
+                        return expanded
             return [(compact, text)]
     if widest <= width:
         return parts

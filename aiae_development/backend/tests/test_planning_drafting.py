@@ -620,6 +620,43 @@ class PlanningDraftingTests(unittest.IsolatedAsyncioTestCase):
         shared.assert_awaited_once_with()
         self.assertEqual(usage, [shared.return_value])
 
+    async def test_blocked_task_stays_in_shared_review_while_clean_tasks_split(self):
+        plan = task_plan()
+        if len(plan.tasks) < 2:
+            plan.tasks.append(
+                plan.tasks[0].model_copy(update={"task_id": "TASK-002"})
+            )
+        plan.tasks[1] = plan.tasks[1].model_copy(
+            update={"blockers": ["External template pending"]}
+        )
+        plan.open_decisions = ["Confirm external template delivery date."]
+        subjects = {
+            "OBL-001": ("tasks[0]", "REQ-001"),
+            "OBL-002": ("tasks[1]", "REQ-001"),
+            "TC-001": ("case", "row"),
+        }
+        request = AIRequest("Plan", (), (), TaskPlan, "fixture", "v1", "medium")
+        usage = []
+        shared = AsyncMock(
+            return_value=_agent_result(self.verdict("OBL-002", "TC-001"), "graph")
+        )
+        with patch(
+            "core.v1.services.planning.task_reviews.review_artifact",
+            return_value=_agent_result(self.verdict("OBL-001"), "group"),
+        ) as group:
+            jobs = group_review_jobs(AsyncMock(), request, plan, subjects, usage, None)
+            self.assertEqual(len(jobs), 1)
+            await finish_review([], shared, subjects, usage, pending=jobs)
+        group.assert_awaited_once()
+        self.assertEqual(
+            group.await_args.kwargs["coverage_subjects"].keys(), {"OBL-001"}
+        )
+        shared.assert_awaited_once()
+        self.assertEqual(
+            shared.await_args.kwargs["coverage_subjects"].keys(),
+            {"OBL-002", "TC-001"},
+        )
+
     async def test_bad_quote_patches_one_row_and_rechecks_merged_obligations(self):
         def criterion(quote):
             return TaskCriterion(
