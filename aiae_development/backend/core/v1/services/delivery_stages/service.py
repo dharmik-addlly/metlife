@@ -677,19 +677,40 @@ async def draft_dataset(
         restore_explicit_fixture_inputs(output, cases)
         reconcile_isolated_fixture_counts(output, cases, database_totals)
         include_isolated_fixture_parents(output, data_model)
-        if has_credentials:
-            with auth_lock:
-                prepare_fixture_auth(
-                    output, cases, preview=preview, verifiers=verifiers
-                )
-        else:
-            prepare_fixture_auth(output, cases)
+        failures: list[str] = []
+        try:
+            if has_credentials:
+                with auth_lock:
+                    prepare_fixture_auth(
+                        output, cases, preview=preview, verifiers=verifiers
+                    )
+            else:
+                prepare_fixture_auth(output, cases)
+        except ProviderUnavailableError as exc:
+            if exc.error_code != "provider_invalid_response":
+                raise
+            failures.append(exc.detail)
         report = validate_dataset(output, data_model)
         if not report["ok"]:
-            invalid(fixture_errors(report["errors"]))
-        validate_fixture_coverage(output, cases, approved_totals=database_totals)
+            failures.append(fixture_errors(report["errors"]))
+        try:
+            validate_fixture_coverage(output, cases, approved_totals=database_totals)
+        except ProviderUnavailableError as exc:
+            if exc.error_code != "provider_invalid_response" or any(
+                marker in exc.detail
+                for marker in ("origin", "source_sha256", "checksum")
+            ):
+                raise
+            failures.append(exc.detail)
         if owner_base is not None and target:
-            validate_owner_fixture(owner_base, output, target)
+            try:
+                validate_owner_fixture(owner_base, output, target)
+            except ProviderUnavailableError as exc:
+                if exc.error_code != "provider_invalid_response":
+                    raise
+                failures.append(exc.detail)
+        if failures:
+            invalid("\n".join(failures))
         sources = (fixture_schema,)
         warnings = fixture_link_warnings(output, data_model)
         if warnings:

@@ -999,6 +999,32 @@ def _dependent_claims(draft: ArchitectureDesign, requirements: set[str]) -> set[
     return affected
 
 
+def _same_shared_design(base: ArchitectureDesign, draft: ArchitectureDesign) -> bool:
+    """Confirm every field excluded from global-check claim hashes stayed identical."""
+    if (
+        base.decisions != draft.decisions
+        or base.unresolved_inputs != draft.unresolved_inputs
+        or base.title != draft.title
+        or base.deployment_override != draft.deployment_override
+        or base.build_profile_id != draft.build_profile_id
+        or [r for r in base.coverage if r.representation == "design_note"]
+        != [r for r in draft.coverage if r.representation == "design_note"]
+    ):
+        return False
+    base_views = {view.kind: view for view in base.views}
+    draft_views = {view.kind: view for view in draft.views}
+    if base_views.keys() != draft_views.keys():
+        return False
+    return all(
+        base_views[kind].controls == draft_views[kind].controls
+        and base_views[kind].assumptions == draft_views[kind].assumptions
+        and base_views[kind].runtime_model == draft_views[kind].runtime_model
+        and base_views[kind].not_applicable == draft_views[kind].not_applicable
+        and base_views[kind].title == draft_views[kind].title
+        for kind in base_views
+    )
+
+
 @dataclass
 class ArchitectureClaimHistory:
     """Bind completed claim checks to the actual published architecture and inputs."""
@@ -1048,6 +1074,8 @@ class ArchitectureClaimHistory:
         provider: AIProvider,
         policy: dict,
         draft: ArchitectureDesign,
+        *,
+        allow_revision_diff: bool = False,
     ) -> dict[str, str]:
         """Read only the predecessor selected and verified by the evidence service."""
         prior = self.evidence.prior
@@ -1072,8 +1100,10 @@ class ArchitectureClaimHistory:
                 affected = _dependent_claims(draft, requirements)
                 if not affected:
                     return {}
-            elif target not in {"ai", "infrastructure"} or not _single_component_edit(
-                base, draft, target
+            elif target not in {"ai", "infrastructure"} or not (
+                _same_shared_design(base, draft)
+                if allow_revision_diff
+                else _single_component_edit(base, draft, target)
             ):
                 return {}
             scope = self.scope(request, provider, policy, without=answer)
@@ -1537,7 +1567,12 @@ async def review_architecture_claims(
     ):
         proof_scope = history.scope(request, provider, contract)
         parent_claims = await history.previous(
-            storage, request, provider, contract, draft
+            storage,
+            request,
+            provider,
+            contract,
+            draft,
+            allow_revision_diff=True,
         )
 
     async def check(view: ArchitectureView) -> ArtifactQualityReview | None:

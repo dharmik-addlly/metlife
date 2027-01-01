@@ -1304,6 +1304,50 @@ async def _draft_tasks(
             )
     if preparation_usage is not None:
         return None
+
+    def checkpoint_audit() -> dict:
+        """Persist verified pre-placement prerequisites across task-revision crashes."""
+        if audited_plan is None or not test_dependencies:
+            return {}
+        return {
+            "audited_plan": audited_plan.model_dump(mode="json"),
+            "test_dependencies": [
+                row.model_dump(mode="json") for row in test_dependencies
+            ],
+        }
+
+    def restore_audit(saved: dict) -> None:
+        """Restore pre-placement prerequisites only after full validation passes."""
+        nonlocal audited_plan, test_dependencies
+        if audited_plan is not None or "audited_plan" not in saved:
+            return
+        try:
+            restored_plan = TaskPlan.model_validate(saved["audited_plan"])
+            restored_audit = TestPrerequisites(cases=saved["test_dependencies"])
+            validate_task_plan(
+                restored_plan,
+                requirement_ids,
+                test_ids,
+                requirement_text=str(evidence.source.content),
+                obligations=obligations.criteria,
+            )
+            validate_prerequisites(
+                restored_audit,
+                restored_plan,
+                test_text,
+                require_outcome_quote=True,
+            )
+        except (
+            KeyError,
+            TypeError,
+            ValidationError,
+            ValueError,
+            ProviderUnavailableError,
+        ):
+            return
+        audited_plan = restored_plan
+        test_dependencies = restored_audit.cases
+
     plan = await reviewed_draft(
         provider,
         request,
@@ -1348,6 +1392,8 @@ async def _draft_tasks(
         review_subset=review_subset,
         review_plan=review_plan if split_reviews else None,
         cache_check=partial(validate_plan, cache_only=True) if split_reviews else None,
+        repair_checkpoint=checkpoint_audit,
+        restore_repair=restore_audit,
     )
     bundle = PlanningBundle(
         prompt_version=request.prompt_version,

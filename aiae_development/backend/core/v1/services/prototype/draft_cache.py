@@ -1854,6 +1854,8 @@ async def reviewed_draft(
     precheck: Callable[[PrototypeApplication, str], Awaitable[None]] | None = None,
     architecture_history: ArchitectureClaimHistory | None = None,
     affected_screens: set[str] | None = None,
+    repair_checkpoint: Callable[[], dict] | None = None,
+    restore_repair: Callable[[dict], None] | None = None,
 ) -> BaseModel:
     """Reuse a checked draft. Only intermediate evidence can skip its own review."""
 
@@ -2144,6 +2146,8 @@ async def reviewed_draft(
                 )
             except ValidationError, KeyError, ValueError, TypeError:
                 pass
+            if restore_repair is not None:
+                restore_repair(saved)
     if (
         saved_review is not None
         and repair_candidate is not None
@@ -2186,6 +2190,7 @@ async def reviewed_draft(
                     **_fixture_checkpoint(
                         candidate, fixture_rejection, fixture_review_scope
                     ),
+                    **(repair_checkpoint() if repair_checkpoint else {}),
                 },
             )
 
@@ -2377,6 +2382,7 @@ async def reviewed_draft(
                         storage,
                         review_contract,
                         early=early_fixtures if attempt == 1 and not rejected else None,
+                        defer_named_repairs=True,
                     )
                     repair_candidate = output
                 if (
@@ -2645,6 +2651,35 @@ async def reviewed_draft(
                     and required_coverage_ids
                     and isinstance(output, (PrototypePlan, PrototypeApplication))
                 ):
+                    effective_affected = affected_screens
+                    if (
+                        effective_affected is None
+                        and isinstance(output, PrototypeApplication)
+                        and isinstance(previous_candidate, PrototypeApplication)
+                        and previous_candidate.html != output.html
+                        and (
+                            previous_review is not None or initial_candidate is not None
+                        )
+                    ):
+                        from core.v1.services.prototype.patch_review import (
+                            _ScreenMarkup,
+                        )
+
+                        old_markup = _ScreenMarkup(previous_candidate.html)
+                        new_markup = _ScreenMarkup(output.html)
+                        if (
+                            old_markup.screens.keys() == new_markup.screens.keys()
+                            and old_markup.shared_content()
+                            == new_markup.shared_content()
+                            and old_markup.bindings == new_markup.bindings
+                        ):
+                            changed_ids = {
+                                sid
+                                for sid in new_markup.screens
+                                if old_markup.screens[sid] != new_markup.screens[sid]
+                            }
+                            if 0 < len(changed_ids) < len(new_markup.screens):
+                                effective_affected = changed_ids
                     await review_screens(
                         provider,
                         review_context,
@@ -2652,7 +2687,7 @@ async def reviewed_draft(
                         storage,
                         usage,
                         check_design,
-                        affected=affected_screens,
+                        affected=effective_affected,
                         designs=screen_designs,
                         checklist_screens=checklist_screens,
                         prior_review=previous_review.review
@@ -2870,6 +2905,7 @@ async def reviewed_draft(
                     **_fixture_checkpoint(
                         repair_candidate, fixture_rejection, fixture_review_scope
                     ),
+                    **(repair_checkpoint() if repair_checkpoint else {}),
                 }
                 await save_json(storage, repair_key, saved_repair)
             semantic_rejection = isinstance(exc, QualityReviewError)

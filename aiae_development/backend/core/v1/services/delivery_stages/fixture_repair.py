@@ -943,18 +943,21 @@ def fixture_revision_request(
         review = ArtifactQualityReview.model_validate_json(latest)
     except ValidationError:
         lines = [line.strip() for line in latest.splitlines() if line.strip()]
-        targets = (
-            set(_TEST_ID.findall(latest))
-            if all(
-                _TEST_ID.match(line)
-                or line.startswith("Missing fixture dispositions for ")
-                for line in lines
-            )
-            else set()
-        )
-        notes = latest
-        if latest.startswith('[{"table":'):
+        json_lines = [line for line in lines if line.startswith('[{"table":')]
+        text_lines = [line for line in lines if not line.startswith('[{"table":')]
+        targets = set()
+        if json_lines and not text_lines and len(json_lines) == 1:
             targets = _constraint_targets(candidate, latest)
+        elif text_lines and all(
+            _TEST_ID.match(line)
+            or line.startswith("Missing fixture dispositions for ")
+            for line in text_lines
+        ):
+            targets = set(_TEST_ID.findall("\n".join(text_lines)))
+            for jline in json_lines:
+                targets.update(_constraint_targets(candidate, jline))
+        notes = latest
+        if latest.startswith('[{"table":') and not text_lines:
             if targets:
                 notes += "\n" + _prior_case_fixes(feedback, targets)
             # For local ER violations, approved cases, rules and the schema
@@ -971,6 +974,8 @@ def fixture_revision_request(
                     request, selected_tables = _parent_projection(
                         request, candidate, latest
                     )
+        elif json_lines and targets:
+            notes += "\n" + _prior_case_fixes(feedback, targets)
     else:
         targets = fixture_review_targets(review, candidate)
         notes = format_fixture_feedback(review)

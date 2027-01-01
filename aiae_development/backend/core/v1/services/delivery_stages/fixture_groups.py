@@ -359,6 +359,7 @@ async def draft_case_setups(
     scope: str,
     *,
     early: EarlyFixtureReviews | None = None,
+    defer_named_repairs: bool = False,
 ) -> SyntheticDataset:
     """Freeze a validated catalog and merge case assignments in baseline order."""
     # The delivery validator loads the prototype package, which imports these writers.
@@ -483,6 +484,8 @@ async def draft_case_setups(
     candidate = dataset.model_copy(
         update={"scenario_coverage": [setups[k] for k in cases]}
     )
+    if defer_named_repairs:
+        return candidate
     gaps = missing_named_prerequisites(candidate, cases)
     if not gaps:
         return candidate
