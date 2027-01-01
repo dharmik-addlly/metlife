@@ -18,10 +18,10 @@ ol[data-aiae-steps] > li[aria-current="step"] { border-color:currentColor; font-
 @media (max-width: 840px) {
   [data-aiae-detail] { grid-template-columns:minmax(0,1fr) }
 }
-/* Tone spans default to high-contrast pairs; themes can override --tone-* variables. */
-:is(span,small,mark,output)[data-tone="warning"] { color: var(--tone-warning-ink, #854d0e); background-color: var(--tone-warning-bg, #fffbeb) }
-:is(span,small,mark,output)[data-tone="danger"] { color: var(--tone-danger-ink, #991b1b); background-color: var(--tone-danger-bg, #fef2f2) }
-:is(span,small,mark,output)[data-tone="success"] { color: var(--tone-success-ink, #166534); background-color: var(--tone-success-bg, #f0fdf4) }
+/* Keep paired colors above generated badge styles. Themes can set --tone-* variables. */
+:is(span,small,mark,output)[data-tone="warning"] { color: var(--tone-warning-ink, #854d0e) !important; background-color: var(--tone-warning-bg, #fffbeb) !important }
+:is(span,small,mark,output)[data-tone="danger"] { color: var(--tone-danger-ink, #991b1b) !important; background-color: var(--tone-danger-bg, #fef2f2) !important }
+:is(span,small,mark,output)[data-tone="success"] { color: var(--tone-success-ink, #166534) !important; background-color: var(--tone-success-bg, #f0fdf4) !important }
 @media (max-width: 600px) {
   [data-aiae-metrics] { grid-template-columns:repeat(2,minmax(0,1fr)) }
   [data-aiae-metrics] > :first-child:nth-last-child(odd) { grid-column:1/-1; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between }
