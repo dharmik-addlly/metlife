@@ -15,7 +15,7 @@ earlier task. Do not instruct the planner to remove the last exact ledger match.
 Each OBL entry points to the exact ledger outcome in the candidate, using zero-based
 array indices. Where `source_criteria[j].criterion_indexes[k]` appears, its integer
 value indexes zero-based into `tasks[i].acceptance_criteria`; resolve that string
-and read its parent `source_quote` and all listed owners. TC entries point
+and read its parent source_quote and all listed owners. TC entries point
 to rows in test-prerequisites.json. Check every outcome against the original baseline.
 Each outcome must remain explicit in
 task acceptance_criteria and evidenced under the owning requirement. Derived ledger

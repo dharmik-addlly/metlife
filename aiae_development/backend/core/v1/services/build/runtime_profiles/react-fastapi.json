@@ -14,7 +14,7 @@
     "workspace_mb": 2048,
     "tmp_mb": 256,
     "pids": 256,
-    "verification_batch_size": 12,
+    "verification_batch_size": 20,
     "build_cpus": 2,
     "parallel_installs": true,
     "parallel_static_checks": true,

@@ -97,7 +97,7 @@ class BuildRuntimeProfile(ProjectEnvironmentPlan):
     description: str = Field(min_length=10, max_length=4000)
     image: str = Field(min_length=1, max_length=300)
     controller: str = "python3"
-    verification_batch_size: int = Field(default=0, ge=0, le=12)
+    verification_batch_size: int = Field(default=0, ge=0, le=24)
     build_cpus: int = Field(
         default=1,
         ge=1,

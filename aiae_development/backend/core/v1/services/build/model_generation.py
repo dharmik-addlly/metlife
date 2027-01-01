@@ -1118,6 +1118,19 @@ async def check_verification(
             ),
         )
     )
+    if partitions_reviewed and not review_case_ids:
+        # Every partition already passed its full-evidence review. Assembly review
+        # only checks cross-partition setup, fixture contract, routes and isolation.
+        keep = {
+            "test_case_baseline",
+            "synthetic_dataset",
+            "entity_relationship_design",
+            "data_mapping_feasibility",
+            "requirement_baseline",
+        }
+        pruned = tuple(s for s in request.sources if s.category in keep)
+        if pruned:
+            request = pack_build_sources(replace(request, sources=pruned))
     if partitions_reviewed and review_case_ids:
         focus += render_prompt(
             "build/verification_review_messages",

@@ -53,6 +53,10 @@ class VerificationPolicyTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("collects equal basenames at distinct paths", focus)
         self.assertIn("AIAE_ACCEPTANCE_ADMIN_EMAIL", focus)
         self.assertIn("subprocess launches of application-local commands", focus)
+        sent = reviewer.await_args.args[1]
+        self.assertNotIn(
+            "html_prototype", {s.category for s in sent.sources}
+        )
 
     async def test_a_disputed_case_receives_a_scoped_semantic_review(self):
         evidence = build_evidence(

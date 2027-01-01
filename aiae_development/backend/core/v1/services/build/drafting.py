@@ -3277,6 +3277,83 @@ async def _draft_build(
                             generation = _generation_request(
                                 generation, verification, plan, task_metadata
                             )
+                        parallel_expand = None
+                        if (
+                            settings.AIAE_BUILD_PARALLEL_FEATURES
+                            and state.project is None
+                            and not repairing_task
+                            and not feedback
+                            and profile.id == "react-fastapi"
+                            and task_id
+                            and build_capacity(
+                                provider,
+                                gemini_config.GEMINI_EVIDENCE_MAX_CONCURRENCY,
+                            )
+                            >= 2
+                        ):
+
+                            async def parallel_expand(
+                                seed: BuildProject,
+                                generation: AIRequest = generation,
+                            ) -> BuildProject | None:
+                                """Expand backend and frontend modules in parallel."""
+                                from core.v1.services.build.editing import (
+                                    FeaturePatch,
+                                    _parallel_feature,
+                                    apply_repair,
+                                )
+
+                                expand_req = replace(
+                                    generation,
+                                    response_schema=FeaturePatch,
+                                    system_instruction=generation.system_instruction
+                                    + "\n\n"
+                                    + load_agent_prompt(AgentPromptName.BUILD_REPAIR),
+                                    messages=(
+                                        *generation.messages,
+                                        AIMessage(
+                                            role="assistant",
+                                            text=prompt_project(seed),
+                                        ),
+                                        AIMessage(
+                                            role="user",
+                                            text=(
+                                                "The skeleton is saved above. "
+                                                "Expand only your side with "
+                                                "remaining modules, routes or "
+                                                "screens, and developer tests "
+                                                "using its exported interfaces "
+                                                "and component props."
+                                            ),
+                                        ),
+                                    ),
+                                )
+                                try:
+                                    combined = await _parallel_feature(
+                                        provider,
+                                        expand_req,
+                                        seed,
+                                        task_id,
+                                        allowed_tasks,
+                                        protected_paths | {"prototype.html"},
+                                    )
+                                    return apply_repair(
+                                        seed,
+                                        combined,
+                                        allowed_tasks=allowed_tasks,
+                                        protected_paths=protected_paths
+                                        | {"prototype.html"},
+                                    )
+                                except ValueError:
+                                    return None
+                                except ProviderUnavailableError as exc:
+                                    if exc.error_code in {
+                                        "provider_invalid_response",
+                                        "provider_output_truncated",
+                                    }:
+                                        return None
+                                    raise
+
                         return await code_with_tools(
                             provider,
                             generation,
@@ -3300,6 +3377,7 @@ async def _draft_build(
                             dependencies=tuple(task_scope.task.depends_on)
                             if task_scope
                             else (),
+                            parallel_expand=parallel_expand,
                             repair_turn_limit=(
                                 settings.AIAE_BUILD_AGENT_REPAIR_TURNS
                                 if repairing_task

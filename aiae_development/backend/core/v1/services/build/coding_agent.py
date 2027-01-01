@@ -725,15 +725,9 @@ def _inventory_base(
         packed,
     )
     sources = request.sources
-    end = next(
-        (
-            i
-            for i, s in enumerate(sources)
-            if not s.cacheable or s.category == "candidate_for_review"
-        ),
-        len(sources),
-    )
-    return replace(request, sources=(*sources[:end], base, *sources[end:])), paths
+    # Append after the initial prefix so Turn 1 -> Turn 2+ keeps sources[0..k]
+    # byte-identical for provider implicit prefix caching.
+    return replace(request, sources=(*sources, base)), paths
 
 
 def _inventory_update(base: dict[str, int], paths: dict[str, int]) -> dict:
@@ -1450,6 +1444,8 @@ async def code_with_tools(
     prior_observations: tuple[dict, ...] = (),
     project_memory: list[TaskKnowledge] | None = None,
     dependencies: tuple[str, ...] = (),
+    parallel_expand: Callable[[BuildProject], Awaitable[BuildProject | None]]
+    | None = None,
 ) -> BuildProject:
     """Choose actions dynamically; finish only after real current-source checks."""
     journal = CodingJournal(journal_path)
@@ -1591,7 +1587,13 @@ async def code_with_tools(
                     "repeated_inspection"
                 )
             )
-            remaining = 0 if repeated else max(0, inspection_limit - streak)
+            remaining = (
+                0
+                if repeated
+                else max(
+                    0, (1 if project is None else inspection_limit) - streak
+                )
+            )
             context["inspection_only_turns_remaining"] = remaining
             # Alternating successful commands must not buy unlimited inspection
             # of a previously verified task. Actual edits and finish still run
@@ -1654,8 +1656,8 @@ async def code_with_tools(
                 observed = {
                     "tool_error": (
                         "Your previous CodingTurn hit the output token limit before "
-                        "finishing and was discarded. Emit at most 3 to 5 concise "
-                        "files (under 8,000 output tokens total) in this turn; add "
+                        "finishing and was discarded. Emit at most 4 to 6 concise "
+                        "files (under 12,000 output tokens total) in this turn; add "
                         "remaining modules, UI features, and tests in follow-up turns."
                     ),
                     "edit_attempted": True,
@@ -1726,6 +1728,21 @@ async def code_with_tools(
                     project = await normalize(turn.draft)
                     normalized_sha = files_hash(project.files)
                     validate_files(project.files)
+                    if (
+                        parallel_expand is not None
+                        and all(
+                            any(f.path.startswith(side + "/") for f in project.files)
+                            for side in ("frontend", "backend")
+                        )
+                    ):
+                        expanded = await parallel_expand(project)
+                        if expanded is not None:
+                            validate_files(expanded.files)
+                            check_changed_python(expanded, project)
+                            project = await normalize(expanded)
+                            normalized_sha = files_hash(project.files)
+                            validate_files(project.files)
+                            observed["parallel_expanded"] = True
                     await _disk_io(_record_write, session, journal, project, turn)
                     await _commit_source(commit, project, None)
                     observed["draft"] = "saved"

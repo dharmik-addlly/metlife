@@ -1155,6 +1155,7 @@ async def _draft_verification(
                 record_build_reuse("verification_group")
                 return saved
         scope = {key: assignments[key] for key in sorted(selected & assignments.keys())}
+        max_files = max(2, ceil(len(selected) / 6))
         partition_instruction = AIMessage(
             role="user",
             text=render_prompt(
@@ -1162,6 +1163,12 @@ async def _draft_verification(
                 "this_response_is_one_part_of_a",
                 sorted_selected=", ".join(sorted(selected)),
                 shared_contract=shared_contract,
+            )
+            + (
+                f"\nFor this {len(selected)}-case partition, you may emit up to "
+                f"{max_files} self-contained test files."
+                if max_files > 2
+                else ""
             )
             + (
                 "\n"
@@ -1194,10 +1201,10 @@ async def _draft_verification(
         async def check_part(value: VerificationSuite) -> None:
             """Limit partition files before structural and semantic review."""
             _validate_draft_fixtures(value, current, profile)
-            if len(value.files) > 2:
+            if len(value.files) > max_files:
                 raise ValueError(
-                    "A partition contains at most two self-contained test files. "
-                    "Do not implement the application or its developer tests. "
+                    f"A partition contains at most {max_files} self-contained test "
+                    "files. Do not implement the application or its developer tests. "
                     "Use the selected runtime's public verification boundary."
                 )
 

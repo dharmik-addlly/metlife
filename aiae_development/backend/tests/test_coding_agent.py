@@ -1915,3 +1915,53 @@ class CodingAgentTests(unittest.IsolatedAsyncioTestCase):
                 protected_paths=frozenset({"prototype.html"}),
             )
         self.assertEqual(always_truncated.await_count, 3)
+
+    async def test_parallel_expand_runs_after_fullstack_draft(self):
+        seed = self.source.model_copy(
+            update={
+                "files": [
+                    ProjectFile(
+                        path="backend/fastapi_application.py", content="x = 1\n"
+                    ),
+                    ProjectFile(
+                        path="frontend/src/App.tsx", content="export const A = 1;\n"
+                    ),
+                ]
+            }
+        )
+        expanded = seed.model_copy(
+            update={
+                "files": [
+                    *seed.files,
+                    ProjectFile(path="backend/core/routes.py", content="y = 2\n"),
+                ]
+            }
+        )
+        expand = AsyncMock(return_value=expanded)
+        draft_turn = self.turn(draft=seed)
+        finish_turn = self.turn(commands=self.indices).model_copy(
+            update={"decision": "finish"}
+        )
+        provider = LifecycleProvider(
+            [_agent_result(t, "tool") for t in (draft_turn, finish_turn)]
+        )
+        workspace = AsyncMock()
+        workspace.execute.side_effect = self.result
+        with TemporaryDirectory() as directory:
+            value = await code_with_tools(
+                provider,
+                self.request,
+                None,
+                self.profile,
+                workspace,
+                BuildConfig(_env_file=None, AIAE_BUILD_AGENT_TURNS=6),
+                Path(directory) / "journal.json",
+                AsyncMock(side_effect=lambda v: v),
+                AsyncMock(),
+                lambda v, obs: self.commits.append((v, obs)),
+                allowed_tasks={"TASK-001": {"REQ-001"}},
+                protected_paths=frozenset({"prototype.html"}),
+                parallel_expand=expand,
+            )
+        expand.assert_awaited_once()
+        self.assertIn("backend/core/routes.py", {f.path for f in value.files})
