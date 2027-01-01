@@ -55,7 +55,11 @@ from core.v1.services.build.coding_tools import (
     replace_source_lines,
     tool_context,
 )
-from core.v1.services.build.coding_workspace import CodingWorkspace, _disk_io
+from core.v1.services.build.coding_workspace import (
+    CodingWorkspace,
+    _disk_io,
+    lint_locations,
+)
 from core.v1.services.build.editing import (
     ProjectRepair,
     SourceAnchorMismatch,
@@ -65,13 +69,19 @@ from core.v1.services.build.formatting import FormatAhead
 from core.v1.services.build.incremental_checks import DeveloperChecks
 from core.v1.services.build.inspection import inspect_batch
 from core.v1.services.build.model_generation import generate_checked
-from core.v1.services.build.native_contract import profile_hash
-from core.v1.services.build.request_scope import POLICY, TurnEvidence, targeted_requests
+from core.v1.services.build.native_contract import profile_hash, source_issues
+from core.v1.services.build.request_scope import (
+    POLICY,
+    TurnEvidence,
+    repair_prefix,
+    targeted_requests,
+)
 from core.v1.services.build.schemas import (
     BuildProject,
     TaskBuildExecution,
     TaskKnowledge,
 )
+from core.v1.services.build.task_scope import coding_task
 from core.v1.services.build.validation import (
     executor_identity,
     files_hash,
@@ -654,6 +664,23 @@ def _coding_request(request: AIRequest, evidence: dict[str, str | dict]) -> AIRe
             if task.mode == "implementation":
                 requirements = frozenset(task.requirement_ids)
                 existing_app = bool(task.completed_task_ids)
+    frozen = current_task is not None
+    if frozen:
+        # The planner may store criterion indexes under different JSON keys.
+        # Compare the validated task in its canonical coding representation.
+        plans = [s for s in request.sources if s.category == "implementation_plan"]
+        if len(plans) == 1:
+            try:
+                plan = PlanningBundle.model_validate_json(plans[0].content)
+            except ValidationError:
+                pass
+            else:
+                tasks = [t for t in plan.plan.tasks if t.task_id == current_task]
+                if len(tasks) == 1 and any(
+                    m.role == "user" and m.text == coding_task(tasks[0])
+                    for m in request.messages
+                ):
+                    current_task = None
     from core.v1.services.build.prompt_context import stable_build_prefix
 
     return stable_build_prefix(
@@ -674,8 +701,9 @@ def _coding_request(request: AIRequest, evidence: dict[str, str | dict]) -> AIRe
             system_instruction=request.system_instruction
             + "\n\n"
             + load_agent_prompt(AgentPromptName.BUILD_CODING_TOOLS),
-            prompt_version=request.prompt_version + "-tools-v17",
-        )
+            prompt_version=request.prompt_version + "-tools-v18",
+        ),
+        frozen_task=frozen,
     )
 
 
@@ -1003,6 +1031,11 @@ def _measured_turn(
                 and (
                     item.get("tool_error")
                     or (item.get("execution") or {}).get("output")
+                    or any(
+                        cmd.get("output_excerpt") or cmd.get("test_failures")
+                        for cmd in (item.get("execution") or {}).get("commands", [])
+                        if cmd.get("exit_code")
+                    )
                 )
                 for item in recent
             ):
@@ -1247,26 +1280,56 @@ def _formatter_excerpt(project: BuildProject, error: str) -> dict | None:
     return None
 
 
-def _lint_context(project: BuildProject, executions: list[dict]) -> dict:
-    """Provide exact line-edit anchors for current failures, never arbitrary paths."""
+def _lint_context(
+    project: BuildProject | SourceIndex,
+    executions: list[dict],
+    preflight: tuple[str, ...] = (),
+) -> dict:
+    """Group current failures by exact file, sharing numbered edit anchors."""
     latest = {cmd["index"]: cmd for check in executions for cmd in check["commands"]}
-    files = {f.path: f.content for f in project.files}
+    files = (
+        project if isinstance(project, SourceIndex) else SourceIndex(project)
+    ).files
+    sites = lint_locations(list(preflight))
+    commands = {}
+    for index, command in latest.items():
+        if command["exit_code"]:
+            for path, numbers in command.get("lint_locations", {}).items():
+                sites.setdefault(path, []).extend(numbers)
+                commands.setdefault(path, []).append(index)
     snippets = {}
     budget = 6000
-    for command in latest.values():
-        for path, numbers in command.get("lint_locations", {}).items():
-            if path not in files or not command["exit_code"]:
+    # Give each affected file its error lines before filling nearby context.
+    for delta in (0, -1, 1, -2, 2):
+        for path, numbers in sites.items():
+            if path not in files:
                 continue
-            source = files[path]
-            lines = source.splitlines()
-            sample = {n: lines[n - 1][:180] for n in numbers if 1 <= n <= len(lines)}
-            budget -= len(json.dumps(sample).encode()) + len(path) + 96
-            if budget < 0:
-                return snippets
-            snippets[path] = {
-                "sha256": hashlib.sha256(source.encode()).hexdigest(),
-                "lines": sample,
-            }
+            file = files[path]
+            for number in numbers:
+                n = number + delta
+                if not (1 <= number <= len(file.lines) and 1 <= n <= len(file.lines)):
+                    continue
+                if path not in snippets:
+                    entry = {
+                        "sha256": file.digest,
+                        "commands": commands.get(path, []),
+                        "lines": {},
+                    }
+                    cost = len(json.dumps({path: entry}).encode())
+                    if cost >= budget:
+                        continue
+                    budget -= cost
+                    snippets[path] = entry
+                sample = snippets[path]["lines"]
+                if n in sample:
+                    continue
+                line = file.lines[n - 1]
+                cost = len(json.dumps({n: line}).encode())
+                if cost <= budget:
+                    sample[n] = line
+                    budget -= cost
+    for entry in snippets.values():
+        entry["lines"] = dict(sorted(entry["lines"].items()))
     return snippets
 
 
@@ -1494,6 +1557,7 @@ async def code_with_tools(
     prior_observations: tuple[dict, ...] = (),
     project_memory: list[TaskKnowledge] | None = None,
     dependencies: tuple[str, ...] = (),
+    prepared_draft: asyncio.Task[BuildProject | None] | None = None,
     parallel_expand: Callable[[BuildProject], Awaitable[BuildProject | None]]
     | None = None,
 ) -> BuildProject:
@@ -1522,6 +1586,9 @@ async def code_with_tools(
         await _disk_io(journal.save, session)
     inventory_base = None
     source_index = None
+    preflight_sha = None
+    preflight = ()
+    reduced_request = None
     normalized_sha: str | None = None
     prefix_bytes = request_payload_bytes(request)
     catalog = [
@@ -1619,7 +1686,14 @@ async def code_with_tools(
                 "turns_without_progress": stalled,
                 "unchecked_edits": progress.unchecked,
             }
-            if project and (sites := _lint_context(project, executions)):
+            if project and source_sha != preflight_sha:
+                preflight = tuple(source_issues(project, profile)[:8])
+                preflight_sha = source_sha
+            if preflight:
+                context["preflight_issues"] = preflight
+            if source_index and (
+                sites := _lint_context(source_index, executions, preflight)
+            ):
                 context["lint_sites"] = sites
             if repair_turn_limit is not None:
                 context["repair_turns_remaining"] = repair_turn_limit - (
@@ -1691,7 +1765,17 @@ async def code_with_tools(
                 )
             target = target_bytes
             reserve = output_tokens
-            turn_request = _next_turn_request(provider, request, session, progress)
+            turn_base = request
+            if (
+                targeted_requests.get()
+                and selector.scope
+                and project
+                and (preflight or any(latest_commands.values()))
+            ):
+                if reduced_request is None:
+                    reduced_request = repair_prefix(request, evidence, target_bytes)
+                turn_base = reduced_request
+            turn_request = _next_turn_request(provider, turn_base, session, progress)
             if gemini_config.GEMINI_BUILD_THINKING_LEVEL == "adaptive":
                 measured = execution_profile(provider, turn_request)
                 if request.max_output_tokens is None and measured.output_tokens:
@@ -1716,7 +1800,9 @@ async def code_with_tools(
                 evidence,
                 selector,
                 target=target,
-                prefix=prefix_bytes,
+                prefix=prefix_bytes
+                if turn_base is request
+                else request_payload_bytes(turn_base),
                 projection_delta=projection_delta,
                 tokens=settings.AIAE_BUILD_AGENT_CONTEXT_TOKENS,
                 output=reserve,
@@ -1727,12 +1813,19 @@ async def code_with_tools(
             )
             model_started = perf_counter()
             try:
-                turn = await generate_checked(
-                    provider,
-                    current,
-                    lambda _: None,
-                    editable_notes=frozenset({"handoff", "memory", "plan"}),
-                )
+                seed = None
+                if prepared_draft and project is None and not sequence:
+                    seed = await prepared_draft
+                    prepared_draft = None
+                if seed is not None:
+                    turn = CodingTurn(decision="continue", draft=seed)
+                else:
+                    turn = await generate_checked(
+                        provider,
+                        current,
+                        lambda _: None,
+                        editable_notes=frozenset({"handoff", "memory", "plan"}),
+                    )
             except StructuredResponseError as error:
                 if (
                     error.diagnostics.get("category") != "truncated"

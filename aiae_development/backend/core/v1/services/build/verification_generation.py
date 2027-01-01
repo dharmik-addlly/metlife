@@ -885,9 +885,7 @@ async def _draft_contract(
             if candidate_groups:
                 passing_ids = cases - set().union(*candidate_groups)
                 kept = {
-                    tid
-                    for tid in passing_ids
-                    if tid in last_contract.test_lifecycle
+                    tid for tid in passing_ids if tid in last_contract.test_lifecycle
                 }
                 old_timing = {
                     row.test_id: row
@@ -1042,6 +1040,7 @@ async def _draft_verification(
     reusable_parts: Path | None = None,
     image_id: str = "",
     priority_cases: frozenset[str] = frozenset(),
+    on_contract_ready: Callable[[str], None] | None = None,
     on_priority_ready: Callable[[VerificationSuite], None] | None = None,
     on_repair: Callable[[], None] | None = None,
 ) -> VerificationSuite:
@@ -1087,6 +1086,7 @@ async def _draft_verification(
             ),
         )
     contract_path = checkpoint.with_suffix(".contract.json") if checkpoint else None
+    resuming = contract_path and contract_path.exists()
     if (
         prepared
         and contract_path
@@ -1120,6 +1120,9 @@ async def _draft_verification(
     )
     native = cases - {row.test_id for row in contract.platform_cases}
     groups = _partition_cases(request, native, priority_cases, size)
+    if on_contract_ready and groups and not resuming:
+        # Only the reviewed public interface crosses into application preparation.
+        on_contract_ready(shared_contract)
     priority_count = ceil(len(native & priority_cases) / size)
     # Scheduling can change on resume. A batch belongs to its exact reviewed
     # contract and cases, independent of the order in which it was dispatched.
@@ -1587,6 +1590,7 @@ async def draft_verification(
     cache_root: Path | None = None,
     image_id: str = "",
     priority_cases: frozenset[str] = frozenset(),
+    on_contract_ready: Callable[[str], None] | None = None,
     on_priority_ready: Callable[[VerificationSuite], None] | None = None,
     on_repair: Callable[[], None] | None = None,
 ) -> VerificationSuite:
@@ -1613,6 +1617,7 @@ async def draft_verification(
             and 0 < profile.verification_batch_size < len(cases)
             else None,
             priority_cases=priority_cases,
+            on_contract_ready=on_contract_ready,
             on_priority_ready=on_priority_ready,
             on_repair=on_repair,
         )

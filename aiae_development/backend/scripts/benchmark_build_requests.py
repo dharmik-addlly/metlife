@@ -146,6 +146,11 @@ class Adapter:
             if not page:
                 turn = CodingTurn(decision="continue", reads=[{"path": "app.py"}])
             else:
+                config = next(
+                    json.loads(s.content)
+                    for s in request.sources
+                    if s.category == "coding_session_config"
+                )
                 num, text = next(
                     line.split(": ", 1)
                     for line in page["text"].splitlines()
@@ -162,7 +167,7 @@ class Adapter:
                             "replacement": text.replace("'500 OK'", "'200 OK'"),
                         }
                     ],
-                    commands=state["required_finish_commands"],
+                    commands=config["required_finish_commands"],
                 )
                 self.patches += 1
                 self.checks += 1

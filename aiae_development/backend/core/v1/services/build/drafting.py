@@ -1,7 +1,8 @@
 """Generate, execute and repair a whole application from approved evidence.
 
 The model writes project-specific code and tests. Tests are independently reviewed
-before execution, with the first task's reviewed cases available before coding.
+before execution. Independent scaffolding may start from the reviewed public
+contract. No draft is applied until the first task's reviewed cases are available.
 """
 
 import asyncio
@@ -68,7 +69,11 @@ from core.v1.services.build.editing import (
     repair_diagnosed_source,
     repair_project,
 )
-from core.v1.services.build.formatting import FormatAhead, format_project
+from core.v1.services.build.formatting import (
+    FormatAhead,
+    FormatterSession,
+    format_project,
+)
 from core.v1.services.build.incremental_checks import affected_cases
 from core.v1.services.build.model_generation import (
     BuildProvider,
@@ -86,10 +91,12 @@ from core.v1.services.build.native_contract import (
 from core.v1.services.build.outcome_review import link_task_edits
 from core.v1.services.build.profile_runner import parallel_acceptance
 from core.v1.services.build.prompt_context import (
+    pack_build_sources,
     prototype_context,
     repair_context,
     source_gate_context,
     stable_build_prefix,
+    verification_context,
 )
 from core.v1.services.build.python_layout import normalize_python_layout
 from core.v1.services.build.readiness import assess_readiness, readiness_basis
@@ -1518,8 +1525,8 @@ async def draft_build(
         )
 
 
-async def _stop_verification(task: asyncio.Task[VerificationSuite]) -> None:
-    """Cancel and drain the verification task when the Build cannot continue."""
+async def _stop_verification(task: asyncio.Task) -> None:
+    """Cancel and drain unfinished parallel work when the Build cannot continue."""
     task.cancel()
     await asyncio.gather(task, return_exceptions=True)
 
@@ -1915,6 +1922,67 @@ async def _build_environment(
     return plan, task_metadata, profile, architecture
 
 
+async def _prepare_scaffold(
+    provider: AIProvider,
+    request: AIRequest,
+    profile: BuildRuntimeProfile,
+    scope: TaskBuildScope,
+    active: set[str],
+    public_contract: str,
+) -> BuildProject | None:
+    """Draft only a first source proposal. The normal coder owns all tool use."""
+    # Fixtures and detailed flow mappings are for feature implementation and
+    # testing. The shared foundation needs the public boundaries and schema.
+    context = verification_context(
+        replace(
+            request,
+            sources=tuple(
+                s
+                for s in request.sources
+                if s.category
+                not in {
+                    "synthetic_dataset",
+                    "data_mapping_feasibility",
+                    "data_flow_design",
+                }
+            ),
+        ),
+        active,
+    )
+    proposal = replace(
+        pack_build_sources(context),
+        system_instruction=runtime_instruction(profile)
+        + "\n\n"
+        + render_prompt("build/drafting_messages", "initial_scaffold"),
+        messages=(
+            AIMessage("user", coding_task(scope.task)),
+            AIMessage("user", public_contract),
+        ),
+        response_schema=BuildProject,
+        thinking_level=_build_thinking_level(request, [scope.task]),
+        prompt_version=request.prompt_version + "-scaffold-v1",
+    )
+    try:
+        seed = (await provider.generate(proposal)).output
+    except ProviderUnavailableError as exc:
+        if exc.error_code in {"provider_invalid_response", "provider_output_truncated"}:
+            return None
+        raise
+    if (
+        not isinstance(seed, BuildProject)
+        or seed.runtime_id != profile.id
+        or len(seed.tasks) != 1
+        or seed.tasks[0].task_id != scope.task.task_id
+        or set(seed.tasks[0].requirement_ids) != set(scope.task.requirement_ids)
+        or any(
+            f.path in profile.managed_files or f.path == "prototype.html"
+            for f in seed.files
+        )
+    ):
+        return None
+    return seed
+
+
 async def _initial_verification(
     provider: AIProvider,
     request: AIRequest,
@@ -1931,6 +1999,7 @@ async def _initial_verification(
     verification_work: AsyncExitStack,
     *,
     first_build: bool,
+    on_contract_ready: Callable[[str], None] | None = None,
 ) -> tuple[
     VerificationSuite,
     list[VerificationRevision],
@@ -1958,6 +2027,7 @@ async def _initial_verification(
                 cache_root=settings.AIAE_BUILD_ROOT / "verification-cache",
                 image_id=image_id,
                 priority_cases=frozenset(task_metadata.active_test_ids),
+                on_contract_ready=on_contract_ready,
                 on_priority_ready=first.set_result,
                 on_repair=lambda: report(
                     "verification_repair", "Correcting and rechecking acceptance tests"
@@ -2504,8 +2574,48 @@ async def _draft_build(
     prior_revision_count = len(cycle_prior.verification_revisions) if cycle_prior else 0
     task_id = task_metadata.task_id if task_metadata else None
 
-    # Both consume the pinned image identity. Neither can start application
-    # work, and an error in either lane drains the other before retrying.
+    scaffold = None
+    scaffold_contract = None
+
+    def prepare_source(contract: str) -> None:
+        """Use the QA scheduler's spare slot only on a fresh empty workspace."""
+        nonlocal scaffold, scaffold_contract
+        if (
+            not targeted_requests.get()
+            or not settings.AIAE_BUILD_AGENT_ENABLED
+            or not settings.AIAE_BUILD_PARALLEL_FEATURES
+            or not task_scope
+            or not task_metadata
+            or task_metadata.mode != "implementation"
+            or task_metadata.completed_task_ids
+            or not task_metadata.active_test_ids
+            or not set(task_metadata.active_test_ids) <= case_ids
+            or baseline_project
+            or previous
+            or revision_seed
+            or replacement_base_sha
+            or task_scope.requested_source_change
+            or evidence.review_messages
+            or readiness
+            or scaffold is not None
+            or build_capacity(provider, gemini_config.GEMINI_EVIDENCE_MAX_CONCURRENCY)
+            < 2
+        ):
+            return
+        scaffold_contract = contract
+        scaffold = asyncio.create_task(
+            _prepare_scaffold(
+                provider,
+                qa_request,
+                profile,
+                task_scope,
+                set(task_metadata.active_test_ids),
+                contract,
+            )
+        )
+        verification_work.push_async_callback(_stop_verification, scaffold)
+
+    # Read image manifests while the independent verification work starts.
     async def load_manifests() -> list[ProjectFile]:
         """Load only manifests from the pinned build image."""
         if preloaded_assets is not None:
@@ -2534,6 +2644,7 @@ async def _draft_build(
                 task_metadata,
                 verification_work,
                 first_build=previous is None,
+                on_contract_ready=prepare_source,
             ),
         )
     )
@@ -2918,6 +3029,8 @@ async def _draft_build(
         else None
     )
 
+    formatter = FormatterSession()
+    verification_work.push_async_callback(formatter.close)
     base_messages = _coding_messages(request, verification, active_case_ids, task_scope)
     ready = False
     blocking_reason = None
@@ -3047,6 +3160,7 @@ async def _draft_build(
                         image_id,
                         settings.AIAE_BUILD_ROOT,
                         validate_lint=validate_lint,
+                        session=formatter,
                     )
                     return reuse_approved_preview(value, evidence)
 
@@ -3254,6 +3368,7 @@ async def _draft_build(
                         direct_repair: bool = direct_repair,
                     ) -> BuildProject:
                         """Resume this attempt with its frozen prompt and journal."""
+                        nonlocal scaffold
                         feedback = (
                             _review_patch_feedback(review)
                             if review and direct_repair
@@ -3368,6 +3483,17 @@ async def _draft_build(
                         if profile.formatter_entrypoint:
                             ahead = FormatAhead(canonicalize)
                             verification_work.push_async_callback(ahead.close)
+                        seed_job, scaffold = scaffold, None
+                        if seed_job and (
+                            resumed
+                            or state.project
+                            or active_journal.exists()
+                            or feedback
+                            or verification.contract != scaffold_contract
+                            or active_case_ids != set(task_metadata.active_test_ids)
+                        ):
+                            await _stop_verification(seed_job)
+                            seed_job = None
                         return await code_with_tools(
                             provider,
                             generation,
@@ -3392,6 +3518,7 @@ async def _draft_build(
                             if task_scope
                             else (),
                             parallel_expand=parallel_expand,
+                            prepared_draft=seed_job,
                             repair_turn_limit=(
                                 settings.AIAE_BUILD_AGENT_REPAIR_TURNS
                                 if repairing_task

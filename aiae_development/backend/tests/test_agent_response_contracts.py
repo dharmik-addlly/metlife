@@ -169,7 +169,9 @@ class AgentResponseContractTests(unittest.TestCase):
             AgentPromptName.BUILD_CODING_TOOLS: {
                 "assert_developer_result",
                 "inspection_only_turns_remaining",
+                "lint_sites",
                 "next_offset",
+                "preflight_issues",
                 "project_memory",
                 "required_finish_commands",
                 "same_read_as_sequence",

@@ -63,17 +63,7 @@ def validate_native_project(
             "Include real developer tests matching these profile paths: "
             + str(profile.developer_test_globs)
         )
-    if profile.id == "react-fastapi":
-        lifespan = any(
-            file.path == "backend/fastapi_application.py"
-            and "lifespan=" in file.content
-            for file in project.files
-        )
-        for file in project.files:
-            if file.path.startswith("backend/") and file.path.endswith(".py"):
-                issues.extend(_fastapi_response_unions(file.path, file.content))
-                if file.path.startswith("backend/tests/"):
-                    issues.extend(client_issues(file, lifespan=lifespan))
+    issues.extend(source_issues(project, profile))
     delegated_tests = [
         file
         for file in project.files
@@ -87,6 +77,23 @@ def validate_native_project(
     reject_placeholder_assertions(delegated_tests, test_prefix="test_tc_")
     if issues:
         raise ValueError("\n".join(issues))
+
+
+def source_issues(project: BuildProject, profile: BuildRuntimeProfile) -> list[str]:
+    """Surface the same local errors during editing and at final validation."""
+    if profile.id != "react-fastapi":
+        return []
+    lifespan = any(
+        file.path == "backend/fastapi_application.py" and "lifespan=" in file.content
+        for file in project.files
+    )
+    issues = []
+    for file in project.files:
+        if file.path.startswith("backend/") and file.path.endswith(".py"):
+            issues.extend(_fastapi_response_unions(file.path, file.content))
+            if file.path.startswith("backend/tests/"):
+                issues.extend(client_issues(file, lifespan=lifespan))
+    return issues
 
 
 def _fastapi_response_unions(path: str, content: str) -> list[str]:

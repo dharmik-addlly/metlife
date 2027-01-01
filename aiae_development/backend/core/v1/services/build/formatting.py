@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from uuid import uuid4
@@ -64,6 +65,71 @@ class FormattedSource(RuntimeSeeds):
     lint_errors: list[str] = Field(default_factory=list)
 
 
+def _rejection(error: bytes) -> None:
+    """Keep provider diagnostics identical for cold and warm formatting."""
+    if b"heap out of memory" in error.lower():
+        raise ProviderUnavailableError(
+            "build_formatter_capacity",
+            message="The formatter exceeded the selected runtime memory limit.",
+        )
+    raise ValueError(
+        "Provisioned formatter rejected source: "
+        + error.decode(errors="replace")[-1800:]
+    )
+
+
+class FormatterSession:
+    """Keep one isolated, non-networked formatter alive for one build."""
+
+    def __init__(self) -> None:
+        self.name = "aiae-source-format-" + uuid4().hex
+        self.process = None
+        self.command = None
+        self.lock = asyncio.Lock()
+
+    async def run(self, command: list[str], payload: bytes) -> bytes:
+        """Read a single JSON response or discard the process on interruption."""
+        async with self.lock:
+            if self.process and self.command != command:
+                await self.close()
+            try:
+                async with asyncio.timeout(60):
+                    if self.process is None:
+                        self.command = command
+                        self.process = await asyncio.create_subprocess_exec(
+                            *command,
+                            "--worker",
+                            stdin=asyncio.subprocess.PIPE,
+                            stdout=asyncio.subprocess.PIPE,
+                            stderr=asyncio.subprocess.PIPE,
+                            limit=3_000_000,
+                        )
+                    process = self.process
+                    process.stdin.write(payload + b"\n")
+                    await process.stdin.drain()
+                    output = await process.stdout.readline()
+                    if not output.endswith(b"\n") or len(output) > 3_000_000:
+                        _rejection(
+                            await process.stderr.read(65536)
+                            if not output
+                            else b"Invalid formatter response"
+                        )
+                    return output
+            except BaseException:
+                await asyncio.shield(self.close())
+                raise
+
+    async def close(self) -> None:
+        """Release the task-local process and all its source material."""
+        process, self.process = self.process, None
+        if process is None:
+            return
+        if process.returncode is None:
+            process.kill()
+        await remove_container(self.name)
+        await process.wait()
+
+
 async def format_project(
     project: BuildProject,
     profile: BuildRuntimeProfile | None,
@@ -71,6 +137,7 @@ async def format_project(
     root: Path,
     *,
     validate_lint: bool = False,
+    session: FormatterSession | None = None,
 ) -> BuildProject:
     """Formatting never counts as a passed check; native quality gates still run."""
     if profile is None or profile.formatter_entrypoint is None:
@@ -110,14 +177,13 @@ async def format_project(
     if cached:
         value = FormattedSource.model_validate_json(path.read_bytes())
     else:
-        import json
-
-        name = "aiae-source-format-" + uuid4().hex
+        worker = session if scripts is not None else None
+        name = worker.name if worker else "aiae-source-format-" + uuid4().hex
         payload = {
             "files": [file.model_dump() for file in project.files],
             "protected_paths": [*profile.managed_files, "prototype.html"],
         }
-        process = await asyncio.create_subprocess_exec(
+        command = [
             "docker",
             "run",
             "--interactive",
@@ -133,38 +199,35 @@ async def format_project(
             "--cap-drop=ALL",
             "--security-opt=no-new-privileges",
             "--tmpfs=/tmp:rw,size=64m",
+            *(["--label", f"aiae.formatter={scripts.hexdigest()}"] if worker else []),
             *mounts,
             "--entrypoint=python3",
             image_id,
             "-I",
             profile.formatter_entrypoint,
-            stdin=asyncio.subprocess.PIPE,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-        )
-        try:
-            output, error = await asyncio.wait_for(
-                process.communicate(json.dumps(payload).encode()), timeout=60
+        ]
+        data = json.dumps(payload).encode()
+        if worker:
+            output = await worker.run(command, data)
+        else:
+            process = await asyncio.create_subprocess_exec(
+                *command,
+                stdin=asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
             )
-            if process.returncode or len(output) > 3_000_000:
-                if b"heap out of memory" in error.lower():
-                    raise ProviderUnavailableError(
-                        "build_formatter_capacity",
-                        message=(
-                            "The worker ran out of formatter memory at the selected "
-                            f"runtime limit of {profile.memory_mb} MiB."
-                        ),
-                    )
-                raise ValueError(
-                    "Provisioned formatter rejected source: "
-                    + error.decode(errors="replace")[-1800:]
+            try:
+                output, error = await asyncio.wait_for(
+                    process.communicate(data), timeout=60
                 )
-            value = FormattedSource.model_validate_json(output)
-        finally:
-            if process.returncode is None:
-                process.kill()
-                await process.wait()
-            await asyncio.shield(remove_container(name))
+                if process.returncode or len(output) > 3_000_000:
+                    _rejection(error)
+            finally:
+                if process.returncode is None:
+                    process.kill()
+                    await process.wait()
+                await asyncio.shield(remove_container(name))
+        value = FormattedSource.model_validate_json(output)
     original = {file.path: file for file in project.files}
     if {file.path for file in value.files} != original.keys() or any(
         file.executable != original[file.path].executable

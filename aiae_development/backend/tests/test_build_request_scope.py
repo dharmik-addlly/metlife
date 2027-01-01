@@ -40,6 +40,86 @@ from tests.prototype_fixture import prototype_plan
 
 
 class BuildRequestScopeTests(unittest.TestCase):
+    def test_coding_keeps_exact_task_once_and_respects_uncacheable_sources(self):
+        from core.v1.services.agents.runtime.contracts import AIMessage
+        from core.v1.services.build.coding_agent import _coding_request
+        from core.v1.services.build.task_scope import coding_task
+        from core.v1.services.planning.schemas import PlanningBundle
+
+        base = initial_request(build_evidence())
+        plan_source = next(
+            s for s in base.sources if s.category == "implementation_plan"
+        )
+        plan = PlanningBundle.model_validate_json(plan_source.content)
+        task = plan.plan.tasks[0]
+        task.description = "Important detail " * 150
+        metadata = TaskBuildExecution(
+            task_id=task.task_id,
+            title=task.title,
+            requirement_ids=task.requirement_ids,
+            completed_task_ids=[],
+            active_test_ids=task.test_ids,
+            pending_test_ids=[],
+        )
+        scope = AISource(
+            uuid4(),
+            "scope",
+            "build_task_scope",
+            "application/json",
+            metadata.model_dump_json(),
+        )
+        extra = AISource(
+            uuid4(), "note", "private_note", "text/plain", "private", cacheable=False
+        )
+        req = replace(
+            base,
+            sources=tuple(s for s in base.sources if s is not plan_source)
+            + (replace(plan_source, content=plan.model_dump_json()), scope, extra),
+            messages=(AIMessage("user", coding_task(task)),),
+        )
+        evidence = {}
+        with targeted_requests.set(True):
+            result = _coding_request(req, evidence)
+            different = _coding_request(replace(req, messages=()), {})
+        by_kind = {s.category: s for s in result.sources}
+        self.assertTrue(by_kind["build_task_scope"].cacheable)
+        self.assertFalse(by_kind["private_note"].cacheable)
+        self.assertNotIn(task.description, by_kind["implementation_plan"].content)
+        self.assertIn(task.description, result.messages[0].text)
+        self.assertIn(str(plan_source.artifact_id), evidence)
+        self.assertIn(
+            task.description,
+            next(
+                s for s in different.sources if s.category == "implementation_plan"
+            ).content,
+        )
+
+    def test_repair_context_pages_large_design_only_and_preserves_contract(self):
+        from core.v1.services.build.request_scope import repair_prefix
+
+        source = AISource(
+            uuid4(),
+            "prototype",
+            "html_prototype",
+            "application/json",
+            json.dumps({"plan": {"description": "x" * 5000}}),
+        )
+        required = replace(source, artifact_id=uuid4(), category="test_case_baseline")
+        request = replace(initial_request(build_evidence()), sources=(source, required))
+        evidence = {}
+        self.assertIs(repair_prefix(request, evidence, 10**6), request)
+        reduced = repair_prefix(request, evidence, 1000)
+        ref = json.loads(reduced.sources[0].content)
+        self.assertEqual(
+            read_evidence(evidence, EvidenceRead(artifact_id=ref["artifact_id"]))[
+                "text"
+            ],
+            source.content,
+        )
+        self.assertEqual(reduced.sources[1], required)
+        self.assertEqual(reduced.messages, request.messages)
+        self.assertLess(request_payload_bytes(reduced), request_payload_bytes(request))
+
     def test_verifier_and_repair_keep_denials_linked_screens_and_full_css(self):
         baseline = (
             "TC-001: REQ-001: Confirm a contact\nTC-002: REQ-002: Open unrelated report"

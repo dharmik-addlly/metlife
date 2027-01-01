@@ -23,6 +23,47 @@ from utils.v1.errors import ProviderUnavailableError
 
 
 class ImportFormattingTests(unittest.TestCase):
+    def test_worker_retains_diagnostics_and_invalidates_changed_components(self):
+        script = Path(__file__).parents[1] / "dockerfiles/fullstack/format_project.py"
+        calls = []
+
+        def invoke(argv, **kwargs):
+            calls.append(argv[0])
+            text = kwargs["input"]
+            if argv[0] == "node":
+                text = json.dumps(dict(json.loads(text), lint_errors=["front issue"]))
+            return SimpleNamespace(returncode=0, stdout=text)
+
+        def request(py, ts, extra=False):
+            files = [
+                {"path": "backend/main.py", "content": py},
+                {"path": "frontend/src/App.tsx", "content": ts},
+            ]
+            if extra:
+                files.append({"path": "backend/local.py", "content": "pass"})
+            return json.dumps({"files": files, "protected_paths": []})
+
+        stream = "\n".join(
+            [
+                request("x = 1", "a"),
+                request("x = 2", "a"),
+                request("x = 2", "b"),
+                request("x = 2", "b", extra=True),
+            ]
+        )
+        with (
+            patch("sys.argv", [str(script), "--worker"]),
+            patch("subprocess.run", side_effect=invoke),
+            patch("sys.stdin", StringIO(stream)),
+            patch("sys.stdout", new_callable=StringIO) as output,
+        ):
+            runpy.run_path(str(script))
+        rows = [json.loads(s) for s in output.getvalue().splitlines()]
+        self.assertEqual([row["lint_errors"] for row in rows], [["front issue"]] * 4)
+        self.assertEqual(
+            calls, ["ruff", "ruff", "node", "ruff", "ruff", "node", *(["ruff"] * 4)]
+        )
+
     def test_formatting_agrees_with_native_ruff_for_local_cli_and_module(self):
         formatter = (
             Path(__file__).parents[1] / "dockerfiles/fullstack/format_project.py"
@@ -90,6 +131,45 @@ class ImportFormattingTests(unittest.TestCase):
 
 
 class FormattingCacheTests(unittest.IsolatedAsyncioTestCase):
+    async def test_worker_reuses_process_then_restarts_after_interruption(self):
+        from core.v1.services.build.formatting import FormatterSession
+
+        worker = FormatterSession()
+        replies = asyncio.StreamReader()
+        replies.feed_data(b'{"files":[]}\n{"files":[]}\n')
+        process = SimpleNamespace(
+            stdin=SimpleNamespace(write=lambda _: None, drain=AsyncMock()),
+            stdout=replies,
+            stderr=asyncio.StreamReader(),
+            returncode=None,
+            kill=lambda: None,
+            wait=AsyncMock(),
+        )
+        with (
+            patch(
+                "asyncio.create_subprocess_exec", AsyncMock(return_value=process)
+            ) as launch,
+            patch(
+                "core.v1.services.build.formatting.remove_container", AsyncMock()
+            ) as remove,
+        ):
+            for _ in range(2):
+                self.assertEqual(
+                    await worker.run(["docker", "run"], b"{}"), b'{"files":[]}\n'
+                )
+            self.assertEqual(launch.await_count, 1)
+            task = asyncio.create_task(worker.run(["docker", "run"], b"{}"))
+            await asyncio.sleep(0)
+            task.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+            self.assertEqual(remove.await_count, 1)
+            replies.feed_data(b'{"files":[]}\n')
+            await worker.run(["docker", "run"], b"{}")
+            self.assertEqual(launch.await_count, 2)
+            await worker.close()
+            self.assertEqual(remove.await_count, 2)
+
     async def test_format_ahead_joins_only_identical_source_and_drains_on_stop(self):
         started = asyncio.Event()
         release = asyncio.Event()

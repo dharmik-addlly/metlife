@@ -196,6 +196,25 @@ def _without_install_log(raw: str) -> str:
 def _excerpt(raw: str, limit: int) -> _Excerpt:
     """Prepare immutable lookup data before applying source or recency filters."""
     raw = _without_install_log(raw)
+    if "AIAE_CODING_COMMAND=" in raw:
+        data = json.loads(raw)
+        check = data.get("execution") or {}
+        commands = check.get("commands", [])
+        failed = [c for c in commands if c.get("exit_code")]
+        # Diagnostic commands and test output can contain unique evidence.
+        # Keep the raw transcript in the durable journal in every case.
+        if (
+            commands
+            and not check.get("diagnostics")
+            and not check.get("timed_out")
+            and check.get("exit_code") is not None
+            and bool(failed) == bool(check["exit_code"])
+            and all(c.get("stage") not in {"install", "setup"} for c in failed)
+            and all(c.get("output_excerpt") or c.get("test_failures") for c in failed)
+            and "AIAE_CODING_TEST_FAILURE=" not in check.get("output", "")
+        ):
+            check.pop("output", None)
+            raw = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
     text = tool_context(raw, limit=limit) if limit else raw
     body = json.loads(text)
     identities = {

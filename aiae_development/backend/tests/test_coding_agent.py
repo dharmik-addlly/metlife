@@ -1,5 +1,6 @@
 """Exercise model-driven tool choices and source-bound finish/resume boundaries."""
 
+import asyncio
 import json
 import unittest
 from contextlib import nullcontext
@@ -273,6 +274,36 @@ class CodingAgentTests(unittest.IsolatedAsyncioTestCase):
             )
             self.assertEqual(result["reads"][0]["text"], "preserve current source")
             self.assertEqual(session.observations[0].observations_json, raw)
+
+    def test_prompt_omits_duplicate_command_logs_but_keeps_the_journal(self):
+        failure = "frontend/src/ui.tsx(4,3): error TS1000: broken"
+        execution = {
+            "exit_code": 1,
+            "commands": [{"index": 3, "exit_code": 1, "output_excerpt": failure}],
+            "output": failure + "\nAIAE_CODING_COMMAND={}\n",
+            "diagnostics": [],
+        }
+        raw = json.dumps({"execution": execution})
+        session = CodingSession(
+            observations=[
+                CodingObservation(
+                    sequence=0,
+                    decision="continue",
+                    source_sha256="a",
+                    latency_ms=1,
+                    observations_json=raw,
+                )
+            ]
+        )
+        result = _recent_tool_results(session)[0]["observations"]["execution"]
+        self.assertNotIn("output", result)
+        self.assertEqual(result["commands"][0]["output_excerpt"], failure)
+        self.assertEqual(session.observations[0].observations_json, raw)
+        execution["diagnostics"] = [{"offset": 0, "exit_code": 0}]
+        session.observations[0].observations_json = json.dumps({"execution": execution})
+        self.assertIn(
+            "output", _recent_tool_results(session)[0]["observations"]["execution"]
+        )
 
     def test_install_marker_after_other_receipts_cannot_hide_diagnostics(self):
         setup = {"index": 0, "stage": "setup", "exit_code": 0}
@@ -548,6 +579,35 @@ class CodingAgentTests(unittest.IsolatedAsyncioTestCase):
             )
             self.saved = json.loads(self.journal.read_text())
         return value, provider, workspace
+
+    async def test_preflight_surfaces_lifespan_mistake_before_finish(self):
+        self.profile.id = "react-fastapi"
+        self.source.files.extend(
+            [
+                ProjectFile(
+                    path="backend/fastapi_application.py",
+                    content="app = FastAPI(lifespan=boot)",
+                ),
+                ProjectFile(
+                    path="backend/tests/test_client.py",
+                    content=(
+                        "from fastapi.testclient import TestClient\n"
+                        "def test_route():\n"
+                        "    client = TestClient(app)\n"
+                        "    client.get('/')\n"
+                    ),
+                ),
+            ]
+        )
+        _, provider, _ = await self.run_agent(
+            [
+                CodingTurn(decision="finish", commands=self.indices),
+            ]
+        )
+        state = json.loads(provider.requests[0].messages[-1].text)
+        self.assertIn("lifespan", state["preflight_issues"][0])
+        lines = state["lint_sites"]["backend/tests/test_client.py"]["lines"]
+        self.assertIn("client.get", lines["4"])
 
     async def test_formatter_feedback_includes_the_rejected_source_lines(self):
         file = self.source.files[0].model_copy(
@@ -2060,6 +2120,12 @@ class CodingAgentTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(always_truncated.await_count, 3)
 
     async def test_parallel_expand_runs_after_fullstack_draft(self):
+        await self._expand_draft(early=False)
+
+    async def test_parallel_seed_replaces_first_generation_and_keeps_checks(self):
+        await self._expand_draft(early=True)
+
+    async def _expand_draft(self, early):
         seed = self.source.model_copy(
             update={
                 "files": [
@@ -2085,9 +2151,8 @@ class CodingAgentTests(unittest.IsolatedAsyncioTestCase):
         finish_turn = self.turn(commands=self.indices).model_copy(
             update={"decision": "finish"}
         )
-        provider = LifecycleProvider(
-            [_agent_result(t, "tool") for t in (draft_turn, finish_turn)]
-        )
+        turns = [finish_turn] if early else [draft_turn, finish_turn]
+        provider = LifecycleProvider([_agent_result(t, "tool") for t in turns])
         workspace = AsyncMock()
         workspace.execute.side_effect = self.result
         with TemporaryDirectory() as directory:
@@ -2105,6 +2170,11 @@ class CodingAgentTests(unittest.IsolatedAsyncioTestCase):
                 allowed_tasks={"TASK-001": {"REQ-001"}},
                 protected_paths=frozenset({"prototype.html"}),
                 parallel_expand=expand,
+                prepared_draft=asyncio.create_task(asyncio.sleep(0, result=seed))
+                if early
+                else None,
             )
+        self.assertEqual(len(provider.requests), len(turns))
+        workspace.execute.assert_awaited_once()
         expand.assert_awaited_once()
         self.assertIn("backend/core/routes.py", {f.path for f in value.files})

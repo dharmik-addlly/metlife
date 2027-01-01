@@ -8,10 +8,12 @@ import hashlib
 import json
 import re
 from contextvars import ContextVar
+from dataclasses import replace
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 from pydantic import ValidationError
 
+from core.v1.services.agents.runtime.budget import request_payload_bytes
 from core.v1.services.agents.runtime.contracts import AIRequest
 from core.v1.services.build.coding_contracts import CodingSession, SourceRead
 from core.v1.services.build.coding_tools import read_source
@@ -25,6 +27,42 @@ targeted_requests: ContextVar[bool] = ContextVar(
     "targeted_build_requests", default=False
 )
 POLICY = "targeted_v1"
+
+
+def repair_prefix(request: AIRequest, evidence: dict, target: int) -> AIRequest:
+    """Page bulky design references while repairing measured developer failures."""
+    excess = request_payload_bytes(request) - target
+    if excess <= 0:
+        return request
+    sources = list(request.sources)
+    # Preserve the public contract, active requirements, cases, fixtures and
+    # review instructions. Existing paged references stay reachable as well.
+    for i, source in sorted(
+        enumerate(sources), key=lambda item: len(item[1].content), reverse=True
+    ):
+        if source.category not in {"html_prototype", "architecture_design"}:
+            continue
+        body = source.content
+        if not isinstance(body, str) or len(body) <= 2000:
+            continue
+        digest = hashlib.sha256(body.encode()).hexdigest()
+        key = str(uuid5(NAMESPACE_URL, f"repair:{source.artifact_id}:{digest}"))
+        pointer = json.dumps(
+            {
+                "artifact_id": key,
+                "source_artifact_id": str(source.artifact_id),
+                "sha256": digest,
+                "retrieve_with": "evidence_reads",
+                "length": len(body),
+            },
+            separators=(",", ":"),
+        )
+        evidence[key] = body
+        sources[i] = replace(source, content=pointer)
+        excess -= len(body.encode()) - len(pointer)
+        if excess <= 0:
+            break
+    return replace(request, sources=tuple(sources))
 
 
 def checkpoint_policy() -> dict[str, str]:
@@ -143,8 +181,7 @@ class TurnEvidence:
                     passed = {
                         c["index"]
                         for c in execution.get("commands", [])
-                        if c.get("exit_code") == 0
-                        and isinstance(c.get("index"), int)
+                        if c.get("exit_code") == 0 and isinstance(c.get("index"), int)
                     }
                     self._diagnostic_commands -= passed
                     if self._diagnostic_commands == set() and not failed:

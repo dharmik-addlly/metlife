@@ -873,7 +873,16 @@ class VerificationBatchTests(unittest.IsolatedAsyncioTestCase):
                     await inherit(request)
                 self.assertEqual(review.await_count, 2)
 
-    async def _draft_pipelined_task(self):
+    async def test_scaffold_overlaps_tests_but_edits_wait_for_priority_review(self):
+        from core.v1.services.build.request_scope import targeted_requests
+
+        with targeted_requests.set(True):
+            await self._draft_pipelined_task(prepare=True)
+
+    async def _draft_pipelined_task(self, prepare=False):
+        from core.v1.services.build.coding_contracts import CodingTurn
+        from core.v1.services.build.validation import files_hash
+
         cases = {
             "TC-002": "REQ-001: Home succeeds",
             "TC-001": "REQ-002: Status succeeds",
@@ -908,6 +917,7 @@ class VerificationBatchTests(unittest.IsolatedAsyncioTestCase):
         )
         events = []
         release_later_test = asyncio.Event()
+        scaffold_started = asyncio.Event()
 
         class Provider(ProfiledBuildProvider):
             async def generate(provider, request):
@@ -918,6 +928,8 @@ class VerificationBatchTests(unittest.IsolatedAsyncioTestCase):
                     )
                 if request.response_schema is VerificationSuite:
                     key = re.search(r"TC-\d{3}", request.messages[-1].text)[0]
+                    if prepare:
+                        await scaffold_started.wait()
                     if key == "TC-001":
                         await release_later_test.wait()
                     name = "test_home" if key == "TC-002" else "test_status"
@@ -948,6 +960,25 @@ class VerificationBatchTests(unittest.IsolatedAsyncioTestCase):
                             ],
                         ),
                         key,
+                    )
+                if prepare and request.response_schema is BuildProject:
+                    self.assertIn("Public API", request.messages[-1].text)
+                    self.assertNotIn("test_home", request.messages[-1].text)
+                    events.append("scaffold")
+                    scaffold_started.set()
+                    return _agent_result(profiled_project(), "seed")
+                if prepare and request.response_schema is CodingTurn:
+                    self.assertIn("test_home", request.messages[0].text)
+                    self.assertNotIn("test_status", request.messages[0].text)
+                    self.assertTrue(json.loads(request.messages[-1].text)["inventory"])
+                    events.append("coding")
+                    active = [
+                        i
+                        for i, c in enumerate(profile.commands)
+                        if c.stage not in {"install", "setup", "acceptance"}
+                    ]
+                    return _agent_result(
+                        CodingTurn(decision="finish", commands=active), "finish"
                     )
                 if request.response_schema is BuildProject:
                     self.assertIn("test_home", request.messages[0].text)
@@ -981,6 +1012,18 @@ class VerificationBatchTests(unittest.IsolatedAsyncioTestCase):
 
         profile = build_test_profile()
         profile.verification_batch_size = 1
+
+        async def developer(source, indices, timeout):
+            self.assertIn("TC-002", events)
+            return dict(
+                source_sha256=files_hash(source.files),
+                exit_code=0,
+                timed_out=False,
+                commands=[dict(index=i, exit_code=0) for i in indices],
+                diagnostics=[],
+                output="",
+            )
+
         provider = Provider(
             [
                 _agent_result(
@@ -995,6 +1038,12 @@ class VerificationBatchTests(unittest.IsolatedAsyncioTestCase):
         )
         with (
             TemporaryDirectory() as directory,
+            patch("core.v1.services.build.drafting.CodingWorkspace.prewarm"),
+            patch(
+                "core.v1.services.build.drafting.CodingWorkspace.execute",
+                side_effect=developer,
+            ),
+            patch.object(gemini_config, "GEMINI_EVIDENCE_MAX_CONCURRENCY", 4),
             patch(
                 "core.v1.services.build.drafting.image_identity",
                 AsyncMock(return_value="sha256:test"),
@@ -1016,7 +1065,8 @@ class VerificationBatchTests(unittest.IsolatedAsyncioTestCase):
                         _env_file=None,
                         AIAE_BUILD_PROFILES=[profile],
                         AIAE_BUILD_ROOT=Path(directory),
-                        AIAE_BUILD_AGENT_ENABLED=False,
+                        AIAE_BUILD_AGENT_ENABLED=prepare,
+                        AIAE_BUILD_PARALLEL_FEATURES=True,
                         AIAE_BUILD_VERIFICATION_PROBES=0,
                     ),
                     progress,
@@ -1033,7 +1083,9 @@ class VerificationBatchTests(unittest.IsolatedAsyncioTestCase):
             )
         self.assertEqual(result.output.status, "checks_passed")
         self.assertEqual(
-            events, ["TC-002", "coding", "TC-001", "complete review", "checks"]
+            events,
+            (["scaffold"] if prepare else [])
+            + ["TC-002", "coding", "TC-001", "complete review", "checks"],
         )
         return evidence, profile, result.output
 
@@ -2073,6 +2125,7 @@ class VerificationBatchTests(unittest.IsolatedAsyncioTestCase):
     async def _verification_partition_capacity(self, width, *, expected):
         cases = {f"TC-{i:03d}" for i in range(1, 5)}
         generated = []
+        public_contracts = []
         active = peak = 0
 
         async def generate(request):
@@ -2084,6 +2137,7 @@ class VerificationBatchTests(unittest.IsolatedAsyncioTestCase):
                     "contract",
                 )
             selected = set(re.findall(r"TC-\d{3}", request.messages[-1].text))
+            self.assertEqual(len(public_contracts), 1)
             generated.append(selected)
             nonlocal active, peak
             active += 1
@@ -2126,7 +2180,9 @@ class VerificationBatchTests(unittest.IsolatedAsyncioTestCase):
                 cases,
                 {"REQ-001"},
                 profile,
+                on_contract_ready=public_contracts.append,
             )
+        self.assertEqual(public_contracts, [suite.contract])
         self.assertEqual(peak, expected)
         self.assertEqual(set().union(*generated), cases)
         self.assertEqual(sum(map(len, generated)), len(cases))

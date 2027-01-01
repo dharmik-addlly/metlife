@@ -379,7 +379,7 @@ def _selected_context(request: AIRequest, selected: set[str]) -> AIRequest:
     return replace(request, sources=tuple(sources))
 
 
-def stable_build_prefix(request: AIRequest) -> AIRequest:
+def stable_build_prefix(request: AIRequest, *, frozen_task: bool = False) -> AIRequest:
     """Order sources invariant -> task-scoped cacheable -> volatile."""
     task_mutated = {
         "architecture_design",
@@ -396,7 +396,14 @@ def stable_build_prefix(request: AIRequest) -> AIRequest:
     }
     invariant, scoped, local = [], [], []
     for source in request.sources:
-        if not source.cacheable or source.category in changing:
+        # QA partitions change case selection. Inside a coding session the
+        # approved task slice is immutable and the cache key binds its bytes.
+        if (
+            not source.cacheable
+            or source.category
+            in {"original_verification_and_diagnosis", "candidate_for_review"}
+            or (source.category in changing and not frozen_task)
+        ):
             local.append(replace(source, cacheable=False))
         elif source.category in task_mutated:
             scoped.append(source)

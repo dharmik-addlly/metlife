@@ -77,6 +77,46 @@ def coding_project() -> BuildProject:
 
 
 class LintFeedbackTests(unittest.TestCase):
+    def test_type_errors_and_test_failures_share_current_line_anchors(self):
+        project = coding_project()
+        file = project.files[0]
+        file.path = "frontend/src/ui.tsx"
+        file.content = "first\nsecond\nthird\nfourth"
+        sites = lint_locations(
+            [
+                "src/ui.tsx(2,4): error TS2322: type mismatch",
+                "src/ui.tsx(2,5): error TS2345: argument mismatch",
+                "backend/server.py:15: error: bad call [arg-type]",
+                "backend/tests/test_api.py:31: AssertionError",
+                "../outside.py:12: error: private",
+            ],
+            cwd="frontend",
+        )
+        self.assertEqual(sites["frontend/src/ui.tsx"], [2])
+        self.assertNotIn("frontend/../outside.py", sites)
+        self.assertEqual(
+            lint_locations(
+                [
+                    "backend/server.py:15: error: bad call [arg-type]",
+                    "backend/tests/test_api.py:31: AssertionError",
+                ]
+            ),
+            {"backend/server.py": [15], "backend/tests/test_api.py": [31]},
+        )
+        checks = [
+            {
+                "commands": [
+                    {"index": 1, "exit_code": 1, "lint_locations": sites},
+                    {"index": 2, "exit_code": 1, "lint_locations": {file.path: [4]}},
+                ]
+            }
+        ]
+        found = _lint_context(project, checks)[file.path]
+        self.assertEqual(
+            found["lines"], {1: "first", 2: "second", 3: "third", 4: "fourth"}
+        )
+        self.assertEqual(found["commands"], [1, 2])
+
     def test_only_current_issues_reference_actual_project_lines(self):
         sites = lint_locations(
             [

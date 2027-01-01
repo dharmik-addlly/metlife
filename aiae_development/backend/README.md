@@ -615,6 +615,14 @@ whose files and task mappings still match. Set `AIAE_BUILD_AGENT_CONTEXT_TOKENS`
 (default 32,000) to adjust the estimated prompt budget for recent tool results.
 Required evidence and the latest check status can exceed this target.
 
+When targeted requests are enabled, the coder sends the active task once if
+the approved plan and task message agree. During repairs, oversized design
+references can be retrieved through evidence reads. The verification contract,
+active requirements, assigned cases and reviewer instructions stay available.
+The worker groups compiler and test locations by current file and keeps the
+full command journal outside the prompt. Explicit prompt caching depends on
+provider support. The same reductions apply without caching.
+
 During repairs the built-in React/FastAPI profile can defer repeating unchanged
 component lint checks. Finishing still requires exact-source checks. Acceptance
 runs prioritize new and affected cases and retain the full cumulative suite.
@@ -624,6 +632,18 @@ starts the idle Docker controller during generation and can format a saved
 patch while the model prepares its next action. A changed snapshot invalidates
 the pending result. Setup and developer commands still require an authorized
 tool call. Each task owns its container and cleans it up on exit.
+
+The bundled React/FastAPI formatter uses a separate offline container per
+build. It reuses unchanged Python files when the module layout is stable and
+retains frontend lint diagnostics across Python-only edits. A frontend change
+requires fresh formatting and linting. Final independent checks still run.
+
+With targeted requests, the coding agent and parallel features enabled, a
+fresh first task can draft shared files while the independent test writers
+work from the same reviewed public contract. This requires spare provider
+capacity. The worker waits for the task's reviewed tests before applying the
+draft and discards it if the contract changes or a saved candidate takes priority.
+Set `AIAE_BUILD_PARALLEL_FEATURES=false` to disable this overlap.
 
 With spare model capacity, independent tasks that unlock longer dependency
 chains get priority after the first ready task. Shared writes remain serialized.

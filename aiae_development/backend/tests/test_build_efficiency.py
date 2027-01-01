@@ -102,6 +102,33 @@ def gate_failure():
 
 
 class BuildEfficiencyTests(unittest.IsolatedAsyncioTestCase):
+    async def test_scaffold_uses_public_scope_and_rejects_unrelated_tasks(self):
+        from core.v1.services.build.drafting import _prepare_scaffold
+        from core.v1.services.build.task_scope import TaskBuildScope
+
+        evidence = build_evidence()
+        plan, active = source_contract(evidence)
+        scope = TaskBuildScope(plan.plan.tasks[0], ())
+        profile = build_test_profile()
+        source = profiled_project()
+        provider = AsyncMock()
+        provider.generate.return_value = _agent_result(source, "draft")
+        args = (
+            provider,
+            initial_request(evidence),
+            profile,
+            scope,
+            active,
+            "Reviewed public interface",
+        )
+        self.assertEqual(await _prepare_scaffold(*args), source)
+        req = provider.generate.await_args.args[0]
+        self.assertEqual(req.messages[-1].text, "Reviewed public interface")
+        self.assertNotIn("synthetic_dataset", {s.category for s in req.sources})
+        self.assertNotIn("implementation_plan", {s.category for s in req.sources})
+        source.tasks[0].task_id = "TASK-999"
+        self.assertIsNone(await _prepare_scaffold(*args))
+
     async def test_lint_repair_uses_numbered_sites_and_keeps_full_read_access(self):
         candidate = project()
         candidate.files[0].content += "\n# unrelated body\n" * 80

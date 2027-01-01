@@ -9,7 +9,7 @@ import hashlib
 import json
 import re
 from fnmatch import fnmatchcase
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from time import perf_counter
 from uuid import uuid4
 
@@ -40,8 +40,8 @@ def command_excerpt(output: str) -> str:
     return output[:850] + "\n[command output cropped]\n" + output[-850:]
 
 
-def lint_locations(lines: list[str]) -> dict[str, list[int]]:
-    """Keep Ruff and ESLint locations before the command log is shortened."""
+def lint_locations(lines: list[str], *, cwd: str = ".") -> dict[str, list[int]]:
+    """Resolve compiler, linter and test sites before the transcript is cropped."""
     locations: dict[str, list[int]] = {}
     path = None
     count = 0
@@ -49,13 +49,27 @@ def lint_locations(lines: list[str]) -> dict[str, list[int]]:
         if match := re.fullmatch(r"/work/project/(frontend/.+\.[jt]sx?)", line):
             path = match[1]
             continue
-        if ruff := re.fullmatch(r"\s*-->\s+(backend/.+\.py):(\d{1,7}):\d+", line):
-            file, number = ruff[1], int(ruff[2])
+        if result := re.match(
+            r"\s*(?:-->\s+)?(?P<path>[\w./@-]+\.(?:pyi?|[jt]sx?|mjs|cjs))"
+            r"(?:\((\d{1,7}),\d+\):\s*error|:(\d{1,7})(?::\d+)?(?:\s*$|:\s*\S))",
+            line,
+        ):
+            raw = result["path"]
+            root = "/work/project/"
+            if raw.startswith(root):
+                file = raw.removeprefix(root)
+            else:
+                file = str(PurePosixPath(cwd or ".") / raw)
+            if file.startswith("/") or ".." in PurePosixPath(file).parts:
+                continue
+            number = int(result[2] or result[3])
         elif path and (js := re.match(r"\s*(\d{1,7}):\d+\s+error\b", line)):
             file, number = path, int(js[1])
         else:
             continue
-        locations.setdefault(file, []).append(number)
+        if number < 1 or number in locations.setdefault(file, []):
+            continue
+        locations[file].append(number)
         count += 1
         if count == 32:
             break
@@ -284,8 +298,9 @@ class CodingWorkspace:
                     record["output_excerpt"] = command_excerpt(
                         "\n".join(command_output)
                     )
-                    if self.profile.commands[record["index"]].stage == "lint":
-                        record["lint_locations"] = lint_locations(command_output)
+                    command = self.profile.commands[record["index"]]
+                    if sites := lint_locations(command_output, cwd=command.cwd):
+                        record["lint_locations"] = sites
                 command_output.clear()
                 records.append(record)
             except ValueError:
