@@ -671,3 +671,90 @@ class PrototypeValidationTests(unittest.TestCase):
         self.assertNotIn("allow-same-origin", html)
         self.assertIn("\\u003c", html)
         self.assertIn("event.source===frame.contentWindow", html)
+
+    def test_conflicting_browser_checks_reject_opposite_outcomes(self):
+        base_steps = [
+            dict(action="click", selector='[data-demo-account="reviewer"]'),
+            dict(action="click", selector='[data-action="sign-in"]'),
+            dict(
+                action="click",
+                selector='nav[data-primary-nav] a[data-screen-target="SCR-002"]',
+            ),
+        ]
+        data = prototype_plan().model_dump()
+        # Same mutating prefix (ignoring the read-only visible step) expects both
+        # a next-step action button and an authorisation error banner.
+        data["browser_checks"] = [
+            dict(
+                title="Assigned reviewer confirms item",
+                steps=[
+                    *base_steps,
+                    dict(action="visible", selector='[data-record-id="REC-1"]'),
+                    dict(
+                        action="click",
+                        selector='[data-record-id="REC-1"] [data-action="confirm"]',
+                    ),
+                    dict(
+                        action="visible",
+                        selector='[data-record-id="REC-1"] [data-action="return"]',
+                    ),
+                ],
+            ),
+            dict(
+                title="Unassigned reviewer blocked",
+                steps=[
+                    *base_steps,
+                    dict(
+                        action="click",
+                        selector="[data-record-id='REC-1'] [data-action='confirm']",
+                    ),
+                    dict(
+                        action="visible",
+                        selector='[data-error="authorisation-failed"]',
+                    ),
+                ],
+            ),
+        ]
+        with self.assertRaises(ProviderUnavailableError) as caught:
+            validate_plan(PrototypePlan.model_validate(data), {"REQ-001"})
+        self.assertIn("Check 1", caught.exception.detail)
+        self.assertIn("Check 2", caught.exception.detail)
+        self.assertIn("authorisation-failed", caught.exception.detail)
+
+        # Distinct account setup passes cleanly.
+        data["browser_checks"][1]["steps"][0] = dict(
+            action="click", selector='[data-demo-account="revoked-reviewer"]'
+        )
+        validate_plan(PrototypePlan.model_validate(data), {"REQ-001"})
+
+        # Both checks asserting errors at the same prefix pass cleanly.
+        data["browser_checks"][0]["steps"][-1] = dict(
+            action="visible", selector='[data-error="reason-required"]'
+        )
+        data["browser_checks"][1]["steps"][0] = base_steps[0]
+        validate_plan(PrototypePlan.model_validate(data), {"REQ-001"})
+
+        # Conflicting exact field values after identical actions are rejected.
+        data["browser_checks"][0]["steps"][-1] = dict(
+            action="text",
+            selector='[data-record-id="REC-1"] [data-field="status"]',
+            value="approved",
+        )
+        data["browser_checks"][1]["steps"][-1] = dict(
+            action="text",
+            selector='[data-record-id="REC-1"] [data-field="status"]',
+            value="open",
+        )
+        with self.assertRaises(ProviderUnavailableError) as value_conflict:
+            validate_plan(PrototypePlan.model_validate(data), {"REQ-001"})
+        self.assertIn("approved", value_conflict.exception.detail)
+        self.assertIn("open", value_conflict.exception.detail)
+
+        # An error status selector paired with an error banner does not conflict.
+        data["browser_checks"][0]["steps"][-1] = dict(
+            action="visible", selector='[data-status="request-failed"]'
+        )
+        data["browser_checks"][1]["steps"][-1] = dict(
+            action="visible", selector='[data-error="authorisation-failed"]'
+        )
+        validate_plan(PrototypePlan.model_validate(data), {"REQ-001"})

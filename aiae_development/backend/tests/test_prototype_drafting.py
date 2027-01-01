@@ -305,6 +305,92 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(restored.thinking_level, expected_level)
 
+    async def test_repeated_identical_browser_step_stops_auto_retry(self):
+        plan = AISource(
+            uuid4(), "plan", "prototype_screen_plan", "application/json", "{}"
+        )
+        request = AIRequest(
+            "Prototype", (), (plan,), PrototypeApplication, "fixture", "v1", "low"
+        )
+        app = application_output()
+        storage = MemoryArtifactStorage()
+        # Different HTML bytes on every attempt bypass exact-bytes repeated_patch.
+        current_app = app
+        patches = []
+        for i in range(5):
+            patches.append(
+                html_patch(current_app, "</body>", f"<!-- edit {i} --></body>")
+            )
+            current_app = PrototypeApplication(
+                html=current_app.html.replace("</body>", f"<!-- edit {i} --></body>")
+            )
+        first = LifecycleProvider([_agent_result(app, "html"), *patches])
+        with self.assertRaises(ProviderUnavailableError) as caught:
+            await reviewed_draft(
+                first,
+                request,
+                lambda _: invalid(TOGGLE_FAILURE, browser_check=True),
+                "Review",
+                [],
+                None,
+                storage,
+                prototype_scope="step",
+                max_attempts=6,
+            )
+        self.assertTrue(caught.exception.retry_stopped)
+        self.assertFalse(caught.exception.retryable_generation)
+        self.assertEqual(len(first.requests), 4)
+
+    async def test_cached_conflicting_plan_triggers_repair_instead_of_reuse(self):
+        from core.v1.services.prototype.draft_cache import _validated_cache
+        from core.v1.storage.json_cache import save_json
+
+        base_steps = [
+            dict(action="click", selector='[data-demo-account="reviewer"]'),
+            dict(action="click", selector='[data-action="sign-in"]'),
+        ]
+        data = prototype_plan().model_dump()
+        data["browser_checks"] = [
+            dict(
+                title="Allowed",
+                steps=[
+                    *base_steps,
+                    dict(action="click", selector='[data-action="save"]'),
+                    dict(action="visible", selector='[data-status="saved"]'),
+                ],
+            ),
+            dict(
+                title="Blocked",
+                steps=[
+                    *base_steps,
+                    dict(action="click", selector='[data-action="save"]'),
+                    dict(action="visible", selector='[data-error="denied"]'),
+                ],
+            ),
+        ]
+        plan = PrototypePlan.model_validate(data)
+        storage = MemoryArtifactStorage()
+        key = "cached-plan.json"
+        await save_json(
+            storage,
+            key,
+            {"candidate": plan.model_dump(mode="json"), "review_scope": "scope"},
+        )
+        req = AIRequest("Plan", (), (), PrototypePlan, "fixture", "v1", "low")
+        candidate, defect, valid = await _validated_cache(
+            storage,
+            key,
+            req,
+            lambda value: validate_plan(value, {"REQ-001"}),
+            True,
+            lambda _: "scope",
+            refresh_feedback=None,
+        )
+        self.assertFalse(valid)
+        self.assertIsNotNone(candidate)
+        self.assertIsNotNone(defect)
+        self.assertIn("contradictory browser_checks", defect)
+
     async def test_only_selected_controls_are_inlined_before_validation_and_repair(
         self,
     ):

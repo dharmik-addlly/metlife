@@ -2005,6 +2005,7 @@ async def reviewed_draft(
         current = repair(None, [refresh_feedback])
     rejected = 0
     browser_finding = None
+    browser_finding_streak = 0
     feedback_history = [] if refresh_feedback is None else [refresh_feedback]
     repair_candidate = cached_candidate or initial_candidate
     recheck_candidate = repair_candidate is not None
@@ -2109,6 +2110,9 @@ async def reviewed_draft(
                 feedback_history = restored.history
                 if saved.get("browser_finding") in feedback_history:
                     browser_finding = saved["browser_finding"]
+                    raw_streak = saved.get("browser_finding_streak", 0)
+                    if isinstance(raw_streak, int) and not isinstance(raw_streak, bool):
+                        browser_finding_streak = max(0, raw_streak)
                 last_rejection = saved.get("last_rejection")
                 rejection_history = restored.rejection_history
                 repair_candidate = candidate
@@ -2421,6 +2425,7 @@ async def reviewed_draft(
                             note for note in feedback_history if note != browser_finding
                         ]
                         browser_finding = None
+                        browser_finding_streak = 0
             except ProviderUnavailableError as failure:
                 if isinstance(output, ArchitectureDesign) and local_architecture_claims(
                     output, getattr(failure, "detail", failure.message)
@@ -2791,9 +2796,20 @@ async def reviewed_draft(
                 exc, (InvalidApplicationRevisionError, InvalidFixtureRevisionError)
             ) or (prototype and isinstance(error, ValidationError))
             if getattr(exc, "browser_check", False):
+                new_steps = _business_failure_steps(detail)
+                prior_steps = _business_failure_steps(browser_finding or "")
+                if not pending_review:
+                    browser_finding_streak = (
+                        browser_finding_streak + 1
+                        if new_steps and new_steps == prior_steps
+                        else 1
+                        if new_steps
+                        else 0
+                    )
                 browser_finding = detail
             elif not invalid_patch:
                 browser_finding = None
+                browser_finding_streak = 0
             repeated_patch = False
             if not pending_review:
                 rejected += 1
@@ -2897,6 +2913,7 @@ async def reviewed_draft(
                     **(
                         {
                             "browser_finding": browser_finding,
+                            "browser_finding_streak": browser_finding_streak,
                             "browser_probe_sha256": browser_probe_sha256(),
                         }
                         if browser_finding
@@ -2925,6 +2942,12 @@ async def reviewed_draft(
                 }
                 await save_json(storage, repair_key, saved_repair)
             semantic_rejection = isinstance(exc, QualityReviewError)
+            if (
+                not pending_review
+                and getattr(exc, "browser_check", False)
+                and browser_finding_streak >= 4
+            ):
+                exc.retry_stopped = True
             if exc.retry_stopped:
                 raise
             if replayed:

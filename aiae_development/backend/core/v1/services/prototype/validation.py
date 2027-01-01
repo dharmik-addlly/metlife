@@ -286,6 +286,113 @@ def browser_outcome_hints(plan: PrototypePlan) -> str:
     return "\nCheck intended effects for " + ", ".join(hints) + "." if hints else ""
 
 
+_MUTATING_ACTIONS = {"click", "fill", "select", "check", "idle_seconds", "reload"}
+_ERROR_SELECTOR = re.compile(r"\[\s*data-error(?:\s*=|\])", re.I)
+_SUCCESS_SELECTOR = re.compile(r"\[\s*data-(?:action|status)(?:\s*=|\])", re.I)
+_ERROR_STATUS = re.compile(
+    r"""\[\s*data-status\s*=\s*['"]?[^'"\]]*(?:error|fail|denied|block|invalid|reject)""",
+    re.I,
+)
+_VALUE_ASSERTIONS = {"text", "item_text", "count", "value"}
+
+
+def _normalize_selector(selector: str) -> str:
+    """Normalize harmless CSS whitespace and attribute quote differences."""
+    return " ".join(selector.split()).replace("'", '"')
+
+
+def _conflicting_browser_checks(plan: PrototypePlan) -> list[str]:
+    """Detect checks with identical fresh actions expecting opposite results."""
+    states: dict[
+        tuple[tuple[str, str, str], ...],
+        list[tuple[int, bool, str | None, bool, dict[tuple[str, str], str]]],
+    ] = defaultdict(list)
+    for index, check in enumerate(plan.browser_checks, 1):
+        prefix: list[tuple[str, str, str]] = []
+        grouped: dict[
+            tuple[tuple[str, str, str], ...],
+            tuple[bool, str | None, bool, dict[tuple[str, str], str]],
+        ] = {}
+        for step in check.steps:
+            selector = _normalize_selector(step.selector)
+            value = (step.value or "").strip()
+            if step.action in _MUTATING_ACTIONS:
+                prefix.append((step.action, selector, value))
+                continue
+            key = tuple(prefix)
+            has_error, error_sel, has_success, exact = grouped.get(
+                key, (False, None, False, {})
+            )
+            if _ERROR_SELECTOR.search(selector) and (
+                step.action in {"visible", "text", "item_text"}
+                or (step.action == "count" and int(value) > 0)
+            ):
+                has_error = True
+                error_sel = error_sel or step.selector.strip()
+            elif (
+                _SUCCESS_SELECTOR.search(selector)
+                and not _ERROR_STATUS.search(selector)
+                and (
+                    step.action == "visible"
+                    or (step.action == "count" and int(value) > 0)
+                )
+            ):
+                has_success = True
+            if step.action in _VALUE_ASSERTIONS:
+                exact[(step.action, selector)] = value
+            grouped[key] = (has_error, error_sel, has_success, exact)
+        for key, obs in grouped.items():
+            if key:
+                states[key].append((index, *obs))
+
+    problems = []
+    reported: set[tuple[int, int]] = set()
+    for prefix, observations in states.items():
+        if len(observations) < 2:
+            continue
+        last_action = f"{prefix[-1][0]} {prefix[-1][1]}"
+        for pos, (idx_a, err_a, sel_a, suc_a, vals_a) in enumerate(observations):
+            for idx_b, err_b, sel_b, suc_b, vals_b in observations[pos + 1 :]:
+                pair = (idx_a, idx_b)
+                if pair in reported:
+                    continue
+                if err_a and not err_b and suc_b:
+                    problems.append(
+                        f"Check {idx_a} expects error {sel_a} while Check {idx_b} "
+                        f"expects a successful control or status after the exact same "
+                        f"{len(prefix)} setup/action steps ending at {last_action}."
+                    )
+                    reported.add(pair)
+                elif err_b and not err_a and suc_a:
+                    problems.append(
+                        f"Check {idx_b} expects error {sel_b} while Check {idx_a} "
+                        f"expects a successful control or status after the exact same "
+                        f"{len(prefix)} setup/action steps ending at {last_action}."
+                    )
+                    reported.add(pair)
+                else:
+                    for (act, sel), val_a in vals_a.items():
+                        val_b = vals_b.get((act, sel))
+                        if val_b is not None and val_b != val_a:
+                            problems.append(
+                                f"Check {idx_a} expects {act} {sel}={val_a!r} while "
+                                f"Check {idx_b} expects {val_b!r} after the exact same "
+                                f"{len(prefix)} setup/action steps ending at "
+                                f"{last_action}."
+                            )
+                            reported.add(pair)
+                            break
+    if not problems:
+        return []
+    return [
+        "Fix contradictory browser_checks before rendering. Every check runs in an "
+        "isolated fresh browser, so identical action prefixes must produce identical "
+        "results. Give the negative/error check a distinct setup step (such as a "
+        "different demo account, revoking access first, or targeting a different "
+        "record): " + " ".join(problems)
+    ]
+
+
 def _browser_check_issues(plan: PrototypePlan) -> list[str]:
     """Collect check limits and ambiguous table assertions in one repair."""
     problems = []
@@ -296,6 +403,7 @@ def _browser_check_issues(plan: PrototypePlan) -> list[str]:
             + " Preserve every mandatory outcome. Shorten titles or remove redundant "
             "actions, using a separate check for independent behaviour."
         )
+    problems.extend(_conflicting_browser_checks(plan))
     screens = {s.screen_id for s in plan.screens}
     issues = []
     for check in plan.browser_checks:
