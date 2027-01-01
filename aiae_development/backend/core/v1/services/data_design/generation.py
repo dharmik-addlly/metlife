@@ -2613,7 +2613,7 @@ async def _review_with_mapping(
         inputs.spec.filename,
         inputs.spec.kind,
         "application/json",
-        output.model_dump_json(indent=2),
+        output.model_dump_json(),
     )
     raw = inputs.original_sources[len(evidence.inputs) :]
     request = _design_request(MAPPING_SPEC, evidence, raw, None)
@@ -2725,7 +2725,7 @@ async def _prepare_model(
         inputs.spec.filename,
         inputs.spec.kind,
         "application/json",
-        output.model_dump_json(indent=2),
+        output.model_dump_json(),
     )
     by_kind = {item.source.category: item.source for item in evidence.inputs}
     by_kind[flow.category] = flow

@@ -614,3 +614,21 @@ class VerifierGroupsTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(
                 any("/prototype-visuals.json" in " ".join(cmd) for cmd in seen_commands)
             )
+
+    def test_mypy_cache_setup_seeds_only_when_cache_absent(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            image = root / "image"
+            seed = image / "mypy-cache"
+            seed.mkdir(parents=True)
+            (seed / "3.14").mkdir()
+            (seed / "3.14" / "fastapi.data.json").write_text("{}")
+            target = root / "work-mypy-cache"
+            self.assertFalse(
+                profile_harness._mypy_cache_setup(["ruff", "check"], target, image)
+            )
+            self.assertFalse(target.exists())
+            argv = ["mypy", "--cache-dir=/work/mypy-cache", "backend"]
+            self.assertTrue(profile_harness._mypy_cache_setup(argv, target, image))
+            self.assertTrue((target / "3.14" / "fastapi.data.json").is_file())
+            self.assertFalse(profile_harness._mypy_cache_setup(argv, target, image))

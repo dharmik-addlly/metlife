@@ -22,3 +22,9 @@ RUN cd /opt/aiae-fullstack \
     && npm ci --ignore-scripts --no-audit --no-fund --cache /opt/npm-cache --registry=https://registry.npmjs.org --fetch-retries=1 --fetch-timeout=30000 \
     && chmod -R a+rX /opt/npm-cache /opt/aiae-fullstack /opt/wheels
 COPY fullstack/format_project.py fullstack/format_project.mjs fullstack/eslint.config.mjs fullstack/mypy.ini /opt/aiae-fullstack/
+RUN mkdir -p /work \
+    && ln -s /opt/aiae-fullstack/base-venv /work/venv \
+    && printf 'import alembic, email_validator, fastapi, httpx, jwt, pwdlib, pydantic, pydantic_settings, sqlalchemy, uvicorn\n' > /tmp/_mypy_warmup.py \
+    && (/work/venv/bin/mypy --config-file=/opt/aiae-fullstack/mypy.ini --cache-dir=/opt/aiae-fullstack/mypy-cache /tmp/_mypy_warmup.py || test -d /opt/aiae-fullstack/mypy-cache/3.14) \
+    && rm -rf /tmp/_mypy_warmup.py /work/venv \
+    && chmod -R a+rX /opt/aiae-fullstack/mypy-cache

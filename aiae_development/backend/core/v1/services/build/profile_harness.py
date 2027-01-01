@@ -1051,6 +1051,24 @@ def _frontend_install(
     return ["cp", "-R", "--preserve=timestamps", str(seed), "node_modules"]
 
 
+def _mypy_cache_setup(
+    argv: list[str],
+    cache_dir: Path = Path("/work/mypy-cache"),
+    image: Path = Path("/opt/aiae-fullstack"),
+) -> bool:
+    """Seed mypy's disposable cache from the immutable image when absent."""
+    if not any(arg == "--cache-dir=/work/mypy-cache" for arg in argv):
+        return False
+    seed = image / "mypy-cache"
+    if not seed.is_dir() or cache_dir.exists():
+        return False
+    try:
+        shutil.copytree(seed, cache_dir)
+    except OSError:
+        return False
+    return True
+
+
 def main() -> None:
     """Execute only the requested environment or check phase as a non-root user."""
     phase = sys.argv[1]
@@ -1168,6 +1186,8 @@ def main() -> None:
             and command["cwd"] == "frontend"
         ):
             argv = _frontend_install(argv, directory)
+        if command["stage"] == "typecheck":
+            _mypy_cache_setup(argv)
         started = perf_counter()
         print("Running " + command["stage"] + ": " + json.dumps(argv), flush=True)
         result = subprocess.run(argv, cwd=directory, env=environment, check=False)

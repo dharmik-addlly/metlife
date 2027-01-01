@@ -1631,7 +1631,7 @@ class DataDesignRenderer:
     def _finish(value: BaseModel, lines: list[str]) -> RenderedDataDesign:
         """Normalize the review Markdown and serialize canonical JSON."""
         return RenderedDataDesign(
-            structured_json=value.model_dump_json(indent=2),
+            structured_json=value.model_dump_json(),
             markdown="\n".join(lines).rstrip() + "\n",
         )
 
