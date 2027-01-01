@@ -18,7 +18,10 @@ from core.v1.services.agents.runtime.contracts import AIRequest
 from core.v1.services.agents.runtime.evidence_scope import compact_context_citations
 from core.v1.services.build.request_scope import targeted_requests
 from core.v1.services.build.verification_integrity import baseline_case_links
-from core.v1.services.data_design.evidence import compact_flow_sources
+from core.v1.services.data_design.evidence import (
+    compact_flow_sources,
+    compact_prompt_flow,
+)
 from core.v1.services.prototype.schemas import PrototypePlan
 from core.v1.services.requirements.baseline_contract import (
     executable_cases,
@@ -334,6 +337,7 @@ def pack_build_sources(
 ) -> AIRequest:
     """Share design column names and citation keys only on outbound copies."""
     packed = compact_flow_sources(request.sources, include_er=True)
+    packed = tuple(compact_prompt_flow(source) for source in packed)
     sources = tuple(map(compact_context_citations, packed))
     if executable_only:
         sources = tuple(map(executable_cases, sources))

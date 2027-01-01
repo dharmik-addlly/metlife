@@ -223,7 +223,7 @@ class PlanningGenerationService:
             )
         except BaseException as exc:
             await fail_provider(session, handle, exc)
-        content = result.output.model_dump_json()
+        content = result.output.to_storage_json()
         try:
             staged = await GeneratedArtifactService.stage_json(
                 storage, content, session=session, handle=handle

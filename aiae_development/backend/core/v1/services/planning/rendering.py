@@ -11,7 +11,7 @@ from core.v1.services.planning.schemas import PlanningBundle
 def render_tasks(bundle: PlanningBundle) -> RenderedDeliverable:
     """Build task work items while preserving requirement and task dependency links."""
     return RenderedDeliverable(
-        markdown=bundle.model_dump_json(),
+        markdown=bundle.to_storage_json(),
         message_body=(
             f"{bundle.plan.title}: {len(bundle.plan.tasks)} "
             "implementation tasks ready for review."

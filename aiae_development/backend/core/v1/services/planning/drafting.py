@@ -45,7 +45,7 @@ from core.v1.services.agents.runtime.quality_review import (
     QualityReviewError,
 )
 from core.v1.services.agents.runtime.quality_review_models import ArtifactQualityReview
-from core.v1.services.data_design.evidence import compact_flow_sources
+from core.v1.services.data_design.evidence import design_prompt_sources
 from core.v1.services.delivery_stages.architecture_profile import (
     acceptance_environment,
     architecture_profile_id,
@@ -153,7 +153,11 @@ def _planning_sources(
                         ),
                     )
         result.append(source)
-    return compact_flow_sources(tuple(result), include_flow=True, include_er=True)
+    from core.v1.services.data_design.flow_scope import pack_scenario_routes
+
+    return tuple(
+        pack_scenario_routes(source) for source in design_prompt_sources(tuple(result))
+    )
 
 
 def _ledger_review_subjects(value: PlanningObligations) -> dict[str, tuple[str, str]]:
@@ -1339,5 +1343,5 @@ async def _draft_tasks(
             i.cached_input_token_count for i in usage
         ),
         latency_ms=round((perf_counter() - started) * 1000),
-        response_hash=hashlib.sha256(bundle.model_dump_json().encode()).hexdigest(),
+        response_hash=hashlib.sha256(bundle.to_storage_json().encode()).hexdigest(),
     )

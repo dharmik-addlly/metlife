@@ -2642,7 +2642,10 @@ async def _draft_build(
         request = replace(
             request,
             sources=tuple(
-                replace(source, content=plan.model_dump_json())
+                replace(
+                    source,
+                    content=plan.to_storage_json(include_obligations=False),
+                )
                 if source.category == "implementation_plan"
                 else source
                 for source in recovery_request.sources

@@ -101,8 +101,11 @@ def architecture_sources_for_prompt(
     messages: tuple[AIMessage, ...] = (),
 ) -> tuple[AISource, ...]:
     """Keep stable inputs first for prefix caching."""
+    from core.v1.services.data_design.flow_scope import pack_scenario_routes
+
     packed = (
-        pack_review_scenarios(s) for s in design_prompt_sources(sources, messages)
+        pack_scenario_routes(pack_review_scenarios(s))
+        for s in design_prompt_sources(sources, messages)
     )
     # The same prefix survives a change in the supplemental documents required
     # by a repair. Only the suffix varies from one request to the next.

@@ -121,7 +121,7 @@ class ModelPreparationTests(unittest.IsolatedAsyncioTestCase):
             FLOW_SPEC.filename,
             FLOW_SPEC.kind,
             "application/json",
-            self.flow.model_dump_json(indent=2),
+            self.flow.model_dump_json(),
         )
         if changed:
             source = replace(source, content=source.content + "\n")

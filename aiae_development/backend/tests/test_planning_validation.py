@@ -341,3 +341,92 @@ class PlanningValidationTests(unittest.TestCase):
             screen.task_ids = []
         with self.assertRaises(ProviderUnavailableError):
             validate_plan(plan, {"REQ-001"}, task_plan())
+
+    def test_planning_bundle_v2_round_trips_and_accepts_legacy_v1(self):
+        import json
+        from uuid import uuid4
+
+        from core.v1.services.planning.schemas import (
+            PlanningBundle,
+            PlanningInput,
+            TaskCriterion,
+        )
+
+        plan = task_plan()
+        # Duplicate a criterion string and share another across source owners.
+        dup = plan.tasks[0].acceptance_criteria[0]
+        plan.tasks[0].acceptance_criteria.append(dup)
+        obligations = [
+            criterion.model_copy(deep=True)
+            for task in plan.tasks
+            for criterion in task.source_criteria
+        ]
+        bundle = PlanningBundle(
+            prompt_version="implementation-plan-test",
+            inputs=[
+                PlanningInput(
+                    artifact_id=uuid4(),
+                    object_id=uuid4(),
+                    kind="requirement_baseline",
+                    checksum_sha256="a" * 64,
+                )
+            ],
+            plan=plan,
+            obligations=obligations,
+            test_dependencies=[],
+        )
+        # Legacy v1 dump stays canonical without schema_version field.
+        v1_json = bundle.model_dump_json()
+        self.assertNotIn('"schema_version"', v1_json)
+        self.assertEqual(PlanningBundle.model_validate_json(v1_json), bundle)
+
+        # Compact v2 uses indexes & obligation_refs and hydrates identically.
+        v2_json = bundle.to_storage_json()
+        v2_data = json.loads(v2_json)
+        self.assertEqual(v2_data["schema_version"], 2)
+        self.assertEqual(v2_data["obligations"], [])
+        self.assertTrue(v2_data["obligation_refs"])
+        self.assertIn(
+            "criterion_indexes", v2_data["plan"]["tasks"][0]["source_criteria"][0]
+        )
+        self.assertNotIn(
+            "acceptance_criteria", v2_data["plan"]["tasks"][0]["source_criteria"][0]
+        )
+        self.assertLess(len(v2_json), len(v1_json))
+        self.assertEqual(PlanningBundle.model_validate_json(v2_json), bundle)
+
+        # Outbound Build copy can omit obligations cleanly.
+        no_obl = json.loads(bundle.to_storage_json(include_obligations=False))
+        self.assertEqual(no_obl["obligations"], [])
+        self.assertNotIn("obligation_refs", no_obl)
+        hydrated_no_obl = PlanningBundle.model_validate(no_obl)
+        self.assertEqual(hydrated_no_obl.obligations, [])
+        self.assertEqual(hydrated_no_obl.plan, bundle.plan)
+
+        # Split/unmatched obligation falls back to full obligations list safely.
+        split = bundle.model_copy(
+            update={
+                "obligations": [
+                    TaskCriterion(
+                        requirement_id=obligations[0].requirement_id,
+                        source_quote=obligations[0].source_quote,
+                        acceptance_criteria=["Unmatched split outcome."],
+                    ),
+                    *obligations,
+                ]
+            }
+        )
+        split_v2 = split.to_storage_json()
+        split_data = json.loads(split_v2)
+        self.assertNotIn("obligation_refs", split_data)
+        self.assertEqual(len(split_data["obligations"]), len(split.obligations))
+        self.assertEqual(PlanningBundle.model_validate_json(split_v2), split)
+
+        # Invalid version or out-of-range criterion index fails closed.
+        bad_ver = {**v2_data, "schema_version": 99}
+        with self.assertRaises(ValueError):
+            PlanningBundle.model_validate(bad_ver)
+        bad_idx = json.loads(v2_json)
+        bad_idx["plan"]["tasks"][0]["source_criteria"][0]["criterion_indexes"] = [999]
+        with self.assertRaises(ValueError):
+            PlanningBundle.model_validate(bad_idx)

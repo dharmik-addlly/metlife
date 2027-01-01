@@ -260,7 +260,14 @@ def _inventory_request(
     simple = not (
         evidence.prior or tasks or evidence.review_messages
     ) and simple_application_design(request, requirement_ids)
-    sources = compact_flow_sources(sources, include_flow=True, include_er=True)
+    from core.v1.services.data_design.flow_scope import pack_scenario_routes
+
+    sources = tuple(
+        pack_scenario_routes(source)
+        for source in compact_flow_sources(
+            sources, include_flow=True, include_er=True
+        )
+    )
     writer = bind_evidence_selection(
         replace(request, sources=sources),
         request.sources,

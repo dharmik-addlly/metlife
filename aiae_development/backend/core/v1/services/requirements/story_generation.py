@@ -4214,7 +4214,12 @@ def _case_assignments(
 
 def case_evidence(sources: tuple[AISource, ...]) -> tuple[AISource, ...]:
     """Share the design projection while retaining legacy case-specific views."""
-    return design_prompt_sources(sources, preserve_case_views=True)
+    from core.v1.services.data_design.flow_scope import pack_scenario_routes
+
+    return tuple(
+        pack_scenario_routes(source)
+        for source in design_prompt_sources(sources, preserve_case_views=True)
+    )
 
 
 def case_review_sources(
@@ -6406,24 +6411,24 @@ async def repair_baseline(
                 groups = _scenario_repair_groups(
                     baseline, detail_targets, findings, review_sources or full_sources
                 )
-                for group in groups:
-                    jobs.append(
-                        partial(
-                            _repair_detail_fields,
-                            provider,
-                            replace(request, sources=full_sources),
-                            baseline,
-                            {
-                                key: review
-                                for key, review in findings.items()
-                                if key in group.values()
-                            },
-                            group,
-                            storage,
-                            checkpoint_scope,
-                            review_sources,
-                        )
+                jobs.extend(
+                    partial(
+                        _repair_detail_fields,
+                        provider,
+                        replace(request, sources=full_sources),
+                        baseline,
+                        {
+                            key: review
+                            for key, review in findings.items()
+                            if key in group.values()
+                        },
+                        group,
+                        storage,
+                        checkpoint_scope,
+                        review_sources,
                     )
+                    for group in groups
+                )
             patches = await run_independent(jobs)
             for patch in patches:
                 if isinstance(patch.output, StoryRevision):

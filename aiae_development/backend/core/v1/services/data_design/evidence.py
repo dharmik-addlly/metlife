@@ -156,6 +156,38 @@ def _context_references(text: str, *, heading: str = "") -> str:
     return compact if len(compact) < len(text) else text
 
 
+def compact_prompt_flow(
+    source: AISource, *, index_citations: bool = True
+) -> AISource:
+    """Compact canonical data_flow_design JSON for outbound LLM prompts only."""
+    if (
+        source.category != "data_flow_design"
+        or source.media_type != "application/json"
+        or not isinstance(source.content, str)
+    ):
+        return source
+    from core.v1.services.data_design.flow_scope import pack_scenario_routes
+
+    candidate = source
+    if index_citations:
+        try:
+            original = json.loads(source.content)
+            graph = DataFlowDesign.model_validate(original)
+        except ValueError, RecursionError:
+            return source
+        if graph.model_dump(mode="json") != original:
+            return source
+        candidate = replace(
+            source, content=indexed_flow_prompt(graph, tables=True)
+        )
+    else:
+        candidate = compact_flow_sources((source,), include_flow=True)[0]
+    candidate = pack_scenario_routes(candidate)
+    if len(candidate.content.encode()) < len(source.content.encode()):
+        return candidate
+    return source
+
+
 def design_prompt_sources(
     sources: tuple[AISource, ...],
     messages: tuple[AIMessage, ...] = (),

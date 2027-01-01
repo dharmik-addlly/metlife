@@ -632,3 +632,37 @@ class VerifierGroupsTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(profile_harness._mypy_cache_setup(argv, target, image))
             self.assertTrue((target / "3.14" / "fastapi.data.json").is_file())
             self.assertFalse(profile_harness._mypy_cache_setup(argv, target, image))
+
+    def test_pack_build_sources_compacts_data_flow_without_changing_source(self):
+        import json
+        from uuid import uuid4
+
+        from core.v1.services.agents.runtime.contracts import AIRequest, AISource
+        from core.v1.services.build.prompt_context import pack_build_sources
+        from core.v1.services.build.verification_generation import VerificationContract
+        from tests.test_data_design_lifecycle import flow_result
+
+        graph = flow_result().output
+        graph.scenario_paths = [
+            graph.scenario_paths[0].model_copy(
+                update={"scenario_id": f"REQ-001-SC-{i:02d}"}
+            )
+            for i in range(1, 31)
+        ]
+        raw = graph.model_dump_json()
+        flow = AISource(
+            uuid4(), "flow.json", "data_flow_design", "application/json", raw
+        )
+        req = AIRequest(
+            "Build", (), (flow,), VerificationContract, "model", "v1", "low"
+        )
+        packed = pack_build_sources(req)
+        content = packed.sources[0].content
+        assert isinstance(content, str)
+        self.assertLess(len(content), len(raw))
+        evidence = json.loads(content)["evidence"]
+        self.assertIn("routes", evidence["scenario_paths"])
+        self.assertEqual(
+            len(evidence["scenario_paths"]["scenarios"]), len(graph.scenario_paths)
+        )
+        self.assertEqual(flow.content, raw)
