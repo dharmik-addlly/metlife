@@ -1104,20 +1104,20 @@ def _validate_relationships(
 
         if relation.to_minimum == 1:
             checks += len(target)
-            for missing in sorted(target - source):
-                errors.append(
-                    {
-                        "table": relation.from_entity_id,
-                        "row": None,
-                        "field": relation.from_field,
-                        "child_table": relation.to_entity_id,
-                        "message": (
-                            f"Parent value requires a related record: {missing}. "
-                            f"Required child: {relation.to_entity_id}."
-                            f"{relation.to_field}."
-                        ),
-                    }
-                )
+            errors.extend(
+                {
+                    "table": relation.from_entity_id,
+                    "row": None,
+                    "field": relation.from_field,
+                    "child_table": relation.to_entity_id,
+                    "message": (
+                        f"Parent value requires a related record: {missing}. "
+                        f"Required child: {relation.to_entity_id}."
+                        f"{relation.to_field}."
+                    ),
+                }
+                for missing in sorted(target - source)
+            )
     return checks
 
 

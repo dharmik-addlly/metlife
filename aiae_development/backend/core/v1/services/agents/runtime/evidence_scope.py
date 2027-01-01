@@ -659,10 +659,10 @@ def source_context_selection(
         else:
             records.append(EvidenceInput(*key, None, _source_hash(s), None))
     excluded = {str(s.artifact_id) for s in skipped}
-    for item in sorted(excluded - {r.artifact_id for r in records}):
-        records.append(
-            EvidenceInput(item, "source_document", None, "", None, statuses[item])
-        )
+    records.extend(
+        EvidenceInput(item, "source_document", None, "", None, statuses[item])
+        for item in sorted(excluded - {r.artifact_id for r in records})
+    )
     manifest = getattr(context, "project_source_manifest", None)
     if manifest and manifest.version != str(context.system_version_id):
         raise ValueError("The project inventory belongs to a different version.")

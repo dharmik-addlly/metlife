@@ -334,8 +334,7 @@ async def project_notifications(session: AsyncSession, system_id: UUID) -> None:
 
     def add(users: Iterable[UUID], **values: Unpack[NotificationFields]) -> None:
         """Collect an event for each distinct potential recipient."""
-        for user in set(users):
-            candidates.append((user, values))
+        candidates.extend((user, values) for user in set(users))
 
     artifacts = (
         list(

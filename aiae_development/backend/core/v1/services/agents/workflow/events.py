@@ -245,17 +245,17 @@ class AgentEventFormatter:
                 names.append("revision_discussion")
             elif node == "decision_gate" and phase == "requirements_started":
                 names.append("context_approval_recorded")
-            for name in names:
-                events.append(
-                    AgentStreamEvent(
-                        name=name,
-                        data=cls._safe_data(
-                            value,
-                            system_id,
-                            conversation_id,
-                        ),
-                    )
+            events.extend(
+                AgentStreamEvent(
+                    name=name,
+                    data=cls._safe_data(
+                        value,
+                        system_id,
+                        conversation_id,
+                    ),
                 )
+                for name in names
+            )
         return events
 
     @classmethod

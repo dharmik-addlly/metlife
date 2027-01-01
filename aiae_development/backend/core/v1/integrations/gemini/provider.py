@@ -573,11 +573,12 @@ class GeminiAIProvider:
                     raise
                 for candidate in getattr(frame, "candidates", None) or ():
                     content = getattr(candidate, "content", None)
-                    for part in getattr(content, "parts", None) or ():
-                        if getattr(part, "thought", None) or getattr(
-                            part, "thought_signature", None
-                        ):
-                            thought_parts.append(part)
+                    thought_parts.extend(
+                        part
+                        for part in getattr(content, "parts", None) or ()
+                        if getattr(part, "thought", None)
+                        or getattr(part, "thought_signature", None)
+                    )
                 text = frame.text
                 if not text:
                     continue

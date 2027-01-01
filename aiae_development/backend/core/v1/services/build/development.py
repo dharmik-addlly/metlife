@@ -25,15 +25,17 @@ def check_project(root: Path) -> list[str]:
             "requirements.txt: third-party dependencies/options are unsupported"
         )
     readme = (root / "README.md").read_text() if (root / "README.md").is_file() else ""
-    for command in (
-        "python -m venv .venv",
-        ".venv/bin/python -m pip install --no-index -r requirements.txt",
-        ".venv/bin/python -m unittest discover -s tests -v",
-        ".venv/bin/python app.py",
-        "AIAE_DATA_DIR",
-    ):
-        if command not in readme:
-            errors.append(f"README.md: document {command}")
+    errors.extend(
+        f"README.md: document {command}"
+        for command in (
+            "python -m venv .venv",
+            ".venv/bin/python -m pip install --no-index -r requirements.txt",
+            ".venv/bin/python -m unittest discover -s tests -v",
+            ".venv/bin/python app.py",
+            "AIAE_DATA_DIR",
+        )
+        if command not in readme
+    )
     files = sorted(root.rglob("*.py"))
     local_modules = {p.relative_to(root).parts[0].removesuffix(".py") for p in files}
     for file in files:

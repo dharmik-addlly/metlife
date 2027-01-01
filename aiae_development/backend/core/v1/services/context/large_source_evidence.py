@@ -974,14 +974,14 @@ class LargeSourceEvidence:
                 )
             ):
                 row_label = line.split("\t", 1)[0]
-                for excerpt in LargeSourceEvidence._chunks(line, 450):
-                    rows.append(
-                        EvidenceFact(
-                            topic="Listed source values",
-                            claim=f"Exact list in worksheet {sheet}, {row_label}.",
-                            quote=excerpt,
-                        )
+                rows.extend(
+                    EvidenceFact(
+                        topic="Listed source values",
+                        claim=f"Exact list in worksheet {sheet}, {row_label}.",
+                        quote=excerpt,
                     )
+                    for excerpt in LargeSourceEvidence._chunks(line, 450)
+                )
         return rows
 
     @staticmethod

@@ -927,11 +927,11 @@ class DataDesignRenderer:
         issues.extend(
             DataDesignRenderer.flow_access_issues(value.steps, data_ids, step_ids)
         )
-        for item in value.steps:
-            if unknown_ids := set(item.requirement_ids) - requirement_ids:
-                issues.append(
-                    f"{item.step_id} cites unknown requirements {sorted(unknown_ids)}."
-                )
+        issues.extend(
+            f"{item.step_id} cites unknown requirements {sorted(unknown_ids)}."
+            for item in value.steps
+            if (unknown_ids := set(item.requirement_ids) - requirement_ids)
+        )
         non_data_ids = {item.requirement_id for item in value.non_data_requirements}
         if len(non_data_ids) != len(value.non_data_requirements):
             issues.append("Every non-data requirement identifier must be unique.")
@@ -1075,13 +1075,13 @@ class DataDesignRenderer:
         for title, target in overview_targets.items():
             if missing_steps := set(target.required_step_ids) - canonical.keys():
                 issues.append(f"{title} needs unknown steps {sorted(missing_steps)}.")
-            for branch in target.required_branches:
-                if branch.condition not in canonical.get(branch.from_step_id, {}):
-                    issues.append(
-                        f"{title} needs a missing branch at {branch.from_step_id}: "
-                        f"{branch.condition}. Update required_views.required_branches "
-                        "to reference the exact intended transition condition."
-                    )
+            issues.extend(
+                f"{title} needs a missing branch at {branch.from_step_id}: "
+                f"{branch.condition}. Update required_views.required_branches "
+                "to reference the exact intended transition condition."
+                for branch in target.required_branches
+                if branch.condition not in canonical.get(branch.from_step_id, {})
+            )
             if title in ambiguous:
                 issues.append(f"Give {title} a distinct journey selection branch.")
         if scenario_ids is not None:
@@ -1137,15 +1137,17 @@ class DataDesignRenderer:
                     incoming[target].append(source)
             exits = [step for step, targets in outgoing.items() if not targets]
             if not workflow.scenario_ids and (target := overview_targets.get(label)):
-                for path in journeys.get(label, ()):
-                    if gaps := DataDesignRenderer._missing_landmarks(
-                        path, outgoing, incoming
-                    ):
-                        issues.append(
-                            f"{label} must show {path.scenario_id} from "
-                            f"{path.trigger_step_id} through {sorted(gaps)} "
-                            f"to {path.result_step_ids} before handoff."
+                issues.extend(
+                    f"{label} must show {path.scenario_id} from "
+                    f"{path.trigger_step_id} through {sorted(gaps)} "
+                    f"to {path.result_step_ids} before handoff."
+                    for path in journeys.get(label, ())
+                    if (
+                        gaps := DataDesignRenderer._missing_landmarks(
+                            path, outgoing, incoming
                         )
+                    )
+                )
                 missing_steps = set(target.required_step_ids) - outgoing.keys()
                 missing_choices = [
                     (b.from_step_id, b.condition)
@@ -1573,11 +1575,11 @@ class DataDesignRenderer:
             lines.append("")
         if value.recovery_records:
             lines.extend(["## Workflow recovery", ""])
-            for record in value.recovery_records:
-                lines.append(
-                    f"- {record.entity_id} ({', '.join(record.identity_fields)}): "
-                    f"{record.resume_trigger} {record.recovery_rule}"
-                )
+            lines.extend(
+                f"- {record.entity_id} ({', '.join(record.identity_fields)}): "
+                f"{record.resume_trigger} {record.recovery_rule}"
+                for record in value.recovery_records
+            )
             lines.append("")
         for relation in value.relationships:
             left = f"{relation.from_entity_id}.{relation.from_field}"

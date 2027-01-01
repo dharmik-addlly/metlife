@@ -101,18 +101,19 @@ def validate_task_plan(
             for outcome in source.acceptance_criteria
         }
         for source in obligations:
-            for outcome in source.acceptance_criteria:
+            issues.extend(
+                f"Missing source-first outcome for {source.requirement_id}: "
+                f"{outcome!r}. Preserve its exact quote "
+                f"{source.source_quote!r} and criterion "
+                "in an implementing task's source_criteria."
+                for outcome in source.acceptance_criteria
                 if (
                     source.requirement_id,
                     source.source_quote,
                     outcome,
-                ) not in represented:
-                    issues.append(
-                        f"Missing source-first outcome for {source.requirement_id}: "
-                        f"{outcome!r}. Preserve its exact quote "
-                        f"{source.source_quote!r} and criterion "
-                        "in an implementing task's source_criteria."
-                    )
+                )
+                not in represented
+            )
     if issues:
         invalid(TASK_LINK_FEEDBACK + "\n" + "\n".join(dict.fromkeys(issues)))
 

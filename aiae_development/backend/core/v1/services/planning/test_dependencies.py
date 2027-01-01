@@ -390,12 +390,12 @@ def require_testable_delivery_units(
     for task in plan.tasks:
         if scopes[task.task_id] & blocked:
             continue
-        for test_id in task.test_ids:
-            if missing := case_gaps.get(test_id):
-                findings.append(
-                    f"{', '.join(sorted(missing))} can be verified by {test_id}, "
-                    f"which runs after {task.task_id}."
-                )
+        findings.extend(
+            f"{', '.join(sorted(missing))} can be verified by {test_id}, "
+            f"which runs after {task.task_id}."
+            for test_id in task.test_ids
+            if (missing := case_gaps.get(test_id))
+        )
     if findings:
         invalid(
             BOUNDARY_FEEDBACK

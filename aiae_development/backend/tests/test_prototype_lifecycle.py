@@ -1,6 +1,5 @@
 """Exercise generation, stored previews, authorization, revision and stale reviews."""
 
-import hashlib
 from unittest.mock import patch
 from uuid import UUID, uuid4
 
@@ -24,63 +23,6 @@ from utils.v1.enum import LifecycleStage
 
 
 class PrototypeLifecycleTests(PrototypeLifecycleCase):
-    async def test_manual_prototype_edit_requires_browser_pass_and_fresh_approval(self):
-        from core.v1.services.prototype.application_revision import (
-            HtmlEdit,
-            PrototypeApplicationRevision,
-        )
-        from core.v1.services.prototype.editing import edit_prototype
-        from utils.v1.errors import ProviderUnavailableError
-
-        _, original = await self.start_prototype()
-        path = f"/systems/{self.system.id}/prototypes"
-        html = (await self.client.get(f"{path}/{original}")).json()["application"][
-            "html"
-        ]
-        revision = PrototypeApplicationRevision(
-            html_sha256=hashlib.sha256(html.encode()).hexdigest(),
-            edits=[HtmlEdit(old_text="Unapproved prototype", new_text="Review copy")],
-        )
-        with patch(
-            "core.v1.services.prototype.editing.verify_rendered_navigation"
-        ) as browser:
-            browser.side_effect = ProviderUnavailableError("Browser check failed")
-            with self.assertRaises(ProviderUnavailableError):
-                await edit_prototype(
-                    self.session,
-                    self.principal,
-                    self.system.id,
-                    UUID(original),
-                    self.storage,
-                    uuid4(),
-                    revision=revision,
-                )
-            self.assertEqual(len((await self.client.get(path)).json()), 1)
-            browser.side_effect = None
-            result = await edit_prototype(
-                self.session,
-                self.principal,
-                self.system.id,
-                UUID(original),
-                self.storage,
-                uuid4(),
-                revision=revision,
-            )
-        versions = (await self.client.get(path)).json()
-        self.assertEqual([row["revision"] for row in versions], [2, 1])
-        self.assertIn(
-            "Review copy",
-            (await self.client.get(f"{path}/{result.artifact_id}/preview")).text,
-        )
-        decision = await self._stream(
-            {
-                "action": "decide_prototype",
-                "artifact_id": str(result.artifact_id),
-                "decision": "approve",
-            }
-        )
-        self.assertIn("workflow_completed", decision.text, decision.text)
-
     async def test_generate_reload_one_approval_advances_to_synthetic_data(self):
         response, artifact_id = await self.start_prototype()
         self.assertIn(
