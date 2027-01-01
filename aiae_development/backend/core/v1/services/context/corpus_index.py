@@ -450,94 +450,134 @@ async def prepare_corpus(
     # outstanding group inventory only on interruption, never on every success.
     packed = []
     size = 0
-    for i, candidate in enumerate(candidates):
+    # Each document has its own lock and durable receipts; index independently
+    # up to a bounded concurrency while preserving deterministic manifest order.
+    doc_limit = max(1, min(4, config.GEMINI_EVIDENCE_MAX_CONCURRENCY))
+    semaphore = asyncio.Semaphore(doc_limit)
+    state_lock = asyncio.Lock()
+
+    async def _index_one(
+        i: int, candidate: AISource
+    ) -> tuple[AISource, PreparedSource, dict]:
+        """Index one document under its own receipt lock."""
         row = states[str(candidate.artifact_id)]
         work = None
-        try:
-            source = candidate
-            predecessor = replacements.get(source.artifact_id, source.artifact_id)
-            lineage_key = f"evidence/corpus/{context.system_version_id}/lineages"
-            saved_lineage = await read_receipt(
-                storage, f"{lineage_key}/{predecessor}.json", 2048
-            )
-            lineage = (
-                UUID(saved_lineage["lineage"])
-                if saved_lineage
-                and saved_lineage.get("artifact_id") == str(predecessor)
-                else predecessor
-            )
-
-            def update(
-                done: int,
-                total: int,
-                *,
-                entry: dict = row,
-                name: str = candidate.display_name,
-                position: int = i,
-            ) -> None:
-                """Identify the current document and verified source groups."""
-                entry.update(groups_completed=done, groups_expected=total)
-                report_progress(
-                    progress,
-                    stage=stage,
-                    step="indexing_source_sections",
-                    message=f"Indexed {done} of {total} sections in {name}",
-                    documents_completed=position,
-                    documents_total=len(manifest),
-                    current_document=name,
-                    chunks_completed=done,
-                    chunks_total=total,
+        async with semaphore:
+            try:
+                source = candidate
+                predecessor = replacements.get(source.artifact_id, source.artifact_id)
+                lineage_key = f"evidence/corpus/{context.system_version_id}/lineages"
+                saved_lineage = await read_receipt(
+                    storage, f"{lineage_key}/{predecessor}.json", 2048
+                )
+                lineage = (
+                    UUID(saved_lineage["lineage"])
+                    if saved_lineage
+                    and saved_lineage.get("artifact_id") == str(predecessor)
+                    else predecessor
                 )
 
-            work = _DocumentIndex(
-                source,
-                lineage,
-                row["sha256"],
-                context.system_version_id,
-                storage,
-                provider,
-                config,
-                contract,
-                update,
-            )
-            identity = identities[source.artifact_id]
-            async with _document_lock(storage, work.document_key(), identity):
-                # Recheck after waiting. A failed owner may have saved only part
-                # of the document, so normal recovery must still run on a miss.
-                cached = await work.cached(identity, preserve_workflow)
-                if cached:
-                    projected, result = cached
-                else:
-                    source = await materialize(candidate, i + 1)
-                    if (
-                        not isinstance(source.content, str)
-                        or not source.content.strip()
-                    ):
-                        raise ProviderUnavailableError("source_evidence_incomplete")
-                    work.source = source
-                    projected, result = await work.index()
-                    if preserve_workflow and projected.content != source.content:
-                        projected = replace(
-                            projected,
-                            content=_workflow_excerpt(source.content)
-                            + projected.content,
-                        )
-            if lineage != source.artifact_id:
-                await write_receipt(
+                def update(
+                    done: int,
+                    total: int,
+                    *,
+                    entry: dict = row,
+                    name: str = candidate.display_name,
+                    position: int = i,
+                ) -> None:
+                    """Identify the current document and verified source groups."""
+                    entry.update(groups_completed=done, groups_expected=total)
+                    report_progress(
+                        progress,
+                        stage=stage,
+                        step="indexing_source_sections",
+                        message=f"Indexed {done} of {total} sections in {name}",
+                        documents_completed=position,
+                        documents_total=len(manifest),
+                        current_document=name,
+                        chunks_completed=done,
+                        chunks_total=total,
+                    )
+
+                work = _DocumentIndex(
+                    source,
+                    lineage,
+                    row["sha256"],
+                    context.system_version_id,
                     storage,
-                    f"{lineage_key}/{source.artifact_id}.json",
-                    {"artifact_id": str(source.artifact_id), "lineage": str(lineage)},
+                    provider,
+                    config,
+                    contract,
+                    update,
                 )
-        except (Exception, asyncio.CancelledError) as error:
-            if work and work.expected_groups:
-                row["pending_groups"] = sorted(
-                    set(range(work.expected_groups)) - work.verified_groups
-                )
-                row["groups_completed"] = len(work.verified_groups)
-            row["status"] = "pending"
-            row["error"] = getattr(error, "error_code", type(error).__name__)
-            await _save_interruption(storage, key, state)
-            raise
+                identity = identities[source.artifact_id]
+                async with _document_lock(storage, work.document_key(), identity):
+                    # Recheck after waiting. A failed owner may have saved only part
+                    # of the document, so normal recovery must still run on a miss.
+                    cached = await work.cached(identity, preserve_workflow)
+                    if cached:
+                        projected, result = cached
+                    else:
+                        source = await materialize(candidate, i + 1)
+                        if (
+                            not isinstance(source.content, str)
+                            or not source.content.strip()
+                        ):
+                            raise ProviderUnavailableError("source_evidence_incomplete")
+                        work.source = source
+                        projected, result = await work.index()
+                        if preserve_workflow and projected.content != source.content:
+                            projected = replace(
+                                projected,
+                                content=_workflow_excerpt(source.content)
+                                + projected.content,
+                            )
+                if lineage != source.artifact_id:
+                    await write_receipt(
+                        storage,
+                        f"{lineage_key}/{source.artifact_id}.json",
+                        {
+                            "artifact_id": str(source.artifact_id),
+                            "lineage": str(lineage),
+                        },
+                    )
+            except (Exception, asyncio.CancelledError) as error:
+                async with state_lock:
+                    if work and work.expected_groups:
+                        row["pending_groups"] = sorted(
+                            set(range(work.expected_groups)) - work.verified_groups
+                        )
+                        row["groups_completed"] = len(work.verified_groups)
+                    row["status"] = "pending"
+                    row["error"] = getattr(error, "error_code", type(error).__name__)
+                    await _save_interruption(storage, key, state)
+                raise
+            return source, projected, result
+
+    tasks = [
+        asyncio.create_task(_index_one(i, candidate))
+        for i, candidate in enumerate(candidates)
+    ]
+    pending = set(tasks)
+    try:
+        while pending:
+            done, pending = await asyncio.wait(
+                pending, return_when=asyncio.FIRST_EXCEPTION
+            )
+            for finished in done:
+                if (exc := finished.exception()) is not None:
+                    raise exc
+    except BaseException:
+        for task in pending:
+            task.cancel()
+        if pending:
+            await asyncio.gather(*pending, return_exceptions=True)
+        raise
+    indexed_results = [task.result() for task in tasks]
+    for i, (candidate, (source, projected, result)) in enumerate(
+        zip(candidates, indexed_results, strict=True)
+    ):
+        row = states[str(candidate.artifact_id)]
         row.update(result, status="indexed")
         # A lossless small file remains the best context. For other files include
         # every anchored claim, even if the complete downstream view must split.

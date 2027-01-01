@@ -533,6 +533,53 @@ class AgentGraphTests(unittest.IsolatedAsyncioTestCase):
                 state, request, runtime, reclaim_revision=True
             )
 
+    async def test_reclaim_data_design_approval_resumes_next_step_only_for_owner(self):
+        store = MemoryStore()
+        manager = AgentGraphManager(native_store=store)
+        await manager.connect()
+        self.addAsyncCleanup(manager.disconnect)
+        state = self._state("lifecycle")
+        session = AsyncMock()
+        approval_id = uuid4()
+        session.scalar.return_value = approval_id
+        runtime = replace(self._runtime(), agent_run_id=uuid4(), session=session)
+        request = DecideDataDesignAction(
+            action="decide_data_design",
+            conversation_id=self.conversation_id,
+            artifact_id=uuid4(),
+            step="flow",
+            decision="approve",
+            revise_after_request=False,
+        )
+        await store.save(
+            Transition(
+                thread=graph_config(state)["configurable"]["thread_id"],
+                command=str(runtime.correlation_id),
+                kind="started",
+                node="data_model_agent",
+                values={
+                    **state,
+                    "data_design_artifact_id": str(request.artifact_id),
+                    "phase": "data_model_started",
+                    "data_design_step": "model",
+                    "approval_id": str(approval_id),
+                },
+            ),
+            None,
+        )
+        with patch.object(manager, "_updates", return_value="resumed") as updates:
+            result = await manager.prepare_data_design_decision_stream(
+                state, request, runtime, reclaim_revision=True
+            )
+        self.assertEqual(result, "resumed")
+        updates.assert_called_once()
+        # Different command owner cannot reclaim this approved handoff.
+        other = replace(runtime, correlation_id=uuid4())
+        with self.assertRaisesRegex(ConflictError, "superseded"):
+            await manager.prepare_data_design_decision_stream(
+                state, request, other, reclaim_revision=True
+            )
+
     async def test_retry_resumes_only_a_failed_pending_agent_task(self) -> None:
         failed_state = self._state("lifecycle")
         with patch.object(

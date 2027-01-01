@@ -797,6 +797,98 @@ class AgentGraphStreaming:
         graph = self._require_graph()
         if (
             reclaim_revision
+            and not request.revise_after_request
+            and request.decision is ContextDecision.APPROVE
+            and runtime_context.agent_run_id
+        ):
+            require_initial_scope(expected_state, runtime_context)
+            snapshot = await graph.aget_state(graph_config(expected_state))
+            require_checkpoint_scope(
+                snapshot.values,
+                expected_state,
+                runtime_context,
+                allow_actor_change=True,
+            )
+            state = snapshot.values
+            step = request.step.value
+            gate_phase = f"waiting_for_data_{step}_approval"
+            metadata = snapshot.metadata or {}
+            owner = metadata.get("aiae_head_command", metadata.get(_RECOVERY_COMMAND))
+            at_original_gate = state.get("phase") == gate_phase and state.get(
+                "data_design_artifact_id"
+            ) == str(request.artifact_id)
+            if (
+                not at_original_gate
+                or metadata.get("aiae_transition_kind") in {"started", "cancelled"}
+            ):
+                if owner != str(runtime_context.correlation_id):
+                    raise ConflictError(
+                        "A newer workflow has superseded this approval."
+                    )
+                next_step = {
+                    "mapping": "flow",
+                    "flow": "model",
+                    "model": "architecture",
+                }.get(step)
+                if (
+                    next_step is None
+                    or len(snapshot.tasks) != 1
+                    or metadata.get("aiae_transition_kind") == "failed"
+                ):
+                    raise ConflictError(
+                        "The interrupted Data Design approval cannot resume here."
+                    )
+                approval_id = state.get("approval_id")
+                if not approval_id or not await runtime_context.session.scalar(
+                    select(Approval.id).where(
+                        Approval.id == UUID(approval_id),
+                        Approval.subject_id == request.artifact_id,
+                        Approval.status == ApprovalStatus.APPROVED,
+                        Approval.invalidated_at.is_(None),
+                        Approval.superseded_by_id.is_(None),
+                    )
+                ):
+                    raise ConflictError(
+                        "The approved Data Design artifact has changed."
+                    )
+                started_phase = (
+                    "architecture_started"
+                    if next_step == "architecture"
+                    else f"data_{next_step}_started"
+                )
+                next_gate = (
+                    "waiting_for_architecture_approval"
+                    if next_step == "architecture"
+                    else f"waiting_for_data_{next_step}_approval"
+                )
+                agent_node = (
+                    "architecture_agent"
+                    if next_step == "architecture"
+                    else f"data_{next_step}_agent"
+                )
+                gate_node = (
+                    "architecture_gate"
+                    if next_step == "architecture"
+                    else f"data_{next_step}_gate"
+                )
+                node = snapshot.tasks[0].name
+                if (
+                    state.get("phase") == next_gate
+                    and node == gate_node
+                    and snapshot.interrupts
+                ):
+                    return _checkpoint_update({"__interrupt__": snapshot.interrupts})
+                if (
+                    state.get("phase") == started_phase
+                    and node == agent_node
+                    and not snapshot.interrupts
+                ):
+                    return self._updates(graph, None, snapshot.config, runtime_context)
+                raise ConflictError(
+                    "The interrupted Data Design approval cannot resume here."
+                )
+        if (
+            reclaim_revision
             and request.revise_after_request
             and runtime_context.agent_run_id
         ):
