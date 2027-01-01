@@ -757,6 +757,38 @@ def _new_routing_gap(
     )
 
 
+def _drop_invalid_shared_decisions(
+    plan: StoryPlan,
+    *,
+    statements: dict[int, tuple[str, int]] | None,
+    worksheet_ids: frozenset[str],
+) -> None:
+    """Keep evidence global when optional shared_decisions links cite invalid IDs."""
+    ids = {story.requirement_id for story in plan.stories}
+    valid_rules = (statements or {}).keys()
+    for story in plan.stories:
+        if not story.shared_decisions:
+            continue
+        kept = []
+        for decision in story.shared_decisions:
+            if (
+                set(decision.readers) <= ids - {story.requirement_id}
+                and set(decision.rule_ids) <= valid_rules
+                and set(decision.example_ids) <= worksheet_ids
+            ):
+                kept.append(decision)
+            else:
+                logger.warning(
+                    "Dropping invalid shared_decisions link on %s "
+                    "(keeping evidence global): readers=%s rule_ids=%s example_ids=%s",
+                    story.requirement_id,
+                    decision.readers,
+                    decision.rule_ids,
+                    decision.example_ids,
+                )
+        story.shared_decisions = kept
+
+
 def _closed_context_patch(patch: StoryPlanPatch) -> StoryPlanPatch:
     """Exclude owner requests that the approved package cannot authorize."""
     if not patch.open_questions and not any(
@@ -966,11 +998,29 @@ async def generate_chunk(
                 attempt == attempts - 1
                 or error.error_code not in _RETRYABLE_CHUNK_ERRORS
             ):
+                logger.warning(
+                    "Chunk draft failed permanently: schema=%s attempt=%d/%d "
+                    "error_code=%s detail=%s",
+                    chunk.response_schema.__name__,
+                    attempt + 1,
+                    attempts,
+                    error.error_code,
+                    str(getattr(error, "detail", error))[:300],
+                )
                 raise
             if fallback_sources is not None and story_to_retitle is None:
                 base = replace(base, sources=fallback_sources)
                 request = base
             detail = getattr(error, "detail", str(error))
+            logger.warning(
+                "Chunk draft rejected; retrying: schema=%s attempt=%d/%d "
+                "error_code=%s detail=%s",
+                chunk.response_schema.__name__,
+                attempt + 1,
+                attempts,
+                error.error_code,
+                detail[:300],
+            )
             if row_repair:
                 # A malformed patch must never overwrite the original draft.
                 request = row_repair[0]
@@ -2395,10 +2445,38 @@ def _assemble_stories(
 
 
 def _inventory_request(
-    request: AIRequest, plan_request: AIRequest, answer_keys: dict[str, str]
+    request: AIRequest,
+    plan_request: AIRequest,
+    answer_keys: dict[str, str],
+    *,
+    closed_context: bool = False,
+    worksheet_ids: frozenset[str] = frozenset(),
 ) -> tuple[AIRequest, AIRequest]:
     """Keep unpublished story ideas in the planner only, bound to the exact evidence."""
     inventory_request = plan_request
+    constraints = []
+    if not worksheet_ids and any(
+        s.category == "context_package" for s in request.sources
+    ):
+        constraints.append(
+            render_prompt(
+                "requirements/story_generation_messages", "inventory_no_worksheet_ids"
+            )
+        )
+    if closed_context:
+        constraints.append(
+            render_prompt(
+                "requirements/story_generation_messages", "inventory_closed_context"
+            )
+        )
+    if constraints:
+        inventory_request = replace(
+            inventory_request,
+            messages=(
+                *inventory_request.messages,
+                AIMessage("user", "\n".join(constraints)),
+            ),
+        )
     if answer_keys:
         labels = render_prompt(
             "requirements/story_generation_messages",
@@ -2419,7 +2497,8 @@ def _inventory_request(
                     markers=json.dumps(markers, ensure_ascii=False),
                 )
         inventory_request = replace(
-            plan_request, messages=(*plan_request.messages, AIMessage("user", labels))
+            inventory_request,
+            messages=(*inventory_request.messages, AIMessage("user", labels)),
         )
     if keys := section_keys_for(request.sources):
         labels = render_prompt(
@@ -2841,9 +2920,45 @@ async def generate_stories(
         headings=headings,
     )
 
+    worksheet_ids = frozenset(worksheet)
     inventory_request, canonical = _inventory_request(
-        request, plan_request, answer_keys
+        request,
+        plan_request,
+        answer_keys,
+        closed_context=closed_context,
+        worksheet_ids=worksheet_ids,
     )
+    closed_context_retries = 0
+
+    def validate_initial_plan(output: BaseModel) -> None:
+        """Drop invalid optional routing links and cap closed-context retries."""
+        nonlocal closed_context_retries
+        if isinstance(output, StoryPlan):
+            _drop_invalid_shared_decisions(
+                output, statements=rule_index, worksheet_ids=worksheet_ids
+            )
+        try:
+            validate_plan(output, answer_keys=answer_keys)
+        except ProviderUnavailableError as error:
+            if (
+                closed_context
+                and isinstance(output, StoryPlan)
+                and "no open owner decisions" in getattr(error, "detail", "")
+            ):
+                if closed_context_retries == 0:
+                    closed_context_retries = 1
+                    raise
+                logger.warning(
+                    "Clearing unauthorized open items on closed-context StoryPlan "
+                    "after repair pass (open_questions=%d).",
+                    len(output.open_questions),
+                )
+                output.open_questions = []
+                for row in output.stories:
+                    row.unresolved_decisions = []
+                return
+            raise
+
     preview = preparing_package.get()
     # Private suggestions guide the planner only. They are absent after a
     # restart, so use the canonical inventory contract for the validated plan.
@@ -2852,7 +2967,7 @@ async def generate_stories(
         provider,
         inventory_request,
         fallback_sources=full_plan_sources,
-        validate=partial(validate_plan, answer_keys=answer_keys),
+        validate=validate_initial_plan,
         storage=storage,
         checkpoint_scope=checkpoint_scope,
         checkpoint_request=canonical,
@@ -3047,6 +3162,9 @@ async def generate_stories(
                 if closed_context:
                     candidate = _closed_context_patch(candidate)
                 merged = _merge_plan(plan, candidate, targets)
+                _drop_invalid_shared_decisions(
+                    merged, statements=rule_index, worksheet_ids=worksheet_ids
+                )
                 validate_plan(merged)
                 if candidate is not output:
                     # Check the repaired outcome against all evidence before

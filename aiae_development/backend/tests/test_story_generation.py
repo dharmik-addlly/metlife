@@ -2309,6 +2309,81 @@ class StoryGenerationTests(unittest.IsolatedAsyncioTestCase):
             [StoryPlan, ArtifactQualityReview, StoryPlanPatch, ArtifactQualityReview],
         )
 
+    async def test_invalid_shared_decisions_dropped_without_retrying_story_plan(self):
+        from core.v1.services.requirements.story_handoffs import SharedDecision
+
+        context = AISource(
+            uuid4(),
+            "Context Package",
+            "context_package",
+            "text/markdown",
+            "- **Supported:** Tasks are referenced in prose without worksheet columns.",
+        )
+        provider = StoryProvider()
+        original = provider.generate
+        plan_calls = []
+
+        async def generate(request):
+            result = await original(request)
+            if request.response_schema is StoryPlan:
+                plan_calls.append(request)
+                result.output.stories[0].shared_decisions = [
+                    SharedDecision(
+                        readers=["REQ-002"],
+                        rule_ids=[1],
+                        example_ids=["JP-001"],
+                    )
+                ]
+            return result
+
+        provider.generate = generate
+        await generate_stories(provider, replace(self.request(), sources=(context,)))
+        self.assertEqual(len(plan_calls), 1)
+        joined = "\n".join(msg.text for msg in plan_calls[0].messages)
+        self.assertIn("no approved worksheet example rows", joined)
+        self.assertIn('no "- **Open item:**" entries', joined)
+        review = next(
+            call
+            for call in provider.requests
+            if call.response_schema is ArtifactQualityReview
+        )
+        reviewed_plan = json.loads(review.sources[-1].content)
+        self.assertFalse(reviewed_plan["stories"][0].get("shared_decisions"))
+
+    async def test_closed_context_clears_persistent_open_items_after_one_repair_pass(
+        self,
+    ):
+        context = AISource(
+            uuid4(),
+            "Context Package",
+            "context_package",
+            "text/markdown",
+            "- **Supported:** Proceed pending confirmation from the data owner.",
+        )
+        provider = StoryProvider()
+        original = provider.generate
+        plan_calls = 0
+
+        async def generate(request):
+            nonlocal plan_calls
+            result = await original(request)
+            if request.response_schema is StoryPlan:
+                plan_calls += 1
+                result.output.open_questions = ["Confirm with data owner?"]
+                result.output.stories[0].unresolved_decisions = ["Data owner sign-off"]
+            return result
+
+        provider.generate = generate
+        result = await generate_stories(
+            provider, replace(self.request(), sources=(context,))
+        )
+        self.assertEqual(plan_calls, 2)
+        self.assertEqual(result.output.open_questions, [])
+        self.assertEqual(
+            [call.response_schema for call in provider.requests[:3]],
+            [StoryPlan, StoryPlan, ArtifactQualityReview],
+        )
+
     async def test_missing_reference_capability_is_repaired_before_story_expansion(
         self,
     ):

@@ -174,6 +174,20 @@ Keep all question and answer bindings. Never invent a key.
 {keys}
 <!-- /prompt -->
 
+<!-- Purpose: Prevent invented worksheet IDs when no structured worksheet rows exist. -->
+<!-- prompt: inventory_no_worksheet_ids -->
+This Context Package contains no approved worksheet example rows. Leave
+shared_decisions[].example_ids empty ([]).
+<!-- /prompt -->
+
+<!-- Purpose: Prevent unauthorized open questions on a closed Context Package. -->
+<!-- prompt: inventory_closed_context -->
+This approved Context Package has no "- **Open item:**" entries. Leave
+open_questions and every story's unresolved_decisions empty ([]). Keep any
+"pending confirmation" or missing-external-file statement inside the story
+outcome as approved context without creating an open question.
+<!-- /prompt -->
+
 <!-- Purpose: Bind each decision to the exact citation used on its approved Context bullets. -->
 <!-- prompt: inventory_decision_citations -->
 Decision citations in the Context: {markers}
