@@ -27,7 +27,7 @@ import Dropdown from "../../util/Dropdown";
 import FilterBar from "../../util/FilterBar";
 import EmptyState from "../../util/EmptyState";
 import NumberedTable from "../../util/NumberedTable";
-import BoundedTable from "../System/Lifecycle/BoundedTable";
+import BoundedTable from "../System/Lifecycle/Shared/BoundedTable.jsx";
 import PersonCell from "./PersonCell";
 import { FormField, SettingsPanel } from "./SettingsPanel";
 

@@ -3,18 +3,17 @@ import { Navigate, Route, Routes } from "react-router-dom";
 import { useDispatch } from "react-redux";
 import SignIn from "./Components/SignIn";
 import PageLoader from "./util/PageLoader";
-import { AZURE_BOARDS_ENABLED, MONITORING_ENABLED } from "./config/features";
 import { ToastProvider } from './Components/ToastNotifications';
 import RequireAuth from "./features/auth/RequireAuth";
 import { useLazyGetMeQuery } from "./features/auth/authApi";
 import { clearAuth, setAuthLoading, setUser } from "./features/auth/authSlice";
 import { unwrapApi } from "./features/auth/authUtils";
 import { isSignedOut } from "./features/auth/sessionHint";
+import { MONITORING_ENABLED } from "./util/Common";
 const Systems = lazy(() => import("./Components/Systems"));
 const DashboardLayout = lazy(() => import("./Components/Layout/DashboardLayout"));
 const Approvals = lazy(() => import("./Components/Approvals"));
 const Monitoring = lazy(() => import("./Components/Monitoring"));
-const BoardsHub = lazy(() => import("./Components/AzureBoards/BoardsHub"));
 const NewSystem = lazy(() => import("./Components/NewSystem/NewSystem"));
 const SystemLayout = lazy(() => import("./Components/Layout/SystemLayout"));
 const WorkspaceSettings = lazy(
@@ -67,15 +66,6 @@ function App() {
           <Route path="/monitoring" element={MONITORING_ENABLED
             ? <Protected><DashboardLayout><Monitoring /></DashboardLayout></Protected>
             : <Navigate to="/systems" replace />} />
-          {/* Azure Boards is switched off for now (see config/features.js). */}
-          {AZURE_BOARDS_ENABLED ? (
-            <>
-              <Route path="/boards" element={<Protected><DashboardLayout><BoardsHub /></DashboardLayout></Protected>} />
-              <Route path="/boards/:systemId" element={<Protected><DashboardLayout><BoardsHub /></DashboardLayout></Protected>} />
-            </>
-          ) : (
-            <Route path="/boards/*" element={<Navigate to="/systems" replace />} />
-          )}
           <Route path="/settings" element={<Protected workspaceAdminOnly><DashboardLayout fillViewport><WorkspaceSettings /></DashboardLayout></Protected>} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

@@ -1,7 +1,7 @@
-import { sourceEvidenceFailure } from "../context/runProgress.js";
-import { waitForRun } from "../context/streamHealth.js";
+import { sourceEvidenceFailure } from "../../Components/System/Lifecycle/Shared/state/runProgress.js";
+import { waitForRun } from "../../Components/System/Lifecycle/Shared/state/streamHealth.js";
 import { unwrapApi as unwrap } from "../auth/authUtils.js";
-import { savedChoiceText } from "../../Components/System/Context/clarificationFields.js";
+import { savedChoiceText } from "../../Components/System/Lifecycle/Requirements/clarificationFields.js";
 
 // Feedback belongs to the initiating account, never to background query refreshes.
 const listeners = new Set();

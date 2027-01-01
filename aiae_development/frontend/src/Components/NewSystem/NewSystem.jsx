@@ -5,8 +5,8 @@ import {
   ArrowRightIcon,
   CheckIcon,
 } from "@heroicons/react/24/outline";
-import ReviewPolicy from "../System/ReviewPolicy";
-import { reviewStages } from "../System/reviewPolicyStages";
+import ReviewPolicy from "../System/projectSettings/ReviewPolicy.jsx";
+import { reviewStages } from "../System/projectSettings/reviewPolicyStages.js";
 import ProjectDetails from "./ProjectDetails";
 import ProjectPreparation from "./ProjectPreparation";
 import { DefaultReviewer, ReviewerModeChoices, SetupChoice } from "./ProjectApprovalOptions";
@@ -21,7 +21,7 @@ import { workspaceReviewers } from "../../features/systems/systemMappers";
 import { getErrorMessage, unwrapApi } from "../../features/auth/authUtils";
 import { textError } from "../../util/textValidation";
 import { projectNameError } from "../../util/projectName";
-import "./NewSystem.css";
+import "../../assets/css/NewSystem.css";
 import { feedbackEpoch, publishFeedback } from "../../features/notifications/workflowFeedback";
 
 const ICON = { strokeWidth: 1.75 };

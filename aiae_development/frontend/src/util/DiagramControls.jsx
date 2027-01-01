@@ -3,13 +3,13 @@ import {
   MagnifyingGlassMinusIcon,
   MagnifyingGlassPlusIcon,
 } from "@heroicons/react/24/outline";
-import { useReactFlow, useStore } from "@xyflow/react";
+import { useReactFlow, useViewportStore } from "@xyflow/react";
 
 const ICON = { strokeWidth: 1.75 };
 
 export default function DiagramControls({ padding = 0.12 }) {
   const { zoomIn, zoomOut, fitView } = useReactFlow();
-  const zoom = useStore((state) => state.transform[2]);
+  const zoom = useViewportStore((state) => state.transform[2]);
 
   return (
     <div className="diagram-controls">

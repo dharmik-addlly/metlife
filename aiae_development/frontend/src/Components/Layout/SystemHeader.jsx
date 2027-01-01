@@ -3,7 +3,7 @@ import {
   FolderOpenIcon,
 } from "@heroicons/react/24/outline";
 import Dropdown from "../../util/Dropdown";
-import ChatLogo from "../../util/ChatLogo";
+import ChatLogo from "../../util/ChatLogo.jsx";
 import InfoButton from "../../util/InfoButton";
 
 const ICON = { strokeWidth: 1.75 };

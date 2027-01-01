@@ -1,39 +1,39 @@
-import { runInterval } from "../../features/context/streamHealth.js";
-import useConnectedRun from "../../features/context/useConnectedRun";
+import { runInterval } from "../System/Lifecycle/Shared/state/streamHealth.js";
+import useConnectedRun from "../System/Lifecycle/Shared/state/useConnectedRun.js";
 import { useSelector } from "react-redux";
-import { canEditSection } from "../../features/context/reviewAuthority";
+import { canEditSection } from "../System/Lifecycle/Shared/state/reviewAuthority.js";
 import { RunProgressPanel } from "../../util/ContentLoader";
-import useRunProgress from "../../features/context/useRunProgress";
-import { liveBuildOutput } from "../System/Build/buildPresentation";
-import { currentRunSteps, sourceEvidenceFailure } from "../../features/context/runProgress";
+import useRunProgress from "../System/Lifecycle/Shared/state/useRunProgress.js";
+import { currentRunSteps, sourceEvidenceFailure } from "../System/Lifecycle/Shared/state/runProgress.js";
 import { selectAuthUser } from "../../features/auth/authSlice";
 import { projectSearchEntries } from "../../util/projectSearch";
 import { attachChangeRequest, combineChangeRequests, removeChangeRequest } from "../../util/reviewWorkspace";
 import { showDockPane } from "../../util/dockedPanels";
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Navigate, useLocation, useNavigate, useParams } from "react-router-dom";
 import TopNav from "./TopNav";
 import SystemHeader from "./SystemHeader";
 import { TabHeaderContext } from "./TabHeaderContext";
 import SystemSidebar from "./SystemSidebar";
 import { SidebarToggle } from "./Sidebar";
-import ClarificationQuestions from "../System/Context/ClarificationQuestions";
-import ProjectInputs from "../System/ProjectInputs";
-import { contextReviewState } from "../System/Context/contextReviewState";
-import LifecycleStage from "../System/Lifecycle/LifecycleStage";
-import { backendStages, isActiveRun, isApproved, isBuildExecution, lifecycleNavigation, openLifecycleModules, lifecycleViews, moduleBackendStages, needsContextAnswers, nextConversationStep, runStageTitle, withDesignProgress, workingRoute } from "../System/Lifecycle/stages";
-import { useCancelAgentRunMutation, useGetBuildTaskActivityQuery } from "../../features/context/contextApi";
-import useLifecycle from "../../features/context/useLifecycle";
-import { lifecycleProgress, reachedProgress } from "../System/Lifecycle/lifecycleProgress";
+import ClarificationQuestions from "../System/Lifecycle/Requirements/ClarificationQuestions.jsx";
+import ProjectInputs from "../System/Lifecycle/Requirements/Inputs.jsx";
+import { contextReviewState } from "../System/Lifecycle/Requirements/contextReviewState.js";
+import LifecycleStage from "../System/Lifecycle/Shared/LifecycleStage.jsx";
+import { backendStages, isActiveRun, isApproved, isBuildExecution, lifecycleNavigation, openLifecycleModules, lifecycleViews, moduleBackendStages, needsContextAnswers, nextConversationStep, runStageTitle, withDesignProgress, workingRoute } from "../System/Lifecycle/Shared/stages.js";
+import { useCancelAgentRunMutation, useGetBuildTaskActivityQuery } from "../System/Lifecycle/Shared/state/contextApi.js";
+import useLifecycle from "../System/Lifecycle/Shared/state/useLifecycle.js";
+import { lifecycleProgress } from "../System/Lifecycle/Shared/lifecycleProgress.js";
 import SystemOverview from "../System/SystemOverview";
-import SystemSettings from "../System/SystemSettings";
-import FilesPanel from "../System/FilesPanel";
-import FilePreview from "../System/FilePreview";
-import ConversationPanel from "../System/ConversationPanel";
-import ConversationHistory from "../System/ConversationHistory";
+import SystemSettings from "../System/projectSettings/SystemSettings.jsx";
+import FilesPanel from "../System/Files/FilesPanel.jsx";
+import FilePreview from "../System/Files/FilePreview.jsx";
+import ConversationPanel from "../System/conversation/ConversationPanel.jsx";
+import ConversationHistory from "../System/conversation/ConversationHistory.jsx";
+import { liveBuildOutput } from "../System/Lifecycle/Build/buildPresentation.js";
 
 import PageLoader from "../../util/PageLoader";
-import { finishContextView, reopenClarification } from "../System/Context/contextProgress";
+import { finishContextView, reopenClarification } from "../System/Lifecycle/Requirements/contextProgress.js";
 import {
   ClockIcon,
   Cog6ToothIcon,
@@ -45,14 +45,11 @@ import {
 import { useSystem, useWorkspaceInfo } from "../../features/systems/useSystems";
 import { useGetArtifactsQuery } from "../../features/systems/systemsApi";
 import { mapSourceFile } from "../../features/systems/systemMappers";
-import { AZURE_BOARDS_ENABLED } from "../../config/features";
-import { lifecycleModules, lifecycleSections, sectionForModule } from "../../util/Common";
+import { lifecycleModules, lifecycleSections, sectionForModule } from "../System/Lifecycle/navigation.js";
 import { isUsable } from "../../util/intake";
-const Boards = lazy(() => import("../AzureBoards/Boards"));
 
 const COLLAPSE_KEY = "aiae-system-sidebar-collapsed";
 const ICON = { strokeWidth: 1.75 };
-const AZURE_VIEWS = AZURE_BOARDS_ENABLED ? ["boards"] : [];
 
 const readCollapsed = () => {
   try {
@@ -289,17 +286,6 @@ function SystemLayoutContent({ visible }) {
   const redirect = legacyRoute(moduleId, viewId, search);
   if (redirect) return <Navigate to={`/systems/${system.id}/${redirect}`} replace />;
 
-  if (moduleId === "azure") {
-    // Azure Boards is switched off for now (see config/features.js): the route
-    // falls through to the system's own first open stage below.
-    if (AZURE_BOARDS_ENABLED && !AZURE_VIEWS.includes(viewId)) {
-      return <Navigate to={`/systems/${system.id}/azure/boards`} replace />;
-    }
-    if (!AZURE_BOARDS_ENABLED) {
-      return <Navigate to={`/systems/${system.id}`} replace />;
-    }
-  }
-
   if (
     moduleId &&
     !onSettings &&
@@ -320,8 +306,6 @@ function SystemLayoutContent({ visible }) {
       />
     );
   }
-
-  const onAzure = moduleId === "azure" && AZURE_VIEWS.includes(viewId);
 
   const conversationStage = liveState?.current_stage ?? system.currentStage;
   const conversationModule = lifecycleModules.find(
@@ -491,10 +475,6 @@ function SystemLayoutContent({ visible }) {
         />
       ) : module ? (
         <StagePlaceholder module={module} viewId={viewId} />
-      ) : onAzure ? (
-        <Suspense fallback={<PageLoader />}>
-          <Boards moduleProgress={reachedProgress(moduleProgressById)} systemId={system.id} />
-        </Suspense>
       ) : onSettings ? (
         <SystemSettings system={system} />
       ) : (
@@ -558,7 +538,6 @@ function SystemLayoutContent({ visible }) {
             overallPercent={overallPercent}
             inUse={system.stage === "Live"}
             collapsed={collapsed && !drawerOpen}
-            azureViewId={moduleId === "azure" && AZURE_VIEWS.includes(viewId) ? viewId : null}
           />
         </aside>
 

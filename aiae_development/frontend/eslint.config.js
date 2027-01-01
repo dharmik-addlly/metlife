@@ -19,6 +19,12 @@ export default defineConfig([
     },
   },
   {
+    files: ["tests/**/*.js"],
+    languageOptions: {
+      globals: globals.node,
+    },
+  },
+  {
     // These files deliberately export the state a piece starts in — the page
     // options a table offers, the files a wizard opens empty with — beside the
     // component that uses it, so each one can be lifted out on its own.
