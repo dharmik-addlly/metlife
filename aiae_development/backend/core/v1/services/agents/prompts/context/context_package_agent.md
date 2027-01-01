@@ -68,6 +68,12 @@ Capture what the evidence establishes. Do not turn examples into requirements.
   decision, consequence, next action and owner when known. Keep routine
   engineering choices out of open items. Distinguish an observed prototype,
   a settled test rule, future prerequisites and an open production decision.
+  When non-secret static content assets (such as email/message templates,
+  wording catalogs, localized copy, or sample lookup/seed data) are not
+  supplied yet, record a working assumption to generate clearly labeled
+  default/placeholder local files (JSON/YAML/module) so build and offline
+  testing proceed unblocked. Reserve open items and blockers for genuine
+  policy gaps, conflicts, real credentials, or external approvals.
 
 ## Authority
 

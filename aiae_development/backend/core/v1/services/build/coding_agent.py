@@ -18,6 +18,7 @@ from uuid import NAMESPACE_URL, uuid4, uuid5
 from pydantic import ValidationError
 
 from config.v1.build_config import BuildConfig
+from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.prompts import (
     AgentPromptName,
     load_agent_prompt,
@@ -1494,7 +1495,9 @@ async def code_with_tools(
         for i, command in enumerate(profile.commands)
         if command.stage in {"lint", "typecheck"}
     }
-    inspection_limit = max(2, min(6, settings.AIAE_BUILD_AGENT_STALL_TURNS // 2))
+    # Cap consecutive read-only turns so the agent batches reads and edits
+    # sooner instead of spending 6 sequential LLM round-trips inspecting files.
+    inspection_limit = max(2, min(3, settings.AIAE_BUILD_AGENT_STALL_TURNS // 2))
     scoped = any(source.category == "build_task_scope" for source in request.sources)
     if scoped:
         inspection_limit = min(inspection_limit, 3)
@@ -1643,6 +1646,28 @@ async def code_with_tools(
                 show_lines=bool(scoped and (streak or not remaining)),
                 prepare_started=prepare_started,
             )
+            if (
+                gemini_config.GEMINI_BUILD_THINKING_LEVEL == "adaptive"
+                and current.thinking_level != "low"
+                and project is not None
+                and stalled < 2
+                and session.observations
+            ):
+                prior_obs = json.loads(
+                    session.observations[-1].observations_json or "{}"
+                )
+                prior_exec = prior_obs.get("execution") or {}
+                prior_failed = bool(prior_obs.get("tool_error")) or (
+                    prior_exec.get("exit_code") not in (0, None)
+                )
+                # Keep full thinking on first drafts, stalls, tool errors and
+                # failing checks; use low thinking on clean read/follow-up turns.
+                if not prior_failed and (
+                    prior_obs.get("reads")
+                    or prior_obs.get("searches")
+                    or prior_obs.get("evidence_reads")
+                ):
+                    current = replace(current, thinking_level="low")
             model_started = perf_counter()
             try:
                 turn = await generate_checked(provider, current, lambda _: None)

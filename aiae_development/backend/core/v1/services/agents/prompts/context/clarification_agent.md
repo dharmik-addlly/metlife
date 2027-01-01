@@ -45,8 +45,12 @@ Only where the brief requires the behavior, test these relationships.
   receives it and what a change of status or ownership does.
 - Test missing inputs, editable settings, defaults and timing exceptions.
   Can a configurable value override a stated limit? What does zero delay mean?
-  Check how mandatory missing assets will be supplied and honor permitted
-  substitutes, exclusions and deferrals.
+  Do not ask about or block on missing non-secret static content assets (such
+  as email/message templates, wording catalogs, localized copy, or sample
+  lookup/seed data); assume the application will generate clearly labeled
+  default/placeholder local data files until the owner supplies final copy.
+  Ask only about missing credentials, external approvals, or genuine business
+  policy choices that change behavior, access, or privacy.
 
 Leave storage, scheduling and delivery mechanisms to engineering unless
 the owner must choose the business outcome. Leave minor reversible details

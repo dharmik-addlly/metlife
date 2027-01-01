@@ -1606,22 +1606,62 @@ class CodingAgentTests(unittest.IsolatedAsyncioTestCase):
             observations = json.loads(journal.read_text())["observations"]
         self.assertIn(
             "inspection_guidance",
-            json.loads(provider.requests[6].messages[-1].text),
+            json.loads(provider.requests[3].messages[-1].text),
         )
         self.assertEqual(
             [
                 json.loads(request.messages[-1].text)["inspection_only_turns_remaining"]
                 for request in provider.requests
             ],
-            [6, 5, 4, 3, 2, 1, 0, 0],
+            [3, 2, 1, 0, 0],
         )
-        self.assertEqual(len(observations), 8)
-        self.assertEqual(len(provider.requests), 8)
+        self.assertEqual(len(observations), 5)
+        self.assertEqual(len(provider.requests), 5)
         self.assertEqual(workspace.execute.await_count, 0)
-        self.assertIn("reads", json.loads(observations[5]["observations_json"]))
-        rejected = json.loads(observations[6]["observations_json"])
+        self.assertIn("reads", json.loads(observations[2]["observations_json"]))
+        rejected = json.loads(observations[3]["observations_json"])
         self.assertTrue(rejected["inspection_rejected"])
         self.assertNotIn("reads", rejected)
+
+    async def test_adaptive_routine_read_turn_uses_low_thinking(self):
+        from config.v1.metiq_config import gemini_config
+
+        self.source.files[0].content += "# code\n" * 6
+        read_turn = self.turn(
+            reads=[
+                SourceRead(path=self.source.files[0].path, start_line=1, line_count=1)
+            ]
+        )
+        finish_turn = self.turn(commands=self.indices).model_copy(
+            update={"decision": "finish"}
+        )
+        req = replace(self.request, thinking_level="medium")
+        provider = LifecycleProvider(
+            [_agent_result(read_turn, "r1"), _agent_result(finish_turn, "done")]
+        )
+        workspace = AsyncMock()
+        workspace.execute.side_effect = self.result
+        with (
+            TemporaryDirectory() as directory,
+            patch.object(gemini_config, "GEMINI_BUILD_THINKING_LEVEL", "adaptive"),
+        ):
+            await code_with_tools(
+                provider,
+                req,
+                self.source,
+                self.profile,
+                workspace,
+                BuildConfig(_env_file=None, AIAE_BUILD_AGENT_TURNS=15),
+                Path(directory) / "journal.json",
+                AsyncMock(side_effect=lambda value: value),
+                AsyncMock(),
+                lambda value, observation: None,
+                allowed_tasks={"TASK-001": {"REQ-001"}},
+                protected_paths=frozenset(),
+            )
+        self.assertEqual(
+            [r.thinking_level for r in provider.requests], ["medium", "low"]
+        )
 
     async def test_recovery_stops_after_two_rejected_edit_modes_on_the_same_file(self):
         file = self.source.files[0]
