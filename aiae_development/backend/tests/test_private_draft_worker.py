@@ -133,7 +133,12 @@ class PrivateDraftWorkerTests(IsolatedAsyncioTestCase):
 
         async def track(request):
             events.append("model")
-            self.assertIn(request.thinking_level, {"medium", "high"})
+            expected_levels = (
+                {gemini_config.GEMINI_REVIEW_THINKING_LEVEL, "medium", "high"}
+                if request.response_schema.__name__ == "ArtifactQualityReview"
+                else {"medium", "high"}
+            )
+            self.assertIn(request.thinking_level, expected_levels)
             calls.append(
                 (
                     current_claim.get(),

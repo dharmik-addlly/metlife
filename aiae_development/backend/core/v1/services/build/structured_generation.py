@@ -285,17 +285,23 @@ async def generate_checked(
             regenerate = regenerate or switch_strategy
             if (
                 repair_reviewed
-                and isinstance(error, QualityReviewError)
+                and output is not None
                 and not regenerate
             ):
-                # Default edits reserve a complete fallback. Callers that
-                # recognize repairable fields can instead opt into one patch
-                # even after a late first review, within the same attempt cap.
+                # Default edits reserve a complete fallback. Patch local
+                # validation errors too so a 15K-token suite never re-emits
+                # verbatim just to fix one broken file. Callers that recognize
+                # repairable review fields can still opt into one patch even
+                # after a late first review, within the same attempt cap.
                 if patchable_review is None:
-                    if attempt + 2 < max_attempts:
+                    if (
+                        isinstance(error, (QualityReviewError, ValueError, SyntaxError))
+                        and attempt + 2 < max_attempts
+                    ):
                         repair_base = output
                 elif (
-                    not attempted_repair
+                    isinstance(error, QualityReviewError)
+                    and not attempted_repair
                     and attempt + 1 < max_attempts
                     and patchable_review(error)
                 ):
