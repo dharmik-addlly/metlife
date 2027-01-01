@@ -975,7 +975,7 @@ class RequirementsLifecycleTests(RequirementsLifecycleCase):
                 "Creating detailed user stories and scenarios",
                 "Checking capability completeness before drafting stories",
                 "Drafting 1 user story",
-                "Drafted 1 of 1 user stories",
+                "Drafted 1 of 1 user story",
                 "Checking each story for detail and traceability",
                 "Saving the completed user stories",
                 "The user stories are ready",

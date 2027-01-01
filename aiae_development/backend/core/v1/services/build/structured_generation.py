@@ -16,6 +16,8 @@ from time import perf_counter
 
 from pydantic import BaseModel, ConfigDict, ValidationError, create_model
 
+from config.v1.agent_run_config import agent_run_config
+from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.prompts import render_prompt
 from core.v1.services.agents.runtime.contracts import (
     AIMessage,
@@ -132,7 +134,9 @@ def _note_correction(
         response_schema=_note_schema(request.response_schema, names),
         model=request.model,
         prompt_version=request.prompt_version + "-notes",
-        thinking_level=request.thinking_level,
+        thinking_level="low"
+        if gemini_config.GEMINI_ROUTINE_THINKING_LEVEL == "low"
+        else request.thinking_level,
         recovery=True,
         recovery_task=request.recovery_task,
         timeout_seconds=request.timeout_seconds,
@@ -148,7 +152,7 @@ async def generate_checked(
     repair_checkpoint: Path | None = None,
     retry_request: Callable[[Exception], AIRequest | None] | None = None,
     review: Callable[[BaseModel, AIRequest], Awaitable[None] | None] | None = None,
-    max_attempts: int = 3,
+    max_attempts: int | None = None,
     editable_notes: frozenset[str] = frozenset(),
     resume_source_repair: bool = False,
     source_observation: Callable[[BaseModel], AIMessage | None] | None = None,
@@ -251,6 +255,8 @@ async def generate_checked(
                 AIMessage(role="user", text=saved["provider_feedback"]),
             ),
         )
+    if max_attempts is None:
+        max_attempts = agent_run_config.AIAE_CORRECTION_ATTEMPTS
     if max_attempts < 1:
         raise ValueError("A generation cycle needs at least one attempt.")
     observations: tuple[AIMessage, ...] = ()
@@ -267,11 +273,12 @@ async def generate_checked(
             if pending is not None:
                 raw_output, pending = pending, None
             elif note_retry is not None:
-                (scoped, retained), note_retry = note_retry, None
+                scoped, retained = note_retry
                 notes = (await provider.generate(scoped)).output
                 checked_notes = parse_response(
                     notes.model_dump_json(), scoped.response_schema
                 )
+                note_retry = None
                 raw_output = parse_response(
                     json.dumps(retained | checked_notes.model_dump(mode="json")),
                     current.response_schema,
@@ -316,10 +323,17 @@ async def generate_checked(
                         ) from error
             if attempt == max_attempts - 1:
                 raise
-            if attempt == 0 and isinstance(error, StructuredResponseError):
-                note_retry = _note_correction(invocation, error, editable_notes)
             correction = AIMessage(role="user", text=feedback)
-            if correction not in current.messages:
+            if note_retry is not None:
+                # An invalid summary cannot authorize a new set of actions.
+                scoped, retained = note_retry
+                note_retry = (
+                    replace(scoped, messages=(scoped.messages[0], correction)),
+                    retained,
+                )
+            elif isinstance(error, StructuredResponseError):
+                note_retry = _note_correction(invocation, error, editable_notes)
+            if note_retry is None and correction not in current.messages:
                 current = replace(current, messages=(*current.messages, correction))
             attempt += 1
             continue

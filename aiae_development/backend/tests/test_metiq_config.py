@@ -44,7 +44,7 @@ class GeminiConfigTests(unittest.TestCase):
         )
         self.assertEqual(
             config.GEMINI_CONTEXT_PACKAGE_PROMPT_VERSION,
-            "context-package-v30",
+            "context-package-v31",
         )
         self.assertEqual(config.GEMINI_REQUIREMENTS_PROMPT_VERSION, "requirements-v31")
         self.assertEqual(config.GEMINI_TEST_CASES_PROMPT_VERSION, "test-cases-v29")

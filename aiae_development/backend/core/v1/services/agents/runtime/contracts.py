@@ -443,6 +443,11 @@ def request_digest(
             if request.coverage_subject_ids
             else {}
         ),
+        **(
+            {"candidate_reference_ids": request.candidate_reference_ids}
+            if request.candidate_reference_ids
+            else {}
+        ),
         "instruction": request.system_instruction,
         "messages": [
             {k: v for k, v in json_safe_asdict(message).items() if v is not None}

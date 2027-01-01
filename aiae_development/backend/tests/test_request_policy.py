@@ -12,6 +12,7 @@ from uuid import uuid4
 
 import httpx
 
+from config.v1.agent_run_config import AgentRunConfig, agent_run_config
 from config.v1.metiq_config import GeminiConfig, gemini_config
 from core.v1.integrations.gemini.provider import _observe_send
 from core.v1.services.agents.runtime.budget import (
@@ -351,6 +352,50 @@ class RequestPolicyTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(row["speculation"], "discarded")
         self.assertEqual(journal.tokens, 55)
         self.assertIsNone(request_metrics.get())
+
+    def test_configurable_recovery_limits_keep_new_work_independent(self):
+        for field in (
+            "AIAE_CONTEXT_ATTEMPTS",
+            "AIAE_CORRECTION_ATTEMPTS",
+            "AIAE_IDENTICAL_REQUEST_LIMIT",
+            "AIAE_IDENTICAL_DEFECT_LIMIT",
+        ):
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                AgentRunConfig(_env_file=None, **{field: 0})
+        journal = WorkflowObservations()
+        with patch.object(agent_run_config, "AIAE_IDENTICAL_REQUEST_LIMIT", 1):
+            journal.admit_request("one", "work", False)
+            with self.assertRaisesRegex(ProviderUnavailableError, "without new input"):
+                journal.admit_request("one", "work", False)
+            journal.admit_request("two", "work", False)
+        with patch.object(agent_run_config, "AIAE_IDENTICAL_DEFECT_LIMIT", 1):
+            journal.repeated_defects["one", "work"] = ("invalid", 1)
+            with self.assertRaisesRegex(ProviderUnavailableError, "identical defects"):
+                journal.admit_request("one", "work", True)
+            journal.admit_request("one", "corrected", True)
+
+    async def test_same_schema_defect_with_new_wording_stops_on_unchanged_input(self):
+        api = AsyncMock()
+        journal = WorkflowObservations()
+        provider = ObservedProvider(api, journal)
+        for raw in ("private first", "private second"):
+            api.generate.side_effect = StructuredResponseError(
+                OcrPageOutput,
+                "schema",
+                "bad",
+                [{"path": ["text"], "issue": "string_type", "expected": "string"}],
+                raw=raw,
+            )
+            with self.assertRaises(StructuredResponseError):
+                await provider.generate(self.request)
+        resumed = ObservedProvider(api, WorkflowObservations(journal.rows))
+        self.assertNotIn("private", str(journal.rows))
+        with self.assertRaisesRegex(ProviderUnavailableError, "identical defects"):
+            await resumed.generate(self.request)
+        api.generate.side_effect = None
+        api.generate.return_value = self.result
+        await resumed.generate(replace(self.request, candidate_reference_ids=("new",)))
+        self.assertEqual(api.generate.await_count, 3)
 
     async def test_identical_invalid_response_does_not_replay_after_restart(self):
         api = AsyncMock()

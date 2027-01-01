@@ -9,6 +9,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from core.v1.services.agents.runtime.structured_response import OutputRule
 from utils.v1.constant import MAX_WORK_ITEM_TITLE_LENGTH
 from utils.v1.enum import QuestionAnswerMode
 
@@ -123,12 +124,20 @@ class SavedAnswerAssessment(GroundedChatOutput):
     )
 
 
+PermissionAction = Annotated[
+    str, Field(min_length=1, max_length=80, pattern=r"^[^·\r\n]+$")
+]
+PermissionScope = Annotated[
+    str, Field(min_length=1, max_length=240, pattern=r"^[^·\r\n]+$")
+]
+
+
 class ContextPermission(StructuredOutput):
     """A single authority claim. Use the words in the cited evidence."""
 
     role: str = Field(min_length=1, max_length=100, pattern=r"^[^·\r\n]+$")
-    action: str = Field(min_length=1, max_length=80, pattern=r"^[^·\r\n]+$")
-    scope: str = Field(min_length=1, max_length=240, pattern=r"^[^·\r\n]+$")
+    action: PermissionAction
+    scope: PermissionScope
     rule_id: str | None = Field(
         default=None,
         min_length=1,
@@ -147,20 +156,27 @@ class ContextPermission(StructuredOutput):
 class ContextPackageStatementOutput(StructuredOutput):
     """Validate the model output for context package statement."""
 
-    text: str = Field(min_length=1)
-    classification: Literal["supported", "assumption", "open_item"]
+    text: str = Field(
+        min_length=1,
+        description='Statement prose, or "Permission" for a structured grant.',
+    )
+    classification: Literal["supported", "assumption", "open_item"] = Field(
+        description=OutputRule.permission_evidence.value
+    )
     source_references: list[str] = Field(default_factory=list)
     permission: ContextPermission | None = Field(
-        default=None, exclude_if=lambda v: v is None
+        default=None,
+        exclude_if=lambda v: v is None,
     )
 
     @model_validator(mode="after")
     def bind_permission(self) -> ContextPackageStatementOutput:
         """Use one canonical row for review, display and later revision."""
-        if self.permission is None and self.text.startswith("Permission · "):
+        serialized = self.text.startswith("Permission · ")
+        if self.permission is None and serialized:
             parts = self.text.split(" · ")
             if len(parts) not in (4, 5):
-                raise ValueError("Expected role, action, scope and optional rule ID.")
+                raise OutputRule.permission_format.error()
             self.permission = ContextPermission(
                 role=parts[1],
                 action=parts[2],
@@ -169,10 +185,13 @@ class ContextPackageStatementOutput(StructuredOutput):
             )
         if self.permission is not None:
             if self.classification != "supported" or not self.source_references:
-                raise ValueError("Each permission needs a source and supported status.")
-            if self.text not in {"Permission", self.permission.as_text()}:
-                raise ValueError("Use Permission as the text for a structured row.")
-            self.text = self.permission.as_text()
+                raise OutputRule.permission_evidence.error()
+            # The structured grant owns the display label. A second serialized
+            # grant must still agree with it, including scope and rule ID.
+            canonical = self.permission.as_text()
+            if serialized and self.text != canonical:
+                raise OutputRule.permission_conflict.error()
+            self.text = canonical
         return self
 
 
@@ -300,9 +319,7 @@ class BusinessUATView(StructuredOutput):
             value.strip()
             for value in (self.scenario, *self.steps, self.expected_result)
         ):
-            raise ValueError(
-                "Business UAT requires nonblank steps and an observable result."
-            )
+            raise OutputRule.business_steps.error()
         return self
 
 
@@ -328,18 +345,23 @@ class TestCaseOutput(StructuredOutput):
     expected_result: str = Field(min_length=1)
     mandatory: bool
     audience: Literal["business", "technical"]
-    business_workflow: str | None
+    business_workflow: str | None = Field(
+        description=(
+            f"{OutputRule.business_workflow.value} "
+            f"{OutputRule.technical_workflow.value}"
+        )
+    )
     business_uat: BusinessUATView | None = None
-    reuse_business_steps: bool = Field(default=False, exclude=True)
+    reuse_business_steps: bool = Field(
+        default=False, exclude=True, description=OutputRule.shared_steps.value
+    )
 
     @model_validator(mode="after")
     def validate_business_workflow(self) -> TestCaseOutput:
         """Keep dedicated technical checks outside business workflow groups."""
         if self.reuse_business_steps:
             if self.audience != "business" or self.business_uat is not None:
-                raise ValueError(
-                    "Use shared steps only for a business case without a walkthrough."
-                )
+                raise OutputRule.shared_steps.error()
             self.business_uat = BusinessUATView(
                 scenario=self.title,
                 steps=self.steps.copy(),
@@ -347,13 +369,11 @@ class TestCaseOutput(StructuredOutput):
             )
             self.reuse_business_steps = False
         if self.audience == "business" and not self.business_workflow:
-            raise ValueError("Business cases require a workflow name.")
+            raise OutputRule.business_workflow.error()
         if self.audience == "technical" and (
             self.business_workflow is not None or self.business_uat is not None
         ):
-            raise ValueError(
-                "Technical cases cannot have a business workflow or UAT view."
-            )
+            raise OutputRule.technical_workflow.error()
         return self
 
 

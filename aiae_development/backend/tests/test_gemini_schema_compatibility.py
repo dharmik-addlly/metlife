@@ -1,10 +1,13 @@
 """A compact provider grammar must never weaken application output limits."""
 
+import json
 import unittest
 from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+import httpx
+from google.genai import types
 from google.genai.errors import ClientError
 from pydantic import BaseModel, Field
 
@@ -31,6 +34,146 @@ class Bounded(BaseModel):
 
 
 class GeminiSchemaCompatibilityTests(unittest.IsolatedAsyncioTestCase):
+    async def test_sdk_preserves_rules_after_inlining_optional_fields(self):
+        from core.v1.services.agents.runtime.schemas import ContextPackageOutput
+        from core.v1.services.agents.runtime.structured_response import OutputRule
+        from core.v1.services.build.coding_contracts import CodingTurn
+        from core.v1.services.prototype.schemas import PrototypeBrowserCheck
+
+        cases = (
+            (
+                ContextPackageOutput,
+                OutputRule.permission_evidence,
+                dict(sections=[dict(heading="Scope")]),
+            ),
+            (CodingTurn, OutputRule.mixed_edits, dict(decision="finish")),
+            (
+                PrototypeBrowserCheck,
+                OutputRule.browser_argument,
+                dict(
+                    title="Save",
+                    steps=[
+                        dict(action="click", selector="#save"),
+                        dict(action="visible", selector="#saved"),
+                    ],
+                ),
+            ),
+        )
+        respond = AsyncMock()
+        http = await self.enterAsyncContext(
+            httpx.AsyncClient(transport=httpx.MockTransport(respond))
+        )
+        provider = GeminiAIProvider(
+            GeminiConfig(
+                _env_file=None, GEMINI_ENABLED=True, GOOGLE_CLOUD_PROJECT="test-project"
+            ),
+            client_factory=FakeClientFactory(
+                provider_fixture.offline_vertex_client(http)
+            ),
+        )
+        self.addAsyncCleanup(provider.aclose)
+        request = provider_fixture.GeminiProviderTests.request()
+        for schema, rule, output in cases:
+            frame = {
+                "candidates": [
+                    {
+                        "content": {"parts": [{"text": json.dumps(output)}]},
+                        "finishReason": "STOP",
+                    }
+                ]
+            }
+            respond.return_value = httpx.Response(
+                200,
+                text=f"data: {json.dumps(frame)}\n\n",
+                headers={"Content-Type": "text/event-stream"},
+            )
+
+            with self.subTest(schema=schema):
+                result = await provider.generate(
+                    replace(request, response_schema=schema, sources=())
+                )
+                self.assertIsInstance(result.output, schema)
+                config = json.loads(respond.await_args.args[0].content)[
+                    "generationConfig"
+                ]
+                wire = types.Schema.model_validate(config["responseSchema"])
+                self.assertIn(rule.value, wire.model_dump_json(exclude_none=True))
+                if schema is CodingTurn:
+                    local = schema.model_json_schema()["properties"]
+                    self.assertEqual(
+                        wire.properties["handoff"].max_length,
+                        local["handoff"]["maxLength"],
+                    )
+                    self.assertEqual(
+                        wire.properties["evidence_reads"].max_items,
+                        local["evidence_reads"]["maxItems"],
+                    )
+        self.assertEqual(respond.await_count, len(cases))
+
+    def test_coding_turn_enforces_small_limits_without_expanding_project_grammar(self):
+        from core.v1.services.build.coding_contracts import CodingTurn
+
+        wire = compact_schema(CodingTurn)
+        local = CodingTurn.model_json_schema()
+        for field, key in (("handoff", "maxLength"), ("evidence_reads", "maxItems")):
+            self.assertEqual(
+                wire["properties"][field][key], local["properties"][field][key]
+            )
+        self.assertNotIn(
+            "maxLength", wire["$defs"]["ProjectFile"]["properties"]["content"]
+        )
+
+    def test_model_feedback_includes_safe_bounds_and_omits_tracking_data(self):
+        from core.v1.services.agents.runtime.structured_response import (
+            StructuredResponseError,
+            parse_response,
+        )
+
+        class Draft(BaseModel):
+            label: str = Field(min_length=4)
+            rows: list[int] = Field(min_length=2)
+
+        with self.assertRaises(StructuredResponseError) as caught:
+            parse_response('{"label":"abc","rows":[1]}', Draft)
+        error = caught.exception
+        self.assertIn("at least 4 characters", error.detail)
+        self.assertIn("at least 2 items", error.detail)
+        self.assertNotIn("abc", error.detail)
+        self.assertNotIn("sha256", error.detail)
+        self.assertIn("response_sha256", error.diagnostics)
+
+    def test_cross_field_rules_have_private_actionable_feedback(self):
+        from core.v1.services.agents.runtime.structured_response import (
+            StructuredResponseError,
+            parse_response,
+        )
+        from core.v1.services.build.coding_contracts import CodingTurn
+        from core.v1.services.prototype.schemas import PrototypeBrowserCheck
+
+        for schema, payload, phrase in (
+            (
+                CodingTurn,
+                {"decision": "blocked", "commands": [1], "rationale": "private"},
+                "blocked",
+            ),
+            (
+                PrototypeBrowserCheck,
+                {
+                    "title": "private",
+                    "steps": [{"selector": "#s", "action": "click"}] * 2,
+                },
+                "assert",
+            ),
+        ):
+            with (
+                self.subTest(schema=schema),
+                self.assertRaises(StructuredResponseError) as caught,
+            ):
+                parse_response(json.dumps(payload), schema)
+            self.assertIn(phrase, caught.exception.detail)
+            self.assertNotIn("private", caught.exception.detail)
+            self.assertNotIn("the declared schema constraint", caught.exception.detail)
+
     def test_grammar_keeps_removed_bounds_visible_to_the_model(self):
         class Nested(BaseModel):
             rows: list[Bounded] = Field(max_length=7, description="Ordered rows.")

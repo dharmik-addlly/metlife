@@ -81,7 +81,9 @@ Capture what the evidence establishes. Do not turn examples into requirements.
 Use a separate supported statement per positive role and action with text
 "Permission" and permission containing role (up to 100 characters), action
 (short verb phrase, up to 80) and scope (object, limits, approvals, conditions
-and exceptions, up to 240). Use source terms. Cite all governing evidence.
+and exceptions, up to 240). The application renders the grant from these
+fields. Keep every restriction in scope and any separate fact in its own
+statement. Use source terms. Cite all governing evidence.
 Read the complete rule and surrounding qualifiers for each actor. Apply
 narrower answers throughout. Keep denials and duties as cited facts.
 Preserve default role assignment separately from role capabilities. Keep

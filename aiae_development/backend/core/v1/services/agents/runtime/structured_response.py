@@ -7,13 +7,46 @@ contain the contract identity, validation rule and redacted location.
 import hashlib
 import json
 import re
+from enum import Enum
 from functools import cache
 from typing import Any
 
 from pydantic import BaseModel, ValidationError
+from pydantic_core import PydanticCustomError
 
 from core.v1.services.agents.prompts import render_prompt
 from utils.v1.errors import ProviderUnavailableError
+
+
+class OutputRule(Enum):
+    """Static descriptions shared by the generator and local cross-field checks."""
+
+    permission_format = "Expected role, action, scope and optional rule ID."
+    permission_evidence = "Each permission needs a source and supported status."
+    permission_conflict = "Use one consistent grant with text set to Permission."
+    empty_group = "A group needs at least one fact or permission."
+    empty_section = "Select source passages or draft statements."
+    mixed_edits = "Choose a new draft or an incremental patch, not both."
+    missing_blocker = "Explain the missing input or tool that blocks the task."
+    blocked_actions = "A blocked turn must not perform actions."
+    browser_sequence = "Exercise a control and finish by asserting the result."
+    browser_selector = "Use a nonempty CSS selector without automation syntax."
+    browser_argument = (
+        "Supply value only for fill, select, text, item_text, count, value "
+        "and idle_seconds. All other actions require null."
+    )
+    browser_idle = "Simulate between 1 and 86400 idle seconds."
+    browser_count = "Supply a non-negative integer as text with up to five digits."
+    browser_text = "Supply the visible text or option label to match."
+    flow_citations = "Use only listed citations and reference each at least once."
+    business_steps = "Business UAT requires nonblank steps and an observable result."
+    shared_steps = "Use shared steps only for a business case without a walkthrough."
+    business_workflow = "Business cases require a workflow name."
+    technical_workflow = "Technical cases cannot have a business workflow or UAT view."
+
+    def error(self) -> PydanticCustomError:
+        """Keep model-controlled exception text out of diagnostics."""
+        return PydanticCustomError(self.name, self.value)
 
 
 def validation_summary(error: BaseException) -> str | None:
@@ -131,8 +164,32 @@ class StructuredResponseError(ProviderUnavailableError):
             "shared/provider_messages",
             "schema_correction",
             schema=schema.__name__,
-            issues=json.dumps(self.diagnostics, ensure_ascii=True),
+            issues=json.dumps(
+                {"category": category, "issues": self.diagnostics["issues"]},
+                ensure_ascii=True,
+                separators=(",", ":"),
+            ),
         )
+
+    def defect_signature(self) -> str | None:
+        """Compare broken rules on identical requests even if the prose changes."""
+        info = self.diagnostics
+        if info["category"] != "schema" or not info["issues"]:
+            return info.get("response_sha256")
+        # Generic validators and capped lists can hide different causes.
+        if len(info["issues"]) >= 20 or any(
+            issue.get("issue") in (None, "value_error", "extra_forbidden")
+            or "<unknown>" in issue.get("path", ())
+            for issue in info["issues"]
+        ):
+            return info.get("response_sha256")
+        rules = sorted(
+            json.dumps([issue.get("path"), issue["issue"], issue.get("expected")])
+            for issue in info["issues"]
+        )
+        return hashlib.sha256(
+            json.dumps([info["schema_sha256"], info["response_source"], rules]).encode()
+        ).hexdigest()
 
 
 @cache
@@ -189,6 +246,7 @@ def schema_error(
         "bool_type": "boolean",
         "uuid_parsing": "UUID",
         "string_pattern_mismatch": "the declared string format",
+        **{rule.name: rule.value for rule in OutputRule},
     }
     for item in cause.errors(include_url=False)[:20]:
         location = [
@@ -201,6 +259,20 @@ def schema_error(
             rule = length_hint(
                 limit, "item" if item["type"] == "too_long" else "character"
             )
+        minimum = item.get("ctx", {}).get("min_length")
+        if type(minimum) is int and item["type"] in {"too_short", "string_too_short"}:
+            unit = "item" if item["type"] == "too_short" else "character"
+            rule = f"at least {minimum} {unit}{'' if minimum == 1 else 's'}"
+        for code, key, phrase in (
+            ("greater_than_equal", "ge", "at least"),
+            ("greater_than", "gt", "greater than"),
+            ("less_than_equal", "le", "at most"),
+            ("less_than", "lt", "less than"),
+        ):
+            bound = item.get("ctx", {}).get(key)
+            if item["type"] == code and type(bound) in (int, float):
+                rule = f"{phrase} {bound}"
+                break
         issues.append(
             {
                 "path": location,

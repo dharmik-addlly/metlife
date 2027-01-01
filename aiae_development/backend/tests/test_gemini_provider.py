@@ -130,6 +130,17 @@ class FakeClient:
         await self.aio.aclose()
 
 
+def offline_vertex_client(http: httpx.AsyncClient) -> genai.Client:
+    """Run the real SDK against a test transport with a placeholder credential."""
+    return genai.Client(
+        vertexai=True,
+        project="test-project",
+        location="global",
+        credentials=AccessTokenCredentials(token="test"),
+        http_options=types.HttpOptions(api_version="v1", httpx_async_client=http),
+    )
+
+
 class FakeClientFactory:
     def __init__(self, client: GeminiClient) -> None:
         self.client = client
@@ -269,15 +280,7 @@ class GeminiProviderTests(unittest.IsolatedAsyncioTestCase):
                     transport=httpx.MockTransport(respond),
                     event_hooks={"request": [_observe_send]},
                 ) as http:
-                    client = genai.Client(
-                        vertexai=True,
-                        project="test-project",
-                        location="global",
-                        credentials=AccessTokenCredentials(token="test"),
-                        http_options=types.HttpOptions(
-                            api_version="v1", httpx_async_client=http
-                        ),
-                    )
+                    client = offline_vertex_client(http)
                     provider = GeminiAIProvider(
                         self.config, client_factory=FakeClientFactory(client)
                     )

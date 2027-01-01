@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 from uuid import uuid4
 
+from config.v1.agent_run_config import agent_run_config
 from core.v1.services.agents.runtime.concurrency import gather_ordered, run_independent
 from core.v1.services.agents.runtime.contracts import AIRequest, AISource
 from core.v1.services.agents.runtime.model_work import (
@@ -1259,7 +1260,7 @@ class ObservationTests(unittest.IsolatedAsyncioTestCase):
         draft = AIRequest("draft", (), (), ArchitectureDesign, "model", "v1", "low")
         review = replace(draft, system_instruction="review")
 
-        with patch("core.v1.services.telemetry.observations._STAGE_RECOVERY_LIMIT", 2):
+        with patch.object(agent_run_config, "AIAE_STAGE_RECOVERY_LIMIT", 2):
             await provider.generate(draft)
             await provider.generate(draft)  # Replayed exact request.
             resumed = ObservedProvider(source, WorkflowObservations(initial.rows))

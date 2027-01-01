@@ -14,6 +14,7 @@ from uuid import UUID
 
 from pydantic import Field, ValidationError
 
+from config.v1.agent_run_config import agent_run_config
 from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.prompts import (
     AgentPromptName,
@@ -36,6 +37,7 @@ from core.v1.services.agents.runtime.schemas import (
     StructuredOutput,
 )
 from core.v1.services.agents.runtime.structured_response import StructuredResponseError
+from core.v1.services.context.permission_repair import PermissionRepair
 from core.v1.services.context.provisional_cases import result_tables
 from core.v1.services.context.source_context_builder import SourceContext
 from core.v1.services.context.source_inventory import (
@@ -347,6 +349,8 @@ async def repair_draft_fields(
     provider: AIProvider, request: AIRequest, error: StructuredResponseError
 ) -> AIResult:
     """Replace malformed permission rows in place, keeping valid draft rows."""
+    if repair := PermissionRepair.from_error(ContextPackageOutput, error):
+        return await repair.apply(provider, request)
     if (
         error.diagnostics["schema"] != ContextPackageOutput.__name__
         or error.diagnostics["category"] != "schema"
@@ -588,16 +592,22 @@ async def revise_package(
     revision_request = correction(visible or package, findings)
     rejected = set()
     repair_anchors = None
-    for attempt in range(3):
+    field_repair = None
+    attempts = 1 if single_attempt else agent_run_config.AIAE_CORRECTION_ATTEMPTS
+    for attempt in range(attempts):
         result = None
         assembled = None
         incomplete = None
         started = perf_counter()
         try:
             try:
-                result = await provider.generate(
-                    replace(revision_request, recovery=True)
-                )
+                if field_repair is not None:
+                    repair, field_repair = field_repair, None
+                    result = await repair.apply(provider, request)
+                else:
+                    result = await provider.generate(
+                        replace(revision_request, recovery=True)
+                    )
                 revision = revision_request.response_schema.model_validate(
                     result.output
                 )
@@ -611,6 +621,12 @@ async def revise_package(
                     raise ValueError("Replace only the listed rejected statements.")
                 candidate = apply_revision(package, revision)
             except StructuredResponseError as error:
+                if not attempt and attempts > 1 and not on_partial:
+                    field_repair = PermissionRepair.from_error(
+                        revision_request.response_schema, error
+                    )
+                    if field_repair:
+                        continue
                 if on_partial and any(
                     issue.get("path", [])[:1] == ["edits"] and len(issue["path"]) > 1
                     for issue in error.diagnostics["issues"]
@@ -665,18 +681,14 @@ async def revise_package(
                     }
                     package = assembled.output
                     revision_request = correction(view, detail)
-                    if attempt == 2:
+                    if attempt == attempts - 1:
                         raise
                     continue
             if single_attempt and isinstance(error, ValueError):
                 raise ProviderUnavailableError("provider_invalid_response") from error
-            if (
-                single_attempt
-                or attempt == 2
-                or (
-                    isinstance(error, ProviderUnavailableError)
-                    and error.error_code != "provider_invalid_response"
-                )
+            if attempt == attempts - 1 or (
+                isinstance(error, ProviderUnavailableError)
+                and error.error_code != "provider_invalid_response"
             ):
                 raise
             revision_request = replace(

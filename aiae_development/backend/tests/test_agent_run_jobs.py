@@ -526,6 +526,9 @@ class DurableAgentRunTests(AgentLifecycleCase):
                 stage="context",
                 kind="model_request",
                 step="review",
+                model="test-model",
+                latency_ms=attempt * 100,
+                validation={"category": "schema"} if attempt == 1 else None,
                 background=True,
                 speculation="discarded",
                 status="failed" if attempt == 1 else "completed",
@@ -551,6 +554,20 @@ class DurableAgentRunTests(AgentLifecycleCase):
         self.assertEqual(stage["missing_usage_attempts"], 1)
         self.assertEqual(stage["missing_cache_reports"], 2)
         self.assertEqual(stage["model_recovery_requests"], 1)
+        self.assertEqual(
+            metrics["validation_by_model"],
+            [
+                dict(
+                    stage="context",
+                    model="test-model",
+                    step="review",
+                    requests=2,
+                    schema_failures=1,
+                    schema_failure_rate=0.5,
+                    schema_failure_latency_ms=100,
+                )
+            ],
+        )
 
     async def test_metrics_merge_overlapping_model_intervals_across_stage_aliases(self):
         from core.v1.services.telemetry.metrics import workflow_metrics

@@ -13,6 +13,7 @@ from sqlalchemy import event, select, update
 from sqlalchemy.orm import with_loader_criteria
 
 from config.v1.agent_run_config import agent_run_config
+from config.v1.metiq_config import gemini_config
 from core.v1.integrations.gemini.provider import GeminiAIProvider
 from core.v1.services.agents.graph.streaming import _failed_generation
 from core.v1.services.agents.jobs.service import AgentRunService
@@ -724,11 +725,12 @@ class StageJobRecoveryTests(AgentLifecycleCase):
         self.assertEqual(events.count("stage_retry_scheduled"), 1)
         self.assertEqual(self.progress_events.count("waiting_for_approval"), 1)
 
+    @patch.object(gemini_config, "GEMINI_CLARIFICATION_SKIP_EMPTY_REVIEW", False)
     async def test_actionable_review_retries_the_bound_node_before_approval(self):
         run = await self.submit()
         service = "core.v1.services.context.context_package_service"
         with (
-            patch(f"{service}._INVALID_RESPONSE_ATTEMPTS", 1),
+            patch.object(agent_run_config, "AIAE_CONTEXT_ATTEMPTS", 1),
             patch(f"{service}._audit_package", side_effect=rejected_review()),
         ):
             await self.execute(run)
@@ -832,7 +834,7 @@ class StageJobRecoveryTests(AgentLifecycleCase):
 
         self.worker._record_event = collect_start
         with (
-            patch("core.v1.services.telemetry.observations._STAGE_RECOVERY_LIMIT", 1),
+            patch.object(agent_run_config, "AIAE_STAGE_RECOVERY_LIMIT", 1),
             patch.object(
                 self.provider,
                 "generate",
@@ -889,6 +891,7 @@ class StageJobRecoveryTests(AgentLifecycleCase):
         self.assertFalse(await self.worker.run_once())
         self.assertNotIn("waiting_for_approval", self.progress_events)
 
+    @patch.object(gemini_config, "GEMINI_CLARIFICATION_SKIP_EMPTY_REVIEW", False)
     async def test_clarification_review_retry_keeps_the_completed_first_pass(self):
         run = await self.submit()
         generate = self.provider.generate

@@ -432,7 +432,7 @@ class StageOverlapTests(unittest.IsolatedAsyncioTestCase):
             return result
 
         with (
-            patch("core.v1.services.telemetry.observations._STAGE_RECOVERY_LIMIT", 1),
+            patch.object(agent_run_config, "AIAE_STAGE_RECOVERY_LIMIT", 1),
             patch(PREPARE, prepare),
             patch(PROTOTYPE, prototype),
         ):

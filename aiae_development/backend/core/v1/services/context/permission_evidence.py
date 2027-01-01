@@ -298,11 +298,15 @@ def _index_passages(
     sources: tuple[AISource, ...],
     aliases: dict[str, str],
     evidence: PermissionEvidence,
-) -> tuple[tuple[AISource, ...], dict[str, PermissionPassage], dict[str, list[str]]]:
+) -> tuple[
+    tuple[AISource, ...],
+    dict[str, PermissionPassage],
+    dict[str, list[dict[str, int | str]]],
+]:
     """Give each original passage an ID, preserving all competing source rows."""
     indexed = []
     passages = {}
-    choices = {}
+    evidence_index = {}
     for source in sources:
         ref = str(source.artifact_id)
         alias = aliases.setdefault(ref, f"S{len(aliases) + 1}")
@@ -321,9 +325,10 @@ def _index_passages(
                 passages[key] = PermissionPassage(reference=ref, quote=line)
                 rows.append(f"{key}\t{line}")
         if rows:
-            last = len(passages)
-            choices.setdefault(alias, []).append(
-                f"P{first}-P{last}" if first != last else f"P{first}"
+            # A range formatted like a citation can be mistaken for a grant's
+            # proof. Only individual passage IDs can bind document evidence.
+            evidence_index.setdefault(alias, []).append(
+                {"first_passage": first, "last_passage": len(passages)}
             )
         indexed.append(replace(source, content="\n".join(rows)))
     # Formal answers keep their paired question in the request for interpretation.
@@ -337,8 +342,8 @@ def _index_passages(
         key = aliases.setdefault(ref, f"S{len(aliases) + 1}")
         if item.body.strip():
             passages.setdefault(key, PermissionPassage(reference=ref, quote=item.body))
-            choices[key] = [key]
-    return tuple(indexed), passages, choices
+            evidence_index[key] = [{"cite": key}]
+    return tuple(indexed), passages, evidence_index
 
 
 class _InvalidGrants(InvalidReviewResponseError):
@@ -811,14 +816,16 @@ async def review_permissions(
             statements.append(wire)
         if statements:
             sections.append({"heading": section.heading, "statements": statements})
-    indexed, passages, choices = _index_passages(request.sources, aliases, evidence)
+    indexed, passages, evidence_index = _index_passages(
+        request.sources, aliases, evidence
+    )
     source_ids = {key: ref for ref, key in aliases.items()}
     candidate = json.dumps(
         {
             "scope": "grants_and_uncertainties" if full_coverage else "whole_package",
             "sections": sections,
             "source_ids": source_ids,
-            "evidence_ids": choices,
+            "evidence_index": evidence_index,
         },
         ensure_ascii=False,
         separators=(",", ":"),

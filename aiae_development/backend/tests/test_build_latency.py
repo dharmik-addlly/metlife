@@ -8,6 +8,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import AsyncMock, patch
 
+from config.v1.agent_run_config import agent_run_config
 from config.v1.metiq_config import gemini_config
 from core.v1.integrations.gemini.provider import GeminiAIProvider
 from core.v1.services.agents.runtime.budget import payload_components
@@ -36,8 +37,11 @@ from utils.v1.errors import ProviderUnavailableError
 
 
 class LatencyTests(unittest.IsolatedAsyncioTestCase):
+    @patch.object(gemini_config, "GEMINI_ROUTINE_THINKING_LEVEL", "low")
     async def test_nested_plan_correction_retains_constraints_and_approved_edits(self):
-        request = replace(fixture()[2], response_schema=CodingTurn)
+        request = replace(
+            fixture()[2], response_schema=CodingTurn, thinking_level="medium"
+        )
         client = AsyncMock()
         original = {
             "decision": "continue",
@@ -49,6 +53,7 @@ class LatencyTests(unittest.IsolatedAsyncioTestCase):
             if req.response_schema is CodingTurn:
                 parse_response(json.dumps(original), CodingTurn)
             self.assertEqual(set(req.response_schema.model_fields), {"plan"})
+            self.assertEqual(req.thinking_level, "low")
             with self.assertRaises(StructuredResponseError):
                 parse_response(
                     json.dumps({"plan": original["plan"]}), req.response_schema
@@ -105,6 +110,36 @@ class LatencyTests(unittest.IsolatedAsyncioTestCase):
         validate.assert_awaited_once_with(result)
         self.assertEqual(len(calls), 2)
 
+    async def test_rejected_note_correction_keeps_the_original_actions_local(self):
+        request = replace(fixture()[2], response_schema=CodingTurn)
+        client = AsyncMock()
+
+        async def generate(req):
+            attempt = client.generate.await_count
+            if attempt == 1:
+                parse_response(
+                    json.dumps(
+                        dict(decision="continue", commands=[1], handoff="x" * 601)
+                    ),
+                    CodingTurn,
+                )
+            self.assertFalse(req.sources)
+            self.assertEqual(set(req.response_schema.model_fields), {"handoff"})
+            if attempt == 2:
+                parse_response(
+                    '{"handoff":"small", "commands":[3]}', req.response_schema
+                )
+            return _agent_result(req.response_schema(handoff="fixed"), "repaired")
+
+        client.generate.side_effect = generate
+        result = await generate_checked(
+            client, request, lambda _: None, editable_notes=frozenset({"handoff"})
+        )
+        self.assertEqual(result.commands, [1])
+        self.assertEqual(result.handoff, "fixed")
+        self.assertEqual(client.generate.await_count, 3)
+
+    @patch.object(agent_run_config, "AIAE_CORRECTION_ATTEMPTS", 1)
     async def test_note_repair_cannot_add_commands_or_exceed_attempt_budget(self):
         request = replace(fixture()[2], response_schema=CodingTurn)
         client = AsyncMock()
@@ -120,6 +155,12 @@ class LatencyTests(unittest.IsolatedAsyncioTestCase):
 
         client.generate.side_effect = generate
         validate = AsyncMock()
+        with self.assertRaises(StructuredResponseError):
+            await generate_checked(
+                client, request, validate, editable_notes=frozenset({"handoff"})
+            )
+        self.assertEqual(len(calls), 1)
+        calls.clear()
         with self.assertRaises(StructuredResponseError):
             await generate_checked(
                 client,

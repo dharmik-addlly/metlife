@@ -147,6 +147,11 @@ an answer after any text reaches its subscriber.
 | `AIAE_MODEL_IDLE_SECONDS` | 90 | Restart this timer on each frame. |
 | `AIAE_MODEL_TIMEOUT_SECONDS` | Inherit `GEMINI_REQUEST_TIMEOUT_SECONDS` | Share one model time allowance across transport attempts for unchanged input. Explicit request and project limits take precedence when shorter. |
 | `AIAE_MODEL_STAGE_SECONDS` | Empty | Optional wall-time limits by exact graph node. Measure from its first model admission and restore on worker recovery. |
+| `AIAE_STAGE_RECOVERY_LIMIT` | 24 | Shared recovery calls per stage or approved build task. Zero disables automatic recovery in the metered workflow. |
+| `AIAE_IDENTICAL_REQUEST_LIMIT` | 4 | Maximum dispatches with the same request identity in one recovery scope. |
+| `AIAE_IDENTICAL_DEFECT_LIMIT` | 2 | Stop resending an unchanged request after this many consecutive matching defects. |
+| `AIAE_CONTEXT_ATTEMPTS` | 5 | Attempts per Context Package draft loop and per review loop, including the initial pass. |
+| `AIAE_CORRECTION_ATTEMPTS` | 3 | Attempts per context revision or structured build loop, including the first try. Explicit step budgets take precedence. |
 | `AIAE_BENCHMARK_STAGE_SECONDS` | Empty | Native benchmark only. Map a disposable system version UUID to cumulative active seconds per stage, for example 360. Includes foreground retries and decision answer checks through Implementation Plan. Excludes human waits, ordinary chat and speculative work before joining. Change the allowance or remove the version before an intentional continuation after exhaustion. |
 
 The estimated duration from comparable responses is a soft checkpoint.
@@ -172,10 +177,46 @@ Each attempt has its own budget reservation and observation. Direct calls outsid
 the metered workflow use only the primary. Leave fallback unset to keep all work
 on the primary model.
 
+## Context draft settings
+
+The first draft groups citations for workbooks, text above
+`AIAE_CONTEXT_GROUP_CHARS` (12,000 characters) or multiple documents at or
+above `AIAE_CONTEXT_MULTI_GROUP_CHARS` (4,000 characters in total).
+Drafting preserves the original evidence for subsequent checks.
+
+`GEMINI_CONTEXT_COMPACT_THINKING_LEVEL` accepts `adaptive` (default), `low`
+and `inherit`. It applies to eligible medium-reasoning initial drafts.
+For text, the defaults allow 32,000 UTF-8 source bytes, 6,000 UTF-8 message
+bytes and eight messages. Adjust `AIAE_CONTEXT_COMPACT_SOURCE_BYTES`,
+`AIAE_CONTEXT_COMPACT_MESSAGE_BYTES` and `AIAE_CONTEXT_COMPACT_MESSAGES`
+in the backend environment using the [sample configuration](../../../../.env.sample).
+High review reasoning keeps the original draft level. Workbooks have a
+separate eligibility check for a single fully indexed worksheet.
+
+Adaptive mode starts with the configured review preference for text and low
+reasoning for eligible workbooks. It compares timings for the same project
+version, model, step and similar input sizes without sending a probe.
+It can change levels when the alternative improves elapsed time per valid
+response with equal or better validation success and no increase in known
+cost per success, or when the preferred route rejected the request settings.
+Recovery, revisions and high-reasoning drafts retain their requested level.
+
 ## Measure the work
 
 `GET /api/v1/systems/{system_id}/workflow-metrics` reports the working version.
 Use the same inputs, model, approvals and machine when comparing changes.
+
+The `validation_by_model` array groups completed and failed requests by stage,
+model and response step. Each entry reports `schema_failures`, the fraction
+`schema_failure_rate`, and `schema_failure_latency_ms` summed across those
+failed calls. The duration includes model generation. Independent review
+findings, truncated streams and malformed JSON have separate diagnostics.
+
+By default, two responses that violate the same specific rules at the same field paths
+on an unchanged request stop further identical dispatches in that recovery
+scope. Changing evidence, allowed references or correction instructions
+produces a fresh request identity. Unknown fields and generic validator
+errors still require an exact repeated response to trigger this check.
 
 | Stage field | Meaning |
 | --- | --- |

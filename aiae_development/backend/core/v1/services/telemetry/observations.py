@@ -85,7 +85,6 @@ from core.v1.storage.bytes_reader import BytesAsyncReader
 from model.database.v1 import Execution
 from utils.v1.errors import ProviderUnavailableError
 
-_STAGE_RECOVERY_LIMIT = 24
 # A scheduling estimate for an unseen output shape under an opt-in allowance.
 # Large allocations leave provider-native response capacity unchanged.
 _COLD_OUTPUT_RESERVE = 65536
@@ -303,20 +302,26 @@ class WorkflowObservations:
             raise ProviderUnavailableError(
                 "agent_token_limit", message="This run reached its model token limit."
             )
-        if self.seen_requests[scope, digest] >= 4:
+        if (
+            self.seen_requests[scope, digest]
+            >= agent_run_config.AIAE_IDENTICAL_REQUEST_LIMIT
+        ):
             raise ProviderUnavailableError(
                 "stage_recovery_budget_exhausted",
                 message="The same request repeated without new input.",
             )
-        if self.repeated_defects.get((scope, digest), ("", 0))[1] >= 2:
+        if (
+            self.repeated_defects.get((scope, digest), ("", 0))[1]
+            >= agent_run_config.AIAE_IDENTICAL_DEFECT_LIMIT
+        ):
             raise ProviderUnavailableError(
                 "stage_recovery_budget_exhausted",
-                message="The same request returned identical defects twice. "
+                message="The same request reached the limit for identical defects. "
                 "Correct the reported field or evidence before retrying.",
             )
         if (recovery or (scope, digest) in self.seen_requests) and self.recovery_calls[
             scope
-        ] >= _STAGE_RECOVERY_LIMIT:
+        ] >= agent_run_config.AIAE_STAGE_RECOVERY_LIMIT:
             raise ProviderUnavailableError(
                 "stage_recovery_budget_exhausted",
                 message="Automatic repair paused after reaching the stage retry limit.",
@@ -1111,7 +1116,7 @@ class ObservedProvider:
         except BaseException as exc:
             if isinstance(exc, StructuredResponseError):
                 row.update(
-                    schema_defect_hash=exc.diagnostics.get("response_sha256"),
+                    schema_defect_hash=exc.defect_signature(),
                     validation=exc.diagnostics,
                     input_tokens=exc.input_token_count,
                     output_tokens=exc.output_token_count,

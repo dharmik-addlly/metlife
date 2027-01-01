@@ -1,4 +1,8 @@
-"""Estimate model behavior from comparable requests within one project version."""
+"""Estimate model behavior from comparable requests within one project version.
+
+Use recent provider timings and token usage to calibrate streaming timeouts
+and output budgets. Exclude cached responses and undispatched requests.
+"""
 
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass

@@ -4,10 +4,11 @@ Describe paged reads, literal searches, anchored edits and configured commands w
 prescribing a language, application structure or business implementation.
 """
 
-from typing import Literal
+from typing import ClassVar, Literal
 
 from pydantic import Field, field_validator, model_validator
 
+from core.v1.services.agents.runtime.structured_response import OutputRule
 from core.v1.services.build.editing import ProjectRepair
 from core.v1.services.build.schemas import BuildModel, BuildProject
 from model.api.v1.build_runtime import RuntimeCommand
@@ -58,13 +59,18 @@ class CodingStep(BuildModel):
 class CodingTurn(BuildModel):
     """Choose useful inspections, edits and provisioned checks in one model turn."""
 
-    decision: Literal["continue", "finish", "blocked"]
+    provider_bounds: ClassVar[tuple[str, ...]] = ("handoff", "evidence_reads")
+    decision: Literal["continue", "finish", "blocked"] = Field(
+        description=f"{OutputRule.blocked_actions.value} {OutputRule.mixed_edits.value}"
+    )
     rationale: str = Field(
         default="", max_length=3000, description="Required only for blocked decisions."
     )
     memory: str = Field(default="", max_length=6000)
     plan: list[CodingStep] = Field(default_factory=list, max_length=8)
-    handoff: str = Field(default="", max_length=600)
+    handoff: str = Field(
+        default="", max_length=600, description="On finish only. Use one short summary."
+    )
     reads: list[SourceRead] = Field(default_factory=list, max_length=12)
     searches: list[SourceSearch] = Field(default_factory=list, max_length=4)
     evidence_reads: list[EvidenceRead] = Field(default_factory=list, max_length=4)
@@ -106,9 +112,9 @@ class CodingTurn(BuildModel):
     def unambiguous_action(self) -> CodingTurn:
         """A turn cannot both replace a project and incrementally patch it."""
         if self.draft is not None and (self.patch is not None or self.line_edits):
-            raise ValueError("Choose a new draft or an incremental patch, not both.")
+            raise OutputRule.mixed_edits.error()
         if self.decision == "blocked" and not self.rationale.strip():
-            raise ValueError("Explain the missing input or tool that blocks the task.")
+            raise OutputRule.missing_blocker.error()
         if self.decision == "blocked" and (
             self.draft
             or self.patch
@@ -119,7 +125,7 @@ class CodingTurn(BuildModel):
             or self.searches
             or self.evidence_reads
         ):
-            raise ValueError("A blocked turn must not perform actions.")
+            raise OutputRule.blocked_actions.error()
         return self
 
 

@@ -8,8 +8,10 @@ from uuid import uuid4
 
 from pydantic import ValidationError
 
+from config.v1.agent_run_config import agent_run_config
 from config.v1.metiq_config import gemini_config
-from core.v1.services.agents.runtime.contracts import AIRequest, AISource
+from core.v1.services.agents.runtime.budget import payload_components
+from core.v1.services.agents.runtime.contracts import AIMessage, AIRequest, AISource
 from core.v1.services.agents.runtime.schemas import (
     ContextPackageOutput,
     SourceInventoryItem,
@@ -21,14 +23,18 @@ from core.v1.services.agents.runtime.structured_response import (
 from core.v1.services.context.package_draft import (
     DraftSection,
     PackageDraft,
-    ScopeCorrections,
     StatementGroup,
     WorkbookDraft,
     generate_draft,
 )
 from core.v1.services.context.package_passages import number_passages, project_passages
+from core.v1.services.context.permission_repair import PermissionCorrections
 from core.v1.services.context.source_extractors import label_untrusted_text
 from core.v1.services.context.source_inventory import PreparedSource
+from core.v1.services.telemetry.observations import (
+    ObservedProvider,
+    WorkflowObservations,
+)
 from tests.agent_stream_results import _agent_result
 from utils.v1.errors import ProviderUnavailableError
 
@@ -93,7 +99,7 @@ class GroupedDraftTests(unittest.IsolatedAsyncioTestCase):
         provider.generate.side_effect = [
             error,
             _agent_result(
-                ScopeCorrections(scopes=[{"index": 0, "scope": "team only"}]),
+                PermissionCorrections(corrections=[{"index": 0, "scope": "team only"}]),
                 "repair",
             ),
         ]
@@ -101,7 +107,11 @@ class GroupedDraftTests(unittest.IsolatedAsyncioTestCase):
         result = await generate_draft(provider, request, (answer_id,))
         initial, repair = [call.args[0] for call in provider.generate.await_args_list]
         self.assertIs(initial.response_schema, WorkbookDraft)
-        self.assertIs(repair.response_schema, ScopeCorrections)
+        self.assertIs(repair.response_schema, PermissionCorrections)
+        self.assertEqual(
+            json.loads(repair.messages[-1].text)[0]["source_references"],
+            [str(request.sources[1].artifact_id), answer_id],
+        )
         self.assertNotIn("Keep approvals.", repair.messages[-1].text)
         self.assertEqual(result.input_token_count, 112)
         self.assertEqual(
@@ -115,7 +125,7 @@ class GroupedDraftTests(unittest.IsolatedAsyncioTestCase):
         provider.generate.side_effect = [
             error,
             _agent_result(
-                ScopeCorrections(scopes=[{"index": 1, "scope": "team only"}]),
+                PermissionCorrections(corrections=[{"index": 1, "scope": "team only"}]),
                 "wrong",
             ),
         ]
@@ -207,6 +217,91 @@ class GroupedDraftTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             self.draft.sections[0].blocks[0].source_references, ["S2", "S3"]
         )
+
+    async def test_short_text_draft_uses_compact_reasoning_before_early_return(self):
+        request = replace(
+            self.request,
+            thinking_level="medium",
+            sources=self.request.sources[:1],
+            messages=(AIMessage("user", "Answer"),),
+        )
+        provider = AsyncMock()
+        for change, review, expected in (
+            ({}, "low", "low"),
+            ({}, "medium", "medium"),
+            (dict(recovery=True), "low", "medium"),
+            (dict(revision_binding=("base", "id")), "low", "medium"),
+            (dict(thinking_level="high"), "low", "high"),
+            (dict(messages=(AIMessage("user", "x" * 6001),)), "low", "medium"),
+        ):
+            with (
+                self.subTest(change=change, review=review),
+                patch.object(gemini_config, "GEMINI_REVIEW_THINKING_LEVEL", review),
+            ):
+                original = replace(request, **change)
+                await generate_draft(provider, original, ())
+                sent = provider.generate.await_args.args[0]
+                self.assertEqual(sent, replace(original, thinking_level=expected))
+
+    @patch.object(gemini_config, "GEMINI_REVIEW_THINKING_LEVEL", "low")
+    async def test_compact_reasoning_uses_comparable_history_and_explicit_policy(self):
+        request = replace(
+            self.request, sources=self.request.sources[:1], thinking_level="medium"
+        )
+        journal = WorkflowObservations()
+        api = AsyncMock()
+        provider = ObservedProvider(api, journal)
+        for level in ("low", "medium"):
+            for i in range(6):
+                journal._record_timing(
+                    dict(
+                        **payload_components(request),
+                        id=f"{level}-{i}",
+                        kind="model_request",
+                        stage="generation",
+                        step="ContextPackageOutput",
+                        model=request.model,
+                        thinking_level=level,
+                        prompt_version=request.prompt_version,
+                        status="failed" if level == "low" else "completed",
+                        error_code="provider_invalid_response"
+                        if level == "low"
+                        else None,
+                        latency_ms=100 if level == "low" else 200,
+                    )
+                )
+        with patch.object(provider, "generate", new_callable=AsyncMock) as generate:
+            for mode, model, expected in (
+                ("adaptive", request.model, "medium"),
+                ("adaptive", "unseen-model", "low"),
+                ("inherit", "unseen-model", "medium"),
+                ("low", request.model, "low"),
+            ):
+                with (
+                    self.subTest(mode=mode, model=model),
+                    patch.object(
+                        gemini_config, "GEMINI_CONTEXT_COMPACT_THINKING_LEVEL", mode
+                    ),
+                ):
+                    await generate_draft(provider, replace(request, model=model), ())
+                    self.assertEqual(
+                        generate.await_args.args[0].thinking_level, expected
+                    )
+        api.generate.assert_not_awaited()
+
+    @patch.object(gemini_config, "GEMINI_CONTEXT_COMPACT_THINKING_LEVEL", "low")
+    async def test_configured_grouping_and_utf8_limits_are_independent(self):
+        source = replace(self.request.sources[0], content="文" * 3)
+        request = replace(self.request, sources=(source,), thinking_level="medium")
+        provider = AsyncMock()
+        with patch.object(agent_run_config, "AIAE_CONTEXT_COMPACT_SOURCE_BYTES", 8):
+            await generate_draft(provider, request, ())
+            self.assertEqual(provider.generate.await_args.args[0], request)
+        with patch.object(agent_run_config, "AIAE_CONTEXT_GROUP_CHARS", 2):
+            await generate_draft(provider, request, ())
+            self.assertIs(
+                provider.generate.await_args.args[0].response_schema, PackageDraft
+            )
 
     async def test_retry_and_small_draft_keep_the_original_contract(self):
         for request in (

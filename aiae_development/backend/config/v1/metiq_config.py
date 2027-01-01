@@ -65,7 +65,7 @@ class GeminiConfig(BaseSettingsWrapper):
     GEMINI_CLARIFICATION_THINKING_LEVEL: Literal["low", "medium", "high"] = "medium"
     GEMINI_CLARIFICATION_PROMPT_VERSION: str = "clarification-v22"
     GEMINI_CONTEXT_CHAT_PROMPT_VERSION: str = "context-chat-v18"
-    GEMINI_CONTEXT_PACKAGE_PROMPT_VERSION: str = "context-package-v30"
+    GEMINI_CONTEXT_PACKAGE_PROMPT_VERSION: str = "context-package-v31"
     GEMINI_REQUIREMENTS_PROMPT_VERSION: str = "requirements-v31"
     GEMINI_TEST_CASES_PROMPT_VERSION: str = "test-cases-v29"
     GEMINI_DATA_SOURCES_PROMPT_VERSION: str = "data-sources-v14"
@@ -85,6 +85,9 @@ class GeminiConfig(BaseSettingsWrapper):
     GEMINI_FLOW_SPLIT_SCENARIOS: int = Field(default=32, ge=1)
     GEMINI_FLOW_AUTO_RECHECK_PASSES: int = Field(default=2, ge=0, le=5)
     GEMINI_MAPPING_COMPACT_THINKING_LEVEL: Literal["low", "inherit"] = "inherit"
+    GEMINI_CONTEXT_COMPACT_THINKING_LEVEL: Literal["low", "adaptive", "inherit"] = (
+        "adaptive"
+    )
     GEMINI_EVIDENCE_CHUNK_BYTES: int = Field(default=45_000, ge=4_096)
     GEMINI_EVIDENCE_SOURCE_BYTES: int = Field(default=12_000, ge=1_000)
     GEMINI_EVIDENCE_MAX_CONCURRENCY: int = Field(default=8, gt=0, le=32)

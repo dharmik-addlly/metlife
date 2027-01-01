@@ -1,8 +1,8 @@
 """Reduce provider grammar complexity without relaxing local output validation.
 
-Gemini can reject nested bounded collections before generation. Omit upper size
-bounds from the grammar and express them in field descriptions. The original
-Pydantic model validates every returned value and retains all application limits.
+Deeply nested bounded collections can make the grammar too complex. Keep
+explicitly selected top-level bounds and describe every limit. The original
+Pydantic model still validates every returned value.
 """
 
 from copy import deepcopy
@@ -47,7 +47,15 @@ def _transport_schema(schema: type[BaseModel]) -> tuple[dict, bool]:
             return [visit(child) for child in value]
         return value
 
-    return visit(schema.model_json_schema()), changed
+    local = schema.model_json_schema()
+    wire = visit(local)
+    # Opt in only shallow fields. Derive each bound from the actual contract.
+    for name in getattr(schema, "provider_bounds", ()):
+        field = local["properties"][name]
+        for key in ("maxLength", "maxItems"):
+            if key in field:
+                wire["properties"][name][key] = field[key]
+    return wire, changed
 
 
 def compact_schema(

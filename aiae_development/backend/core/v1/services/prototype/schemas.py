@@ -19,6 +19,8 @@ from pydantic import (
 )
 from pydantic.json_schema import SkipJsonSchema
 
+from core.v1.services.agents.runtime.structured_response import OutputRule
+
 JourneyText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
 
@@ -154,7 +156,7 @@ class PrototypeBrowserStep(PrototypeModel):
         "value",
         "idle_seconds",
         "reload",
-    ]
+    ] = Field(description=OutputRule.browser_argument.value)
     selector: str = Field(min_length=1, max_length=160)
     value: str | None = Field(default=None, max_length=300)
 
@@ -162,24 +164,24 @@ class PrototypeBrowserStep(PrototypeModel):
     def check_action_value(self) -> Self:
         """Require only the argument that the selected browser operation accepts."""
         if not self.selector.strip() or ">>" in self.selector:
-            raise ValueError("Use a nonempty CSS selector without automation syntax.")
+            raise OutputRule.browser_selector.error()
         if (self.value is not None) != (
             self.action
             in {"fill", "select", "text", "item_text", "count", "value", "idle_seconds"}
         ):
-            raise ValueError("Unexpected argument for this browser action.")
+            raise OutputRule.browser_argument.error()
         if self.action == "idle_seconds" and (
             not re.fullmatch(r"[1-9][0-9]{0,4}", self.value) or int(self.value) > 86400
         ):
-            raise ValueError("Simulate between 1 and 86400 idle seconds.")
+            raise OutputRule.browser_idle.error()
         if self.action == "count" and (
             not self.value.isascii()
             or not self.value.isdecimal()
             or len(self.value) > 5
         ):
-            raise ValueError("A count must be a non-negative integer as text.")
+            raise OutputRule.browser_count.error()
         if self.action in {"text", "item_text", "select"} and not self.value.strip():
-            raise ValueError("Supply the visible text or option label to match.")
+            raise OutputRule.browser_text.error()
         return self
 
 
@@ -191,7 +193,11 @@ class PrototypeBrowserCheck(PrototypeModel):
         description="Unique check title, at most 120 characters."
     )
     steps: list[PrototypeBrowserStep] = Field(
-        min_length=2, description="2 to 24 actions and assertions including setup."
+        min_length=2,
+        description=(
+            f"2 to 24 steps. {OutputRule.browser_sequence.value} "
+            "End with text, item_text, count, visible or value."
+        ),
     )
 
     test_ids: list[str] = Field(
@@ -229,7 +235,7 @@ class PrototypeBrowserCheck(PrototypeModel):
         if self.steps[-1].action not in assertions or all(
             step.action in assertions for step in self.steps
         ):
-            raise ValueError("Exercise a control and finish by asserting the result.")
+            raise OutputRule.browser_sequence.error()
         return self
 
 

@@ -14,6 +14,7 @@ from pydantic import AfterValidator, Field, model_validator
 from pydantic.json_schema import SkipJsonSchema
 
 from core.v1.services.agents.runtime.schemas import StructuredOutput
+from core.v1.services.agents.runtime.structured_response import OutputRule
 
 if TYPE_CHECKING:
     from core.v1.services.data_design.field_identity import FieldReferenceIndex
@@ -352,16 +353,16 @@ class _GraphFields[Step: _StepFields](StructuredOutput):
 class FlowGraph(_GraphFields[IndexedStep]):
     """Provider response with a shared citation list for all steps."""
 
-    citations: list[DataFlowCitation]
+    citations: list[DataFlowCitation] = Field(
+        description=OutputRule.flow_citations.value
+    )
 
     @model_validator(mode="after")
     def check_citations(self) -> FlowGraph:
         """Require every indexed citation to be used and every index to exist."""
         used = {ref for step in self.steps for ref in step.evidence}
         if used != set(range(1, len(self.citations) + 1)):
-            raise ValueError(
-                "Use only listed citations and reference each at least once."
-            )
+            raise OutputRule.flow_citations.error()
         return self
 
     def expand(self) -> DataFlowDesign:

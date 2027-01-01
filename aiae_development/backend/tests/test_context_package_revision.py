@@ -8,6 +8,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 from uuid import uuid4
 
+from config.v1.agent_run_config import agent_run_config
 from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.runtime.contracts import AIMessage, AISource
 from core.v1.services.agents.runtime.quality_review import (
@@ -59,6 +60,7 @@ from core.v1.services.context.permission_evidence import (
     PermissionEvidence,
     PermissionReview,
 )
+from core.v1.services.context.permission_repair import PermissionCorrections
 from core.v1.services.context.source_context_builder import SourceContext
 from core.v1.services.context.source_inventory import (
     InvalidInventoryEvidence,
@@ -535,6 +537,184 @@ class ContextPackageRevisionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(change.changed_paths, [])
         self.assertEqual(change.removed, [("Rules", "supported", "Keep existing rule")])
 
+    def test_structured_permission_owns_display_text_and_preserves_evidence(self):
+        permission = ContextPermission(
+            role="Managers", action="view", scope="team tasks only", rule_id="A/1"
+        )
+        row = dict(
+            text="Managers can view their team's tasks.",
+            classification="supported",
+            source_references=["@12345678", "@abcdef01"],
+            permission=permission.model_dump(),
+        )
+        raw = {"sections": [{"heading": "Rules", "statements": [row]}]}
+        parsed = parse_response(json.dumps(raw), ContextPackageOutput)
+        bound = parsed.sections[0].statements[0]
+        self.assertEqual(bound.text, permission.as_text())
+        self.assertEqual(bound.permission, permission)
+        self.assertEqual(bound.source_references, row["source_references"])
+        self.assertEqual(
+            ContextPackageOutput.model_validate_json(parsed.statement_json()), parsed
+        )
+        self.assertEqual(
+            ContextPackageStatementOutput(**{**row, "permission": None}).text,
+            row["text"],
+        )
+
+    def test_invalid_permission_has_specific_value_free_diagnostics(self):
+        row = dict(
+            text="Permission",
+            classification="supported",
+            source_references=["secret"],
+            permission=dict(role="Managers", action="view", scope="team tasks"),
+        )
+        for change, code in (
+            (dict(source_references=[]), "permission_evidence"),
+            (dict(classification="open_item"), "permission_evidence"),
+            (dict(classification="assumption"), "permission_evidence"),
+            (
+                dict(text="Permission · Managers · view · all tasks"),
+                "permission_conflict",
+            ),
+            (dict(text="Permission · Managers", permission=None), "permission_format"),
+        ):
+            with self.subTest(change=change):
+                raw = {
+                    "sections": [
+                        {"heading": "Rules", "statements": [{**row, **change}]}
+                    ]
+                }
+                with self.assertRaises(StructuredResponseError) as caught:
+                    parse_response(json.dumps(raw), ContextPackageOutput)
+                (issue,) = caught.exception.diagnostics["issues"]
+                self.assertEqual(issue["issue"], code)
+                self.assertNotEqual(issue["expected"], "the declared schema constraint")
+                self.assertNotIn("secret", caught.exception.detail)
+                self.assertNotIn("Managers", caught.exception.detail)
+
+    async def test_context_retry_keeps_answers_and_only_the_latest_finding(self):
+        source = AISource(uuid4(), "Brief", "source", "text/plain", "Rules")
+        context = SimpleNamespace(sources=(source,))
+        answer = AIMessage("user", "A formal answer")
+        request = replace(
+            ContextPackageService._provider_request(context, ()), messages=(answer,)
+        )
+        for statement in self.package.sections[0].statements:
+            statement.source_references = [str(source.artifact_id)]
+        provider = AsyncMock()
+        provider.generate.side_effect = [
+            ContextPackageService._invalid_statement("First finding"),
+            ContextPackageService._invalid_statement("Latest finding"),
+            _agent_result(self.package, "corrected"),
+        ]
+        await ContextPackageService._request_markdown(provider, request, context, ())
+        retry = provider.generate.await_args.args[0]
+        self.assertTrue(retry.recovery)
+        self.assertEqual(retry.messages[:-1], (answer,))
+        self.assertIn("Latest finding", retry.messages[-1].text)
+        self.assertNotIn("First finding", retry.messages[-1].text)
+
+    @patch.object(agent_run_config, "AIAE_CORRECTION_ATTEMPTS", 1)
+    async def test_last_attempt_does_not_queue_another_permission_repair(self):
+        raw = dict(
+            edits=[
+                dict(
+                    heading="Rules",
+                    old_text=None,
+                    statement=dict(
+                        text="Permission",
+                        classification="supported",
+                        source_references=["source"],
+                        permission=dict(
+                            role="Reviewer", action="inspect", scope="x" * 241
+                        ),
+                    ),
+                )
+            ]
+        )
+        with self.assertRaises(StructuredResponseError) as caught:
+            parse_response(json.dumps(raw), PackageRevision)
+        provider = AsyncMock()
+        provider.generate.side_effect = caught.exception
+        with self.assertRaises(StructuredResponseError):
+            await revise_package(
+                provider,
+                initial_request(build_evidence()),
+                self.package,
+                "Check",
+                Mock(),
+            )
+        provider.generate.assert_awaited_once()
+
+    async def test_permission_repair_preserves_valid_edits_and_rejects_other_changes(
+        self,
+    ):
+        grant = dict(
+            text="Permission",
+            classification="supported",
+            source_references=["source-id"],
+            permission=dict(
+                role="Reviewer", action="inspect", scope="x" * 241, rule_id="R1"
+            ),
+        )
+        raw = dict(
+            edits=[
+                dict(
+                    heading="Rules",
+                    old_text=None,
+                    statement=statement("Untouched edit").model_dump(),
+                ),
+                dict(heading="Rules", old_text=None, statement=grant),
+            ]
+        )
+
+        for changes in (
+            dict(scope="assigned records"),
+            dict(scope="all", action="delete"),
+        ):
+            with self.subTest(changes=changes):
+                calls = []
+
+                async def generate(req, calls=calls, changes=changes):
+                    calls.append(req)
+                    if len(calls) == 1:
+                        parse_response(json.dumps(raw), PackageRevision)
+                    if len(calls) == 2:
+                        self.assertIs(req.response_schema, PermissionCorrections)
+                        self.assertNotIn("Untouched edit", str(req.messages))
+                        self.assertNotIn("Keep existing rule", str(req.messages))
+                        row = {"index": 0, **changes}
+                        return _agent_result(
+                            req.response_schema(corrections=[row]), "fix"
+                        )
+                    self.assertIs(req.response_schema, PackageRevision)
+                    raise ProviderUnavailableError("provider_timeout")
+
+                validated = []
+                request = replace(initial_request(build_evidence()), messages=())
+                future = revise_package(
+                    SimpleNamespace(generate=generate),
+                    request,
+                    self.package,
+                    "Correct grants",
+                    validated.append,
+                )
+                if "action" in changes:
+                    with self.assertRaises(ProviderUnavailableError):
+                        await future
+                    self.assertFalse(validated)
+                    self.assertEqual(len(calls), 3)
+                    continue
+                result = await future
+                self.assertEqual(len(calls), 2)
+                self.assertEqual(len(validated), 1)
+                rows = result.output.sections[0].statements
+                self.assertEqual(rows[-2].text, "Untouched edit")
+                self.assertEqual(
+                    rows[-1].permission.model_dump(), grant["permission"] | changes
+                )
+                self.assertEqual(rows[-1].source_references, grant["source_references"])
+
     async def test_overlong_permission_retries_only_its_original_statement(self):
         source = AISource(
             uuid4(),
@@ -561,9 +741,7 @@ class ContextPackageRevisionTests(unittest.IsolatedAsyncioTestCase):
         raw["sections"][0]["statements"][1]["permission"]["action"] = "x" * 81
         with self.assertRaises(StructuredResponseError) as rejected:
             parse_response(json.dumps(raw), ContextPackageOutput)
-        response = ContextPackageOutput(
-            sections=[ContextPackageSectionOutput(heading="Rules", statements=[grant])]
-        )
+        response = PermissionCorrections(corrections=[{"index": 0, "action": "view"}])
         provider = AsyncMock()
         provider.generate.side_effect = [
             rejected.exception,
@@ -578,6 +756,7 @@ class ContextPackageRevisionTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(result.output, self.package)
 
+    @patch.object(gemini_config, "GEMINI_REVIEW_THINKING_LEVEL", "medium")
     async def test_restart_reuses_the_valid_edit_from_a_malformed_patch(self):
         source = AISource(
             uuid4(), "Brief", "source_document", "text/plain", "Keep both rules."
@@ -1227,6 +1406,22 @@ class ContextPackageRevisionTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertIs(result.output.sections, rejected.sections)
         self.assertNotEqual(rejected.source_inventory[0].quote, item.quote)
+
+        # An earlier schema retry must not consume the focused quote repair.
+        provider.generate.reset_mock()
+        provider.generate.side_effect = [
+            StructuredResponseError(ContextPackageOutput, "schema", "Invalid draft"),
+            _agent_result(rejected, "valid-schema"),
+            _agent_result(InventoryCorrection(source_inventory=[item]), "corrected"),
+        ]
+        result, _ = await ContextPackageService._request_markdown(
+            provider, request, context, ()
+        )
+        self.assertIs(
+            provider.generate.await_args.args[0].response_schema, InventoryCorrection
+        )
+        self.assertIs(result.output.sections, rejected.sections)
+        self.assertEqual(result.output.source_inventory, [item])
 
         for invalid in (
             item.model_copy(update={"identifier": "A"}),

@@ -218,13 +218,14 @@ class PermissionRecoveryTests(IsolatedAsyncioTestCase):
             )
             candidate = json.loads(call.sources[-1].content)
             self.assertEqual(
-                candidate["evidence_ids"],
+                candidate["evidence_index"],
                 {
-                    "S1": ["P1-P2"],
-                    "S2": ["S2"],
-                    "S3": ["P3"],
+                    "S1": [{"first_passage": 1, "last_passage": 2}],
+                    "S2": [{"cite": "S2"}],
+                    "S3": [{"first_passage": 3, "last_passage": 3}],
                 },
             )
+            self.assertNotIn("P1-P2", call.sources[-1].content)
             rows = candidate["sections"][0]["statements"]
             self.assertEqual(
                 [r["grant_id"] for r in rows if "grant_id" in r],

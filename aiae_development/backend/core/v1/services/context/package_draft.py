@@ -10,17 +10,16 @@ import re
 from dataclasses import replace
 from typing import Literal, Self
 
-from pydantic import Field, StrictInt, ValidationError, model_validator
+from pydantic import Field, StrictInt, model_validator
 
+from config.v1.agent_run_config import agent_run_config
 from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.prompts import render_prompt
 from core.v1.services.agents.runtime.contracts import (
-    AIMessage,
     AIProvider,
     AIRequest,
     AIResult,
     AISource,
-    reported_total,
 )
 from core.v1.services.agents.runtime.schemas import (
     ContextPackageOutput,
@@ -30,11 +29,16 @@ from core.v1.services.agents.runtime.schemas import (
     SourceInventoryItem,
     StructuredOutput,
 )
-from core.v1.services.agents.runtime.structured_response import StructuredResponseError
+from core.v1.services.agents.runtime.structured_response import (
+    OutputRule,
+    StructuredResponseError,
+)
 from core.v1.services.context.package_passages import number_passages
+from core.v1.services.context.permission_repair import PermissionRepair
 from core.v1.services.context.provisional_cases import CaseTable, result_tables
 from core.v1.services.context.source_extractors import UNTRUSTED_SOURCE_NOTICE
 from core.v1.services.context.source_inventory import PreparedSource, owning_paths
+from core.v1.services.telemetry.observations import select_adaptive_request
 from utils.v1.errors import ProviderUnavailableError
 
 
@@ -44,17 +48,19 @@ class StatementGroup(StructuredOutput):
     classification: Literal["supported", "assumption", "open_item"]
     source_references: list[str]
     facts: list[str]
-    permissions: list[ContextPermission]
+    permissions: list[ContextPermission] = Field(
+        description=OutputRule.permission_evidence.value
+    )
 
     @model_validator(mode="after")
     def validate_group(self) -> Self:
         """Reject empty groups and grants without supporting evidence."""
         if not self.facts and not self.permissions:
-            raise ValueError("A group needs at least one fact or permission.")
+            raise OutputRule.empty_group.error()
         if self.permissions and (
             self.classification != "supported" or not self.source_references
         ):
-            raise ValueError("A permission needs a source and supported status.")
+            raise OutputRule.permission_evidence.error()
         return self
 
 
@@ -69,7 +75,7 @@ class DraftSection(StructuredOutput):
     def require_content(self) -> Self:
         """A topic can consist entirely of model-selected source paragraphs."""
         if not self.blocks and not self.retain:
-            raise ValueError("Select source passages or draft statements.")
+            raise OutputRule.empty_section.error()
         return self
 
 
@@ -137,104 +143,6 @@ class WorkbookRecovery(ContextPackageOutput):
     """Use ordinary statement rows on retry while preserving worksheet selection."""
 
     case_tables: list[CaseTable]
-
-
-class ScopeCorrection(StructuredOutput):
-    """Identify one rejected grant without rewriting its role, action or evidence."""
-
-    index: StrictInt
-    scope: str = Field(min_length=1, max_length=240, pattern=r"^[^·\r\n]+$")
-
-
-class ScopeCorrections(StructuredOutput):
-    """Return only replacements for the rejected permission scopes."""
-
-    scopes: list[ScopeCorrection] = Field(min_length=1, max_length=8)
-
-
-async def _repair_grouped_scopes(
-    provider: AIProvider,
-    request: AIRequest,
-    schema: type[PackageDraft],
-    error: StructuredResponseError,
-) -> AIResult:
-    """Correct only long scopes in a complete grouped response, then revalidate it."""
-    issues = error.diagnostics["issues"]
-    if (
-        error.diagnostics["schema"] != schema.__name__
-        or error.diagnostics["category"] != "schema"
-        or not error.raw_response
-        or not 1 <= len(issues) <= 8
-    ):
-        raise error
-    raw = json.loads(error.raw_response)
-    grants = []
-    for issue in issues:
-        path = issue.get("path", [])
-        if (
-            issue.get("issue") != "string_too_long"
-            or len(path) != 7
-            or path[::2] != ["sections", "blocks", "permissions", "scope"]
-            or any(type(i) is not int or i < 0 for i in path[1::2])
-        ):
-            raise error
-        i, j, k = path[1::2]
-        try:
-            block = raw["sections"][i]["blocks"][j]
-            grant = block["permissions"][k]
-            references = block["source_references"]
-            if not isinstance(grant["scope"], str) or len(grant["scope"]) <= 240:
-                raise error
-        except (KeyError, IndexError, TypeError) as exc:
-            raise error from exc
-        grants.append((grant, references))
-
-    # Only the invalid fields are sent back. All other content remains private
-    # to the host and must pass the original schema before expansion.
-    prompt = render_prompt(
-        "context/context_package_service_messages",
-        "repair_grouped_scopes",
-        rows=json.dumps(
-            [
-                {"index": i, "permission": grant, "source_references": refs}
-                for i, (grant, refs) in enumerate(grants)
-            ],
-            ensure_ascii=False,
-        ),
-    )
-    result = await provider.generate(
-        replace(
-            request,
-            response_schema=ScopeCorrections,
-            messages=(*request.messages, AIMessage("user", prompt)),
-            recovery=True,
-            prompt_version=request.prompt_version + "-scope",
-        )
-    )
-    try:
-        edits = ScopeCorrections.model_validate(result.output).scopes
-        if len(edits) != len(grants) or {r.index for r in edits} != set(
-            range(len(grants))
-        ):
-            raise error
-        for row in edits:
-            grants[row.index][0]["scope"] = row.scope
-        output = schema.model_validate(raw, strict=True)
-    except ValidationError as exc:
-        raise error from exc
-    return replace(
-        result,
-        output=output,
-        input_token_count=reported_total(
-            (result.input_token_count, error.input_token_count)
-        ),
-        output_token_count=reported_total(
-            (result.output_token_count, error.output_token_count)
-        ),
-        cached_input_token_count=reported_total(
-            (result.cached_input_token_count, error.cached_input_token_count)
-        ),
-    )
 
 
 class SettledStory(StructuredOutput):
@@ -366,6 +274,21 @@ def retain_role_defaults(
                 facts.append(text.casefold())
 
 
+def _compact_request(
+    provider: AIProvider, request: AIRequest, *, workbook: bool
+) -> AIRequest:
+    """Compare eligible reasoning levels on the actual outgoing draft schema."""
+    mode = gemini_config.GEMINI_CONTEXT_COMPACT_THINKING_LEVEL
+    if mode == "inherit":
+        return request
+    low = replace(request, thinking_level="low")
+    if mode == "low":
+        return low
+    if workbook or gemini_config.GEMINI_REVIEW_THINKING_LEVEL == "low":
+        return select_adaptive_request(provider, low, request)
+    return select_adaptive_request(provider, request, low)
+
+
 async def generate_draft(
     provider: AIProvider,
     request: AIRequest,
@@ -388,10 +311,33 @@ async def generate_draft(
     # A workbook repeats its evidence IDs across rows even in a small project.
     # Keep the original schema for short notes and for recovery.
     grouped = not request.recovery and (
-        workbook or size > 12_000 or (len(request.sources) > 1 and size >= 4_000)
+        workbook
+        or size > agent_run_config.AIAE_CONTEXT_GROUP_CHARS
+        or (
+            len(request.sources) > 1
+            and size >= agent_run_config.AIAE_CONTEXT_MULTI_GROUP_CHARS
+        )
+    )
+    # Short notes use the full statement schema, but qualify for the same
+    # compact first pass as grouped text. Recovery retains design reasoning.
+    compact_text = (
+        not workbook
+        and not request.recovery
+        and not request.revision_binding
+        and request.thinking_level == "medium"
+        and gemini_config.GEMINI_REVIEW_THINKING_LEVEL != "high"
+        and len(request.messages) <= agent_run_config.AIAE_CONTEXT_COMPACT_MESSAGES
+        and sum(len(m.text.encode()) for m in request.messages)
+        <= agent_run_config.AIAE_CONTEXT_COMPACT_MESSAGE_BYTES
+        and sum(len(s.content.encode()) for s in request.sources)
+        <= agent_run_config.AIAE_CONTEXT_COMPACT_SOURCE_BYTES
     )
     if not grouped and not workbook:
-        return await provider.generate(request)
+        return await provider.generate(
+            _compact_request(provider, request, workbook=False)
+            if compact_text
+            else request
+        )
     ids = [str(s.artifact_id) for s in request.sources] + list(conversation_ids)
     keys = {f"S{i}": ref for i, ref in enumerate(dict.fromkeys(ids), 1)}
     sources, passages = request.sources, {}
@@ -427,23 +373,7 @@ async def generate_draft(
             "indexed_result_tables",
             worksheets=json.dumps([name for _, name in tables], ensure_ascii=False),
         )
-    # Only an entirely indexed extraction can use routine reasoning. Mixed
-    # documents, user decisions, and ambiguous tables require synthesis.
-    source_bytes = sum(
-        len(s.content.encode()) for s in request.sources if isinstance(s.content, str)
-    )
-    message_bytes = sum(len(m.text.encode()) for m in request.messages)
-    compact_text = (
-        not workbook
-        and not request.recovery
-        and not request.revision_binding
-        and source_bytes <= 32_000
-        and len(request.messages) <= 8
-        and message_bytes <= 6_000
-        and gemini_config.GEMINI_REVIEW_THINKING_LEVEL == "low"
-        and request.thinking_level == "medium"
-        and all(isinstance(s.content, str) for s in request.sources)
-    )
+    # Workbooks qualify only for an entirely indexed extraction.
     routine = compact_text or (
         grouped
         and not request.messages
@@ -465,17 +395,21 @@ async def generate_draft(
     )
     draft_request = replace(
         request,
-        thinking_level="low" if routine else request.thinking_level,
         sources=sources,
         response_schema=schema,
         system_instruction=instruction,
     )
+    if routine:
+        draft_request = _compact_request(provider, draft_request, workbook=workbook)
     try:
         result = await provider.generate(draft_request)
     except StructuredResponseError as exc:
         if not grouped or starters is not None:
             raise
-        result = await _repair_grouped_scopes(provider, request, schema, exc)
+        repair = PermissionRepair.from_error(schema, exc)
+        if repair is None:
+            raise
+        result = await repair.apply(provider, request, aliases=keys)
     if not isinstance(result.output, (PackageDraft, WorkbookRecovery)):
         return result
     # Some providers return the documented UUID prefix without its @.

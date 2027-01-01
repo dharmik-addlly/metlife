@@ -21,6 +21,7 @@ from pydantic import ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from config.v1.agent_run_config import agent_run_config
 from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.prompts import (
     AgentPromptName,
@@ -185,7 +186,6 @@ from utils.v1.errors import ConflictError, ProviderUnavailableError
 _RUN_TYPE = "context_package"
 _AGENT_KEY = "discovery_agent"
 DIRECT_CONTEXT_STEP = "context.package.single_review"
-_INVALID_RESPONSE_ATTEMPTS = 5
 _RESERVED_HEADINGS = {"context package", "source register", "sources and answers"}
 logger = logging.getLogger(__name__)
 
@@ -2623,7 +2623,8 @@ class ContextPackageService:
             ),
         )
 
-        for attempt in range(_INVALID_RESPONSE_ATTEMPTS):
+        attempts = agent_run_config.AIAE_CONTEXT_ATTEMPTS
+        for attempt in range(attempts):
             review_result = _preserve_source_rows(review_result, request, tables)
             await save_draft(review_result)
             package = ContextPackageService._context_output(review_result)
@@ -2758,7 +2759,7 @@ class ContextPackageService:
             except QualityReviewError as exc:
                 if preview:
                     preview.finish()
-                if attempt == _INVALID_RESPONSE_ATTEMPTS - 1:
+                if attempt == attempts - 1:
                     raise
                 prior_permissions = None
                 failures = exc.repair_detail
@@ -2947,6 +2948,8 @@ class ContextPackageService:
     ) -> tuple[AIResult, str]:
         """Request and validate one structured Context Package response."""
         rejected: set[str] = set()
+        inventory_repair_used = False
+        draft = request
 
         def render(result: AIResult) -> str:
             """Verify the revised package against its sources before rendering."""
@@ -2960,11 +2963,11 @@ class ContextPackageService:
                 notes,
             )
 
-        for attempt in range(_INVALID_RESPONSE_ATTEMPTS):
+        attempts = agent_run_config.AIAE_CONTEXT_ATTEMPTS
+        for attempt in range(attempts):
             result = None
             try:
                 try:
-                    draft = replace(request, recovery=request.recovery or attempt > 0)
                     result = await generate_draft(
                         provider,
                         draft,
@@ -2979,8 +2982,9 @@ class ContextPackageService:
                 try:
                     return result, render(result)
                 except InvalidInventoryEvidence as error:
-                    if attempt:
+                    if inventory_repair_used:
                         raise
+                    inventory_repair_used = True
                     result = await repair_inventory(provider, request, result, error)
                     return result, render(result)
             except ContextStatementError as exc:
@@ -3013,11 +3017,12 @@ class ContextPackageService:
                     rejected.add(exc.rejected_candidate_hash)
                 if (
                     exc.error_code != "provider_invalid_response"
-                    or attempt == _INVALID_RESPONSE_ATTEMPTS - 1
+                    or attempt == attempts - 1
                 ):
                     raise
-                request = replace(
+                draft = replace(
                     request,
+                    recovery=True,
                     messages=(
                         *request.messages,
                         AIMessage(

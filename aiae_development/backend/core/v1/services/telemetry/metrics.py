@@ -178,9 +178,23 @@ async def workflow_metrics(
             ),
             func.count().filter(payload["error_code"].astext == "request_cancelled"),
             func.jsonb_agg(
-                func.jsonb_build_array(payload["started_at"], payload["completed_at"])
+                func.jsonb_build_array(
+                    payload["started_at"],
+                    payload["completed_at"],
+                    payload["model"],
+                    payload["step"],
+                    case(
+                        (
+                            payload["validation"]["category"].astext == "schema",
+                            func.coalesce(
+                                cast(payload["latency_ms"].astext, BigInteger), 0
+                            ),
+                        ),
+                    ),
+                )
             ).filter(
-                (kind == "model_request") & payload["completed_at"].astext.is_not(None)
+                (kind == "model_request")
+                & payload["status"].astext.in_(("completed", "failed"))
             ),
             *measured.values(),
         )
@@ -188,6 +202,9 @@ async def workflow_metrics(
         .group_by(raw_stage, kind)
     )
     intervals = defaultdict(list)
+    validation = defaultdict(
+        lambda: dict(requests=0, schema_failures=0, schema_failure_latency_ms=0)
+    )
     for (
         raw,
         kind,
@@ -216,7 +233,12 @@ async def workflow_metrics(
             stage["model_queue_ms"] += int(queued)
             stage["model_recovery_requests"] += recoveries
             stage["model_repeated_inputs"] += repeats
-            for left, right in spans or ():
+            for left, right, model, step, failure_ms in spans or ():
+                counts = validation[canonical_stage(raw), model, step]
+                counts["requests"] += 1
+                if failure_ms is not None:
+                    counts["schema_failures"] += 1
+                    counts["schema_failure_latency_ms"] += failure_ms
                 if left and right:
                     intervals[canonical_stage(raw)].append(
                         (
@@ -434,6 +456,19 @@ async def workflow_metrics(
         "system_id": str(system_id),
         "system_version_id": str(scope.system.working_version_id),
         "stages": dict(stages),
+        "validation_by_model": [
+            dict(
+                stage=stage,
+                model=model,
+                step=step,
+                **counts,
+                schema_failure_rate=counts["schema_failures"] / counts["requests"],
+            )
+            for (stage, model, step), counts in sorted(
+                validation.items(),
+                key=lambda item: -item[1]["schema_failure_latency_ms"],
+            )
+        ],
         "build_reliability": await build_reliability(session, system_id, version_id),
         "observations": items[:limit],
         "reviews": reviews[:limit],

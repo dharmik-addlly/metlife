@@ -25,6 +25,18 @@ class AgentRunConfig(BaseSettingsWrapper):
     AIAE_MODEL_IDLE_SECONDS: float = Field(default=90, gt=0, le=1800)
     AIAE_MODEL_TIMEOUT_SECONDS: float | None = Field(default=None, gt=0, le=1800)
     AIAE_MODEL_STAGE_SECONDS: dict[str, PositiveFloat] = Field(default_factory=dict)
+    # Recovery sends share one budget per stage or approved build task.
+    AIAE_STAGE_RECOVERY_LIMIT: int = Field(default=24, ge=0, le=100)
+    AIAE_IDENTICAL_REQUEST_LIMIT: int = Field(default=4, ge=1, le=10)
+    AIAE_IDENTICAL_DEFECT_LIMIT: int = Field(default=2, ge=1, le=10)
+    # Loop counts include the first attempt. The shared limits still apply.
+    AIAE_CONTEXT_ATTEMPTS: int = Field(default=5, ge=1, le=10)
+    AIAE_CORRECTION_ATTEMPTS: int = Field(default=3, ge=1, le=10)
+    AIAE_CONTEXT_GROUP_CHARS: int = Field(default=12_000, ge=1)
+    AIAE_CONTEXT_MULTI_GROUP_CHARS: int = Field(default=4_000, ge=1)
+    AIAE_CONTEXT_COMPACT_SOURCE_BYTES: int = Field(default=32_000, ge=1)
+    AIAE_CONTEXT_COMPACT_MESSAGE_BYTES: int = Field(default=6_000, ge=0)
+    AIAE_CONTEXT_COMPACT_MESSAGES: int = Field(default=8, ge=0)
     AIAE_BENCHMARK_STAGE_SECONDS: dict[UUID, PositiveFloat] = Field(
         default_factory=dict
     )
