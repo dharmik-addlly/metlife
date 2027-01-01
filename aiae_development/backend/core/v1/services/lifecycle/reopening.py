@@ -40,6 +40,7 @@ async def reopen_artifact_for_qa(
         "build_candidate",
     ],
     field_rename: dict | None = None,
+    commit: bool = True,
 ) -> dict:
     """Preserve old approvals and require a fresh candidate and fresh review gates."""
     expected, target, view = {
@@ -67,9 +68,9 @@ async def reopen_artifact_for_qa(
     }[artifact_kind]
     scope = await ConversationScopeService.load_visible(session, principal, system_id)
     version_id = scope.system.working_version_id
-    if field_rename is None:
+    if field_rename is None and commit:
         await session.commit()
-    elif artifact_kind != "entity_relationship_design":
+    elif field_rename is not None and artifact_kind != "entity_relationship_design":
         raise ConflictError("A field rename requires an ER diagram.")
     await SystemVersionLockService.lock_exact(session, system_id, version_id)
     scope = await ConversationScopeService.load_visible(
@@ -234,7 +235,7 @@ async def reopen_artifact_for_qa(
             correlation_id=correlation_id,
         )
     )
-    if field_rename is None:
+    if field_rename is None and commit:
         await session.commit()
     return {
         "conversation_id": str(conversation.id),

@@ -2718,6 +2718,73 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
             )
         )
 
+    async def test_er_chat_reopens_and_revises_approved_er_diagram(self):
+        thread = await self._complete_requirements()
+        endpoint = f"/systems/{self.system.id}/agent-stream"
+        self.provider = LifecycleProvider(
+            [
+                data_sources_result(),
+                mapping_result(),
+                flow_result(self.requirement_baseline_id),
+                model_result(),
+            ]
+        )
+        started = await self.client.post(
+            endpoint,
+            json={"action": "start_data_design", "conversation_id": str(thread)},
+        )
+        mapping = self._event_data(started, "data_mapping_completed")[
+            "data_design_artifact_id"
+        ]
+        reached = await self._decide_data(thread, "mapping", mapping)
+        flow = self._event_data(reached, "data_flow_completed")[
+            "data_design_artifact_id"
+        ]
+        model_stream = await self._decide_data(thread, "flow", flow)
+        model = self._event_data(model_stream, "data_model_completed")[
+            "data_design_artifact_id"
+        ]
+        await self._decide_data(thread, "model", model)
+        change = 'use "id" as the term for primary key in each table'
+        self.provider = LifecycleProvider(
+            [
+                _agent_result(
+                    GroundedChatOutput(
+                        answer="I can update the primary key naming.",
+                        evidence_basis="conversation",
+                        change_intent="apply",
+                        stage_change=StageChangeOutput(
+                            kind="entity_relationship_design", change=change
+                        ),
+                    ),
+                    "er-change",
+                )
+            ]
+        )
+        response = await self.client.post(
+            endpoint,
+            json={
+                "action": "chat",
+                "view_key": "project-conversation:entity_relationship_design",
+                "section_kind": "entity_relationship_design",
+                "stage_key": "data_design",
+                "message": change,
+            },
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        event = self._event_data(response, "chat_completed")
+        reply = await self.session.get(Message, UUID(event["chat_message_id"]))
+        self.assertEqual(
+            reply.body,
+            "I reopened ER diagram Version 1 and started preparing "
+            "a revised ER diagram for your review.",
+        )
+        self.assertIsNotNone(reply.change_run_id)
+        queued = await self.session.get(AgentRun, reply.change_run_id)
+        self.assertIsNotNone(queued)
+        self.assertEqual(queued.action, "revise_data_design")
+        self.assertEqual(queued.request_payload["step"], "model")
+
     async def _rename_flow_from_requirements(self):
         rename = (
             'Rename "Display Candidate Lead Results List" to '
