@@ -12,6 +12,7 @@ from config.v1.build_config import (
     FULLSTACK_BUILD_IMAGE,
     LEGACY_FULLSTACK_BUILD_IMAGE,
     PREVIOUS_FULLSTACK_BUILD_IMAGE,
+    PRIOR_FULLSTACK_BUILD_IMAGE,
 )
 from core.v1.services.delivery_stages.schemas import ProjectDependency
 from model.api.v1.build_runtime import BuildRuntimeProfile
@@ -52,6 +53,7 @@ def bundled_fullstack(profile: BuildRuntimeProfile) -> bool:
             FULLSTACK_BUILD_IMAGE,
             LEGACY_FULLSTACK_BUILD_IMAGE,
             PREVIOUS_FULLSTACK_BUILD_IMAGE,
+            PRIOR_FULLSTACK_BUILD_IMAGE,
         }
         and profile.managed_files.get("frontend/package.json")
         == "/opt/aiae-fullstack/package.json"

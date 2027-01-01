@@ -6,7 +6,10 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "build": "tsc --noEmit --strict && vite build",
-    "test": "vitest run"
+    "test": "vitest run",
+    "lint": "eslint --no-inline-config src",
+    "typecheck": "tsc --noEmit --strict",
+    "format:check": "prettier --check --print-width=88 src"
   },
   "dependencies": {
     "react": "19.3.1",
