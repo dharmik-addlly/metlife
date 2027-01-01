@@ -4261,7 +4261,9 @@ def _case_sources(
     # Keep the complete design on a failed dependency check. Standalone
     # legacy inputs can still use the existing lossless table formatting.
     packed = tuple(
-        s if s.scope_fallback and required_scenarios else compact
+        s
+        if s.scope_fallback and required_scenarios and s.category != "data_flow_design"
+        else compact
         for s, compact in zip(
             scoped,
             case_evidence(tuple(_assigned_workflows(s, owners) for s in scoped)),
@@ -4465,7 +4467,10 @@ async def generate_cases(
                     sources
                     if len(active_owners) == len(owners)
                     else _case_sources(
-                        inputs, set(active_owners), read_design=read_design
+                        inputs,
+                        set(active_owners),
+                        assigned=remaining,
+                        read_design=read_design,
                     )
                 ),
                 recovery=request.recovery or remaining != expected,

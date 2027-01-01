@@ -207,13 +207,16 @@ def design_prompt_sources(
             except ValueError, RecursionError:
                 pass  # Unrecognized prior formats must keep their original evidence.
             else:
-                if graph.model_dump(mode="json") == original and not (
-                    preserve_case_views
-                    and any(v.scenario_ids for v in graph.workflows or ())
-                ):
+                if graph.model_dump(mode="json") == original:
+                    target_graph = (
+                        graph
+                        if preserve_case_views
+                        and any(v.scenario_ids for v in graph.workflows or ())
+                        else graph.business_flow()
+                    )
                     source = replace(
                         source,
-                        content=indexed_flow_prompt(graph.business_flow(), tables=True),
+                        content=indexed_flow_prompt(target_graph, tables=True),
                     )
         result.append(source)
     packed = compact_flow_sources(tuple(result), include_er=True)

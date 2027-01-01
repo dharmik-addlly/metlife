@@ -62,7 +62,12 @@ def _flow_scope(
         owners,
         lambda path: path.scenario_id.partition("-SC-")[0],
     )
-    if {p.scenario_id.partition("-SC-")[0] for p in paths} != owners:
+    excluded_owners = {
+        e.scenario_id.partition("-SC-")[0] for e in graph.non_flow_scenarios
+    }
+    if (
+        {p.scenario_id.partition("-SC-")[0] for p in paths} | excluded_owners
+    ) < owners:
         raise ValueError("Missing scenario paths")
     if required_scenarios:
         dispositions = [p.scenario_id for p in paths] + [
@@ -174,7 +179,6 @@ def _mapping_scope(
         row
         for row in design.mappings
         if row.mapping_id in required
-        or row.source_id in bindings
         or row.target_entity_id in bindings
         or not row.requirement_ids
         or owners.intersection(row.requirement_ids)

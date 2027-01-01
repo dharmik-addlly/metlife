@@ -392,8 +392,57 @@ class CaseScopeTests(unittest.TestCase):
             outgoing = next(
                 s for s in projected if s.artifact_id == original.artifact_id
             )
-            self.assertEqual(outgoing.content, original.content)
+            if original.category == "data_flow_design":
+                from core.v1.services.requirements.story_generation import case_evidence
+
+                self.assertEqual(
+                    outgoing.content, case_evidence((original,))[0].content
+                )
+            else:
+                self.assertEqual(outgoing.content, original.content)
             self.assertEqual(outgoing.scope_fallback, "flow_scope")
+
+    def test_mapping_scope_excludes_unrelated_confirmed_rows_on_shared_source(self):
+        graph, mapping, model = designs()
+        unrelated = mapping.mappings[0].model_copy(
+            update={
+                "mapping_id": "MAP-099",
+                "target_entity_id": "ENT-099",
+                "target_field": "other_field",
+                "requirement_ids": ["REQ-099"],
+                "status": "confirmed",
+            }
+        )
+        mapping = mapping.model_copy(
+            update={"mappings": [*mapping.mappings, unrelated]}
+        )
+        projected = _case_sources(
+            sources(graph, mapping, model),
+            {"REQ-001"},
+            assigned={"REQ-001-SC-01"},
+        )
+        packed_mapping = next(
+            s for s in projected if s.category == "data_mapping_feasibility"
+        )
+        self.assertNotIn("MAP-099", packed_mapping.content)
+
+    def test_flow_scope_accepts_owner_whose_scenarios_are_all_non_flow(self):
+        graph, mapping, model = designs()
+        graph.scenario_paths = [
+            p for p in graph.scenario_paths if not p.scenario_id.startswith("REQ-001-")
+        ]
+        graph.non_flow_scenarios = [
+            DataFlowScenarioExclusion(
+                scenario_id="REQ-001-SC-01", reason="External release check"
+            )
+        ]
+        projected = _case_sources(
+            sources(graph, mapping, model),
+            {"REQ-001"},
+            assigned={"REQ-001-SC-01"},
+        )
+        flow = next(s for s in projected if s.category == "data_flow_design")
+        self.assertIsNone(flow.scope_fallback)
 
     def test_external_scenario_needs_exactly_one_disposition(self):
         graph, mapping, model = designs()
