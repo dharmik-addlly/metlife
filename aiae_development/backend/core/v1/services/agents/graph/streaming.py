@@ -649,7 +649,13 @@ class AgentGraphStreaming:
             recovery_checkpoint_id
             or resume_interrupted_build
             or revision_approval_id
-            or build_retry_origin
+            or (
+                build_retry_origin
+                and (
+                    build_retry_origin.checkpoint_id
+                    or build_retry_origin.prior_command
+                )
+            )
         )
         if snapshot.interrupts and (
             not failed_tasks

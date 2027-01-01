@@ -1085,13 +1085,20 @@ class AgentGraphTests(unittest.IsolatedAsyncioTestCase):
             ),
             None,
         )
+        # worker.py always passes BuildRetryOrigin(None) on manual Build retries.
+        from core.v1.services.agents.runtime.state import BuildRetryOrigin
+
         with patch.object(manager, "_updates", return_value="resumed") as updates:
-            result = await manager.prepare_retry_stream(state, runtime)
+            result = await manager.prepare_retry_stream(
+                state, runtime, build_retry_origin=BuildRetryOrigin(None)
+            )
         self.assertEqual(result, "resumed")
         updates.assert_called_once()
         session.scalar.return_value = None
         with self.assertRaisesRegex(ConflictError, "no failed agent step"):
-            await manager.prepare_retry_stream(state, runtime)
+            await manager.prepare_retry_stream(
+                state, runtime, build_retry_origin=BuildRetryOrigin(None)
+            )
 
     async def test_manager_connect_and_disconnect_are_idempotent(self) -> None:
         await self.manager.connect()
