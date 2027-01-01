@@ -1335,8 +1335,18 @@ class DataDesignRenderer:
             [item.entity_id for item in value.entities], "entity"
         )
         if entity_ids != approved_entity_ids:
+            added = sorted(entity_ids - approved_entity_ids)
+            removed = sorted(approved_entity_ids - entity_ids)
+            parts = []
+            if added:
+                parts.append(f"added {added}")
+            if removed:
+                parts.append(f"removed {removed}")
+            detail = f" ({'; '.join(parts)})" if parts else ""
             DataDesignRenderer._invalid(
-                "The final model must preserve every approved canonical entity."
+                "The final model must preserve every approved canonical entity"
+                f"{detail}. Refresh Data Sources and Field Mapping (and Data Flow) "
+                "first to add, split, or remove entities."
             )
         fields = {
             item.entity_id: {field.name for field in item.fields}

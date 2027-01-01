@@ -28,6 +28,7 @@ from core.v1.storage.json_cache import read_json, save_json
 
 logger = logging.getLogger(__name__)
 _TTL = timedelta(minutes=10)
+_UNSUPPORTED_TTL = timedelta(hours=6)
 _SUPPORTED_MODELS: OrderedDict[tuple[str, str], datetime] = OrderedDict()
 # Foreground and speculative clients can share one worker handle map. Drop a
 # prefix lock once neither its owner nor a waiting client holds a reference.
@@ -175,6 +176,8 @@ class GeminiPromptCache:
             metrics = request_metrics.get()
             if metrics is not None:
                 metrics.update(cache_status=reason, cacheable_sources=count)
+                if reason == "unsupported_model":
+                    metrics["cache_fallback"] = "implicit_prefix"
             return handle, count
 
         if self._unsupported(request.model):
@@ -195,7 +198,12 @@ class GeminiPromptCache:
                     if request.evidence_selection
                     else None,
                     request.model,
-                    request.prompt_version,
+                    request.prompt_version.removesuffix("-frontend").removesuffix(
+                        "-backend"
+                    )
+                    if getattr(request.response_schema, "__name__", None)
+                    == "FeaturePatch"
+                    else request.prompt_version,
                     request.system_instruction,
                 ]
             ).encode()
@@ -306,7 +314,7 @@ class GeminiPromptCache:
                         self._remember(
                             self._capability_key(request.model),
                             "",
-                            datetime.now(UTC) + _TTL,
+                            datetime.now(UTC) + _UNSUPPORTED_TTL,
                         )
                     logger.info("Explicit cache unsupported model=%s", request.model)
                     return result("unsupported_model", count)

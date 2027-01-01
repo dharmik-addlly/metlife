@@ -245,7 +245,7 @@ def _source_obligations(
         if not definition or not line[definition.end() :].strip(" \t:|.-"):
             continue
         key = definition[1]
-        quote = line[:2000]
+        quote = line[:320]
         definitions.setdefault(quote, []).append((start, start + len(line)))
         if (key, quote) not in existing:
             items.append(

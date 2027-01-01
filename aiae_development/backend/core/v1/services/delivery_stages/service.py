@@ -709,6 +709,30 @@ async def draft_dataset(
                 if exc.error_code != "provider_invalid_response":
                     raise
                 failures.append(exc.detail)
+        elif (
+            not preview
+            and evidence.prior is not None
+            and evidence.review_messages
+        ):
+            try:
+                prior_dataset = SyntheticDataset.model_validate_json(
+                    evidence.prior.source.content
+                )
+            except ValidationError:
+                prior_dataset = None
+            if (
+                prior_dataset is not None
+                and output.tables == prior_dataset.tables
+                and output.scenario_coverage == prior_dataset.scenario_coverage
+            ):
+                entity_names = ", ".join(sorted(e.name for e in data_model.entities))
+                failures.append(
+                    "The revised synthetic dataset matches the previous version with "
+                    "no new or changed records. Add or revise the requested records "
+                    f"for entities in the approved ER model ({entity_names}). If the "
+                    "requested table is missing from the ER model, update the ER "
+                    "diagram first."
+                )
         if failures:
             invalid("\n".join(failures))
         sources = (fixture_schema,)

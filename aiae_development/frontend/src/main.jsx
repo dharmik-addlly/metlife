@@ -12,7 +12,7 @@ import { installWorkflowFeedback, setFeedbackAccount } from "./features/notifica
 
 // Feedback and the project view share in-flight reads and recently committed snapshots.
 installWorkflowFeedback(axiosClient, (endpoint, args) => store.dispatch(
-  baseApi.endpoints[endpoint].initiate(args, { subscribe: false, forceRefetch: 1 }),
+  baseApi.endpoints[endpoint].initiate(args, { subscribe: false, forceRefetch: false }),
 ).unwrap());
 store.subscribe(() => setFeedbackAccount(store.getState().auth.user?.user_id));
 

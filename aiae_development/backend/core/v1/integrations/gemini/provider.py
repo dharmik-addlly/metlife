@@ -31,7 +31,6 @@ from pydantic_core import from_json
 from config.v1.agent_run_config import agent_run_config
 from config.v1.metiq_config import GeminiConfig
 from core.v1.integrations.gemini.prompt_cache import GeminiPromptCache
-from core.v1.integrations.gemini.schema_compatibility import compact_schema
 from core.v1.services.agents.runtime.budget import payload_components
 from core.v1.services.agents.runtime.contracts import (
     AIRequest,
@@ -51,6 +50,7 @@ from core.v1.services.agents.runtime.structured_response import (
     parse_response,
     schema_error,
 )
+from core.v1.services.agents.runtime.transport_schema import request_schema
 from core.v1.services.requirements.case_baseline import compact_walkthroughs
 from core.v1.storage.artifact_storage import ArtifactStorage
 from utils.v1.constant import MAX_MESSAGE_BODY_LENGTH
@@ -344,25 +344,7 @@ class GeminiAIProvider:
                 metrics["cache_lookup_ms"] = round(
                     (perf_counter() - cache_started) * 1000
                 )
-            wire_schema = (
-                compact_schema(
-                    request.response_schema,
-                    coverage_location=request.coverage_location,
-                    coverage_subject_ids=request.coverage_subject_ids,
-                    candidate_reference_ids=request.candidate_reference_ids,
-                    fixture_review=bool(request.fixture_case_ids),
-                    revision_binding=request.revision_binding,
-                    flow_source_ids=tuple(
-                        str(source.artifact_id)
-                        for source in request.sources
-                        if source.category != "data_flow_design"
-                    )
-                    if request.response_schema.__name__
-                    in {"FlowPart", "CompactFlowPart", "FlowGraph", "DataFlowDesign"}
-                    else (),
-                )
-                or request.response_schema
-            )
+            wire_schema = request_schema(request) or request.response_schema
 
             if metrics is not None:
                 components = payload_components(
@@ -395,6 +377,19 @@ class GeminiAIProvider:
                 selected = self._build_contents(
                     request, skip_sources=prefix_count if cached_content else 0
                 )
+                effective_max_output = request.max_output_tokens
+                if effective_max_output is not None and effective_max_output >= 4096:
+                    # Gemini shares max_output_tokens between hidden thinking tokens
+                    # and visible JSON output. Add reasoning headroom for medium/high
+                    # calls so thinking never truncates the reply at MAX_TOKENS.
+                    headroom = (
+                        24576
+                        if request.thinking_level == "high"
+                        else 12288
+                        if request.thinking_level == "medium"
+                        else 0
+                    )
+                    effective_max_output = min(65536, effective_max_output + headroom)
                 config = types.GenerateContentConfig(
                     # Retry admission, cost and backoff belong to the runtime.
                     http_options=types.HttpOptions(
@@ -407,8 +402,8 @@ class GeminiAIProvider:
                     response_mime_type="application/json",
                     response_schema=wire_schema,
                     **(
-                        {"max_output_tokens": request.max_output_tokens}
-                        if request.max_output_tokens is not None
+                        {"max_output_tokens": effective_max_output}
+                        if effective_max_output is not None
                         else {}
                     ),
                     thinking_config=types.ThinkingConfig(

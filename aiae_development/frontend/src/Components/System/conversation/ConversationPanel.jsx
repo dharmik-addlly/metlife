@@ -236,13 +236,15 @@ export default function ConversationPanel({
   const promptSaved = messageId ? messages?.some((message) => message.id === messageId)
     : lastMessage?.sender_type === "user" && lastMessage.body === queuedText;
   const busy = mutation.isLoading || Boolean(chatRunId || active);
+  const aiWorkActive = Boolean(workflowState?.runs?.some((item) => item.action !== "chat" && ["queued", "running"].includes(item.status)));
   const loadingThread = Boolean(threadId && !thread);
   const authPerson = useSelector(selectAuthUser);
   const stageKinds = { context: "context_package", requirements: "requirement_baseline", data_design: "data_mapping_feasibility", solution_design: "architecture_design", test_cases: "test_case_baseline", interactive_prototype: "html_prototype", synthetic_data: "synthetic_dataset", planning: "implementation_plan", build: "build_candidate", test: "final_test_report" };
   const threadSection = isProjectConversation(thread?.view_key) && !isProjectWideConversation(thread.view_key)
     ? thread.view_key.slice("project-conversation:".length) : undefined;
-  const sectionKind = linkedContext?.kind ?? threadSection ?? stageKinds[stageKey];
+  const sectionKind = threadSection ?? linkedContext?.kind ?? stageKinds[stageKey];
   const sideBySideReview = ["requirement_baseline", "test_case_baseline", "implementation_plan", "build_candidate"].includes(sectionKind);
+  const closeIfOverlay = !sideBySideReview ? onClose : undefined;
   useLayoutEffect(() => registerDockConversation(paneRef.current, paneIsRequest.current, sideBySideReview), [sideBySideReview]);
   const requestReadOnly = request && !canEditSection(system, authPerson, request.kind);
   const sectionReadOnly = !canEditSection(system, authPerson, sectionKind);
@@ -408,7 +410,7 @@ export default function ConversationPanel({
   };
 
   const startChat = async (body, reviewIntent, reviewArtifactId, targetKind = sectionKind, documents = [], selection, retryKey) => {
-    const existing = threadId && !readOnly && (!threadSection || threadSection === targetKind);
+    const existing = threadId && !readOnly && (!threadSection || threadSection === targetKind || isProjectWideConversation(thread?.view_key));
     const nextMode = existing || mode === "separate" ? mode : "project";
     const stage = Object.values(lifecycleViews).find((view) => view.kind === targetKind)?.stage ?? stageKey;
     const result = await submit({
@@ -619,10 +621,10 @@ export default function ConversationPanel({
                 </div>
               ) : activeProposal && message === lastMessage
                 ? <ChangeProposal key={message.id} systemId={systemId} kind={proposalKind}
-                  proposal={proposal} artifact={proposalArtifact} body={message.body} files={files} onOpenFile={onOpenFile} />
+                  proposal={proposal} artifact={proposalArtifact} body={message.body} files={files} onOpenFile={onOpenFile} onNavigate={closeIfOverlay} />
                 : <SavedReply message={message} system={system} versionId={thread?.system_version_id}
                   files={files} onOpenFile={onOpenFile} />}
-              {message.change_run_id && <ChatChangeStatus system={system} runId={message.change_run_id} state={workflowState} requirement={message.requirement_change} />}
+              {message.change_run_id && <ChatChangeStatus system={system} runId={message.change_run_id} state={workflowState} requirement={message.requirement_change} onNavigate={closeIfOverlay} />}
               {(message.artifact_ids ?? []).map((id) => {
                 const file = files.find((item) => item.id === id);
                 return file ? <button key={id} type="button" className="link mt-2 block max-w-full text-left [overflow-wrap:anywhere]" onClick={() => onOpenFile(file)}>{file.name}</button> : null;
@@ -693,7 +695,7 @@ export default function ConversationPanel({
             <ReviewNoteAttachments notes={selectedNotes} onRemove={removeNote} disabled={busy} />
             {!decisionId && <AttachedFiles files={attached} setFiles={setAttached} />}
             <MessageComposer inputRef={inputRef} pickerRef={!decisionId && canUpload ? pickerRef : null}
-              attachDisabled={attachmentQueue.uploading} value={draft} maxLength={decisionId ? 2000 : undefined}
+              attachDisabled={attachmentQueue.uploading || busy || aiWorkActive} value={draft} maxLength={decisionId ? 2000 : undefined}
               placeholder={decisionId ? "Type your answer…" : selectedNotes.length ? "Ask about the notes…"
                 : inBuild && decisions.length ? "Ask about Build or reply…"
                   : openQuestionCount ? "Ask or answer a question…" : "Ask or request a change…"}
@@ -788,7 +790,7 @@ function HumanReviewReply({ body }) {
 function SavedReply({ message, system, versionId, files, onOpenFile }) {
   const output = message.output;
   const target = output && Object.entries(lifecycleViews).find(([, view]) =>
-    (view.stage === "data_design" || view.kind === "context_package") && view.kind === output.kind);
+    (view.stage === "data_design" || ["context_package", "requirement_baseline"].includes(view.kind)) && view.kind === output.kind);
   if (target) {
     const [path, { title }] = target;
     const file = {
@@ -815,7 +817,7 @@ function SavedReply({ message, system, versionId, files, onOpenFile }) {
   return <GroundedReply body={message.body} files={files} onOpenFile={onOpenFile} />;
 }
 
-function ChangeProposal({ systemId, kind, proposal, artifact, body, files, onOpenFile }) {
+function ChangeProposal({ systemId, kind, proposal, artifact, body, files, onOpenFile, onNavigate }) {
   const [path, view] = Object.entries(lifecycleViews).find(([, item]) => item.kind === kind && item.action);
   const params = new URLSearchParams({ version: artifact.revision });
   const existingId = proposal.requirement_id !== "NEW" ? proposal.requirement_id : null;
@@ -824,7 +826,7 @@ function ChangeProposal({ systemId, kind, proposal, artifact, body, files, onOpe
     <GroundedReply body={body} summary={proposal.change} primarySourceId={proposal.artifact_id} files={files} onOpenFile={onOpenFile} />
     <p className="text-sm text-ink-2">Reply <strong className="font-semibold text-ink">“do it”</strong> to make this change.</p>
     <div className="flex flex-wrap items-baseline gap-x-4 border-t border-line pt-1 text-xs">
-      <Link className="link inline-flex min-h-8 items-center" to={`/systems/${systemId}/${path}?${params}`}>
+      <Link className="link inline-flex min-h-8 items-center" to={`/systems/${systemId}/${path}?${params}`} onClick={onNavigate}>
         {existingId ?? view.title} · v{artifact.revision}
       </Link>
       <ImpactPreview systemId={systemId} artifactId={proposal.artifact_id} target={existingId} />
@@ -942,7 +944,7 @@ function reviewHold(artifact, kind) {
   return null;
 }
 
-function ChatChangeStatus({ system, runId, state, requirement }) {
+function ChatChangeStatus({ system, runId, state, requirement, onNavigate }) {
   const user = useSelector(selectAuthUser);
   const dispatch = useDispatch();
   const connectedId = useConnectedRun(system.id);
@@ -953,13 +955,13 @@ function ChatChangeStatus({ system, runId, state, requirement }) {
     pollingInterval: runInterval(connectedId, { id: runId }, 1800),
   });
   useEffect(() => {
-    if (!TERMINAL.has(query.currentData?.status)) return;
+    if (TERMINAL.has(pendingRun?.status) || !TERMINAL.has(query.currentData?.status)) return;
     const timer = setTimeout(() => {
       setSettled(query.currentData);
       dispatch(contextApi.util.invalidateTags([{ type: "Lifecycle", id: system.id }]));
     }, 0);
     return () => clearTimeout(timer);
-  }, [dispatch, query.currentData, system.id]);
+  }, [dispatch, pendingRun?.status, query.currentData, system.id]);
   const run = pendingRun && TERMINAL.has(pendingRun.status) ? pendingRun : settled ?? query.currentData ?? pendingRun;
   const [approve, approving] = useCreateAgentRunMutation();
   const [approvalId, setApprovalId] = useState(null);
@@ -1018,7 +1020,7 @@ function ChatChangeStatus({ system, runId, state, requirement }) {
               : run?.deferred ? "Waiting for the current review" : run?.status === "queued" ? "Change queued" : "Updating…"}
       </span>
       {artifact && done && !failed && !unchanged &&
-        <Link className="link" to={`/systems/${system.id}/${target}?version=${artifact.revision}`}>View version {artifact.revision}</Link>}
+        <Link className="link" to={`/systems/${system.id}/${target}?version=${artifact.revision}`} onClick={onNavigate}>View version {artifact.revision}</Link>}
       {canApprove && <ApprovalAction artifact={artifact} kind={view.kind} systemId={system.id} fetchDocument
         className="btn btn--secondary btn--sm" busy={approvingNow || state.runs.some(isActiveRun)} onApprove={confirmReview}>
         {approvingNow ? "Approving…" : "Approve"}
@@ -1128,10 +1130,10 @@ function LinkedChangeRequest({ system, systemId, request, workflowState, onView,
   // Direct approval and feedback APIs only accept text. The chat API binds files to the request.
   const selection = selectedRevision(request, notes, documents);
   const scopedDecision = Boolean(command && reviseAfterRequest && selection.target_id);
-  const planQuestion = request.kind === "implementation_plan" && !documents.length && !notes.length &&
+  const planQuestion = ["implementation_plan", "build_candidate", "requirement_baseline", "test_case_baseline", "data_mapping_feasibility", "final_test_report"].includes(request.kind) && !documents.length && !notes.length &&
     /^(?:where|what|why|who|how|when|is|are|does|show|find|locate|(?:i )?(?:can['’]?t|cannot|cnt) (?:see|find))\b/i.test(draft.trim());
   const assess = planQuestion || documents.length > 0 || !scopedDecision && ["context_package", "architecture_design", "data_flow_design",
-    "synthetic_dataset", "entity_relationship_design", "html_prototype"].includes(request.kind);
+    "synthetic_dataset", "entity_relationship_design", "html_prototype", "build_candidate"].includes(request.kind);
   const key = useRef(null);
   const [submit, submitting] = useCreateAgentRunMutation();
   const [save, saving] = useRequestArtifactChangesMutation();

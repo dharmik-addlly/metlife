@@ -46,6 +46,7 @@ async def reopen_artifact_for_qa(
     correlation_id: UUID,
     *,
     artifact_kind: Literal[
+        "data_flow_design",
         "entity_relationship_design",
         "architecture_design",
         "html_prototype",
@@ -53,10 +54,16 @@ async def reopen_artifact_for_qa(
         "build_candidate",
     ],
     field_rename: dict | None = None,
+    step_override: Literal["mapping", "model"] | None = None,
     commit: bool = True,
 ) -> dict:
     """Preserve old approvals and require a fresh candidate and fresh review gates."""
     expected, target, view = {
+        "data_flow_design": (
+            LifecycleStage.DATA_DESIGN,
+            LifecycleStage.DATA_DESIGN,
+            "data_flow",
+        ),
         "entity_relationship_design": (
             LifecycleStage.SOLUTION_DESIGN,
             LifecycleStage.DATA_DESIGN,
@@ -94,7 +101,7 @@ async def reopen_artifact_for_qa(
     allowed_stages = {expected}
     if artifact_kind == "html_prototype":
         allowed_stages.update({LifecycleStage.SYNTHETIC_DATA, LifecycleStage.PLANNING})
-    if artifact_kind == "entity_relationship_design":
+    if artifact_kind in {"entity_relationship_design", "data_flow_design"}:
         allowed_stages.update(_ER_DOWNSTREAM)
     if (
         scope.system.working_version_id != version_id
@@ -108,9 +115,11 @@ async def reopen_artifact_for_qa(
     if approved.id != artifact.id:
         raise ConflictError("The newest revision has no matching approved content.")
     guarded_runs = {"build_candidate"}
-    if artifact_kind == "entity_relationship_design":
+    if artifact_kind in {"entity_relationship_design", "data_flow_design"}:
         guarded_runs.update(REVIEW_GATE_KINDS[gate] for gate in _ER_DOWNSTREAM.values())
         guarded_runs.add("task_build_candidate")
+    if artifact_kind == "data_flow_design":
+        guarded_runs.add("entity_relationship_design")
     if artifact_kind == "synthetic_dataset":
         guarded_runs.add("implementation_plan")
     active = await session.scalar(
@@ -149,6 +158,7 @@ async def reopen_artifact_for_qa(
                 "Architecture can be reopened before test-case generation starts."
             )
     if artifact_kind in {
+        "data_flow_design",
         "entity_relationship_design",
         "synthetic_dataset",
     } and await session.scalar(
@@ -175,7 +185,7 @@ async def reopen_artifact_for_qa(
         .limit(1)
     ):
         raise ConflictError("Resolve the current plan before reopening its test data.")
-    if artifact_kind == "entity_relationship_design":
+    if artifact_kind in {"entity_relationship_design", "data_flow_design"}:
         thread = await session.scalar(
             select(Execution.thread_id)
             .where(
@@ -192,15 +202,18 @@ async def reopen_artifact_for_qa(
             or conversation.system_id != system_id
             or conversation.system_version_id != version_id
         ):
-            raise ConflictError("The saved ER review conversation is unavailable.")
+            raise ConflictError("The saved review conversation is unavailable.")
         conversation.stage_key = target
         conversation.status = ConversationStatus.OPEN
         conversation.resolved_at = None
         conversation.resolution_summary = None
+        invalidated_gates = set(_ER_DOWNSTREAM.values())
+        if artifact_kind == "data_flow_design":
+            invalidated_gates.add(ReviewGate.DATA_MODEL)
         downstream_reviews = update(Approval).where(
             Approval.system_id == system_id,
             Approval.system_version_id == version_id,
-            Approval.gate_key.in_(_ER_DOWNSTREAM.values()),
+            Approval.gate_key.in_(invalidated_gates),
             Approval.invalidated_at.is_(None),
             Approval.superseded_by_id.is_(None),
         )
@@ -210,7 +223,13 @@ async def reopen_artifact_for_qa(
                 invalidated_at=func.now()
             )
         )
-        step = "mapping" if field_rename else "model"
+        step = (
+            "flow"
+            if artifact_kind == "data_flow_design"
+            else "mapping"
+            if field_rename or step_override == "mapping"
+            else "model"
+        )
         comment = f"[data_design:{step}] {comment}"
         await session.execute(
             downstream_reviews.where(Approval.status == ApprovalStatus.PENDING).values(
@@ -218,7 +237,9 @@ async def reopen_artifact_for_qa(
                 invalidated_at=func.now(),
                 approver_id=principal.user_id,
                 decided_at=func.greatest(func.now(), Approval.requested_at),
-                comment="The approved ER input was reopened for technical review.",
+                comment=(
+                    "The approved Data Design input was reopened for technical review."
+                ),
             )
         )
     else:

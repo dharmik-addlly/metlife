@@ -564,6 +564,13 @@ class AgentRunWorkerState:
                         else f"{validation} The same output failed again. "
                         "Automatic retries stopped."
                     )
+                    if any(
+                        token in (validation or "").casefold()
+                        for token in ("conflict", "contradict", "incompatible")
+                    ):
+                        validation += (
+                            " Resolve the conflict in Conversation before retrying."
+                        )
                 else:
                     run.request_payload = {
                         **run.request_payload,

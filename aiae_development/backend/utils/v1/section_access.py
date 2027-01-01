@@ -171,7 +171,7 @@ async def require_command_editor(
             if conversation
             else data.get("stage_key") or scope.system.current_stage
         )
-        if claimed and (
+        if claimed and thread_kind and (
             KIND_GATES.get(claimed)
             not in {
                 ReviewGate.DATA_MAPPING,

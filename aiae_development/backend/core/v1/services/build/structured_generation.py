@@ -164,6 +164,7 @@ async def generate_checked(
     assembled_source: BaseModel | None = None,
     repair_reviewed: Callable[[BaseModel, tuple[str, ...]], Awaitable[BaseModel]]
     | None = None,
+    on_result: Callable[[object], None] | None = None,
 ) -> BaseModel:
     """Keep model output, validation and usage accounting consistent across roles."""
     current = request
@@ -296,7 +297,10 @@ async def generate_checked(
             else:
                 if source_invocation:
                     invocation = source_invocation(invocation)
-                raw_output = (await provider.generate(invocation)).output
+                call_result = await provider.generate(invocation)
+                if on_result is not None:
+                    on_result(call_result)
+                raw_output = call_result.output
         except ProviderUnavailableError as error:
             if isinstance(provider, BuildProvider):
                 provider.record_feedback(request, attempt, None, error)

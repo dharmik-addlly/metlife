@@ -28,7 +28,7 @@ import { useToast } from "../../../ToastNotifications.jsx";
 import BuildViewTabs from "../Build/BuildViewTabs.jsx";
 import { selectAuthUser } from "../../../../features/auth/authSlice.js";
 import { getErrorMessage, unwrapApi } from "../../../../features/auth/authUtils.js";
-import { useCreateAgentRunMutation, useCancelAgentRunMutation, useGetArtifactChangeRequestsQuery, useGetBuildDecisionsQuery, useGetReviewVersionsQuery, useGetReviewAnswersQuery, useReviseTestCaseMutation, useEditPlanTaskMutation, useEditRequirementMutation, useGetRequirementWorkingDraftQuery, useSubmitRequirementWorkingDraftMutation } from "./state/contextApi.js";
+import { useCreateAgentRunMutation, useCancelAgentRunMutation, useGetArtifactChangeRequestsQuery, useGetBuildDecisionsQuery, useGetReviewVersionsQuery, useGetReviewAnswersQuery, useReviseTestCaseMutation, useEditPlanTaskMutation, useEditRequirementMutation, useGetRequirementWorkingDraftQuery, useSubmitRequirementWorkingDraftMutation, useRetryPendingBuildMutation } from "./state/contextApi.js";
 import { titleizeKey } from "../../../../features/systems/systemMappers.js";
 import { useGetRepositoryConnectionQuery } from "../../../../features/systems/systemsApi.js";
 import { ContextReviewDocument } from "../Requirements/ContextReview.jsx";
@@ -197,6 +197,7 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
   const [editRequirement] = useEditRequirementMutation();
   const [reviseCase] = useReviseTestCaseMutation();
   const [editPlanTask] = useEditPlanTaskMutation();
+  const [retryPendingBuild, retryingPendingBuild] = useRetryPendingBuildMutation();
   const [submitWorkingDraft, submittingDraft] = useSubmitRequirementWorkingDraftMutation();
   const { notify } = useToast();
   const isMapping = view.kind === "data_mapping_feasibility";
@@ -268,8 +269,8 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
   const canRequestChanges = editable && !historical && !review.earlierDataReview && (
     (acceptsFeedback && (approved || !busy)) || (!busy && !isHandover && canDecide && !changes)
   );
-  const canEditRequirements = editable && !review.onHold;
-  const canEditCases = isTestCases && !historical && currentIndex >= stageIndex &&
+  const canEditRequirements = editable && !approved && !review.onHold;
+  const canEditCases = isTestCases && !historical && !approved && currentIndex >= stageIndex &&
     editable;
   const canEditPlan = isPlan && !historical && currentIndex >= stageIndex && editable;
   const canConnectRepository = user?.is_workspace_admin || system.currentUserRoles?.includes("technical_owner");
@@ -308,8 +309,9 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
   });
   const approvalIssue = approvalBlocker({ artifact, kind: view.kind, systemId: system.id, document: saved, loading: documentLoading });
   const hasPrototypePreview = isPrototype && Boolean(retained?.preview);
-  const reviewScreen = isPrototype && saved && visiblePrototypeScreen?.artifactId === artifactId
-    ? saved.data?.plan?.screens?.find((screen) => screen.screen_id === visiblePrototypeScreen.screenId)
+  const prototypeScreens = isPrototype ? (retained?.data?.plan?.screens ?? saved?.data?.plan?.screens ?? []) : [];
+  const reviewScreen = isPrototype && visiblePrototypeScreen?.artifactId === artifactId
+    ? prototypeScreens.find((screen) => screen.screen_id === visiblePrototypeScreen.screenId)
     : null;
   const loadingDraft = isRequirements && showWorkingDraft && workingDraft.isFetching && !workingDraft.currentData;
   const loadingOutput = !isBuild && !isDataSources && !isHandover && Boolean(artifact) && !saved;
@@ -454,7 +456,7 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
     }
   };
 
-  const openFeedback = (item, readOnly = false, draft = "", feedbackId) => {
+  const openFeedback = (item, readOnly = false, draft = "", feedbackId, conversationId = null, messageId = null) => {
     const link = new URLSearchParams({ version: artifact.revision });
     if (item?.id) link.set(isPrototype ? "screen" : isTestCases ? "case" : isRequirements ? "requirement" : "item", item.id);
     if (item?.task_id) link.set("task", item.task_id);
@@ -477,6 +479,8 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
     task: item?.task_id ? item : undefined,
     draft,
     feedbackId,
+    conversationId,
+    messageId,
     readOnly,
     comments: readOnly ? artifact.approvals
       .filter((item) => item.status === "changes_requested" && item.comment)
@@ -639,8 +643,7 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
                   : buildNeedsDecision ? <>A project decision is needed. <button type="button" className="link" onClick={onOpenBuildDecisions}>View question</button></>
                   : isPrototype ? latest.current_message ?? latest.message ?? "Preview generation stopped. Retry from the saved inputs."
                   : isBuild ? buildStopMessage
-                  : latest.message?.startsWith("Coding agent stalled") ? "Build stopped after repeated attempts without progress. The work so far is saved."
-                    : "AIAE could not complete this section. Please try again. Your submitted documents and saved work have been retained.")}
+                    : latest?.current_message ?? latest?.message ?? "AIAE could not complete this section. Please try again. Your submitted documents and saved work have been retained.")}
               </p>
               {sourceFailure && <Link className="btn btn--secondary mr-2 mt-3" to={`${base}/context/inputs`}>Review Inputs</Link>}
               {previewFailureReference && <p className="hint mt-1">{previewFailureReference}</p>}
@@ -690,9 +693,47 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
           <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line pt-3">
             {isApproved(state.artifacts.implementation_plan) && <StatusIndicator status="approved" label="Implementation plan approved" />}
             <p className="hint">Build starts automatically after connection.</p>
+            <button type="button" className="btn btn--secondary btn--sm ml-auto"
+              disabled={retryingPendingBuild.isLoading || sending}
+              onClick={async () => {
+                setError("");
+                try {
+                  const res = await retryPendingBuild(system.id).unwrap();
+                  setError(res?.queued ? "Build queued." : res?.github_enabled === false
+                    ? "GitHub is still disabled in server configuration."
+                    : res?.repository_connected === false
+                      ? "Connect a GitHub repository to queue pending build tasks."
+                      : "Build tasks are already queued or up to date.");
+                } catch (err) {
+                  setError(getErrorMessage(err, "Could not recheck GitHub and queue build tasks."));
+                }
+              }}>
+              {retryingPendingBuild.isLoading ? "Checking…" : "Retry"}
+            </button>
           </div>
         </section>
       )}
+      {!repositoryNeeded && isBuild && !historical && editable && !artifact && !workingHere && !failedHere && !showBuildTasks &&
+        isApproved(state.artifacts.implementation_plan) && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-ctl border border-line bg-surface px-4 py-3">
+            <p className="hint">Implementation plan is approved, but no build tasks are queued yet. Recheck GitHub availability to queue pending tasks.</p>
+            <button type="button" className="btn btn--secondary btn--sm"
+              disabled={retryingPendingBuild.isLoading || sending}
+              onClick={async () => {
+                setError("");
+                try {
+                  const res = await retryPendingBuild(system.id).unwrap();
+                  setError(res?.queued ? "Build queued." : res?.github_enabled === false
+                    ? "GitHub is still disabled in server configuration."
+                    : "No eligible pending build tasks were queued.");
+                } catch (err) {
+                  setError(getErrorMessage(err, "Could not recheck GitHub and queue build tasks."));
+                }
+              }}>
+              {retryingPendingBuild.isLoading ? "Checking…" : "Retry"}
+            </button>
+          </div>
+        )}
       {isDataSources && <SourceSelection key={system.workingVersionId} system={system} files={sourceFiles}
         loading={filesLoading} initialIds={sourceInitialIds} historical={historical}
         canUpload={!historical && canEditSection(system, user, "context_package")}
@@ -707,7 +748,7 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
           description={sourceFailure || (mappingRepair ? "Field Mapping stopped during an ER diagram correction. Retry to resume from the saved workflow."
             : isPrototype ? <>{latest?.current_message ?? latest?.message ?? "Preview generation stopped."}
             <span className="mt-1 block">{previewFailureReference}</span></>
-            : latest?.message || "AIAE could not complete this section. Please try again. Your submitted documents and saved work have been retained.")}
+            : latest?.current_message ?? latest?.message ?? "AIAE could not complete this section. Please try again. Your submitted documents and saved work have been retained.")}
           action={(sourceFailure || retryAllowed && retryCommand) && <div className="flex flex-wrap justify-center gap-2">
             {sourceFailure && <Link className="btn btn--secondary" to={`${base}/context/inputs`}>Review Inputs</Link>}
             {retryAllowed && retryCommand &&
@@ -759,7 +800,7 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
             </div>
             {!historical && <div className="ml-auto flex min-w-0 max-w-full flex-wrap justify-end gap-x-2 gap-y-1 max-sm:[&>.btn]:px-2">
               {canRequestChanges && <ReviewChangeAction prototype={isPrototype} expanded={showPreview}
-                screen={reviewScreen} onPrototype={requestPrototypeChanges} targets={changeTargets} onRequest={openFeedback} />}
+                screen={reviewScreen} screens={prototypeScreens} onPrototype={requestPrototypeChanges} targets={changeTargets} onRequest={openFeedback} />}
               {canRequestChanges && submission && !prerequisite && <button type="button" className="btn btn--primary" disabled={busy}
                 onClick={() => command({
                   ...decisionPayload("request_changes"),
@@ -819,13 +860,13 @@ function reviewTableEdits({ showingCurrent, canEditCases, isRequirements, canEdi
   historical, busy, approved, currentIndex, stageIndex, pending, changes, saveCase, saveRequirement }) {
   if (!showingCurrent) return {};
   if (canEditCases) return { onEdit: saveCase, onDelete: saveCase };
-  const canEdit = isRequirements && !historical && canEditRequirements && !busy &&
-    (approved || (currentIndex === stageIndex && (pending.length > 0 || changes)));
+  const canEdit = isRequirements && !historical && !approved && canEditRequirements && !busy &&
+    (currentIndex === stageIndex && (pending.length > 0 || changes));
   return canEdit ? { onEdit: saveRequirement } : {};
 }
 
-function ReviewChangeAction({ prototype, expanded, screen, onPrototype, targets, onRequest }) {
-  if (prototype) return expanded ? null : <PrototypeFeedbackActions screen={screen} onRequest={onPrototype} />;
+function ReviewChangeAction({ prototype, expanded, screen, screens, onPrototype, targets, onRequest }) {
+  if (prototype) return expanded ? null : <PrototypeFeedbackActions screen={screen} screens={screens} onRequest={onPrototype} placement="top" />;
   if (!targets.length) return <RequestChangesButton onClick={() => onRequest()} />;
   return <div className="flex items-center gap-1">
     <RequestChangesButton onClick={() => onRequest()} />
@@ -870,7 +911,7 @@ function ChangeRequests({ enabled, changeRequests, requestsError, refreshRequest
               dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata",
             })}</p>
             {!historical && <button type="button" className="link mt-1 text-sm"
-              onClick={() => openFeedback(itemId ? { id: itemId, name: screen?.title, revisionMode: item.revision_scope?.revision_mode } : undefined, false, "", item.id)}>
+              onClick={() => openFeedback(itemId ? { id: itemId, name: screen?.title, revisionMode: item.revision_scope?.revision_mode } : undefined, false, "", item.id, item.conversation_id, item.message_id)}>
               Open change request
             </button>}
           </li>;

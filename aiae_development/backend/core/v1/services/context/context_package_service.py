@@ -124,7 +124,10 @@ from core.v1.services.context.permission_evidence import (
     PermissionEvidence,
     review_permissions,
 )
-from core.v1.services.context.prompt_budget import require_message_budget
+from core.v1.services.context.prompt_budget import (
+    compact_messages_to_budget,
+    require_message_budget,
+)
 from core.v1.services.context.provisional_cases import result_tables
 from core.v1.services.context.source_context_builder import (
     SourceContext,
@@ -2072,6 +2075,11 @@ class ContextPackageService:
         messages.extend(
             _context_note(record, feedback_id)
             for record in ContextPackageService._context_notes(grounding, answers)
+        )
+        messages = list(
+            compact_messages_to_budget(
+                messages, gemini_config.GEMINI_MAX_GROUNDING_BYTES
+            )
         )
         require_message_budget(messages, gemini_config.GEMINI_MAX_GROUNDING_BYTES)
         request = AIRequest(

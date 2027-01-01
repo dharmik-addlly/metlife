@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.services.agents.budget_store import locked_budget
 from core.v1.services.agents.runtime.contracts import AIRequest
+from core.v1.services.agents.runtime.transport_schema import request_schema
 from utils.v1.connections import database
 from utils.v1.errors import ProviderUnavailableError
 
@@ -84,6 +85,8 @@ def payload_components(
     request: AIRequest, schema: dict | None = None
 ) -> dict[str, int]:
     """Account for the complete logical request, including estimated framing."""
+    if schema is None:
+        schema = request_schema(request)
     framing = 256 + 64 * len(request.messages)
     evidence = 0
     for source in request.sources:

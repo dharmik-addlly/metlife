@@ -91,7 +91,7 @@ export const contextApi = baseApi.injectEndpoints({
         method: "GET",
         ...(target && { params: { target } }),
       }),
-      providesTags: (_result, _error, { systemId }) => [{ type: "Lifecycle", id: systemId }],
+      providesTags: (_result, _error, { artifactId }) => [{ type: "Artifact", id: `impact:${artifactId}` }],
     }),
 
     getBuildDecisions: builder.query({
@@ -143,7 +143,18 @@ export const contextApi = baseApi.injectEndpoints({
 
     getReviewVersions: builder.query({
       query: ({ systemId, kind }) => ({ url: `/systems/${systemId}/lifecycle/${kind}/versions`, method: "GET" }),
-      providesTags: (_result, _error, { systemId }) => [{ type: "Lifecycle", id: systemId }],
+      providesTags: (_result, _error, { systemId, kind }) => [{ type: "Artifact", id: `versions:${systemId}:${kind}` }],
+    }),
+
+    retryPendingBuild: builder.mutation({
+      query: (systemId) => ({
+        url: `/systems/${systemId}/build/retry-pending`,
+        method: "POST",
+      }),
+      invalidatesTags: (result, _error, systemId) => result?.queued ? [
+        { type: "Lifecycle", id: systemId },
+        { type: "AgentRun", id: `LIST:${systemId}` },
+      ] : [],
     }),
 
     getProjectChangeRequests: builder.query({
@@ -314,6 +325,7 @@ export const {
   useEditRequirementMutation,
   useCreateAgentRunMutation,
   useCancelAgentRunMutation,
+  useRetryPendingBuildMutation,
   useGetAgentRunQuery,
   useLazyGetAgentRunQuery,
   useGetConversationsQuery,

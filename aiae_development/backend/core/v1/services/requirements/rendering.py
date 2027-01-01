@@ -5,6 +5,7 @@ relationships in structured model output. It produces deterministic Markdown plu
 normalized drafts for persistence.
 """
 
+import json
 import re
 from collections.abc import Iterable
 
@@ -214,6 +215,16 @@ class RequirementsRenderer:
                     *(
                         [f"- **Business UAT:** {item.business_uat.model_dump_json()}"]
                         if item.business_uat is not None
+                        else []
+                    ),
+                    *(
+                        [
+                            "- **Prerequisite records:** "
+                            + json.dumps(
+                                item.prerequisite_records, ensure_ascii=False
+                            )
+                        ]
+                        if item.prerequisite_records
                         else []
                     ),
                     "- **Preconditions:**",

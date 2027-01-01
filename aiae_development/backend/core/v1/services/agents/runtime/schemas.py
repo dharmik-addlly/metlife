@@ -78,6 +78,16 @@ class StageChangeOutput(StructuredOutput):
         "final_test_report",
     ]
     change: str = Field(min_length=1, max_length=1500)
+    requires_mapping_refresh: bool = Field(
+        default=False,
+        description="True if an ER change adds, splits, or removes entities/tables.",
+    )
+    pk_rename_target: str | None = Field(
+        default=None,
+        max_length=64,
+        pattern=r"^[A-Za-z_][A-Za-z0-9_]{0,63}$",
+        description="New column name when renaming every table's single primary key.",
+    )
 
 
 class ReviewAnswerOutput(StructuredOutput):
@@ -341,6 +351,14 @@ class TestCaseOutput(StructuredOutput):
         "recovery",
     ]
     preconditions: list[str] = Field(default_factory=list)
+    prerequisite_records: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Exact pre-existing record IDs or emails that must be seeded before "
+            "this case runs. Omit field/column names, table names, clock "
+            "constants (e.g. T_NOW), enum statuses, and session labels."
+        ),
+    )
     steps: list[str] = Field(min_length=1)
     expected_result: str = Field(min_length=1)
     mandatory: bool

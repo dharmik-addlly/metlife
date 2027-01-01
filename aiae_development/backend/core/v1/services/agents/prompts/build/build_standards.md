@@ -38,7 +38,11 @@ user. Check the actor before resolving the recipient. Test a direct request
 from a restricted role and verify that denial leaves no partial write.
 Configure and close shared resources at the owning lifecycle boundary.
 For Python, follow PEP 8 and project conventions. Use a consistent package root,
-qualified imports, package markers where needed and explicit boundary types.
+qualified imports, package markers where needed and explicit parameter and return
+type annotations on every function, helper, and route handler so strict `mypy`
+(`no-untyped-def` / `no-untyped-call`) passes on the first check. Include a unique
+`jti` (`uuid4().hex`) in issued JWTs so concurrent or same-second logins never
+collide on unique session-token columns.
 Use the configured formatter, linter and type checker. Keep tests isolated.
 Serve compiled browser assets through the framework's bounded static-file handler.
 Any custom file response must resolve its path inside the designated public
@@ -104,13 +108,23 @@ responsibility. Avoid redundant type assertions. In fetch mocks, match method
 and URL and return a fresh Response per request. For session changes, clear
 private state on sign-out and isolate it by account. Test account switches and
 failed logout. Handle logout failures according to the contract before reporting
-success. Use keyed components or event handlers for resets to avoid synchronous
-state updates in Effects. Test user interactions with available matchers.
+success. Use keyed components, event handlers, or an inner async function with cleanup
+to avoid synchronous state updates inside Effects (`react-hooks/set-state-in-effect`).
+Pair every `<label htmlFor="...">` with a matching `id="..."` on its form control
+(`<input>`, `<select>`, `<textarea>`) so Testing Library `getByLabelText` and
+assistive technology resolve it. Import `@testing-library/jest-dom/vitest` in
+React test setup/files before using DOM matchers like `toBeInTheDocument`. Test
+user interactions with available matchers.
 
 For FastAPI, mirror AIAE's layered backend structure without useless
 pass-through wrappers:
 - `config/v1/`: typed `pydantic-settings` modules grouped by concern (not
-  scattered raw `os.environ.get`).
+  scattered raw `os.environ.get`). Read environment-specific settings (ports,
+  hosts, CORS origins, API base URL, cookie `Secure` flag, database URL, and
+  optional feature flags) from typed environment variables with documented safe
+  non-secret fallbacks; never hardcode them. For multi-component apps, provide
+  separate `frontend/.env.example` and `backend/.env.example` files listing
+  each component's read variables with safe defaults or placeholders.
 - `utils/v1/errors.py`: a typed `DomainError` base class carrying an HTTP
   status code plus concrete subclasses (`BadRequestError`,
   `AuthenticationError`, `AuthorizationError`, `NotFoundError`,
@@ -153,8 +167,7 @@ evidenced references and business uniqueness in the database. Use native
 foreign keys and hot filter/sort columns, include created and updated timestamp audit columns where appropriate, and filter/paginate in SQL (`WHERE`, `LIMIT`,
 `OFFSET`) instead of filtering unbounded rows in Python. On SQLite, enable
 `PRAGMA journal_mode=WAL` and `PRAGMA busy_timeout` alongside foreign keys.
-Include `.gitignore`, `.env.example`, and tool config (`pyproject.toml`) when
-compatible with managed files. Exercise migration on an existing database and
+Include `.gitignore`, separate `frontend/.env.example` and `backend/.env.example` (matching each component's read variables with safe defaults/placeholders), and tool config (`pyproject.toml`) when compatible with managed files. Exercise migration on an existing database and
 replay a duplicate write through the normal API. When adding a unique column, verify the constraint on
 both upgraded and fresh stores. Serialize schema checks and changes in the same
 transaction when the database supports transactional DDL. Report any verification gap.

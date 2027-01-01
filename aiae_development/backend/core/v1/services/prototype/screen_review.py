@@ -142,6 +142,8 @@ def review_source(source: AISource) -> AISource:
     """Compact approved evidence only after resolving screen and case ownership."""
     if source.category == "requirement_baseline":
         return compact_scenario_rows(source, keep_headings=True)
+    if source.category == "data_flow_design":
+        return _local_review_flow(source, source)
     if source.category != "prototype_screen_plan" or not isinstance(
         source.content, str
     ):

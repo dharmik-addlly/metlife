@@ -1738,6 +1738,26 @@ class CodingAgentTests(unittest.IsolatedAsyncioTestCase):
                     selected,
                 )
             session.observations[0].observations_json = '{"reads":[{}]}'
+            # Failing checks alone do not force medium thinking when the model
+            # marks the next step simple or just completed a clean inspection.
+            failing = CodingProgress(session)
+            failing.failing_commands = (1,)
+            self.assertEqual(
+                _next_turn_request(None, selected, session, failing).thinking_level,
+                "low",
+            )
+            # Clean inspection stays low even with failing commands when unset;
+            # a stalled turn without inspection escalates back to medium.
+            session.observations[0].next_step_complex = None
+            self.assertEqual(
+                _next_turn_request(None, selected, session, failing).thinking_level,
+                "low",
+            )
+            session.observations[0].observations_json = "{}"
+            self.assertEqual(
+                _next_turn_request(None, selected, session, failing).thinking_level,
+                "medium",
+            )
         with patch.object(gemini_config, "GEMINI_BUILD_THINKING_LEVEL", "inherit"):
             self.assertIs(
                 _next_turn_request(None, selected, session, CodingProgress(session)),

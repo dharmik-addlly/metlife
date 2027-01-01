@@ -245,6 +245,25 @@ class ChangeIntentTests(TestCase):
             with self.subTest(message=message):
                 self.assertFalse(may_request_change(message))
 
+    def test_qa_tracker_chat_guards(self):
+        from core.v1.services.agents.runtime.schemas import StageChangeOutput
+
+        split = StageChangeOutput(
+            kind="entity_relationship_design",
+            change="Split leads into leads and lead_contacts.",
+            requires_mapping_refresh=True,
+        )
+        self.assertTrue(split.requires_mapping_refresh)
+        rename = StageChangeOutput(
+            kind="entity_relationship_design",
+            change="Rename every table primary key to id.",
+            pk_rename_target="id",
+        )
+        self.assertEqual(rename.pk_rename_target, "id")
+        self.assertTrue(
+            may_request_change("split the leads table into leads and lead_contacts")
+        )
+
 
 class ChatChangesTests(RequirementsLifecycleCase):
     async def confirm(self, text, **options):

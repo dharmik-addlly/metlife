@@ -51,7 +51,7 @@ function CategoryUpload({ group, system, pickerRef, pending, onQueueChange }) {
   </div>;
 }
 
-export default function ProjectInputs({ system, files, loading, error, onRetry, onOpenFile, canContinue, analysisStarted, readOnly = false }) {
+export default function ProjectInputs({ system, files, loading, error, onRetry, onOpenFile, canContinue, analysisStarted, readOnly = false, uploadBlocked = false }) {
   const [category, setCategory] = useState("all");
   const [search, setSearch] = useState("");
   const [queues, setQueues] = useState({});
@@ -134,11 +134,13 @@ export default function ProjectInputs({ system, files, loading, error, onRetry, 
                 <p className="type-subtitle mt-1">{selected?.description ??
                   `${files.length} ${files.length === 1 ? "document" : "documents"} across ${populated} ${populated === 1 ? "category" : "categories"}`}</p>
               </div>
-              {!readOnly && <AddDocuments group={selected} pickers={pickers} disabled={uploading} />}
+              {!readOnly && <AddDocuments group={selected} pickers={pickers} disabled={uploading || uploadBlocked} />}
             </div>
             <p id="project-upload-guidance" className="type-caption mb-3 flex items-start gap-2">
               <InformationCircleIcon className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
-              Files upload when selected. Only add documents you can use for this project. Maximum 20 MB per file.
+              {uploadBlocked
+                ? "Uploads are temporarily disabled while AI work is running for this project."
+                : "Files upload when selected. Only add documents you can use for this project. Maximum 20 MB per file."}
             </p>
             <div className="relative">
               <MagnifyingGlassIcon className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-ink-3" aria-hidden="true" {...ICON} />

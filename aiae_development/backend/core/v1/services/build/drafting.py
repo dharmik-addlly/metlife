@@ -384,8 +384,8 @@ def _verification_pause_reason(
     affected_paths: list[str],
 ) -> str | None:
     """Cap total verification revisions per task attempt across shifting failures."""
-    if settings.AIAE_BUILD_QA_REPAIR_ENABLED:
-        cap = max(settings.AIAE_BUILD_QA_REPAIR_LIMIT, 4)
+    if settings.AIAE_BUILD_QA_REPAIR_ENABLED and settings.AIAE_BUILD_QA_REPAIR_LIMIT:
+        cap = settings.AIAE_BUILD_QA_REPAIR_LIMIT
         if sum(1 for row in revisions if row.task_id == task_id) >= cap:
             return f"reached task verification revision cap ({cap})."
     return verification_repair_pause(revisions, task_id, settings, affected_paths)

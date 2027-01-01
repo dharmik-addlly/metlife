@@ -32,6 +32,7 @@ from core.v1.services.lifecycle.decision_records import (
 )
 from core.v1.services.lifecycle.execution_service import ExecutionService
 from core.v1.services.system.version_lock_service import SystemVersionLockService
+from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.context import (
     ContextDecisionResponse,
@@ -76,6 +77,7 @@ class ContextApprovalService:
         correlation_id: UUID,
         *,
         by_policy: bool = False,
+        storage: ArtifactStorage | None = None,
     ) -> ContextDecisionResponse:
         """Approve the latest Context Package or return it for changes."""
         scope = await ConversationScopeService.load_visible(
@@ -171,6 +173,58 @@ class ContextApprovalService:
                     locked_conversation,
                     package,
                 )
+                if storage is not None and not by_policy:
+                    from core.v1.services.conversation.review_questions import (
+                        has_recorded_answer,
+                        saved_questions,
+                    )
+                    from core.v1.services.lifecycle.evidence_service import (
+                        ArtifactEvidenceService,
+                    )
+                    from core.v1.services.lifecycle.review_answers import (
+                        load_project_review_answers,
+                    )
+
+                    pkg_object = await session.scalar(
+                        select(ArtifactObject)
+                        .where(ArtifactObject.artifact_id == package.id)
+                        .order_by(
+                            ArtifactObject.created_at.desc(), ArtifactObject.id.desc()
+                        )
+                        .limit(1)
+                    )
+                    if pkg_object is not None:
+                        raw = await ArtifactEvidenceService.read_verified(
+                            storage, pkg_object
+                        )
+                        pending = [
+                            q
+                            for q in saved_questions(
+                                "context_package", package.artifact_revision, raw
+                            )
+                            if any(
+                                marker in q.text.casefold()
+                                for marker in (
+                                    "decision pending",
+                                    "pending decision",
+                                )
+                            )
+                        ]
+                        if pending:
+                            answers = await load_project_review_answers(
+                                session, system_id, version_id
+                            )
+                            unanswered = [
+                                q
+                                for q in pending
+                                if not has_recorded_answer(q, answers)
+                            ]
+                            if unanswered:
+                                raise ConflictError(
+                                    f"Resolve {len(unanswered)} pending Context "
+                                    "decision(s) in Conversation before approving and "
+                                    "moving to Business requirements."
+                                )
 
             now = datetime.now(UTC)
             approval.approver_id = assignment.user_id if assignment else None

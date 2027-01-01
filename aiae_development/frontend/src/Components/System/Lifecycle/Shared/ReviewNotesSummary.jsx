@@ -9,8 +9,9 @@ const labels = {
 };
 
 export default function ReviewNotesSummary({ groups, onOpen }) {
-  const available = groups?.map((group) => ({ ...group, notes: group.notes.filter((note) => !note.answer) })).filter((group) => group.notes.length) ?? [];
-  const answered = groups?.reduce((total, group) => total + group.notes.filter((note) => note.answer).length, 0) ?? 0;
+  const questionGroups = groups?.filter((group) => group.title !== "Not part of this data flow") ?? [];
+  const available = questionGroups.map((group) => ({ ...group, notes: group.notes.filter((note) => !note.answer && !note.scopeNote) })).filter((group) => group.notes.length);
+  const answered = questionGroups.reduce((total, group) => total + group.notes.filter((note) => note.answer).length, 0);
   if ((!available.length && !answered) || !onOpen) return null;
   return <section aria-label="Items to review in conversation" className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-line bg-blue-25 px-4 py-2">
     <button type="button" onClick={() => onOpen(available.find((group) => group.title === "Open questions")?.title ?? available[0]?.title ?? "answered")}

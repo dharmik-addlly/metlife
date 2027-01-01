@@ -8,7 +8,7 @@ function lifecyclePollingInterval({ currentData: data, error }, projectStatus, c
   if (error) return 30000;
   const active = data?.runs?.filter((run) => (run.status === "queued" && !run.deferred) || run.status === "running");
   // Allow a normal EventSource reconnect (~3s) to replay before polling.
-  if (active?.length) return active.every(run => run.id === connectedId) ? RECONCILE_MS : 4000;
+  if (active?.length) return connectedId ? RECONCILE_MS : 4000;
   if (["paused", "archived", "deleted"].includes(projectStatus)) return 0;
   const approvals = data?.artifacts?.final_test_report?.approvals;
   const reachedFinalTesting = ["test", "uat", "release", "live", "monitoring"].includes(data?.current_stage);

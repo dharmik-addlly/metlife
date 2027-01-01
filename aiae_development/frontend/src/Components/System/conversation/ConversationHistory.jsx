@@ -9,7 +9,7 @@ import { stageLabel } from "../../../features/systems/systemMappers.js";
 
 export default function ConversationHistory({ system, stages, onClose, onStartNew, onSelect, onSelectRequest }) {
   const [stage, setStage] = useState("");
-  const conversations = useGetConversationsQuery({ systemId: system.id }, { refetchOnMountOrArgChange: true });
+  const conversations = useGetConversationsQuery({ systemId: system.id, limit: 100 }, { refetchOnMountOrArgChange: true });
   const feedback = useGetProjectChangeRequestsQuery(system.id, { refetchOnMountOrArgChange: true });
   const records = [
     ...(conversations.currentData?.items ?? []).filter((item) => isProjectConversation(item.view_key)),

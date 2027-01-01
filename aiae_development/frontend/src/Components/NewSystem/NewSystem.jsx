@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useSelector } from "react-redux";
 import { useNavigate } from "react-router-dom";
 import {
   ArrowLeftIcon,
@@ -19,6 +20,7 @@ import {
 import { useWorkspaceInfo } from "../../features/systems/useSystems";
 import { workspaceReviewers } from "../../features/systems/systemMappers";
 import { getErrorMessage, unwrapApi } from "../../features/auth/authUtils";
+import { selectAuthUser } from "../../features/auth/authSlice";
 import { textError } from "../../util/textValidation";
 import { projectNameError } from "../../util/projectName";
 import "../../assets/css/NewSystem.css";
@@ -76,6 +78,7 @@ function ProjectSetup() {
   const [createSystem] = useCreateSystemMutation();
   const { data: memberships, isError: membersError, isLoading: membersLoading, refetch: retryMembers } = useGetWorkspaceMembersQuery();
   const people = useMemo(() => workspaceReviewers(memberships?.items), [memberships]);
+  const currentUser = useSelector(selectAuthUser);
   const [error, setError] = useState("");
   const [creating, setCreating] = useState(false);
   const [step, setStep] = useState(0);
@@ -86,7 +89,11 @@ function ProjectSetup() {
 
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
-  const [owner, setOwner] = useState("");
+  const [selectedOwner, setOwner] = useState("");
+  const defaultOwner = currentUser?.user_id && people.some((person) => person.id === currentUser.user_id)
+    ? currentUser.user_id
+    : "";
+  const owner = selectedOwner || defaultOwner;
   const [reviewMode, setReviewMode] = useState("same");
   const [commonReviewer, setCommonReviewer] = useState("");
   const [repositoryMode, setRepositoryMode] = useState("later");

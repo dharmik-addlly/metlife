@@ -590,6 +590,17 @@ def _record_modifier(token: re.Match[str]) -> bool:
     # Keep explicit names, quoted IDs and email addresses on the strict path.
     if re.search(r"\bmissing\s+(?:the\s+)?$", before, re.I) and "_" in name:
         return True
+    # Field assignments (e.g. opt_out = 1, primary_category = 'TERM_LIFE'),
+    # table references ("email_logs row"), and clock offsets ("at T_NOW minus")
+    # describe attributes, schemas, or test clocks rather than seeded records.
+    if re.match(r"\s*=", after):
+        return True
+    if re.match(r"\s+rows?\b", after, re.I):
+        return True
+    if re.search(r"\b(?:at|from|after|before)\s+$", before, re.I) and re.match(
+        r"\s+(?:minus|plus|[+-])\b", after, re.I
+    ):
+        return True
     if re.search(
         r"\b(?:whose|with|without|has|lacks|explicit)\s+$", before, re.I
     ) and re.match(
@@ -602,8 +613,21 @@ def _record_modifier(token: re.Match[str]) -> bool:
     )
 
 
+_STRUCTURED_PREREQUISITES = re.compile(
+    r"(?im)^\s*-\s*\*\*Prerequisite records:\*\*\s*(\[[^\n]*\])\s*$"
+)
+
+
 def named_preconditions(case_text: str) -> set[str]:
-    """Extract explicit stored identifiers from prerequisite inventories only."""
+    """Read structured prerequisite IDs first; fall back to prose for legacy cases."""
+    structured = _STRUCTURED_PREREQUISITES.search(case_text)
+    if structured:
+        try:
+            parsed = json.loads(structured[1])
+        except ValueError:
+            parsed = None
+        if isinstance(parsed, list) and all(isinstance(v, str) for v in parsed):
+            return {v.strip() for v in parsed if v.strip()}
     match = _PRECONDITIONS.search(case_text)
     if not match:
         return set()

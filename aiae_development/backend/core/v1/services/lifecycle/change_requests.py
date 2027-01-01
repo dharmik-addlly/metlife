@@ -25,6 +25,7 @@ from model.database.v1 import (
     ArtifactChangeRequest,
     AuditEvent,
     Conversation,
+    Message,
 )
 from utils.v1.constant import REQUIREMENT_CHANGE_VIEW_PREFIX
 from utils.v1.errors import ConflictError, NotFoundError
@@ -38,25 +39,70 @@ async def list_project_change_requests(
 ) -> list[dict]:
     """Return saved feedback on the project's deliverables for conversation history."""
     scope = await ConversationScopeService.load_visible(session, principal, system_id)
-    rows = await session.execute(
-        select(ArtifactChangeRequest, Artifact)
-        .join(Artifact, Artifact.id == ArtifactChangeRequest.artifact_id)
-        .where(
-            Artifact.system_id == system_id,
-            Artifact.introduced_in_version_id == scope.version.id,
-        )
-        .order_by(ArtifactChangeRequest.created_at.desc(), ArtifactChangeRequest.id)
+    rows = list(
+        (
+            await session.execute(
+                select(ArtifactChangeRequest, Artifact)
+                .join(Artifact, Artifact.id == ArtifactChangeRequest.artifact_id)
+                .where(
+                    Artifact.system_id == system_id,
+                    Artifact.introduced_in_version_id == scope.version.id,
+                )
+                .order_by(
+                    ArtifactChangeRequest.created_at.desc(), ArtifactChangeRequest.id
+                )
+            )
+        ).all()
     )
-    return [
-        {
-            **ChangeRequestResponse.model_validate(feedback).model_dump(),
-            "artifact_id": artifact.id,
-            "kind": artifact.kind,
-            "stage_key": deliverable_stage(artifact.kind),
-            "revision": artifact.artifact_revision,
-        }
-        for feedback, artifact in rows
-    ]
+    req_views = {
+        f"{REQUIREMENT_CHANGE_VIEW_PREFIX}{feedback.id}": feedback.id
+        for feedback, _ in rows
+    }
+    thread_by_request: dict[UUID, UUID] = {}
+    if req_views:
+        for view_key, conv_id in (
+            await session.execute(
+                select(Conversation.view_key, Conversation.id).where(
+                    Conversation.system_id == system_id,
+                    Conversation.system_version_id == scope.version.id,
+                    Conversation.view_key.in_(req_views.keys()),
+                )
+            )
+        ).all():
+            thread_by_request[req_views[view_key]] = conv_id
+    results = []
+    for feedback, artifact in rows:
+        conversation_id = thread_by_request.get(feedback.id)
+        message_id = None
+        if conversation_id is None and feedback.comment:
+            row = (
+                await session.execute(
+                    select(Message.conversation_id, Message.id)
+                    .join(Conversation, Conversation.id == Message.conversation_id)
+                    .where(
+                        Conversation.system_id == system_id,
+                        Conversation.system_version_id == scope.version.id,
+                        Message.sender_type == "user",
+                        Message.body.contains(feedback.comment[:120], autoescape=True),
+                    )
+                    .order_by(Message.created_at.desc(), Message.id.desc())
+                    .limit(1)
+                )
+            ).first()
+            if row is not None:
+                conversation_id, message_id = row
+        results.append(
+            {
+                **ChangeRequestResponse.model_validate(feedback).model_dump(),
+                "artifact_id": artifact.id,
+                "kind": artifact.kind,
+                "stage_key": deliverable_stage(artifact.kind),
+                "revision": artifact.artifact_revision,
+                "conversation_id": conversation_id,
+                "message_id": message_id,
+            }
+        )
+    return results
 
 
 async def _visible_artifact(
@@ -94,8 +140,10 @@ async def list_change_requests(
     )
     runs = {}
     if requests and artifact.kind == "requirement_baseline":
-        rows = await session.execute(
-            select(Conversation.view_key, AgentRun.id, AgentRun.status)
+        for view_key, run_id, status, conv_id in await session.execute(
+            select(
+                Conversation.view_key, AgentRun.id, AgentRun.status, Conversation.id
+            )
             .join(AgentRun, AgentRun.conversation_id == Conversation.id)
             .where(
                 Conversation.system_id == system_id,
@@ -106,17 +154,38 @@ async def list_change_requests(
                 AgentRun.action == "start_requirements",
             )
             .order_by(AgentRun.created_at.desc(), AgentRun.id.desc())
-        )
-        for view_key, run_id, status in rows:
+        ):
             runs.setdefault(
-                view_key, {"draft_run_id": run_id, "draft_run_status": status}
+                view_key,
+                {
+                    "draft_run_id": run_id,
+                    "draft_run_status": status,
+                    "conversation_id": conv_id,
+                },
             )
-    return [
-        ChangeRequestResponse.model_validate(item).model_copy(
-            update=runs.get(f"{REQUIREMENT_CHANGE_VIEW_PREFIX}{item.id}", {})
-        )
-        for item in requests
-    ]
+    responses = []
+    for item in requests:
+        extra = dict(runs.get(f"{REQUIREMENT_CHANGE_VIEW_PREFIX}{item.id}", {}))
+        if not extra.get("conversation_id") and item.comment:
+            row = (
+                await session.execute(
+                    select(Message.conversation_id, Message.id)
+                    .join(Conversation, Conversation.id == Message.conversation_id)
+                    .where(
+                        Conversation.system_id == system_id,
+                        Conversation.system_version_id
+                        == artifact.introduced_in_version_id,
+                        Message.sender_type == "user",
+                        Message.body.contains(item.comment[:120], autoescape=True),
+                    )
+                    .order_by(Message.created_at.desc(), Message.id.desc())
+                    .limit(1)
+                )
+            ).first()
+            if row is not None:
+                extra["conversation_id"], extra["message_id"] = row
+        responses.append(ChangeRequestResponse.model_validate(item).model_copy(update=extra))
+    return responses
 
 
 async def request_artifact_changes(

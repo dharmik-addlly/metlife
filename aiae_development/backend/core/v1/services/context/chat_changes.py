@@ -85,6 +85,7 @@ _SUPPRESS = re.compile(
 )
 _CHANGE = re.compile(
     r"\b(?:change|update|revise|make|set|add|remove|replace|fix|require|rename|include|reconstruct|redraw"
+    r"|split|separate|divide|extract|decompose|normali[sz]e|create"
     r"|move|reorder|increase|reduce|shorten|extend|disable|enable|use|standardize|standardise"
     r"|should|must|needs to|needs? (?:at least|at most))\b",
     re.I,

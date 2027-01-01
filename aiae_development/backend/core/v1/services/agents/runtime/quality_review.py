@@ -4,14 +4,13 @@ Business completeness and semantics remain model judgments. The application only
 requires actionable, cited findings and prevents an unresolved review from passing.
 """
 
-import ast
 import asyncio
 import hashlib
 import json
 import logging
 import re
 from collections import Counter
-from collections.abc import Callable, Collection, Set
+from collections.abc import Callable, Set
 from contextlib import suppress
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
@@ -30,6 +29,9 @@ from core.v1.services.agents.prompts import (
     render_prompt,
 )
 from core.v1.services.agents.prompts.loader import artifact_review_prompt
+from core.v1.services.agents.runtime.code_evidence import (
+    matches_scoped_quote as _matches_scoped_quote,
+)
 from core.v1.services.agents.runtime.contracts import (
     AIMessage,
     AIProvider,
@@ -63,6 +65,13 @@ from core.v1.services.agents.runtime.quality_review_models import (
     SubjectReview,
     _story_coordinate,
     _story_pointer,
+)
+from core.v1.services.agents.runtime.review_references import (
+    assertion_choices,
+    bind_reference_choices,
+    normalize_matches,
+    normalize_reference,
+    reference_choices,
 )
 from core.v1.services.agents.runtime.schemas import (
     ContextPackageOutput,
@@ -455,7 +464,7 @@ def _quote_location(
 ) -> str | None:
     """Bind each quote to its claimed field or an unambiguous Context statement."""
     needle = " ".join(quote.split())
-    if not needle:
+    if not needle or location.startswith("ref:"):
         return None
     if selector := _ITEM_SELECTOR.fullmatch(location):
         array = selector["array"]
@@ -691,10 +700,12 @@ class ReviewFieldIndex:
                 choices=json.dumps(choices),
                 fields=field_text,
             )
-        elif type(output).__name__ == "MappingFeasibilityDesign":
+        elif type(output).__name__ in {"MappingFeasibilityDesign", "PrototypePlan"}:
             text = render_prompt(
                 "shared/quality_review_messages",
-                "mapping_citation_patch",
+                "plan_citation_patch"
+                if type(output).__name__ == "PrototypePlan"
+                else "mapping_citation_patch",
                 rows=rows,
                 choices=json.dumps(choices),
                 fields=field_text,
@@ -709,7 +720,7 @@ class ReviewFieldIndex:
                 choices=json.dumps(choices),
                 fields=field_text,
             )
-        return AIMessage("user", text), _scoped_reference_ids(output, by_path.values())
+        return AIMessage("user", text), tuple(by_path.values())
 
 
 def _apply_coverage_patch(
@@ -853,50 +864,6 @@ def source_need_inventory(
     return inventory
 
 
-def _matches_scoped_quote(path: str, quote: str, source: str) -> bool:
-    """Bind code evidence to its case while tolerating Python formatting changes."""
-    if not quote.strip():
-        return False
-    if quote.strip() in source:
-        return True
-    if not path.endswith(".py"):
-        # Whitespace in a string literal can change a check's meaning. Use the
-        # exact case text or an indexed native assertion for other runtimes.
-        return False
-
-    def parse_statements(content: str) -> list[ast.stmt]:
-        """Parse an indented test body without changing multiline string values."""
-        try:
-            return ast.parse(content).body
-        except IndentationError:
-            wrapper = ast.parse("def _citation_scope():\n" + content)
-            return wrapper.body[0].body
-
-    try:
-        quoted = parse_statements(quote)
-        original = ast.Module(body=parse_statements(source), type_ignores=[])
-    except SyntaxError, ValueError:
-        return False
-    if not quoted:
-        return False
-    expected = [ast.dump(statement) for statement in quoted]
-    for node in ast.walk(original):
-        for _, value in ast.iter_fields(node):
-            if (
-                not isinstance(value, list)
-                or not value
-                or not all(isinstance(statement, ast.stmt) for statement in value)
-            ):
-                continue
-            statements = [ast.dump(statement) for statement in value]
-            if any(
-                statements[index : index + len(expected)] == expected
-                for index in range(len(statements) - len(expected) + 1)
-            ):
-                return True
-    return False
-
-
 _CITATION_CANDIDATES = {
     "ContextPackageOutput",
     "DataSourceCatalog",
@@ -979,6 +946,11 @@ def _candidate_json(
     return compact if len(compact) < len(original) else original
 
 
+_METADATA_PATH = re.compile(
+    r"/(?:[^/]+_ids?|title|heading|classification|source_references|html|rows|evidence|kind|status|priority|requirement_type)(?:/|$)"
+)
+
+
 def _field_references(
     candidate: str,
     locations: dict[str, object],
@@ -996,10 +968,7 @@ def _field_references(
         if (
             len(value) > 4096
             or _NEED_ID.fullmatch(value.strip())
-            or re.search(
-                r"/(?:[^/]+_ids?|title|heading|classification|source_references|html|rows|evidence|kind|status|priority|requirement_type)(?:/|$)",
-                path,
-            )
+            or _METADATA_PATH.search(path)
         ):
             continue
         paths[path] = len(value)
@@ -1317,33 +1286,6 @@ def _flow_quote_reference(
     return None
 
 
-def _story_reference_issue(
-    check: CoverageCheck,
-    references: dict[str, str],
-    locations: dict[str, object],
-    owners: dict[str, set[str]],
-) -> str:
-    """Identify the failed citation check without logging model text or source IDs."""
-    ref = check.candidate_reference or ""
-    if ref in owners:
-        return "owner_only"
-    path = references.get(ref) or _item_field_pointer(
-        candidate_pointer(ref, "RequirementsBaselineOutput"), locations
-    )
-    if path not in locations:
-        return "unknown_reference"
-    if not _story_evidence_field(path, locations[path]):
-        return "ineligible_field"
-    subject = COVERAGE_ID.match(check.evidence)
-    if (
-        subject
-        and (roots := owners.get(subject[1]))
-        and not any(path.startswith(root + "/") for root in roots)
-    ):
-        return "owner_mismatch"
-    return "conflicting_location_or_quote"
-
-
 def _resolve_field_reference(
     check: CoverageCheck,
     references: dict[str, str],
@@ -1352,7 +1294,24 @@ def _resolve_field_reference(
     *,
     requirements: bool = False,
 ) -> bool:
-    """Resolve a reference against the current draft and named coverage item."""
+    """Resolve a citation when only its success or failure is needed."""
+    return (
+        _resolve_or_explain_reference(
+            check, references, locations, owners, requirements=requirements
+        )
+        is None
+    )
+
+
+def _resolve_or_explain_reference(
+    check: CoverageCheck,
+    references: dict[str, str],
+    locations: dict[str, object],
+    owners: dict[str, set[str]],
+    *,
+    requirements: bool = False,
+) -> str | None:
+    """Bind verified evidence or return a reason without copying model text."""
     ref = check.candidate_reference
     if (
         ref
@@ -1363,7 +1322,7 @@ def _resolve_field_reference(
         # the step, branch number and content digest exactly as supplied.
         ref = ref.replace("@", "/condition@")
     if not ref:
-        return False
+        return "unknown_reference"
     path = _indexed_field_path(ref, references)
     if (
         path is None
@@ -1386,11 +1345,12 @@ def _resolve_field_reference(
         if _REQUIREMENT_EVIDENCE_PATH.fullmatch(normalized):
             path = ref = normalized
     if path is None:
-        return False
+        return "owner_only" if ref in owners else "unknown_reference"
     value = locations.get(path)
+    if check.candidate_location not in {"ref", ref, check.candidate_reference, path}:
+        return "conflicting_location"
     if (
-        check.candidate_location not in {"ref", ref, check.candidate_reference, path}
-        or not isinstance(value, str)
+        not isinstance(value, str)
         or not value.strip()
         or (
             requirements
@@ -1399,28 +1359,102 @@ def _resolve_field_reference(
                 or re.fullmatch(r"REQ-\d+-SC-\d+", value.strip())
             )
         )
-        or (check.candidate_quote is not None and check.candidate_quote not in value)
     ):
-        return False
-    subject = COVERAGE_ID.match(check.evidence)
-    if subject:
-        roots = owners.get(subject[1])
-        if roots and path.startswith("/sections/"):
-            # A section can expand a rule across several statements, or describe
-            # several different rules. Don't borrow a sibling rule's citation.
-            label = _NEED_ID.match(value.lstrip())
-            if label and subject[1] not in _NEED_ID.findall(value):
-                return False
-        if not roots and path.startswith(("/steps/", "/mappings/")):
-            # These items declare the parent requirement, not individual scenarios.
-            roots = owners.get(subject[1].partition("-SC-")[0])
-        if roots and not any(
-            path == root or path.startswith(root + "/") for root in roots
-        ):
-            return False
+        return "ineligible_field"
+    if check.candidate_quote is not None and check.candidate_quote not in value:
+        return "conflicting_quote"
+    if not _owns_field(check, path, value, owners):
+        return "owner_mismatch"
     check.candidate_reference = ref
     check.candidate_location, check.candidate_quote = path, value
-    return True
+    return None
+
+
+def _owns_field(
+    check: CoverageCheck, path: str, value: str, owners: dict[str, set[str]]
+) -> bool:
+    """Apply identical owner checks to indexed references and direct quotations."""
+    subject = COVERAGE_ID.match(check.evidence)
+    if not subject:
+        return True
+    key = subject[1]
+    roots = owners.get(key)
+    if (
+        roots
+        and path.startswith("/sections/")
+        and _NEED_ID.match(value.lstrip())
+        and key not in _NEED_ID.findall(value)
+    ):
+        return False
+    if not roots and path.startswith(("/steps/", "/mappings/")):
+        roots = owners.get(key.partition("-SC-")[0])
+    return not roots or any(
+        path == root or path.startswith(root + "/") for root in roots
+    )
+
+
+def _proof_path(
+    output: BaseModel,
+    check: CoverageCheck,
+    path: str,
+    locations: dict[str, object],
+    owners: dict[str, set[str]],
+) -> str | None:
+    """Follow stable aliases to actual proof without borrowing a sibling row."""
+    value = locations.get(path)
+    if isinstance(output, ContextPackageOutput):
+        return (
+            path
+            if isinstance(value, str) and _owns_field(check, path, value, owners)
+            else None
+        )
+    story = isinstance(output, RequirementsBaselineOutput)
+    cases = isinstance(output, TestCaseBaselineOutput)
+    if not (story or cases or type(output).__name__ == "PrototypePlan"):
+        return path
+    if (
+        cases
+        and (subject := COVERAGE_ID.match(check.evidence))
+        and re.fullmatch(r"(?:TC-\d+|REQ-\d+(?:-SC-\d+)?)", subject[1])
+        and subject[1] not in owners
+    ):
+        return None
+    quote = " ".join((check.candidate_quote or "").split())
+    if _NEED_ID.fullmatch(quote) or re.fullmatch(r"REQ-\d+-SC-\d+", quote):
+        return None
+    if not path.startswith("/"):
+        path = next(
+            (k for k, v in locations.items() if k.startswith("/") and v is value), ""
+        )
+    if not path or path in {
+        "/cases",
+        "/requirements",
+        "/coverage",
+        "/criterion_coverage",
+        "/screens",
+    }:
+        return None
+
+    def eligible(field: str, text: object) -> bool:
+        """Accept only visible proof fields bound to the cited item."""
+        if not isinstance(text, str) or _METADATA_PATH.search(field):
+            return False
+        if story and not _story_evidence_field(field, text):
+            return False
+        return not cases or _owns_field(check, field, text, owners)
+
+    if isinstance(value, str):
+        return path if eligible(path, value) else None
+    return next(
+        (
+            path if story else field
+            for field, text in locations.items()
+            if field.startswith(path + "/")
+            and eligible(field, text)
+            and quote in " ".join(text.split())
+        ),
+        None,
+    )
 
 
 def _html_citation_context(html: str, rows: list[CoverageCheck]) -> str:
@@ -1551,7 +1585,10 @@ class _CoverageValidation:
             if candidate_type == "DataFlowDesign" and check.candidate_reference:
                 # Rejoin the exact two pieces from the compact flow index before
                 # the usual quote, owner and selected-branch checks.
-                header, field_text = check.candidate_location, check.candidate_reference
+                # Discard a single redundant marker only if the two pieces
+                # reconstruct a complete key in this review's visible index.
+                header = check.candidate_location.removeprefix("ref:").strip()
+                field_text = check.candidate_reference.removeprefix("ref:").strip()
                 if (
                     "@" not in header
                     and "@" in field_text
@@ -1575,14 +1612,7 @@ class _CoverageValidation:
                     if full in field_refs:
                         check.candidate_location = "ref"
                         check.candidate_reference = full
-            # A handle in the location slot is unambiguous only when offered
-            # for this exact draft. It still needs ownership and route checks.
-            if (
-                check.status == "covered"
-                and check.candidate_reference is None
-                and check.candidate_location in field_refs
-            ):
-                check.candidate_reference = check.candidate_location
+            normalize_reference(check, field_refs)
             check.candidate_location = candidate_pointer(
                 check.candidate_location, candidate_type
             )
@@ -1731,11 +1761,20 @@ class _CoverageValidation:
         """Accept only executable evidence belonging to this case and file."""
         if entry.status != "covered":
             return
+        normalize_reference(entry, references)
         if entry.candidate_reference is not None:
             reference = references.get(entry.candidate_reference)
             if (
                 reference
                 and reference[0] == path
+                and (
+                    entry.candidate_location in {path, "ref"}
+                    or (case_name and entry.candidate_location == f"{path}:{case_name}")
+                )
+                and (
+                    entry.candidate_quote is None
+                    or _matches_scoped_quote(path, entry.candidate_quote, reference[1])
+                )
                 and _matches_scoped_quote(path, reference[1], source)
             ):
                 entry.candidate_location, entry.candidate_quote = reference
@@ -1793,7 +1832,9 @@ class _CoverageValidation:
         source_ids: Set[str] | None = None,
         local_story: bool = False,
     ) -> None:
-        """Resolve the cited field and enforce any per-route restrictions."""
+        """Resolve fields for rows without a host-bound subject or native case."""
+        if index in self.bound_checks:
+            return
         if check.status != "covered":
             # A conflict still blocks approval. Resolve verified references
             # so the repair can use the owning row instead of a bare "ref".
@@ -1820,20 +1861,23 @@ class _CoverageValidation:
             )
         ):
             check.candidate_reference = ref
-        if check.candidate_reference is not None and not _resolve_field_reference(
-            check, field_refs, locations, owners, requirements=requirements
+        if check.candidate_reference is not None and (
+            reason := _resolve_or_explain_reference(
+                check, field_refs, locations, owners, requirements=requirements
+            )
         ):
             self.invalid_indices.add(index)
             self.invalid.append(
                 f"{check.evidence}: select a current reference for this item "
                 "or use an exact quote with a null reference"
             )
-            issue = {"code": "candidate_reference_mismatch", "coverage_index": index}
-            if requirements:
-                issue["reason"] = _story_reference_issue(
-                    check, field_refs, locations, owners
-                )
-            self.issues.append(issue)
+            self.issues.append(
+                {
+                    "code": "candidate_reference_mismatch",
+                    "coverage_index": index,
+                    "reason": reason,
+                }
+            )
             return
         location = _quote_location(
             check.candidate_location,
@@ -1847,6 +1891,8 @@ class _CoverageValidation:
             location = _design_quote_pointer(
                 check.candidate_location, check.candidate_quote or "", locations
             )
+        if location is not None:
+            location = _proof_path(output, check, location, locations, owners)
         if (
             type(output).__name__ == "ArchitectureDesign"
             and (subject := COVERAGE_ID.match(check.evidence))
@@ -1865,13 +1911,21 @@ class _CoverageValidation:
             )
             return
         mapping = type(output).__name__ == "MappingFeasibilityDesign"
+        prototype = type(output).__name__ == "PrototypePlan"
         if (
             location is not None
-            and (requirements or mapping)
+            and (requirements or mapping or prototype)
             and (subject := COVERAGE_ID.match(check.evidence))
         ):
             roots = owners.get(subject[1])
-            if mapping:
+            if prototype:
+                declared = _plan_owners(location, locations)
+                mismatch = (
+                    declared is not None
+                    and subject[1].startswith("REQ-")
+                    and subject[1].partition("-SC-")[0] not in declared
+                )
+            elif mapping:
                 mismatch = not _mapping_owns_citation(
                     subject[1], location, owners, required_ids
                 )
@@ -1921,7 +1975,11 @@ class _CoverageValidation:
                     "requirement or scenario"
                 )
                 self.issues.append(
-                    {"code": "candidate_reference_mismatch", "coverage_index": index}
+                    {
+                        "code": "candidate_reference_mismatch",
+                        "coverage_index": index,
+                        "reason": "owner_mismatch",
+                    }
                 )
                 return
         if location is not None and evidence_scope:
@@ -2064,6 +2122,10 @@ class _CitationScope:
             for row in patch.corrections:
                 if self.patch_index and row.status != "covered":
                     continue
+                offered = (
+                    self.patch_index.references if self.patch_index else self.field_refs
+                )
+                normalize_reference(row, offered)
                 if self.candidate_type == "RequirementsBaselineOutput" and (
                     path := _requirement_quote_path(row, self.locations, self.owners)
                 ):
@@ -2075,9 +2137,7 @@ class _CitationScope:
                     row.candidate_reference = _story_pointer(row.candidate_reference)
                 if row.candidate_reference is not None and not _resolve_field_reference(
                     row,
-                    self.patch_index.references
-                    if self.patch_index
-                    else self.field_refs,
+                    offered,
                     self.locations,
                     self.owners,
                     requirements=self.candidate_type == "RequirementsBaselineOutput",
@@ -2256,6 +2316,16 @@ def _story_test_index(
     )
 
 
+def _plan_owners(path: str, locations: dict[str, object]) -> set[str] | None:
+    """Shared journeys remain available. Screens and coverage declare owners."""
+    row = re.match(r"^(/(screens|(?:criterion_)?coverage)/\d+)/", path)
+    if not row:
+        return None
+    if row[2] == "screens":
+        return set(locations.get(row[1] + "/requirement_ids", ()))
+    return {locations[row[1] + "/requirement_id"]}
+
+
 def _case_patch_index(
     output: BaseModel,
     field_index: ReviewFieldIndex | None,
@@ -2270,6 +2340,12 @@ def _case_patch_index(
     local_story: bool = False,
 ) -> ReviewFieldIndex | None:
     """Bind corrections to their original, visible evidence routes."""
+    if type(output).__name__ == "PrototypePlan" and field_refs and not field_index:
+        plan_fields: dict[str, set[str]] = {}
+        for path in field_refs.values():
+            for owner in _plan_owners(path, locations) or ():
+                plan_fields.setdefault(owner, set()).add(path)
+        return ReviewFieldIndex(field_refs, plan_fields)
     if context_statements is not None and field_index is None:
         if inventory_fields and any(inventory_fields.paths(row) for row in failed):
             # Reuse the exact owners that rejected the citation, including aliases.
@@ -2966,28 +3042,13 @@ def _review_fields(
     return field_refs
 
 
-def _scoped_reference_ids(output: BaseModel, keys: Collection[str]) -> tuple[str, ...]:
-    """Bound the provider enum by the number of distinct choices on the wire."""
-    if isinstance(output, RequirementsBaselineOutput):
-        # Never clip a choice list. A larger draft keeps the open pointer grammar.
-        return (
-            tuple(keys)
-            if len(keys) <= gemini_config.GEMINI_STORY_REFERENCE_LIMIT
-            else ()
-        )
-    if type(output).__name__ == "DataFlowDesign" and len(keys) <= 128:
-        return tuple(keys)
-    return ()
-
-
 def _story_references(
-    output: RequirementsBaselineOutput,
     locations: dict[str, object],
     worksheet: ReviewFieldIndex | None,
 ) -> tuple[tuple[AIMessage, ...], tuple[str, ...]]:
     """Publish exact coordinates from this projection without repeating the draft."""
     if worksheet:
-        return (), _scoped_reference_ids(output, worksheet.references)
+        return (), tuple(worksheet.references)
     coordinates = []
     descriptions = []
     for path, value in locations.items():
@@ -3006,7 +3067,7 @@ def _story_references(
             descriptions=", ".join(descriptions),
         )
         messages = (AIMessage("user", text),)
-    return messages, _scoped_reference_ids(output, coordinates)
+    return messages, tuple(coordinates)
 
 
 def _group_flow_references(refs: dict[str, str]) -> tuple[str, tuple[str, ...]] | None:
@@ -3048,9 +3109,7 @@ def _reference_messages(
             "grouped_flow_references",
             references=packed,
         )
-        return (AIMessage(role="user", text=text),), _scoped_reference_ids(
-            output, fields
-        )
+        return (AIMessage(role="user", text=text),), fields
     references = json.dumps(list(refs) if field_index else refs, separators=(",", ":"))
     if evidence_scope:
         text = render_prompt(
@@ -3080,7 +3139,7 @@ def _reference_messages(
     ids = (
         ()
         if isinstance(output, RequirementsBaselineOutput) and not field_index
-        else _scoped_reference_ids(output, refs)
+        else tuple(refs)
     )
     return (AIMessage(role="user", text=text),), ids
 
@@ -3120,37 +3179,41 @@ def _expand_review(
     visible_refs: dict[str, str],
     coverage_subjects: dict[str, tuple[str, str]] | None,
     *,
-    story_pointers: bool,
+    story_keys: tuple[str, ...] | None,
     partition_ids: set[str] | None = None,
 ) -> ArtifactQualityReview:
     """Validate compact references and expand each response to the same review shape."""
-    if isinstance(result.output, PassageReview):
-        confirmed = set(result.output.confirmed_lines)
+    output = result.output
+    if isinstance(output, IndexedReview):
+        output = normalize_matches(
+            output, story_keys if story_keys is not None else visible_refs
+        )
+    if isinstance(output, PassageReview):
+        confirmed = set(output.confirmed_lines)
         if (
-            len(confirmed) != len(result.output.confirmed_lines)
+            len(confirmed) != len(output.confirmed_lines)
             or not confirmed <= line_matches.keys()
-            or any(row.ref not in visible_refs for row in result.output.matches)
+            or any(row.ref not in visible_refs for row in output.matches)
         ):
             raise InvalidReviewResponseError(
                 diagnostics={"code": "invalid_passage_coverage"}
             )
-        return result.output.model_copy(
+        return output.model_copy(
             update={
                 "matches": [
-                    *result.output.matches,
-                    *(line_matches[n] for n in result.output.confirmed_lines),
+                    *output.matches,
+                    *(line_matches[n] for n in output.confirmed_lines),
                 ]
             }
         ).expand()
-    elif isinstance(result.output, IndexedContextReview):
-        return result.output.expand()
-    elif story_pointers and isinstance(result.output, IndexedReview):
-        indexed = result.output
+    elif isinstance(output, IndexedContextReview):
+        return output.expand()
+    elif story_keys is not None and isinstance(output, IndexedReview):
         if partition_ids is not None:
-            indexed = _expand_partition_matches(indexed, partition_ids)
-        return indexed.expand(pointers=True)
-    elif isinstance(result.output, SubjectReview):
-        keys = {row.evidence for row in result.output.coverage}
+            output = _expand_partition_matches(output, partition_ids)
+        return output.expand(pointers=True)
+    elif isinstance(output, SubjectReview):
+        keys = {row.evidence for row in output.coverage}
         # Known duplicates go through the same preflight as full
         # reviews. Only unambiguous, independently bound rows survive.
         unknown = keys.difference(coverage_subjects or ())
@@ -3161,9 +3224,9 @@ def _expand_review(
                     "count": len(unknown),
                 }
             )
-        return result.output.expand()
+        return output.expand()
     else:
-        return ArtifactQualityReview.model_validate(result.output).model_copy(deep=True)
+        return ArtifactQualityReview.model_validate(output).model_copy(deep=True)
 
 
 def _can_retry_review(
@@ -3926,7 +3989,11 @@ async def review_artifact(
             evidence_scope=evidence_scope,
         )
 
-    owners = _field_owners(locations) if field_refs or requirements else {}
+    owners = (
+        _field_owners(locations)
+        if field_refs or requirements or isinstance(output, TestCaseBaselineOutput)
+        else {}
+    )
     context_statements = _context_anchors(output, owners)
     # Compact verdicts need a complete index. Focused checks retain their
     # own contract and an inventory must still prove every required ID.
@@ -4023,10 +4090,10 @@ async def review_artifact(
             f"TEST_{i}"
             for i in range(len(output.requirements[0].implementation_details))
         )
+    story_keys = None
     if story_pointers:
-        reference_messages, reference_ids = _story_references(
-            output, locations, field_index
-        )
+        reference_messages, story_keys = _story_references(locations, field_index)
+        reference_ids = story_keys
         # Source coverage alone cannot expose incompatible outcomes in two
         # different stories. Ask for an independently bound challenge per owner.
         if enforce_source_inventory and not story_partition:
@@ -4043,7 +4110,7 @@ async def review_artifact(
             propose_scenarios=propose_scenarios,
         )
     elif line_matches or inline_checklist:
-        reference_messages, reference_ids = (), ()
+        reference_messages, reference_ids = (), tuple(visible_refs)
     else:
         reference_messages, reference_ids = reference_index(visible_refs)
     review_message = _candidate_review_message(
@@ -4092,7 +4159,9 @@ async def review_artifact(
         and require_candidate_quotes
         and not field_refs
         else None,
-        candidate_reference_ids=reference_ids,
+        # Hash all published route and story keys independently of the wire limit.
+        candidate_reference_ids=reference_ids if story_pointers or field_index else (),
+        candidate_reference_pattern=None,
         prompt_version=request.prompt_version
         if review_instruction is not None
         else (
@@ -4159,6 +4228,17 @@ async def review_artifact(
             allow_equivalent=bool(required_ids or coverage_subjects)
             and not propose_scenarios,
         )
+    # A generated enum repeats the exact field index or case bindings already
+    # hashed above. Apply it only to model requests so an existing pending
+    # review is still found and fully revalidated when the grammar limit changes.
+    if coverage_references:
+        reference_ids = assertion_choices(coverage_references, coverage_citations or {})
+    review_request, full_review_request = bind_reference_choices(
+        review_request,
+        full_review_request,
+        reference_ids,
+        story=requirements,
+    )
     original_messages = review_request.messages
     citation_messages = original_messages
     review_results = []
@@ -4217,10 +4297,16 @@ async def review_artifact(
             and affected_ids <= (coverage_citations or {}).keys()
             and all(partial_review.coverage[i].status == "covered" for i in indices)
         )
+        reasons = {
+            issue["coverage_index"]: {"rejection_reason": issue["reason"]}
+            for issue in validation.issues
+            if "reason" in issue
+        }
         rows = json.dumps(
             [
                 {
                     "coverage_index": i,
+                    **reasons.get(i, {}),
                     **partial_review.coverage[i].model_dump(
                         exclude_none=True,
                         exclude={
@@ -4240,6 +4326,9 @@ async def review_artifact(
         patch_reference_ids = () if story_pointers else reference_ids
         citation_only = False
         if case_only:
+            patch_reference_ids = assertion_choices(
+                coverage_references or {}, affected_ids
+            )
             messages = (
                 AIMessage(
                     role="user",
@@ -4253,7 +4342,7 @@ async def review_artifact(
             )
         elif scoped := grouped.patch(request, indices, missing_ids, locations):
             sources, messages, keys = scoped
-            patch_reference_ids = _scoped_reference_ids(output, keys)
+            patch_reference_ids = tuple(keys)
         elif fields and patch_index:
             # Scoped corrections ask for complete keys, even after a grouped review.
             message, patch_reference_ids = patch_index.citation_message(
@@ -4366,7 +4455,7 @@ async def review_artifact(
             if (fields or case_only or citation_only) and not retrying_citation
             else full_review_request.thinking_level,
             response_schema=ReviewCoveragePatch,
-            candidate_reference_ids=patch_reference_ids,
+            **reference_choices(patch_reference_ids, story=requirements),
             messages=(*unresolved_checks, *messages),
         )
 
@@ -4612,7 +4701,7 @@ async def review_artifact(
                     line_matches,
                     visible_refs,
                     coverage_subjects,
-                    story_pointers=story_pointers,
+                    story_keys=story_keys,
                     partition_ids=required_ids if story_partition else None,
                 )
             elif not parallel_patches:
@@ -4768,22 +4857,21 @@ async def review_artifact(
                 missing_anchors=missing_anchors,
             )
             for index, check in enumerate(review.coverage):
-                if index not in validation.bound_checks:
-                    validation.check_field(
-                        check,
-                        index,
-                        output=output,
-                        required_ids=required_ids,
-                        field_refs=field_refs,
-                        locations=locations,
-                        owners=row_owners,
-                        context_statements=context_statements,
-                        repair_review_citations=repair_review_citations,
-                        field_index=field_index or inventory_fields,
-                        evidence_scope=evidence_scope,
-                        source_ids=inventory.keys() if requirements else None,
-                        local_story=local_story,
-                    )
+                validation.check_field(
+                    check,
+                    index,
+                    output=output,
+                    required_ids=required_ids,
+                    field_refs=field_refs,
+                    locations=locations,
+                    owners=row_owners,
+                    context_statements=context_statements,
+                    repair_review_citations=repair_review_citations,
+                    field_index=field_index or inventory_fields,
+                    evidence_scope=evidence_scope,
+                    source_ids=inventory.keys() if requirements else None,
+                    local_story=local_story,
+                )
             if catalog:
                 validation.check_catalog(review, required_ids, locations)
         missing_review_ids = sorted(
@@ -4833,8 +4921,6 @@ async def review_artifact(
                 and grouped.requested == set(missing_review_ids),
                 retrying_citation=patchable
                 and attempt == 0
-                and type(output).__name__
-                in {"DataFlowDesign", "RequirementsBaselineOutput"}
                 and not missing_review_ids
                 and bool(validation.issues)
                 and all(

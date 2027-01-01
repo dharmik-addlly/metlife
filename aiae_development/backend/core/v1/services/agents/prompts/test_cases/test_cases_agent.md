@@ -80,6 +80,9 @@
 - Set the starting state, actor, and input in `preconditions` or steps where relevant.
   Name the approved way to create or locate prerequisite records and the observable
   state that confirms setup succeeded before testing the business action.
+  Populate `prerequisite_records` with only the exact pre-existing record IDs or
+  emails that must be seeded (never column/field names, table names, clock
+  constants, enum values, or session state labels).
   Put actions in execution order. In `expected_result`, say what the tester observes
   and where. Use synthetic inputs that exercise the approved rule. Exact policy
   values, limits and user-facing messages require approved evidence. Avoid generic

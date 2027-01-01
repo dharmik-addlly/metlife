@@ -568,6 +568,20 @@ def _business_failure_steps(detail: str) -> set[tuple[str, str]]:
     )
 
 
+def _browser_failure_signatures(detail: str) -> frozenset[str]:
+    """Build normalized signatures across business, navigation and layout failures."""
+    signatures = {
+        f"check:{num}:step:{step}" for num, step in _business_failure_steps(detail)
+    }
+    if detail.startswith("Navigation check failed."):
+        screens = sorted(set(re.findall(r"\bSCR-\d+\b", detail)))
+        signatures.add(f"nav:{','.join(screens)}" if screens else "nav:general")
+    elif "layout" in detail.lower() or "viewport" in detail.lower():
+        screens = sorted(set(re.findall(r"\bSCR-\d+\b", detail)))
+        signatures.add(f"layout:{','.join(screens)}" if screens else "layout:general")
+    return frozenset(signatures)
+
+
 def _escalated_repair_level(current: str) -> str:
     """Escalate repeated or no-op prototype repairs without ever downgrading."""
     rank = {"low": 0, "medium": 1, "high": 2}
@@ -643,9 +657,21 @@ def _application_repair(
         (
             "The browser could not parse the preview JavaScript. Check inline script ",
             "Browser alert/confirm/prompt calls are unavailable",
+            "Browser storage and cookies are unavailable",
+            "Start with the HTML doctype",
+            "End at the closing </html> tag",
+            "Expose prototypePreview.navigate",
         )
     ):
-        repair_input = replace(request, sources=(), messages=())
+        repair_input = replace(
+            request,
+            sources=(),
+            messages=(),
+            thinking_level="low",
+            system_instruction=render_prompt(
+                "interactive_prototype/draft_cache_messages", "syntax_repair"
+            ),
+        )
         notes = notes[-1:]
     elif browser_finding or notes[-1].startswith(
         (
@@ -710,17 +736,28 @@ def _application_repair(
                             ),
                         ),
                     )
-                elif (
-                    len(notes) == 1
-                    and notes[-1] == browser_finding
-                    and all(
-                        line.startswith("Business interaction failed. Check ")
-                        for line in browser_finding.splitlines()
-                    )
-                ):
-                    repair_input, excerpt = browser_repair_context(
-                        repair_input, candidate.html, steps
-                    )
+                else:
+                    if gemini_config.GEMINI_PROTOTYPE_THINKING_LEVEL in {
+                        "low",
+                        "adaptive",
+                    }:
+                        repair_input = replace(repair_input, thinking_level="low")
+                    if (
+                        len(notes) == 1
+                        and notes[-1] == browser_finding
+                        and all(
+                            line.startswith("Business interaction failed. Check ")
+                            for line in browser_finding.splitlines()
+                        )
+                    ):
+                        repair_input, excerpt = browser_repair_context(
+                            repair_input, candidate.html, steps
+                        )
+            elif (
+                len(notes) == 1
+                and gemini_config.GEMINI_PROTOTYPE_THINKING_LEVEL in {"low", "adaptive"}
+            ):
+                repair_input = replace(repair_input, thinking_level="low")
             # Include only prior corrections to the failing action here.
             # Independent review still receives the full checklist.
             related = _related_browser_failure(notes)
@@ -756,6 +793,14 @@ def _application_repair(
             repair_input = request
         if len(feedback) == 1:
             excerpt = repair_markup(request, repair_input, candidate.html)
+        if (
+            len(feedback) == 1
+            and excerpt is not None
+            and gemini_config.GEMINI_PROTOTYPE_THINKING_LEVEL in {"low", "adaptive"}
+        ):
+            repair_input = replace(repair_input, thinking_level="low")
+        else:
+            repair_input = _adaptive_prototype_repair(repair_input)
         # Match first-pass drafting. Independent review retains the UAT walkthrough.
         repair_input = replace(
             repair_input,
@@ -823,7 +868,13 @@ def _draft_repair(
         repair_input, _ = _prototype_patch_scope(
             request, feedback, repair_plan=candidate
         )
-        repair_input = _adaptive_prototype_repair(repair_input)
+        if (
+            len(feedback) == 1
+            and gemini_config.GEMINI_PROTOTYPE_THINKING_LEVEL in {"low", "adaptive"}
+        ):
+            repair_input = replace(repair_input, thinking_level="low")
+        else:
+            repair_input = _adaptive_prototype_repair(repair_input)
         corrections, locations = _current_review_edits(notes)
         return plan_revision_request(
             repair_input,
@@ -835,7 +886,7 @@ def _draft_repair(
         )
     if isinstance(candidate, PrototypeApplication):
         return _application_repair(
-            _adaptive_prototype_repair(request),
+            request,
             candidate,
             feedback,
             browser_finding,
@@ -1469,6 +1520,16 @@ async def _resume_fixture_checks(
         saved.get("fixture_validation_failed") is True
         or detail.startswith(("[{'table':", '[{"table":'))
         or re.match(r"TC-\d{3,} must seed named prerequisite records: ", detail)
+        or (
+            "The edit left the dataset unchanged." in detail
+            and any(
+                note.startswith(("[{'table':", '[{"table":'))
+                or re.match(
+                    r"TC-\d{3,} must seed named prerequisite records: ", note
+                )
+                for note in feedback_history
+            )
+        )
     )
     if review is not None and saved.get("fixture_review_scope"):
         fixture_rejection = await _restored_fixture(
@@ -1488,6 +1549,7 @@ async def _resume_fixture_checks(
             note
             for note in feedback_history
             if note != detail
+            and not note.startswith(("[{'table':", '[{"table":'))
             and not re.match(r"TC-\d{3,} must seed named prerequisite records: ", note)
         ]
         try:
@@ -2006,6 +2068,7 @@ async def reviewed_draft(
     rejected = 0
     browser_finding = None
     browser_finding_streak = 0
+    browser_failure_counts: dict[str, int] = {}
     feedback_history = [] if refresh_feedback is None else [refresh_feedback]
     repair_candidate = cached_candidate or initial_candidate
     recheck_candidate = repair_candidate is not None
@@ -2113,6 +2176,13 @@ async def reviewed_draft(
                     raw_streak = saved.get("browser_finding_streak", 0)
                     if isinstance(raw_streak, int) and not isinstance(raw_streak, bool):
                         browser_finding_streak = max(0, raw_streak)
+                    raw_counts = saved.get("browser_failure_counts")
+                    if isinstance(raw_counts, dict):
+                        browser_failure_counts = {
+                            str(k): v
+                            for k, v in raw_counts.items()
+                            if isinstance(v, int) and not isinstance(v, bool) and v > 0
+                        }
                 last_rejection = saved.get("last_rejection")
                 rejection_history = restored.rejection_history
                 repair_candidate = candidate
@@ -2796,20 +2866,26 @@ async def reviewed_draft(
                 exc, (InvalidApplicationRevisionError, InvalidFixtureRevisionError)
             ) or (prototype and isinstance(error, ValidationError))
             if getattr(exc, "browser_check", False):
-                new_steps = _business_failure_steps(detail)
-                prior_steps = _business_failure_steps(browser_finding or "")
+                new_signatures = _browser_failure_signatures(detail)
                 if not pending_review:
-                    browser_finding_streak = (
-                        browser_finding_streak + 1
-                        if new_steps and new_steps == prior_steps
-                        else 1
-                        if new_steps
-                        else 0
-                    )
+                    if new_signatures:
+                        for sig in new_signatures:
+                            browser_failure_counts[sig] = (
+                                browser_failure_counts.get(sig, 0) + 1
+                            )
+                        if len(browser_failure_counts) > 32:
+                            oldest = next(iter(browser_failure_counts))
+                            browser_failure_counts.pop(oldest)
+                        browser_finding_streak = max(
+                            browser_failure_counts[sig] for sig in new_signatures
+                        )
+                    else:
+                        browser_finding_streak = 0
                 browser_finding = detail
             elif not invalid_patch:
                 browser_finding = None
                 browser_finding_streak = 0
+                browser_failure_counts = {}
             repeated_patch = False
             if not pending_review:
                 rejected += 1
@@ -2914,6 +2990,7 @@ async def reviewed_draft(
                         {
                             "browser_finding": browser_finding,
                             "browser_finding_streak": browser_finding_streak,
+                            "browser_failure_counts": browser_failure_counts,
                             "browser_probe_sha256": browser_probe_sha256(),
                         }
                         if browser_finding

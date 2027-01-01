@@ -15,8 +15,10 @@ import httpx
 from config.v1.agent_run_config import AgentRunConfig, agent_run_config
 from config.v1.metiq_config import GeminiConfig, gemini_config
 from core.v1.integrations.gemini.provider import _observe_send
+from core.v1.integrations.gemini.schema_compatibility import compact_schema
 from core.v1.services.agents.runtime.budget import (
     input_allowance,
+    payload_components,
     request_payload_bytes,
 )
 from core.v1.services.agents.runtime.contracts import (
@@ -36,6 +38,10 @@ from core.v1.services.agents.runtime.evidence_scope import (
     source_context_selection,
 )
 from core.v1.services.agents.runtime.model_work import preparation_scope
+from core.v1.services.agents.runtime.quality_review_models import (
+    ArtifactQualityReview,
+    ReviewCoveragePatch,
+)
 from core.v1.services.agents.runtime.request_policy import request_profile
 from core.v1.services.agents.runtime.structured_response import StructuredResponseError
 from core.v1.services.context.local_ocr import _prose, simple_page
@@ -120,7 +126,23 @@ class RequestPolicyTests(unittest.IsolatedAsyncioTestCase):
             "a" * 64,
         )
 
+    def test_review_allowance_uses_the_bound_transport_schema(self):
+        refs = tuple(f"R0123456789-{i}" for i in range(1, 138))
+        for model in (ArtifactQualityReview, ReviewCoveragePatch):
+            with self.subTest(model=model):
+                request = replace(
+                    self.request, response_schema=model, candidate_reference_ids=refs
+                )
+                wire = compact_schema(model, candidate_reference_ids=refs)
+                self.assertEqual(
+                    payload_components(request), payload_components(request, wire)
+                )
+
     def test_request_identity_and_measurement_are_separate(self):
+        self.assertNotEqual(
+            replace(self.request, candidate_reference_ids=("visible",)).work_key(),
+            self.request.work_key(),
+        )
         traced = replace(
             self.request,
             request_trace=(

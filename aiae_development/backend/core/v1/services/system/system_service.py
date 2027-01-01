@@ -290,6 +290,13 @@ class SystemService:
     ) -> Page[SystemSummaryResponse]:
         """Return the visible visible collection."""
         roles = SystemService._roles_subquery(principal.user_id)
+        last_activity = (
+            select(func.max(AuditEvent.occurred_at))
+            .where(AuditEvent.system_id == System.id)
+            .correlate(System)
+            .scalar_subquery()
+        )
+        updated_expr = func.coalesce(last_activity, SystemVersion.created_at)
         data_statement = (
             select(
                 System,
@@ -297,6 +304,7 @@ class SystemService:
                 roles.c.roles,
                 project_open_condition(principal),
                 SystemService._project_status_expression(),
+                updated_expr.label("updated_at"),
             )
             .join(SystemVersion, SystemVersion.id == System.working_version_id)
             .outerjoin(roles, roles.c.system_id == System.id)
@@ -304,7 +312,7 @@ class SystemService:
                 System.workspace_id == principal.workspace_id,
                 System.status != SystemStatus.DELETED,
             )
-            .order_by(System.system_key)
+            .order_by(updated_expr.desc(), System.id.desc())
             .limit(limit)
             .offset(offset)
         )
@@ -324,9 +332,21 @@ class SystemService:
         return Page(
             items=[
                 SystemService._summary_response(
-                    system, version_no, role_values, can_open, project_status
+                    system,
+                    version_no,
+                    role_values,
+                    can_open,
+                    project_status,
+                    updated_at=updated_at,
                 )
-                for system, version_no, role_values, can_open, project_status in rows
+                for (
+                    system,
+                    version_no,
+                    role_values,
+                    can_open,
+                    project_status,
+                    updated_at,
+                ) in rows
             ],
             total=total,
             limit=limit,
@@ -935,6 +955,7 @@ class SystemService:
         role_values: list[str] | None,
         can_open: bool = True,
         project_status: str | None = None,
+        updated_at: object = None,
     ) -> SystemSummaryResponse:
         """Build the summary response for response."""
         return SystemSummaryResponse(
@@ -959,6 +980,7 @@ class SystemService:
                 (RoleKey(role) for role in role_values or []),
                 key=str,
             ),
+            updated_at=updated_at,
         )
 
     @staticmethod

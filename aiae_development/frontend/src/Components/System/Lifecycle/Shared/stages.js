@@ -31,9 +31,23 @@ export const lifecycleViews = {
   "test/handover": review("Handover", "final_test_report", "test", null, null, null, { description: "Download the tested application and the materials for business acceptance.", handover: true }),
 };
 
+const revisionTitleAliases = {
+  requirements: "requirements/review",
+  "business requirement": "requirements/review",
+  context: "context/package",
+  "context package": "context/package",
+  "er diagram": "data/model",
+  "data flow": "data/flow",
+  "field mapping": "data/mapping",
+};
+
 export function savedRevisionLink(systemId, label) {
   const match = /^(.+) · Version ([1-9]\d*)$/.exec(label);
-  const path = match && Object.keys(lifecycleViews).find((key) => lifecycleViews[key].title === match[1]);
+  const title = match?.[1]?.trim();
+  const path = title && (
+    Object.keys(lifecycleViews).find((key) => lifecycleViews[key].title === title)
+    ?? revisionTitleAliases[title.toLowerCase()]
+  );
   return systemId && path ? `/systems/${systemId}/${path}?version=${match[2]}` : null;
 }
 

@@ -156,7 +156,11 @@ in async handlers and fixture leakage. Classify as medium or higher defects: per
 `try/except ... return JSONResponse` boilerplate instead of a shared
 `utils/v1/errors.py` `DomainError` hierarchy mapped once via
 `@app.exception_handler(...)`; scattered raw `os.environ.get` instead of
-concern-grouped typed `config/v1/` settings; unbounded Pydantic string DTOs; missing password min/max guards, timing-safe auth, cookie max age /
+concern-grouped typed `config/v1/` settings; hardcoded environment-specific
+settings (ports, hosts, CORS origins, API base URLs, cookie `Secure` flag,
+database URLs) or a single combined `.env.example` instead of separate
+`frontend/.env.example` and `backend/.env.example` matching the variables each
+component reads; unbounded Pydantic string DTOs; missing password min/max guards, timing-safe auth, cookie max age /
 config-driven `secure`, weak `JWT_SECRET` length check, security headers, or
 CSRF/Origin checks on cookie-auth mutations; `String` timestamp columns instead
 of `DateTime(timezone=True)`; unindexed foreign keys or hot filter/sort columns;

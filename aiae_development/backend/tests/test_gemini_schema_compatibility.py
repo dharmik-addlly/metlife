@@ -34,6 +34,87 @@ class Bounded(BaseModel):
 
 
 class GeminiSchemaCompatibilityTests(unittest.IsolatedAsyncioTestCase):
+    async def test_large_review_schema_survives_model_and_reasoning_switch(self):
+        from unittest.mock import patch
+
+        from config.v1.metiq_config import gemini_config
+        from core.v1.services.agents.runtime.review_references import reference_choices
+
+        keys = tuple(f"Rabcdef1234-{i}" for i in range(1, 301))
+        with patch.object(gemini_config, "GEMINI_REVIEW_REFERENCE_LIMIT", 256):
+            binding = reference_choices(keys, story=False)
+        sent = []
+
+        async def respond(request):
+            config = json.loads(request.content)["generationConfig"]
+            sent.append((request.url.path, config))
+            verdict = dict(
+                coverage=[
+                    dict(
+                        evidence="Check",
+                        candidate_location="ref",
+                        candidate_reference=keys[-1],
+                        explanation="Verified.",
+                        status="covered",
+                    )
+                ],
+                decision_checks=[],
+                findings=[],
+            )
+            frame = dict(
+                candidates=[
+                    dict(
+                        content=dict(parts=[dict(text=json.dumps(verdict))]),
+                        finishReason="STOP",
+                    )
+                ]
+            )
+            return httpx.Response(
+                200,
+                text=f"data: {json.dumps(frame)}\n\n",
+                headers={"Content-Type": "text/event-stream"},
+            )
+
+        http = await self.enterAsyncContext(
+            httpx.AsyncClient(transport=httpx.MockTransport(respond))
+        )
+        provider = GeminiAIProvider(
+            GeminiConfig(
+                _env_file=None, GEMINI_ENABLED=True, GOOGLE_CLOUD_PROJECT="test-project"
+            ),
+            client_factory=FakeClientFactory(
+                provider_fixture.offline_vertex_client(http)
+            ),
+        )
+        self.addAsyncCleanup(provider.aclose)
+        request = provider_fixture.GeminiProviderTests.request()
+        for model, level in (
+            ("gemini-3.6-flash", "low"),
+            ("gemini-3.5-flash-lite", "medium"),
+        ):
+            result = await provider.generate(
+                replace(
+                    request,
+                    model=model,
+                    thinking_level=level,
+                    sources=(),
+                    response_schema=ArtifactQualityReview,
+                    **binding,
+                )
+            )
+            self.assertEqual(result.output.coverage[0].candidate_reference, keys[-1])
+            path, config = sent[-1]
+            self.assertIn(model, path)
+            thinking = types.ThinkingConfig.model_validate(config["thinkingConfig"])
+            self.assertEqual(thinking.thinking_level, level.upper())
+            prop = config["responseSchema"]["properties"]["coverage"]["items"][
+                "properties"
+            ]["candidate_reference"]
+            self.assertTrue(prop["nullable"])
+            self.assertRegex(keys[-1], prop["pattern"])
+            self.assertNotRegex("R0000000000-300", prop["pattern"])
+        self.assertEqual(len(sent), 2)
+
     async def test_sdk_preserves_rules_after_inlining_optional_fields(self):
         from core.v1.services.agents.runtime.schemas import ContextPackageOutput
         from core.v1.services.agents.runtime.structured_response import OutputRule

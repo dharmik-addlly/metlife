@@ -111,6 +111,6 @@ export const MappingReview = memo(function MappingReview({ value, sources = [], 
           })}
         </tbody>
       </NumberedTable>
-    </BoundedTable> : <p className="hint px-5 py-4" role="status">{rows.length ? "No mappings match your search or filter." : "No field mappings are recorded for this version."}</p>}
+    </BoundedTable> : <p className="hint px-5 py-4" role="status">{rows.length ? "No mappings match your search or filter." : value?.mapping_not_applicable_reason ? `Not applicable: ${value.mapping_not_applicable_reason}` : "No field mappings are recorded for this version."}</p>}
   </section>;
 });

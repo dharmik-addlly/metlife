@@ -757,6 +757,7 @@ class ContextChatService:
             review_body or "",
         )
         started = perf_counter()
+        prepared_sources = None
         source_builder = SourceContextBuilder()
         source_context = await source_builder.build(
             session,
@@ -1205,6 +1206,19 @@ class ContextChatService:
             # owns the review, including when a user confirms an earlier proposal.
             if (
                 stage_change
+                and should_apply
+                and not assess_answer
+                and stage_change.kind == "entity_relationship_design"
+                and stage_change.pk_rename_target
+                and field_edit is None
+                and can_confirm
+                and can_intend_change
+            ):
+                field_edit = ("__bulk_pk__", stage_change.pk_rename_target)
+                stage_change = None
+                should_apply = False
+            if (
+                stage_change
                 and not assess_answer
                 and stage_change.kind
                 in {
@@ -1218,16 +1232,15 @@ class ContextChatService:
                 revision = current_grounding.approved_revisions[
                     stage_change.artifact_id
                 ]
-                reopen_er_in_place = (
+                reopen_in_place = (
                     should_apply
-                    and stage_change.kind == "entity_relationship_design"
                     and is_project_conversation(locked_conversation.view_key)
-                    and (
-                        review_section_kind == "entity_relationship_design"
-                        or locked_conversation.view_key == "data_model"
-                    )
+                    and review_section_kind == stage_change.kind
                 )
-                if reopen_er_in_place:
+                if reopen_in_place and stage_change.kind in {
+                    "entity_relationship_design",
+                    "data_flow_design",
+                }:
                     from core.v1.services.agents.jobs.service import AgentRunService
                     from core.v1.services.lifecycle.reopening import (
                         reopen_artifact_for_qa,
@@ -1237,6 +1250,13 @@ class ContextChatService:
                         ReviseDataDesignAction,
                     )
 
+                    target_step = (
+                        DataDesignStep.FLOW
+                        if stage_change.kind == "data_flow_design"
+                        else DataDesignStep.MAPPING
+                        if stage_change.requires_mapping_refresh
+                        else DataDesignStep.MODEL
+                    )
                     try:
                         change_correlation = uuid4()
                         async with session.begin_nested():
@@ -1247,7 +1267,12 @@ class ContextChatService:
                                 stage_change.artifact_id,
                                 stage_change.change,
                                 change_correlation,
-                                artifact_kind="entity_relationship_design",
+                                artifact_kind=stage_change.kind,
+                                step_override=(
+                                    "mapping"
+                                    if target_step is DataDesignStep.MAPPING
+                                    else None
+                                ),
                                 commit=False,
                             )
                             await session.flush()
@@ -1257,7 +1282,7 @@ class ContextChatService:
                                 system_id,
                                 ReviseDataDesignAction(
                                     action="revise_data_design",
-                                    step=DataDesignStep.MODEL,
+                                    step=target_step,
                                     conversation_id=UUID(reopened["conversation_id"]),
                                 ),
                                 change_correlation,
@@ -1265,9 +1290,40 @@ class ContextChatService:
                                 commit=False,
                             )
                         change_run_id = run.id
+                        step_label = (
+                            "a revised Field mapping (followed by Data flow and ER)"
+                            if target_step is DataDesignStep.MAPPING
+                            else "a revised Data flow diagram"
+                            if target_step is DataDesignStep.FLOW
+                            else "a revised ER diagram"
+                        )
                         response_body = (
                             f"I reopened {title} Version {revision} and started "
-                            "preparing a revised ER diagram for your review."
+                            f"preparing {step_label} for your review."
+                        )
+                    except DomainError as error:
+                        response_body = error.message
+                elif reopen_in_place and stage_change.kind == "architecture_design":
+                    from core.v1.services.lifecycle.reopening import (
+                        reopen_artifact_for_qa,
+                    )
+
+                    try:
+                        change_correlation = uuid4()
+                        async with session.begin_nested():
+                            await reopen_artifact_for_qa(
+                                session,
+                                principal,
+                                system_id,
+                                stage_change.artifact_id,
+                                stage_change.change,
+                                change_correlation,
+                                artifact_kind="architecture_design",
+                                commit=False,
+                            )
+                        response_body = (
+                            f"I reopened {title} Version {revision} for your changes. "
+                            "Submit the revision from Architecture review."
                         )
                     except DomainError as error:
                         response_body = error.message
@@ -1293,7 +1349,10 @@ class ContextChatService:
                 )
             changed_caption = None
             if field_edit:
-                from core.v1.services.data_design.field_rename import queue_field_rename
+                from core.v1.services.data_design.field_rename import (
+                    queue_bulk_pk_rename,
+                    queue_field_rename,
+                )
 
                 model_id = deliverables.get("entity_relationship_design")
                 if not model_id:
@@ -1301,20 +1360,89 @@ class ContextChatService:
                 else:
                     try:
                         async with session.begin_nested():
-                            change_run_id, description = await queue_field_rename(
-                                session,
-                                principal,
-                                locked_scope,
-                                storage,
-                                current_human_turn,
-                                model_id,
-                                field_edit,
+                            if field_edit[0] == "__bulk_pk__":
+                                result = await queue_bulk_pk_rename(
+                                    session,
+                                    principal,
+                                    locked_scope,
+                                    storage,
+                                    current_human_turn,
+                                    model_id,
+                                    field_edit[1],
+                                )
+                                if result is None:
+                                    reopened_pk = None
+                                else:
+                                    change_run_id, description = result
+                                    reopened_pk = True
+                            else:
+                                change_run_id, description = await queue_field_rename(
+                                    session,
+                                    principal,
+                                    locked_scope,
+                                    storage,
+                                    current_human_turn,
+                                    model_id,
+                                    field_edit,
+                                )
+                                reopened_pk = True
+                        if reopened_pk:
+                            response_body = (
+                                f"{description} I’ll draft a new Field mapping. "
+                                "Approve Field mapping and then Data flow to generate "
+                                "the revised ER diagram."
                             )
-                        response_body = (
-                            f"{description} I’ll draft a new Field mapping. "
-                            "Approve Field mapping and then Data flow to generate "
-                            "the revised ER diagram."
-                        )
+                        else:
+                            from core.v1.services.agents.jobs.service import (
+                                AgentRunService,
+                            )
+                            from core.v1.services.lifecycle.reopening import (
+                                reopen_artifact_for_qa,
+                            )
+                            from model.api.v1.data_design import (
+                                DataDesignStep,
+                                ReviseDataDesignAction,
+                            )
+
+                            change_correlation = uuid4()
+                            async with session.begin_nested():
+                                reopened = await reopen_artifact_for_qa(
+                                    session,
+                                    principal,
+                                    system_id,
+                                    model_id,
+                                    current_human_turn.body,
+                                    change_correlation,
+                                    artifact_kind="entity_relationship_design",
+                                    commit=False,
+                                )
+                                await session.flush()
+                                run = await AgentRunService.submit(
+                                    session,
+                                    principal,
+                                    system_id,
+                                    ReviseDataDesignAction(
+                                        action="revise_data_design",
+                                        step=DataDesignStep.MODEL,
+                                        conversation_id=UUID(
+                                            reopened["conversation_id"]
+                                        ),
+                                    ),
+                                    change_correlation,
+                                    idempotency_key=(
+                                        f"chat-change-{current_human_turn.id}"
+                                    ),
+                                    commit=False,
+                                )
+                            change_run_id = run.id
+                            revision = current_grounding.approved_revisions.get(
+                                model_id, 1
+                            )
+                            response_body = (
+                                f"I reopened ER diagram Version {revision} and "
+                                "started preparing a revised ER diagram for your "
+                                "review."
+                            )
                     except DomainError as error:
                         response_body = error.message
             if rename or caption_edit:
@@ -2282,7 +2410,7 @@ async def _lifecycle_sources(
     deliverables = tuple(
         (kind, artifact_id)
         for kind, artifact_id in deliverables
-        if kind not in {"html_prototype", "build_candidate"}
+        if kind != "html_prototype"
     )
     if not deliverables:
         return (), ()
@@ -2341,6 +2469,36 @@ async def _lifecycle_sources(
                 limit = min(limit, 6_000 * len(review_evidence.queries))
         if artifact.id == review_artifact_id:
             questions = saved_questions(artifact.kind, artifact.artifact_revision, raw)
+        if artifact.kind == "build_candidate":
+            raw = await ArtifactEvidenceService.read_verified(storage, stored)
+            try:
+                build_json = json.loads(raw.decode("utf-8"))
+            except ValueError, UnicodeDecodeError:
+                return None, ()
+            files = [
+                f.get("path")
+                for f in build_json.get("files", [])
+                if isinstance(f, dict) and isinstance(f.get("path"), str)
+            ]
+            env_files = [
+                path
+                for path in files
+                if ".env" in path.rsplit("/", 1)[-1].lower()
+            ]
+            summary = {
+                "runtime_id": build_json.get("runtime_id"),
+                "file_count": len(files),
+                "env_files": env_files,
+                "paths_sample": files[:60],
+            }
+            return AISource(
+                artifact_id=artifact.id,
+                display_name="build-manifest.json",
+                category="saved_build_candidate",
+                media_type="application/json",
+                content=json.dumps(summary, ensure_ascii=False)[:limit],
+                cacheable=False,
+            ), ()
         if limit < 1000:
             return None, questions
         if scoped:

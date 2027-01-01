@@ -166,6 +166,22 @@ async def queue_build_after_repository_connection(
     if system is None or system.current_stage != LifecycleStage.BUILD:
         return
     version_id = system.working_version_id
+    await SystemVersionLockService.lock_exact(session, system_id, version_id)
+    system = await session.scalar(
+        select(System)
+        .where(
+            System.id == system_id,
+            System.workspace_id == principal.workspace_id,
+        )
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if (
+        system is None
+        or system.current_stage != LifecycleStage.BUILD
+        or system.working_version_id != version_id
+    ):
+        return
     already_started = await session.scalar(
         select(AgentRun.id)
         .where(

@@ -168,6 +168,7 @@ new MutationObserver(reportScreen).observe(document.body,{
 subtree:true,childList:true,attributes:true,attributeFilter:['hidden','style','class']
 });
 reportScreen();
+requestAnimationFrame(reportScreen);
 const applicable=__AIAE_STATES__;
 const probes=['normal','empty','loading','invalid','success','error','denied'];
 let tools=document.querySelector('[data-preview-tools]');

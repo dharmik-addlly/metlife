@@ -56,8 +56,15 @@ Preserved unknowns are correct; interpreting them as approved rules is not.
 
 ## Tests and data: actual relationships
 
-Review the plan after test placement. Each task's test_ids should match the
-approved cases assigned to it by the prerequisite audit.
+Review the plan after test placement. `required_task_ids` in
+`test-prerequisites.json` lists every prerequisite task needed before running a
+test, not every task that must repeat it in `test_ids`. Each mapped test belongs
+on one task whose transitive dependency scope (that task plus its `depends_on`
+ancestors) includes all `required_task_ids` — normally the latest prerequisite
+task. An earlier task may also list it only when that task already covers all
+`required_task_ids` or would otherwise have no tests. Do not mark a test
+missing merely because it is omitted from upstream prerequisite tasks'
+`test_ids`.
 Return exactly one verdict per supplied TC ID.
 Check its prerequisite mapping against the original setup, actions and results.
 For a test-only control, verify its mechanism on the owning task. A test-only

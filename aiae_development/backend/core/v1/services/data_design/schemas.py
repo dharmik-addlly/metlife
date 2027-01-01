@@ -178,6 +178,13 @@ class MappingFeasibilityDesign(StructuredOutput):
         ),
     )
     mappings: list[FieldMapping]
+    mapping_not_applicable_reason: str | None = Field(
+        default=None,
+        description=(
+            "Set when no uploaded dataset or documented external source schema exists, "
+            "explaining why source-to-target mapping is not applicable."
+        ),
+    )
     unmapped_fields: list[UnmappedSourceField] = Field(default_factory=list)
     feature_feasibility: list[FeatureFeasibility] = Field(min_length=1)
     unresolved_questions: list[str]

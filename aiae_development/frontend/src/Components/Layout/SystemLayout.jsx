@@ -9,7 +9,7 @@ import { selectAuthUser } from "../../features/auth/authSlice";
 import { projectSearchEntries } from "../../util/projectSearch";
 import { attachChangeRequest, combineChangeRequests, removeChangeRequest } from "../../util/reviewWorkspace";
 import { showDockPane } from "../../util/dockedPanels";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Navigate, useLocation, useNavigate, useParams } from "react-router-dom";
 import TopNav from "./TopNav";
 import SystemHeader from "./SystemHeader";
@@ -178,6 +178,16 @@ function SystemLayoutContent({ visible }) {
   const drawerOpen = navOpen && navRoute === currentRoute;
   const [collapsed, setCollapsed] = useState(readCollapsed);
   const [panel, setPanel] = useState(() => new URLSearchParams(search).get("conversation") === "build" ? { kind: "chat", stage: "build" } : null);
+  const projectKey = apiSystem ? `${apiSystem.id}:${apiSystem.workingVersionId}` : "";
+  const prevStageRef = useRef({ project: projectKey, stage: liveState?.current_stage });
+  useEffect(() => {
+    const current = liveState?.current_stage;
+    const previous = prevStageRef.current;
+    if (projectKey && previous.project === projectKey && previous.stage && current && previous.stage !== current) {
+      setPanel((existing) => (existing?.kind === "chat" && !existing.conversationId ? null : existing));
+    }
+    prevStageRef.current = { project: projectKey, stage: current };
+  }, [liveState?.current_stage, projectKey]);
   const [conversationLink, setConversationLink] = useState(search);
   if (conversationLink !== search) {
     setConversationLink(search);
@@ -335,8 +345,11 @@ function SystemLayoutContent({ visible }) {
   };
 
   const openChangeRequest = (request, conversationId) => {
+    const resolvedConversationId = conversationId ?? request?.conversationId;
+    const answerTarget = request?.messageId ? { id: request.messageId } : undefined;
     setPanel((current) => ({ ...attachChangeRequest(current, request), reviewNotesTarget: undefined,
-      ...(conversationId ? { conversationId } : {}) }));
+      ...(resolvedConversationId ? { conversationId: resolvedConversationId } : {}),
+      ...(answerTarget ? { answerTarget } : {}) }));
     showDockPane("chat");
   };
 
@@ -370,7 +383,9 @@ function SystemLayoutContent({ visible }) {
       href: `/systems/${system.id}/${path}?${params}`,
       readOnly: true,
       comments: [entry],
-    });
+      conversationId: entry.conversation_id,
+      messageId: entry.message_id,
+    }, entry.conversation_id);
   };
 
   const openRepositorySection = () => navigate(`/systems/${system.id}/settings#system-settings-repository`);
@@ -414,7 +429,7 @@ function SystemLayoutContent({ visible }) {
 
   const body =
     onInputs ? (
-      <ProjectInputs key={`${system.id}:${system.workingVersionId ?? ""}`} system={system} readOnly={!canInteract("context_package")} files={workingInputs} loading={filesLoading} error={filesError} onRetry={refetchFiles}
+      <ProjectInputs key={`${system.id}:${system.workingVersionId ?? ""}`} system={system} readOnly={!canInteract("context_package")} uploadBlocked={Boolean(activeWorkflow)} files={workingInputs} loading={filesLoading} error={filesError} onRetry={refetchFiles}
         canContinue={analysisStarted || (!filesLoading && !filesError && intakeReady)} analysisStarted={analysisStarted}
         onOpenFile={(file) => setPanel({ kind: "preview", file, returnTo: null })} />
     ) : liveView ? (

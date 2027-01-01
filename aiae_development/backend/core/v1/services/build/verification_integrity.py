@@ -10,6 +10,11 @@ from collections import Counter
 from collections.abc import Iterator
 from pathlib import PurePosixPath
 
+from core.v1.services.agents.runtime.code_evidence import (
+    native_assertions,
+    native_test_call_end,
+    visible_native_code,
+)
 from core.v1.services.agents.runtime.contracts import AISource
 from core.v1.services.build.client_preflight import client_issues
 from core.v1.services.build.schemas import ProjectFile, VerificationSuite
@@ -21,11 +26,6 @@ from core.v1.services.requirements.case_baseline import (
     has_browser_reload,
 )
 
-_CALL_TOKENS = re.compile(
-    r"/\*.*?\*/|//[^\n]*|\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*'"
-    r"|`(?:\\.|[^`\\])*`|[()]",
-    re.S,
-)
 _DATE_LITERAL = re.compile(r"\d{4}-\d{2}-\d{2}(?:T[^\s\"']+)?\Z")
 _CALENDAR_DATE = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")
 _RELATIVE_DATE_RULE = re.compile(
@@ -43,19 +43,6 @@ _SCHEDULE_DATE_FIELDS = {
     "follow_up_date",
 }
 _FIXTURE_SCOPE = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)
-
-
-def _native_test_call_end(source: str, start: int, stop: int) -> int | None:
-    """Close a named test() call without reading trailing helpers or sibling tests."""
-    depth = 1  # The test declaration already consumed the call opener and title.
-    for token in _CALL_TOKENS.finditer(source, start, stop):
-        if token[0] == "(":
-            depth += 1
-        elif token[0] == ")":
-            depth -= 1
-            if depth == 0:
-                return token.start()
-    return None
 
 
 def baseline_case_links(sources: tuple[AISource, ...]) -> dict[str, set[str]]:
@@ -121,6 +108,15 @@ def validate_case_links(
                 raise ValueError("Only a manual denial can run between polls.")
 
 
+def _python_tests(tree: ast.AST) -> Iterator[ast.FunctionDef | ast.AsyncFunctionDef]:
+    """Include class methods and module functions, excluding local helpers."""
+    for node in ast.iter_child_nodes(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            yield node
+        else:
+            yield from _python_tests(node)
+
+
 def verification_case_citations(
     suite: VerificationSuite, case_ids: set[str]
 ) -> dict[str, tuple[str, str]]:
@@ -144,64 +140,42 @@ def verification_case_citations(
             continue
         if file.path.endswith(".py"):
             lines = file.content.splitlines()
-            for node in ast.walk(ast.parse(file.content, filename=file.path)):
-                if (
-                    isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-                    and node.name in names
-                ):
-                    add(
-                        node.name,
-                        file.path,
-                        "\n".join(lines[node.body[0].lineno - 1 : node.end_lineno]),
-                    )
+            for node in _python_tests(ast.parse(file.content, filename=file.path)):
+                if node.name in names:
+                    first = node.body[0]
+                    body = lines[first.lineno - 1 : node.end_lineno]
+                    # AST columns count UTF-8 bytes. Strip a same-line signature.
+                    if body[0].encode()[: first.col_offset].strip():
+                        body[0] = body[0].encode()[first.col_offset :].decode()
+                    add(node.name, file.path, "\n".join(body))
         else:
             # Stable literal test titles in native test()/it() runners. Bound each
             # span by the next declaration so one case cannot cite its neighbor.
-            declarations = list(
-                re.finditer(
-                    r"(?m)^[ \t]*(?:[\w.]+\.)?(?:test|it)\s*\(\s*"
-                    r"(['\"])([^\n]*?)\1\s*,",
+            visible = visible_native_code(file.content)
+            declarations = [
+                declaration
+                for declaration in re.finditer(
+                    r"(?m)^[ \t]*(?P<call>(?:[\w.]+\.)?(?:test|it))\s*\(\s*"
+                    r"(?P<quote>['\"])(?P<title>[^\n]*?)(?P=quote)\s*,",
                     file.content,
                 )
-            )
+                if visible[declaration.start("call")] != " "
+            ]
             for index, match in enumerate(declarations):
                 stop = (
                     declarations[index + 1].start()
                     if index + 1 < len(declarations)
                     else len(file.content)
                 )
-                end = _native_test_call_end(file.content, match.end(), stop)
+                end = native_test_call_end(file.content, match.end(), stop)
                 if end is not None:
-                    add(match[2], file.path, file.content[match.end() : end])
+                    add(match["title"], file.path, file.content[match.end() : end])
     if missing := set(names.values()) - citations.keys():
         raise ValueError(
             "Use unique named native test declarations for "
             + ", ".join(sorted(missing))
         )
     return citations
-
-
-_ASSERT_CALL = re.compile(r"(?<![\w$.])(?:assert|expect|check)(?:\.\w+)*\s*\(")
-
-
-def _native_assertions(body: str) -> Iterator[str]:
-    """Index literal assertion calls in a named test, skipping comments and strings."""
-    # Preserve offsets so the reviewer sees the original text, including literals.
-    visible = _CALL_TOKENS.sub(
-        lambda token: token[0] if token[0] in ("(", ")") else " " * len(token[0]),
-        body,
-    )
-    for match in _ASSERT_CALL.finditer(visible):
-        end = _native_test_call_end(body, match.end(), len(body))
-        if end is None:
-            continue
-        # Include the matcher when the runner uses expect(value).toEqual(...).
-        while method := re.compile(r"(?:\.\w+)+\s*\(").match(visible, end + 1):
-            stop = _native_test_call_end(body, method.end(), len(body))
-            if stop is None:
-                break
-            end = stop
-        yield body[match.start() : end + 1]
 
 
 def verification_case_references(
@@ -219,7 +193,7 @@ def verification_case_references(
     references = {
         case_id: {
             f"{case_id}/statement/{i}": (path, text)
-            for i, text in enumerate(_native_assertions(body), 1)
+            for i, text in enumerate(native_assertions(body), 1)
         }
         for case_id, (path, body) in citations.items()
         if case_id in case_ids and not path.endswith(".py")
@@ -228,14 +202,11 @@ def verification_case_references(
         if not file.path.endswith(".py"):
             continue
         tree = ast.parse(file.content, filename=file.path)
-        for function in ast.walk(tree):
-            if (
-                not isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef))
-                or function.name not in names
-            ):
+        for function in _python_tests(tree):
+            if function.name not in names:
                 continue
             statements = []
-            for node in ast.walk(function):
+            for node in _fixture_scope_nodes(function):
                 if isinstance(node, ast.Assert):
                     statements.append(node)
                 elif isinstance(node, ast.Expr) and isinstance(node.value, ast.Call):
@@ -818,9 +789,7 @@ def missing_browser_reloads(
                 for node in _fixture_scope_nodes(function)
             )
         else:
-            code = _CALL_TOKENS.sub(
-                lambda match: match[0] if match[0] in {"(", ")"} else " ", body
-            )
+            code = visible_native_code(body)
             reloaded = bool(re.search(r"\.\s*reload\s*\(", code))
         if not reloaded:
             issues.setdefault(path, []).append(

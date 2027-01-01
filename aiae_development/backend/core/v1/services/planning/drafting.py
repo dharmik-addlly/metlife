@@ -923,11 +923,27 @@ async def _draft_tasks(
     repaired_audit: TestPrerequisites | None = None
     attempted_controls: set[str] = set()
     placement_review = None
+    last_full_review: tuple[TaskPlan, ArtifactQualityReview] | None = None
+    prerequisite_repair_counts: dict[str, int] = {}
     task_reviews = []
     reviewed_tasks = None
     group_context = replace(request, sources=approved)
 
     draft_key = provisional_key(request)
+
+    def _plan_audit_key(value: TaskPlan) -> str:
+        return json.dumps(
+            [
+                task.model_dump(
+                    mode="json",
+                    exclude={"test_ids", "blockers", "open_decisions", "readiness"},
+                )
+                for task in value.tasks
+            ],
+            sort_keys=True,
+            ensure_ascii=False,
+            separators=(",", ":"),
+        )
 
     def review_subset(value: TaskPlan, subjects: dict) -> dict:
         """Consume a placement review once for the very next merged candidate."""
@@ -936,7 +952,33 @@ async def _draft_tasks(
         if prior is None or prior[0] is not value:
             return subjects
         _, before, review, targets = prior
-        return _placement_review_subset(subjects, before, value, review, targets)
+        effective_review = review
+        if last_full_review is not None and not any(
+            d.status != "consistent" for d in review.decision_checks
+        ):
+            base_plan, base_review = last_full_review
+            seen = {
+                match[1]
+                for row in review.coverage
+                if (match := COVERAGE_ID.match(row.evidence))
+            }
+            if (
+                seen != subjects.keys()
+                and placement_independent_plan(base_plan, test_ids)
+                == placement_independent_plan(before, test_ids)
+            ):
+                by_id = {}
+                for row in (*base_review.coverage, *review.coverage):
+                    match = COVERAGE_ID.match(row.evidence)
+                    if match and match[1] in subjects:
+                        by_id[match[1]] = row
+                if by_id.keys() == subjects.keys():
+                    effective_review = review.model_copy(
+                        update={"coverage": list(by_id.values())}
+                    )
+        return _placement_review_subset(
+            subjects, before, value, effective_review, targets
+        )
 
     def merge_prerequisites(patch: TestPrerequisites) -> TestPrerequisites:
         """Merge independently reviewed test prerequisites into the plan."""
@@ -1156,11 +1198,27 @@ async def _draft_tasks(
 
     async def repair_prerequisites(value: TaskPlan, error: QualityReviewError) -> bool:
         """Repair prerequisite tasks without replacing unrelated implementation work."""
-        nonlocal repaired_audit, placement_review
+        nonlocal repaired_audit, placement_review, last_full_review
         review = ArtifactQualityReview.model_validate_json(error.detail)
         targets = prerequisite_targets(value, review, test_ids)
         if not targets:
             return False
+        audit_key = _plan_audit_key(value)
+        if prerequisite_repair_counts.get(audit_key, 0) >= 2:
+            return False
+        prerequisite_repair_counts[audit_key] = (
+            prerequisite_repair_counts.get(audit_key, 0) + 1
+        )
+        full_subjects = _plan_review_subjects(value, obligations, test_dependencies)
+        covered_ids = {
+            match[1]
+            for row in review.coverage
+            if (match := COVERAGE_ID.match(row.evidence))
+        }
+        if covered_ids == full_subjects.keys() and all(
+            d.status == "consistent" for d in review.decision_checks
+        ):
+            last_full_review = (value.model_copy(deep=True), review)
         report_progress(
             progress,
             stage="planning",
@@ -1204,7 +1262,25 @@ async def _draft_tasks(
                 separators=(",", ":"),
             ),
         )
-        repaired_audit = merge_prerequisites(patch) if scope is not None else patch
+        merged = merge_prerequisites(patch) if scope is not None else patch
+        def _audit_signature(rows: list[TestPrerequisite]) -> tuple:
+            return tuple(
+                sorted(
+                    (
+                        case.test_id,
+                        case.status,
+                        tuple(case.required_task_ids),
+                        case.reason,
+                        case.test_quote,
+                    )
+                    for case in rows
+                )
+            )
+        if test_dependencies and _audit_signature(merged.cases) == _audit_signature(
+            test_dependencies
+        ):
+            return False
+        repaired_audit = merged
         if scope is not None:
             placement_review = (value, value.model_copy(deep=True), review, scope)
         return True
@@ -1226,22 +1302,28 @@ async def _draft_tasks(
             "clause and task outcome.\n"
             "Read assignments from tasks[].test_ids and check the prerequisite "
             "audit against each original case. In test-prerequisites.json, "
-            "@expected refers to the full Expected result of that same TC ID."
+            "@expected refers to the full Expected result of that same TC ID.\n"
+            "required_task_ids lists prerequisites needed before running a test, not "
+            "tasks that must each repeat the test in test_ids. Assigning a mapped test "
+            "to one task whose transitive dependency scope covers all "
+            "required_task_ids (typically the latest prerequisite task) satisfies "
+            "placement."
         )
         return (
-            AISource(
-                uuid5(NAMESPACE_URL, content),
-                "test-prerequisites.json",
-                "planning_test_prerequisites",
-                "application/json",
-                content,
-            ),
             AISource(
                 uuid5(NAMESPACE_URL, checked),
                 "checked-plan-links.txt",
                 "planning_checked_links",
                 "text/plain",
                 checked,
+            ),
+            AISource(
+                uuid5(NAMESPACE_URL, content),
+                "test-prerequisites.json",
+                "planning_test_prerequisites",
+                "application/json",
+                content,
+                cacheable=False,
             ),
         )
 

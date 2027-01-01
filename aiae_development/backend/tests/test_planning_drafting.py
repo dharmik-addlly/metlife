@@ -1719,3 +1719,87 @@ class PlanningDraftingTests(unittest.IsolatedAsyncioTestCase):
             [call.args[0].response_schema for call in resumed.generate.call_args_list],
             [TestPrerequisites, ArtifactQualityReview],
         )
+
+    async def test_prerequisite_source_stays_uncacheable_and_repair_loop_is_bounded(
+        self,
+    ):
+        evidence = self.evidence("TC-001: Send a marketing notice after contact.")
+        plan = task_plan()
+        ledger = PlanningObligations(
+            criteria=[source for task in plan.tasks for source in task.source_criteria]
+        )
+        mapped = TestPrerequisites(
+            cases=[
+                dict(
+                    test_id="TC-001",
+                    test_quote="Send a marketing notice after contact.",
+                    required_task_ids=["TASK-002"],
+                    reason="Initial prerequisite mapping.",
+                )
+            ]
+        )
+        alt_one = mapped.model_copy(deep=True)
+        alt_one.cases[0].reason = "First revised prerequisite mapping."
+        alt_two = mapped.model_copy(deep=True)
+        alt_two.cases[0].reason = "Second revised prerequisite mapping."
+        clear = self.verdict("OBL-001", "OBL-002", "TC-001")
+        def _defect(note: str) -> ArtifactQualityReview:
+            item = clear.model_copy(deep=True)
+            item.coverage[-1].status = "missing"
+            item.coverage[-1].explanation = note
+            item.findings = [
+                ReviewFinding(
+                    item_key="TC-001",
+                    location="test_dependencies[TC-001]",
+                    issue=note,
+                    correction="Re-verify TC-001 prerequisites.",
+                    evidence="TC-001",
+                    severity="material",
+                    confidence="high",
+                )
+            ]
+            return item
+
+        provider = AsyncMock()
+        provider.generate.side_effect = [
+            _agent_result(output, "fixture")
+            for output in (
+                ledger,
+                self.verdict("REQ-001"),
+                plan,
+                mapped,
+                _defect("First disputed prerequisite mapping."),
+                alt_one,
+                _defect("Second disputed prerequisite mapping."),
+                alt_two,
+                _defect("Third disputed prerequisite mapping."),
+                TaskPlanRevision(tasks=[], remove_task_ids=[]),
+                TaskPlanRevision(tasks=[], remove_task_ids=[]),
+            )
+        ]
+        with self.assertRaises(ProviderUnavailableError):
+            await draft_implementation_plan(provider, evidence)
+        calls = [call.args[0] for call in provider.generate.call_args_list]
+        first_review = next(
+            r
+            for r in calls
+            if r.response_schema is ArtifactQualityReview
+            and any(s.category == "planning_test_prerequisites" for s in r.sources)
+        )
+        cats = [s.category for s in first_review.sources]
+        links_idx = cats.index("planning_checked_links")
+        prereq_idx = cats.index("planning_test_prerequisites")
+        self.assertLess(links_idx, prereq_idx)
+        self.assertFalse(first_review.sources[prereq_idx].cacheable)
+        self.assertIn(
+            "latest prerequisite task", first_review.sources[links_idx].content
+        )
+        self.assertIn(
+            "Do not mark a test",
+            load_agent_prompt(AgentPromptName.IMPLEMENTATION_PLAN_REVIEW),
+        )
+        # Exactly 1 initial TestPrerequisites + 2 capped repairs, then escalates to
+        # TaskPlanRevision instead of spinning indefinitely on TestPrerequisites.
+        schemas = [r.response_schema for r in calls]
+        self.assertEqual(schemas.count(TestPrerequisites), 3)
+        self.assertIn(TaskPlanRevision, schemas)

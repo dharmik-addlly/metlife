@@ -22,6 +22,7 @@ from typing import Literal
 
 from pydantic import Field, create_model
 
+from config.v1.agent_run_config import agent_run_config
 from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.prompts import (
     AgentPromptName,
@@ -242,6 +243,8 @@ def _verification_policy() -> str:
         "client_preflight.py",
         "native_contract.py",
         "../agents/runtime/quality_review.py",
+        "../agents/runtime/code_evidence.py",
+        "../agents/runtime/review_references.py",
         "../agents/runtime/quality_review_models.py",
     ):
         digest.update(name.encode() + b"\0" + (root / name).read_bytes())
@@ -1326,7 +1329,7 @@ async def _draft_verification(
             review=review_part,
             repair_checkpoint=path.with_suffix(".repair.json") if path else None,
             regenerate_on_repeat=True,
-            max_attempts=5,
+            max_attempts=max(1, agent_run_config.AIAE_CORRECTION_ATTEMPTS),
             repair_reviewed=repair_part if len(selected) > 1 else None,
         )
         suite = suite.model_copy(update={"contract": shared_contract})

@@ -45,6 +45,8 @@ class ChangeRequestResponse(StrictResponse):
     revision_scope: dict | None = None
     draft_run_id: UUID | None = None
     draft_run_status: str | None = None
+    conversation_id: UUID | None = None
+    message_id: UUID | None = None
 
 
 class RequirementsArtifactResponse(StrictResponse):

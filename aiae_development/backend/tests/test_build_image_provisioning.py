@@ -79,7 +79,10 @@ class ImageProvisioningTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(command.await_count, 2)
 
     async def test_failed_or_timed_out_build_never_returns_identity(self):
-        for result in ((1, False, "failure"), (137, True, "timeout")):
+        for result in (
+            (1, False, "step 1\nERROR: token=supersecret123 build failed"),
+            (137, True, "timeout"),
+        ):
             with TemporaryDirectory() as tmp:
                 settings = BuildConfig(AIAE_BUILD_ROOT=Path(tmp))
                 with patch(
@@ -91,9 +94,13 @@ class ImageProvisioningTests(unittest.IsolatedAsyncioTestCase):
                         (1, False, "missing"),
                         result,
                     ]
-                    with self.assertRaises(ConflictError):
+                    with self.assertRaises(ConflictError) as caught:
                         await image_identity(settings, IMAGE)
                     self.assertEqual(command.await_count, 4)
+                    if result[0] == 1:
+                        self.assertIn("build failed", str(caught.exception))
+                        self.assertNotIn("supersecret123", str(caught.exception))
+                        self.assertIn("[redacted]", str(caught.exception))
 
     async def test_waiting_worker_reuses_image_built_by_another_worker(self):
         with TemporaryDirectory() as tmp:

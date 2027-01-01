@@ -148,6 +148,7 @@ class SystemSummaryResponse(BaseModel):
     project_status: Literal["active", "complete", "inactive"] = "active"
     require_human_reviews: bool = True
     review_gates: dict[ReviewGate, bool] = Field(default_factory=dict)
+    updated_at: datetime | None = None
 
 
 class SystemMemberCreateRequest(StrictRequest):

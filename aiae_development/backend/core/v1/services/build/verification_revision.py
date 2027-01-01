@@ -12,6 +12,7 @@ from uuid import NAMESPACE_URL, uuid5
 
 from config.v1.artifact_storage_config import ArtifactStorageConfig
 from config.v1.build_config import BuildConfig
+from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.prompts import (
     AgentPromptName,
     load_agent_prompt,
@@ -804,15 +805,22 @@ async def revise_verification(
             category="original_verification_and_diagnosis",
             media_type="application/json",
             content=content,
+            cacheable=False,
         )
 
     instruction = load_agent_prompt(AgentPromptName.BUILD_VERIFICATION_REPAIR)
     if profile:
         instruction += "\n\n" + native_acceptance_instruction(profile)
+    first_thinking = (
+        "low"
+        if gemini_config.GEMINI_BUILD_THINKING_LEVEL in {"low", "adaptive"}
+        else scoped.thinking_level
+    )
     current = replace(
         scoped,
         system_instruction=instruction,
         response_schema=VerificationFileRepair,
+        thinking_level=first_thinking,
         messages=(
             *scoped.messages[1:],
             AIMessage(

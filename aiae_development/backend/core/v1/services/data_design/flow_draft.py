@@ -1370,11 +1370,20 @@ async def _generate_part(provider: AIProvider, request: AIRequest) -> FlowPart:
         {i: str(source) for i, source in enumerate(sources, start=1)},
         separators=(",", ":"),
     )
+    # The outline already locked the workflow graph at full effort. Draft fresh
+    # compact sections at routine effort; any retry falls back to FlowPart at
+    # the caller's full thinking level.
+    part_thinking = (
+        gemini_config.GEMINI_ROUTINE_THINKING_LEVEL
+        if not request.recovery and request.thinking_level == "medium"
+        else request.thinking_level
+    )
     response = await provider.generate(
         replace(
             request,
             response_schema=CompactFlowPart,
             prompt_version=request.prompt_version + "-compact-v1",
+            thinking_level=part_thinking,
             messages=(
                 *request.messages,
                 AIMessage(

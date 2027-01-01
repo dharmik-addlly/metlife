@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 
 from pydantic import Field, ValidationError
 
+from config.v1.agent_run_config import agent_run_config
 from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.prompts import (
     AgentPromptName,
@@ -989,7 +990,8 @@ async def repair_project(
             current,
             check_patch,
             assembled_source=combined,
-            max_attempts=4 if combined is not None else 3,
+            max_attempts=max(1, agent_run_config.AIAE_CORRECTION_ATTEMPTS)
+            + (1 if combined is not None else 0),
             retry_request=retry_patch,
             repair_reviewed=fix_source,
             patchable_validation=can_fix_source,

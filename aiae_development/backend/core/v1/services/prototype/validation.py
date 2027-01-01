@@ -905,18 +905,26 @@ def _inspect_document(html: str) -> PreviewDocument:
         invalid("The HTML document exceeds the 500 KB preview limit.")
     parser = PreviewDocument()
     parser.feed(html)
-    if re.search(
+    storage_pattern = re.compile(
         r"\b(?:localStorage|sessionStorage|indexedDB)\s*[.\[]"
         r"|\b(?:window|self|globalThis)\s*\[\s*['\"]"
         r"(?:localStorage|sessionStorage|indexedDB)['\"]\s*\]"
-        r"|\bdocument\s*(?:\.\s*cookie\b|\[\s*['\"]cookie['\"]\s*\])",
-        "\n".join(parser.scripts),
-    ):
+        r"|\bdocument\s*(?:\.\s*cookie\b|\[\s*['\"]cookie['\"]\s*\])"
+    )
+    script_text = "\n".join(parser.scripts)
+    storage_hits = [
+        line.strip()[:140]
+        for line in script_text.splitlines()
+        if storage_pattern.search(line)
+    ]
+    if storage_hits:
+        message = render_prompt(
+            "interactive_prototype/validation_messages",
+            "browser_storage_and_cookies_are_unavailable_in",
+        )
+        samples = "; ".join(dict.fromkeys(storage_hits[:4]))
         parser.issues.append(
-            render_prompt(
-                "interactive_prototype/validation_messages",
-                "browser_storage_and_cookies_are_unavailable_in",
-            )
+            f"{message}\nRemove these forbidden storage/cookie lines: {samples}"
         )
     missing_tags = {"html", "head", "body", "style", "title"} - parser.tags
     if missing_tags:
@@ -947,12 +955,20 @@ def _inspect_document(html: str) -> PreviewDocument:
                 html__120=f"{html[-120:]!r}",
             )
         )
-    if re.search(r"\b(?:alert|confirm|prompt)\s*\(", html):
+    dialog_pattern = re.compile(r"\b(?:alert|confirm|prompt)\s*\(")
+    dialog_hits = [
+        line.strip()[:140]
+        for line in html.splitlines()
+        if dialog_pattern.search(line)
+    ]
+    if dialog_hits:
+        message = render_prompt(
+            "interactive_prototype/validation_messages",
+            "browser_alert_confirm_prompt_calls_are_unavailable",
+        )
+        samples = "; ".join(dict.fromkeys(dialog_hits[:4]))
         parser.issues.append(
-            render_prompt(
-                "interactive_prototype/validation_messages",
-                "browser_alert_confirm_prompt_calls_are_unavailable",
-            )
+            f"{message}\nRemove these dialog calls: {samples}"
         )
     return parser
 

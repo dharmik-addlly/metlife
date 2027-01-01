@@ -6,6 +6,7 @@ assembled package before its independent evidence review.
 
 import hashlib
 import json
+import logging
 import re
 from collections.abc import Awaitable, Callable, Collection, Sequence
 from dataclasses import replace
@@ -49,6 +50,7 @@ from core.v1.services.context.source_inventory import (
 from core.v1.storage.artifact_storage import ArtifactStorage
 from utils.v1.errors import ProviderUnavailableError
 
+logger = logging.getLogger(__name__)
 _MAX_EDITS = 40
 CASE_REPAIR_BATCH_SIZE = 16
 
@@ -663,6 +665,14 @@ async def revise_package(
                 raise incomplete
             return assembled
         except (ValueError, ProviderUnavailableError) as error:
+            logger.warning(
+                "Context package revision rejected: attempt=%d/%d error_type=%s "
+                "detail=%s",
+                attempt + 1,
+                attempts,
+                type(error).__name__,
+                getattr(error, "detail", str(error))[:400],
+            )
             if on_partial and result is not None:
                 signature = result.output.model_dump_json()
                 if signature in rejected:

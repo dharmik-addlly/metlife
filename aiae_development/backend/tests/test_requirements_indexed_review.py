@@ -139,6 +139,30 @@ class IndexedRequirementsReviewTests(unittest.IsolatedAsyncioTestCase):
             ],
         )
 
+    async def test_story_limit_change_keeps_the_same_cached_review(self):
+        storage = MemoryArtifactStorage()
+        with patch.object(gemini_config, "GEMINI_STORY_REFERENCE_LIMIT", 0):
+            await self.review(storage=storage, parallel_story_check=True)
+        await self.review(storage=storage, parallel_story_check=True)
+        self.provider.generate.assert_awaited_once()
+
+    async def test_prefixed_coordinates_keep_their_original_owner(self):
+        self.verdict.matches[0].ref = "ref: P0"
+        self.verdict.matches[1].ref = "ref:T1.1"
+        result = await self.review(parallel_story_check=True)
+        self.provider.generate.assert_awaited_once()
+        self.assertEqual(
+            result.output.coverage[0].candidate_quote,
+            self.draft.requirements[0].description,
+        )
+        for invalid in ("ref:P1", "ref:P9", "ref:ref:P0"):
+            with (
+                self.subTest(ref=invalid),
+                self.assertRaises(InvalidReviewResponseError),
+            ):
+                self.verdict.matches[0].ref = invalid
+                await self.review(parallel_story_check=True)
+
     async def test_qualified_story_fields_recover_six_citations_in_one_review(self):
         self.draft.requirements = self.draft.requirements[:6]
         matches = [
@@ -223,6 +247,9 @@ class IndexedRequirementsReviewTests(unittest.IsolatedAsyncioTestCase):
             result = await self.review(parallel_story_check=True)
         sent = self.provider.generate.await_args.args[0]
         self.assertFalse(sent.candidate_reference_ids)
+        self.assertRegex("P8", sent.candidate_reference_pattern)
+        self.assertRegex("T1.1", sent.candidate_reference_pattern)
+        self.assertNotRegex("ref:unknown", sent.candidate_reference_pattern)
         self.assertIn("REQ-009=P8", str(sent.messages))
         self.assertEqual(
             result.output.coverage[-1].candidate_location, "/requirements/8/description"

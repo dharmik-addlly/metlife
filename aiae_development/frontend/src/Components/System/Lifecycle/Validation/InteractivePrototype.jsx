@@ -6,15 +6,27 @@ import Dropdown from "../../../../util/Dropdown.jsx";
 import LifecycleActions from "../Shared/LifecycleActions.jsx";
 import { openPrototypeWindow } from "./prototypeWindow.js";
 
-export function PrototypeFeedbackActions({ screen, onRequest }) {
+export function PrototypeFeedbackActions({ screen, screens = [], onRequest, placement = "bottom" }) {
+  const otherScreens = screens.filter((item) => item.screen_id !== screen?.screen_id);
   return <Dropdown
     icon={() => <RequestChangesIcon />}
-    label="Request changes" className="btn--secondary" align="end" width={272} items={[
+    label="Request changes" className="btn--secondary" align="end" placement={placement} width={296}
+    searchable={screens.length > 6} searchPlaceholder="Find a screen" items={[
       ...(screen ? [{
-        id: "screen", label: "This screen", detail: screen.title, onSelect: () => onRequest(screen),
+        id: "screen", label: "This screen", detail: `${screen.screen_id} · ${screen.title}`, onSelect: () => onRequest(screen),
       }, { id: "appearance", label: "Appearance only", detail: "Colors, type and spacing here",
         onSelect: () => onRequest(screen, "appearance_only"),
       }] : []),
+      ...(otherScreens.length > 0 ? [
+        ...(screen ? [{ id: "div-screens", divider: true }] : []),
+        ...otherScreens.map((item) => ({
+          id: `screen-${item.screen_id}`,
+          label: item.title,
+          detail: item.screen_id,
+          onSelect: () => onRequest(item),
+        })),
+      ] : []),
+      { id: "div-prototype", divider: true },
       { id: "prototype", label: "Entire prototype", detail: "Apply your own design", onSelect: () => onRequest() },
     ]} />;
 }
@@ -34,8 +46,14 @@ export default function PrototypeReview({
   const ExpandIcon = expanded ? ArrowsPointingInIcon : ArrowsPointingOutIcon;
   const expandLabel = expanded ? "Exit preview" : "Expand preview";
 
-  const navigateScreen = (id) => {
+  const postNavigate = (id) => {
     frame.current?.contentWindow?.postMessage({ type: "prototype-navigate", screen_id: id }, "*");
+  };
+
+  const selectScreen = (id) => {
+    setVisibleId(id);
+    onScreenChange?.({ artifactId: artifact.artifact_id, screenId: id });
+    postNavigate(id);
   };
 
   useEffect(() => {
@@ -50,7 +68,7 @@ export default function PrototypeReview({
   }, [artifact.artifact_id, onScreenChange]);
 
   useEffect(() => {
-    if (requested) navigateScreen(requested.screen_id);
+    if (requested) postNavigate(requested.screen_id);
   }, [requested]);
 
   // Promote the existing preview to the browser's top layer without reloading the iframe.
@@ -84,12 +102,12 @@ export default function PrototypeReview({
                 label={screen?.title ?? requested?.title ?? "Select a screen"}
                 selected={screen?.screen_id ?? requested?.screen_id}
                 items={screens.map((item) => ({ id: item.screen_id, label: item.title,
-                  onSelect: () => navigateScreen(item.screen_id) }))} />
+                  onSelect: () => selectScreen(item.screen_id) }))} />
             </div>
           </div>
         )}
         <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-1.5">
-          {expanded && onRequest && <PrototypeFeedbackActions screen={screen} onRequest={onRequest} />}
+          {expanded && onRequest && <PrototypeFeedbackActions screen={screen ?? requested} screens={screens} onRequest={onRequest} />}
           <a className="btn btn--secondary" download="index.html"
             href={axiosClient.getUri({ url: `/systems/${systemId}/prototypes/${artifact.artifact_id}/download` })}>
             Download HTML
@@ -112,7 +130,7 @@ export default function PrototypeReview({
       <iframe ref={frame} id={previewId} title="Interactive prototype" sandbox="allow-scripts allow-forms"
         className="block min-h-0 w-full flex-1 bg-surface"
         srcDoc={preview} onLoad={() => {
-          if (requested) navigateScreen(requested.screen_id);
+          if (requested) postNavigate(requested.screen_id);
           frame.current?.contentWindow?.postMessage({ type: "prototype-current-screen" }, "*");
         }} />
     </dialog>

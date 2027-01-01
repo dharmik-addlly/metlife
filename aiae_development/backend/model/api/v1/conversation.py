@@ -124,6 +124,8 @@ class StageChangeProposal(SelectedChangeProposal):
     artifact_id: UUID
     kind: str
     change: str
+    requires_mapping_refresh: bool = False
+    pk_rename_target: str | None = None
 
 
 class MessageOutput(StrictResponse):

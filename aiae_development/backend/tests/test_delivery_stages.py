@@ -734,6 +734,60 @@ class DeliveryStageTests(unittest.TestCase):
         with self.assertRaises(ProviderUnavailableError):
             validate_fixture_coverage(dataset(), {"TC-001": required})
 
+    def test_field_assignments_table_refs_and_clocks_are_not_seed_records(self):
+        from core.v1.services.delivery_stages.validation import named_preconditions
+
+        text = (
+            "## TC-050\n- **Preconditions:**\n"
+            "- Two leads with 0 prior email_logs rows exist: LD-OPTOUT-01 with "
+            "opt_out = 1 and dnc_flag = 0, and LD-DNC-01 with primary_category = "
+            "'TERM_LIFE' sent at T_NOW minus 23 hours.\n"
+            "- **Steps:**\n1. Run dispatch.\n"
+        )
+        self.assertEqual(
+            named_preconditions(text), {"LD-OPTOUT-01", "LD-DNC-01", "TERM_LIFE"}
+        )
+        structured = (
+            "## TC-050\n"
+            '- **Prerequisite records:** ["LD-OPTOUT-01", "LD-DNC-01"]\n'
+            "- **Preconditions:**\n"
+            "- Two leads with 0 prior email_logs rows exist: LD-OPTOUT-01 with "
+            "opt_out = 1 and dnc_flag = 0, and LD-DNC-01 with primary_category = "
+            "'TERM_LIFE' sent at T_NOW minus 23 hours.\n"
+            "- **Steps:**\n1. Run dispatch.\n"
+        )
+        self.assertEqual(
+            named_preconditions(structured), {"LD-OPTOUT-01", "LD-DNC-01"}
+        )
+
+    def test_fixture_revision_keeps_projection_after_invalid_patch(self):
+        from core.v1.services.delivery_stages.fixture_repair import (
+            fixture_revision_request,
+        )
+
+        ds = dataset()
+        ds.tables[0].rows.extend(
+            [list(ds.tables[0].rows[0]) for _ in range(30)]
+        )
+        ds.scenario_coverage.append(
+            CaseFixture(
+                test_id="TC-002",
+                rows=[FixtureRow(entity_id=ds.tables[0].entity_id, row=2)],
+                seed_mode="isolated",
+                execution_input="Check second case.",
+            )
+        )
+        req = AIRequest(
+            "Seed data", (), (), SyntheticDataset, "fixture", "v1", "low"
+        )
+        feedback = [
+            "TC-001 must seed named prerequisite records: missing_row.",
+            "The fixture patch was not applied. The edit left the dataset unchanged.",
+        ]
+        repaired = fixture_revision_request(req, ds, feedback)
+        self.assertNotIn("TC-002", repaired.messages[-1].text)
+        self.assertIn("TC-001", repaired.messages[-1].text)
+
     def test_named_prerequisites_need_exact_selected_records(self):
         data = dataset()
         baseline = {
@@ -1237,6 +1291,30 @@ class DeliveryStageTests(unittest.TestCase):
 
 
 class FixtureReviewTests(unittest.IsolatedAsyncioTestCase):
+    async def test_resume_fixture_checks_clears_stale_errors_after_noop_patch(self):
+        from core.v1.services.prototype.draft_cache import _resume_fixture_checks
+
+        ds = dataset()
+        stale_fk = '[{"table":"ENT-005","field":"lead_id","message":"bad"}]'
+        stale_named = "TC-050 must seed named prerequisite records: opt_out."
+        noop = (
+            "The fixture patch was not applied. The edit left the dataset unchanged."
+        )
+        history = [stale_fk, stale_named, noop]
+        saved = {"feedback": noop, "pending_review": False}
+
+        async def fresh_check(_candidate):
+            error = ProviderUnavailableError("provider_invalid_response")
+            error.detail = "Missing fixture dispositions for TC-099."
+            raise error
+
+        _, _, detail, pending = await _resume_fixture_checks(
+            ds, saved, None, fresh_check, None, lambda *_: "scope", history
+        )
+        self.assertFalse(pending)
+        self.assertEqual(detail, "Missing fixture dispositions for TC-099.")
+        self.assertEqual(history, ["Missing fixture dispositions for TC-099."])
+
     async def test_review_accepts_runtime_registration_without_seed_password(self):
         from core.v1.services.agents.prompts import AgentPromptName, load_agent_prompt
 

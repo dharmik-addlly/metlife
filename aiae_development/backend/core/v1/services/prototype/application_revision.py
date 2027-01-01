@@ -319,22 +319,23 @@ def plan_revision_request(
             for location in locations
         )
     )
+    use_low = routing_only or (
+        bool(local_fields)
+        and gemini_config.GEMINI_PROTOTYPE_THINKING_LEVEL != "high"
+    )
+    effective_thinking = "low" if use_low else request.thinking_level
     if not (routing_only or local_fields):
         limit = min(32768, max(limit, (len(encoded) + 2) // 3 + 1024))
     if retrying_cutoff:
-        limit *= 2
+        limit = min(65536, limit * 2)
     if request.max_output_tokens is not None:
         limit = min(limit, request.max_output_tokens)
-    use_low = routing_only or (
-        bool(local_fields)
-        and gemini_config.GEMINI_PROTOTYPE_THINKING_LEVEL in {"low", "adaptive"}
-    )
     return replace(
         request,
         response_schema=PrototypePlanRevision,
         max_output_tokens=limit,
         revision_binding=("plan_sha256", digest),
-        thinking_level="low" if use_low else request.thinking_level,
+        thinking_level=effective_thinking,
         sources=()
         if routing_only
         else tuple(s for s in request.sources if s.category != "prior_html_prototype"),

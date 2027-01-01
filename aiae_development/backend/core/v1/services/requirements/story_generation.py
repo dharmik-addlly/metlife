@@ -4596,7 +4596,9 @@ async def generate_cases(
             assigned = scoped_evidence_request(
                 request, assigned, remaining, reason="stage_projection"
             )
-            routine = len(active_owners) == 1 and len(expected) == 1
+            # Single-owner batches already fit _routine_draft()'s size cap and
+            # retry at full thinking level on any validation failure.
+            routine = len(active_owners) == 1 and len(expected) <= 12
             key = None
             if first and first_group_scope and storage and remaining == expected:
                 # Include unprojected inputs and the exact scoped writer contract:

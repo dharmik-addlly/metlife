@@ -315,7 +315,7 @@ class DeveloperCheckTests(unittest.IsolatedAsyncioTestCase):
         omitted = {
             i
             for i in commands
-            if profile.commands[i].stage == "lint"
+            if profile.commands[i].stage in {"lint", "typecheck"}
             and profile.commands[i].cwd == "frontend"
         }
         self.assertTrue(omitted)

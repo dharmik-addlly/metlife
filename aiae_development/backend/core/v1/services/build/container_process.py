@@ -5,6 +5,7 @@ No generated command ever executes in the backend's host process environment.
 """
 
 import asyncio
+import re
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
 from contextvars import ContextVar
@@ -62,6 +63,33 @@ async def remove_container(name: str, *, context: str | None = None) -> None:
     except TimeoutError:
         process.kill()
         await process.wait()
+
+
+_ANSI_ESCAPE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+_SECRET_ASSIGNMENT = re.compile(
+    r"(?i)\b(authorization|bearer|token|password|passwd|secret|api[_-]?key|"
+    r"client[_-]?secret|private[_-]?key)\b(\s*[:=]\s*|\s+)(['\"]?)([^\s'\",;]+)\3"
+)
+_KNOWN_TOKEN = re.compile(
+    r"\b(?:gh[pousr]_[A-Za-z0-9_]{12,}|github_pat_[A-Za-z0-9_]{12,}|"
+    r"AIza[0-9A-Za-z_-]{16,}|sk-[A-Za-z0-9_-]{16,})\b"
+)
+
+
+def sanitized_output_tail(output: str, *, limit: int = 600) -> str:
+    """Return a bounded, secret-redacted tail of container output for diagnostics."""
+    cleaned = _ANSI_ESCAPE.sub("", output or "")
+    lines = [line.strip() for line in cleaned.splitlines() if line.strip()]
+    if not lines:
+        return ""
+    tail = "\n".join(lines[-12:])
+    tail = _KNOWN_TOKEN.sub("[redacted]", tail)
+    tail = _SECRET_ASSIGNMENT.sub(
+        lambda m: f"{m.group(1)}{m.group(2)}{m.group(3)}[redacted]{m.group(3)}", tail
+    )
+    if len(tail) > limit:
+        tail = "…" + tail[-(limit - 1) :]
+    return tail
 
 
 async def run_container(

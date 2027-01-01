@@ -40,6 +40,7 @@ class GeminiConfig(BaseSettingsWrapper):
     GEMINI_ROUTINE_MODEL: str | None = Field(default=None, pattern=r"^\S+$")
     GEMINI_REQUEST_TIMEOUT_SECONDS: float = Field(default=300, ge=1, le=1800)
     GEMINI_REVIEW_MODEL: str | None = None
+    GEMINI_REVIEW_REFERENCE_LIMIT: int = Field(default=256, ge=0)
     GEMINI_STORY_REFERENCE_LIMIT: int = Field(default=256, ge=0)
     # Enable the paired-trial route after evaluating the project cohort.
     GEMINI_CONSOLIDATE_PROVEN_REVIEWS: bool = False

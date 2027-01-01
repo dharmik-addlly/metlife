@@ -82,6 +82,10 @@ from core.v1.services.build.schemas import (
     TaskKnowledge,
 )
 from core.v1.services.build.task_scope import coding_task
+from core.v1.services.build.turn_history import (
+    AppendOnlyTurnHistory,
+    summarize_assistant_turn,
+)
 from core.v1.services.build.validation import (
     executor_identity,
     files_hash,
@@ -1518,12 +1522,15 @@ def _next_turn_request(
     inspected = any(observed.get(k) for k in ("reads", "searches", "evidence_reads"))
     if (
         previous.next_step_complex
-        or progress.failing_commands
         or (progress.stalled and not inspected)
         or observed.get("repeated_inspection")
         or observed.get("tool_error")
         or execution.get("timed_out")
-        or execution.get("exit_code") not in (0, None)
+        or (
+            progress.failing_commands
+            and previous.next_step_complex is not False
+            and not inspected
+        )
     ):
         if request.thinking_level == "low":
             return replace(
@@ -1630,6 +1637,7 @@ async def code_with_tools(
         },
     )
     prefix_bytes = request_payload_bytes(request)
+    turn_history = AppendOnlyTurnHistory(prefix_messages=request.messages)
     truncation_retries = 0
     task_deadline = perf_counter() + settings.AIAE_BUILD_AGENT_SECONDS
     while True:
@@ -1811,6 +1819,32 @@ async def code_with_tools(
                 show_lines=bool(scoped and (streak or not remaining)),
                 prepare_started=prepare_started,
             )
+            current_msg = current.messages[-1]
+            turn_history.maybe_compact(
+                fixed_bytes=prefix_bytes
+                if turn_base is request
+                else request_payload_bytes(turn_base),
+                context_tokens=settings.AIAE_BUILD_AGENT_CONTEXT_TOKENS,
+                output_reserve_tokens=reserve,
+                pending_user_bytes=len(current_msg.text.encode("utf-8")),
+            )
+            current = replace(
+                current,
+                messages=turn_history.render_messages(current_msg),
+                request_trace=(
+                    *current.request_trace,
+                    *turn_history.metrics().items(),
+                ),
+            )
+            last_reasoning_parts: tuple[tuple[str | None, bytes | None], ...] = ()
+
+            def _capture_result(call_result: object) -> None:
+                """Retain opaque provider reasoning signatures for turn continuity."""
+                nonlocal last_reasoning_parts
+                raw_parts = getattr(call_result, "reasoning_parts", ())
+                if isinstance(raw_parts, tuple):
+                    last_reasoning_parts = raw_parts
+
             model_started = perf_counter()
             try:
                 seed = None
@@ -1825,6 +1859,7 @@ async def code_with_tools(
                         current,
                         lambda _: None,
                         editable_notes=frozenset({"handoff", "memory", "plan"}),
+                        on_result=_capture_result,
                     )
             except StructuredResponseError as error:
                 if (
@@ -2140,6 +2175,35 @@ async def code_with_tools(
             )
             session.pending_write = None
             session.observations.append(result)
+            turn_history.append(
+                sequence=sequence,
+                assistant_text=summarize_assistant_turn(
+                    turn.decision,
+                    turn.rationale,
+                    commands=turn.commands,
+                    reads_count=len(turn.reads),
+                    searches_count=len(turn.searches),
+                    edited=bool(turn.draft or turn.patch or turn.line_edits),
+                ),
+                observation_text=result.observations_json[:1600],
+                reasoning_parts=last_reasoning_parts,
+                edited_paths=tuple(sorted(session.edited))[:12],
+                passed_commands=tuple(
+                    sorted(
+                        c["index"]
+                        for c in execution.get("commands", [])
+                        if isinstance(c.get("index"), int) and c.get("exit_code") == 0
+                    )
+                ),
+                failing_commands=tuple(
+                    sorted(
+                        c["index"]
+                        for c in execution.get("commands", [])
+                        if isinstance(c.get("index"), int) and c.get("exit_code")
+                    )
+                ),
+                error_note=str(observed.get("tool_error") or ""),
+            )
             progress.observe(result)
             await _disk_io(journal.save, session)
             if project is not None:

@@ -1049,7 +1049,14 @@ def fixture_revision_request(
             ensure_ascii=False,
             separators=(",", ":"),
         )
-    elif selected_tables or (targets and targets < known and latest == feedback[-1]):
+    elif selected_tables or (
+        targets
+        and targets < known
+        and (
+            latest == feedback[-1]
+            or "The edit left the dataset unchanged." in feedback[-1]
+        )
+    ):
         projection = fixture_projection(candidate, targets, selected_tables)
     elif any(len(t.rows) > 24 for t in candidate.tables):
         projection = numbered_catalog(candidate, setups=True)

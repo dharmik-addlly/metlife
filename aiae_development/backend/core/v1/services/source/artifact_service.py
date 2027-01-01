@@ -128,6 +128,20 @@ class ArtifactService:
                 source_category_key,
                 system_version_id,
             )
+            active_run = await session.scalar(
+                select(AgentRun.id)
+                .where(
+                    AgentRun.system_id == system.id,
+                    AgentRun.system_version_id == version.id,
+                    AgentRun.status.in_(("queued", "running")),
+                    AgentRun.action != "chat",
+                )
+                .limit(1)
+            )
+            if active_run:
+                raise ConflictError(
+                    "Wait for the current update to finish before uploading a document."
+                )
             if classification is None:
                 if replaces_artifact_id is None:
                     classification = ArtifactClassification.INTERNAL
@@ -203,6 +217,20 @@ class ArtifactService:
                 origin_message_id,
                 lock_conversation=True,
             )
+            active_run = await session.scalar(
+                select(AgentRun.id)
+                .where(
+                    AgentRun.system_id == system.id,
+                    AgentRun.system_version_id == version.id,
+                    AgentRun.status.in_(("queued", "running")),
+                    AgentRun.action != "chat",
+                )
+                .limit(1)
+            )
+            if active_run:
+                raise ConflictError(
+                    "Wait for the current update to finish before uploading a document."
+                )
 
             artifact = Artifact(
                 id=artifact_id,

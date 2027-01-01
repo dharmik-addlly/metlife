@@ -137,6 +137,7 @@ async def _decision_gate(
         request,
         context.correlation_id,
         by_policy=by_policy,
+        storage=context.storage,
     )
     context.results.set("decision", response)
     if request.decision is ContextDecision.REQUEST_CHANGES:

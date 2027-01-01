@@ -50,17 +50,33 @@ def affected_cases(
 
 @cache
 def _component_linters() -> dict[tuple[str, tuple[str, ...]], str]:
-    """Only trust exact commands from the built-in React/FastAPI profile."""
+    """Only trust exact component-local commands from built-in React/FastAPI."""
     path = RUNTIME_PROFILES_DIR / "react-fastapi.json"
     profile = json.loads(path.read_text())[0]
     commands = {}
     for cmd in profile["commands"]:
-        if cmd["stage"] != "lint":
+        stage, cwd, argv = cmd["stage"], cmd["cwd"], cmd["argv"]
+        if stage not in {"lint", "typecheck"}:
             continue
-        key = cmd["cwd"], tuple(cmd["argv"])
-        if cmd["cwd"] == "frontend" and cmd["argv"][-1] == "src":
+        key = cwd, tuple(argv)
+        if cwd == "frontend" and (
+            argv[-1] == "src"
+            or (
+                stage == "typecheck"
+                and len(argv) > 1
+                and argv[1].endswith("typescript/bin/tsc")
+            )
+        ):
             commands[key] = "backend/"
-        elif cmd["argv"][0] == "ruff" and "--isolated" in cmd["argv"]:
+        elif cwd == "." and (
+            (argv[0] == "ruff" and "--isolated" in argv)
+            or (
+                stage == "typecheck"
+                and argv[0].endswith("/mypy")
+                and len(argv) > 3
+                and all(arg.startswith("backend/") for arg in argv[3:])
+            )
+        ):
             commands[key] = "frontend/"
     return commands
 
@@ -89,7 +105,7 @@ class DeveloperChecks:
             i: root
             for i, cmd in enumerate(profile.commands)
             if profile.id == "react-fastapi"
-            and cmd.stage == "lint"
+            and cmd.stage in {"lint", "typecheck"}
             and (root := _component_linters().get((cmd.cwd, tuple(cmd.argv))))
         }
         self.batches: dict[tuple[str, tuple[int, ...]], int] = {}

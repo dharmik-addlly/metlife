@@ -734,7 +734,14 @@ async def draft_prototype(
                     if key in parsed_cases and not checked_rules.intersection(
                         parsed_cases[key].requirement_ids
                     ):
-                        invalid(f"{key} and its screens must share a requirement.")
+                        invalid(
+                            f"{key} (requirements: "
+                            f"{', '.join(sorted(parsed_cases[key].requirement_ids))}) "
+                            f"and {check.title} screens "
+                            f"{list(check.screen_ids)} (requirements: "
+                            f"{', '.join(sorted(checked_rules))}) must share a "
+                            "requirement."
+                        )
             unknown = set(check.test_ids) - approved_cases
             if unknown:
                 invalid(

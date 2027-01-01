@@ -193,10 +193,26 @@ async def edit_requirement(
     scope = await ConversationScopeService.load_visible(session, principal, system_id)
     require_section_editor(scope, principal, spec.kind)
     version_id = scope.system.working_version_id
+    await SystemVersionLockService.lock_exact(session, system_id, version_id)
     artifact = await latest_artifact(session, system_id, version_id, spec.kind)
     if artifact.id != artifact_id:
         raise ConflictError(
             "Requirements have a newer version. Open it before editing."
+        )
+    approved = await session.scalar(
+        select(Approval.id)
+        .where(
+            Approval.subject_id == artifact_id,
+            Approval.status == ApprovalStatus.APPROVED,
+            Approval.invalidated_at.is_(None),
+            Approval.superseded_by_id.is_(None),
+        )
+        .limit(1)
+    )
+    if approved is not None:
+        raise ConflictError(
+            "Approved Business requirements are locked. "
+            "Request changes to create a new version."
         )
     await require_editable_requirements(session, artifact_id)
     revision = artifact.artifact_revision

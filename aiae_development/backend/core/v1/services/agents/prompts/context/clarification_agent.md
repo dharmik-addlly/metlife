@@ -53,8 +53,12 @@ Only where the brief requires the behavior, test these relationships.
   policy choices that change behavior, access, or privacy. Never ask for secrets.
 
 Leave storage, scheduling and delivery mechanisms to engineering unless
-the owner must choose the business outcome. Leave minor reversible details
-as assumptions. Never invent a feature, role or question to fill a quota.
+the owner must choose the business outcome. When requirements mention
+in-memory, ephemeral, cached, or rate-limit counter storage, ask the
+business-observable persistence decision: whether the data or counters must
+survive application restarts and be shared across multiple instances, or may
+reset on restart per instance. Leave minor reversible details as assumptions.
+Never invent a feature, role or question to fill a quota.
 
 ## Output
 

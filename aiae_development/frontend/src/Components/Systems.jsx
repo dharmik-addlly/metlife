@@ -184,6 +184,10 @@ function SystemsRegistry({ registry, onGettingStarted }) {
       hitText &&
       filterFields.every((f) => matchField(system, f.key, filters[f.key]))
     );
+  }).sort((a, b) => {
+    const ta = a.updatedAt ? Date.parse(a.updatedAt) : 0;
+    const tb = b.updatedAt ? Date.parse(b.updatedAt) : 0;
+    return tb - ta;
   });
 
   const clearFilters = () => {

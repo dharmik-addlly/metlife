@@ -146,6 +146,7 @@ export function mapApiSystem(system) {
     lifecycleTemplateKey: system.lifecycle_template_key,
     workingVersionId: system.working_version_id,
     workingVersionNo: system.working_version_no,
+    updatedAt: system.updated_at ?? null,
     currentUserRoles: roles,
     raw: system,
   };

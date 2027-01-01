@@ -3897,3 +3897,26 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
                 )
         with patch.object(gemini_config, "GEMINI_PROTOTYPE_THINKING_LEVEL", "inherit"):
             self.assertEqual(_adaptive_prototype_repair(low_req).thinking_level, "low")
+
+    def test_first_plan_and_scoped_app_repairs_stay_low_in_adaptive_mode(self):
+        from config.v1.metiq_config import gemini_config
+        from core.v1.services.prototype.draft_cache import _draft_repair
+
+        plan = prototype_plan()
+        base_req = AIRequest(
+            "Plan", (), (), PrototypePlan, "fixture", "v1", "medium"
+        )
+        with (
+            patch.object(gemini_config, "GEMINI_PROTOTYPE_THINKING_LEVEL", "adaptive"),
+            patch.object(gemini_config, "GEMINI_COMPLEX_THINKING_LEVEL", "medium"),
+        ):
+            first = _draft_repair(
+                base_req, plan, ["TC-020 and its screens must share a requirement."]
+            )
+            repeated = _draft_repair(
+                base_req,
+                plan,
+                ["First issue.", "Second issue."],
+            )
+        self.assertEqual(first.thinking_level, "low")
+        self.assertEqual(repeated.thinking_level, "medium")

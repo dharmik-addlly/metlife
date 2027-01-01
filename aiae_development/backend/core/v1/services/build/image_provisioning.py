@@ -7,12 +7,19 @@ Generated application source cannot choose or replace host-side provisioning rec
 import asyncio
 import fcntl
 import hashlib
+import logging
 from pathlib import Path
 from time import monotonic
 
 from config.v1.build_config import BuildConfig
-from core.v1.services.build.container_process import image_inspections, run_container
+from core.v1.services.build.container_process import (
+    image_inspections,
+    run_container,
+    sanitized_output_tail,
+)
 from utils.v1.errors import ConflictError
+
+logger = logging.getLogger(__name__)
 
 _INSPECT_CACHE: dict[str, tuple[str, float]] = {}
 _INSPECT_CACHE_TTL_SECONDS = 60.0
@@ -60,7 +67,7 @@ async def _build(settings: BuildConfig, image: str, dockerfile: Path) -> str:
             # Another worker may have built it while we waited for the lock.
             if identity := await _inspect(image, force=True):
                 return identity
-            code, timed_out, _ = await run_container(
+            code, timed_out, output = await run_container(
                 [
                     "docker",
                     "build",
@@ -74,12 +81,27 @@ async def _build(settings: BuildConfig, image: str, dockerfile: Path) -> str:
                 settings.AIAE_BUILD_IMAGE_BUILD_TIMEOUT_SECONDS,
                 cleanup=False,
             )
+            tail = sanitized_output_tail(output, limit=500)
             if timed_out:
+                logger.warning(
+                    "Automatic image build timed out for %s (%ss)%s",
+                    image,
+                    settings.AIAE_BUILD_IMAGE_BUILD_TIMEOUT_SECONDS,
+                    f": {tail}" if tail else "",
+                )
                 raise TimeoutError
             if code != 0:
+                logger.warning(
+                    "Automatic image build failed for %s (exit %s)%s",
+                    image,
+                    code,
+                    f": {tail}" if tail else "",
+                )
+                detail = f" Details: {tail}" if tail else ""
                 raise ConflictError(
                     f"Automatic image build failed for {image} (exit {code}). "
                     "Check the configured Dockerfile, dependencies and Docker access."
+                    f"{detail}"
                 )
             if identity := await _inspect(image, force=True):
                 return identity
@@ -125,10 +147,17 @@ async def image_identity(settings: BuildConfig, image: str) -> str:
         dockerfile = dockerfile.resolve()
         if not dockerfile.is_file():
             raise ConflictError(f"The configured Dockerfile for {image} is missing.")
-        code, timed_out, _ = await run_container(
+        code, timed_out, info_output = await run_container(
             ["docker", "info", "--format", "{{.ID}}"], "", 10, cleanup=False
         )
         if code != 0 or timed_out:
+            tail = sanitized_output_tail(info_output, limit=300)
+            logger.warning(
+                "Docker availability check failed (exit %s, timeout=%s)%s",
+                code,
+                timed_out,
+                f": {tail}" if tail else "",
+            )
             raise ConflictError("Start Docker before building the application.")
         return await _build(settings, image, dockerfile)
     except TimeoutError as error:

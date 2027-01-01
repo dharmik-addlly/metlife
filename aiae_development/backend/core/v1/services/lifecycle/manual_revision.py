@@ -31,6 +31,7 @@ from core.v1.services.lifecycle.generated_artifact_service import (
 )
 from core.v1.services.lifecycle.generation_failures import fail_staging
 from core.v1.services.lifecycle.persistence import ArtifactPersistence
+from core.v1.services.system.version_lock_service import SystemVersionLockService
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.requirements import RequirementsArtifactResponse
@@ -43,7 +44,7 @@ from model.database.v1 import (
     System,
 )
 from utils.v1.constant import DEFAULT_MAX_ARTIFACT_SIZE_BYTES
-from utils.v1.enum import ConversationStatus, LifecycleStage
+from utils.v1.enum import ApprovalStatus, ConversationStatus, LifecycleStage
 from utils.v1.errors import BadRequestError, ConflictError
 from utils.v1.section_access import require_section_editor
 
@@ -105,10 +106,27 @@ async def save_manual_revision(
     if stage not in _STAGES[_STAGES.index(review_stage) :]:
         raise ConflictError("This deliverable cannot be reopened in the current stage.")
     version_id = scope.system.working_version_id
+    await SystemVersionLockService.lock_exact(session, system_id, version_id)
     artifact = await latest_artifact(session, system_id, version_id, kind)
     if artifact.id != artifact_id:
         raise ConflictError("Open the latest version before making changes.")
     reopened = stage != review_stage
+    if kind == "test_case_baseline":
+        approved_case = await session.scalar(
+            select(Approval.id)
+            .where(
+                Approval.subject_id == artifact_id,
+                Approval.status == ApprovalStatus.APPROVED,
+                Approval.invalidated_at.is_(None),
+                Approval.superseded_by_id.is_(None),
+            )
+            .limit(1)
+        )
+        if reopened or approved_case is not None:
+            raise ConflictError(
+                "Approved test cases are locked. "
+                "Request changes to create a new version."
+            )
     if reopened:
         await approved_input(session, system_id, version_id, kind)
     thread_id = await session.scalar(

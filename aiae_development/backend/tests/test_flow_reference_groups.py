@@ -3,7 +3,9 @@
 import json
 import unittest
 from types import SimpleNamespace
+from unittest.mock import patch
 
+from config.v1.metiq_config import gemini_config
 from core.v1.integrations.gemini.schema_compatibility import compact_schema
 from core.v1.services.agents.runtime.contracts import AIRequest
 from core.v1.services.agents.runtime.quality_review import (
@@ -128,6 +130,13 @@ class FlowReferenceGroupsTests(unittest.IsolatedAsyncioTestCase):
         self.assertLess(len(refs), 16)
         await self.review("ref", next(iter(refs)))
         self.assertEqual(self.wire_references(self.calls[0]), set(refs))
+
+    async def test_limit_change_preserves_validated_flow(self):
+        storage = MemoryArtifactStorage()
+        await self.review(self.group, "rules/1", storage=storage)
+        with patch.object(gemini_config, "GEMINI_REVIEW_REFERENCE_LIMIT", 0):
+            await self.review(self.group, "rules/1", storage=storage)
+        self.assertEqual(len(self.calls), 1)
 
     async def test_global_exclusion_requires_its_own_case_and_independent_parent(self):
         self.graph.non_flow_scenarios = [
@@ -315,6 +324,9 @@ class FlowReferenceGroupsTests(unittest.IsolatedAsyncioTestCase):
         transition_group = transition_key.replace("/transitions/0/condition", "")
         for location, field, expected in (
             (self.group, "/rules/1", self.valid),
+            ("ref:" + self.group, "rules/1", self.valid),
+            (self.group, "ref: rules/1", self.valid),
+            ("ref:rules/1", self.group, self.valid),
             ("rules/1", self.group, self.valid),
             (transition_group, "transitions/0", transition_key),
             ("transitions/0", transition_group, transition_key),

@@ -154,6 +154,9 @@ class AIRequest:
     candidate_reference_ids: tuple[str, ...] = field(
         default=(), repr=False, compare=False, kw_only=True
     )
+    candidate_reference_pattern: str | None = field(
+        default=None, repr=False, kw_only=True
+    )
     revision_binding: tuple[str, str] | None = None
     # Validated, host-owned scope for an edit to an exact prior artifact.
     owner_patch_target: str | None = field(default=None, kw_only=True)
@@ -171,6 +174,7 @@ class AIRequest:
         """Keep recovery, timeout and source caching boundaries when sharing work."""
         return (
             self,
+            self.candidate_reference_ids,
             self.recovery_task,
             self.split_on_first_frame_timeout,
             self.first_frame_retry,
@@ -446,6 +450,11 @@ def request_digest(
         **(
             {"candidate_reference_ids": request.candidate_reference_ids}
             if request.candidate_reference_ids
+            else {}
+        ),
+        **(
+            {"candidate_reference_pattern": request.candidate_reference_pattern}
+            if request.candidate_reference_pattern
             else {}
         ),
         "instruction": request.system_instruction,

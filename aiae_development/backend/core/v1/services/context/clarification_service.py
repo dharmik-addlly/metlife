@@ -1097,7 +1097,7 @@ class ClarificationService:
             if isinstance(s.content, str)
         )
         if (
-            scoped_bytes <= 16_000
+            scoped_bytes <= 48_000
             and gemini_config.GEMINI_CLARIFICATION_THINKING_LEVEL == "low"
             and all(isinstance(s.content, str) for s in scoped.sources)
         ):

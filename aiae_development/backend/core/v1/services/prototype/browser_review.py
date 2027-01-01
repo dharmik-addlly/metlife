@@ -16,7 +16,10 @@ from uuid import NAMESPACE_URL, uuid4, uuid5
 
 from config.v1.build_config import BuildConfig
 from core.v1.services.agents.runtime.contracts import AISource
-from core.v1.services.build.container_process import run_container
+from core.v1.services.build.container_process import (
+    run_container,
+    sanitized_output_tail,
+)
 from core.v1.services.build.image_provisioning import image_identity
 from core.v1.services.prototype.preview import (
     application_document,
@@ -536,9 +539,10 @@ async def _run_batch(
             if writes:
                 await asyncio.gather(*writes)
     if timeout or code not in {0, 2, 3}:
+        tail = sanitized_output_tail(output, limit=800)
         logger.warning(
             "Prototype browser failure: exit_code=%s timeout=%s budget=%ss "
-            "last=%s routes=%d/%d checks=%d/%d",
+            "last=%s routes=%d/%d checks=%d/%d%s",
             code,
             timeout,
             budget,
@@ -547,6 +551,7 @@ async def _run_batch(
             len(routes),
             len(passed),
             len(checks),
+            f" output_tail={tail!r}" if tail else "",
         )
         raise ConflictError(
             f"The prototype browser stopped at {last}. Retry the revision."

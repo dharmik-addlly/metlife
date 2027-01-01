@@ -57,7 +57,7 @@ blocked or pending outcomes. Omit duplicate explanations and test prose.
   consent. The screen stays open, an error appears beside Consent, and the draft
   remains available.
 - Cover each requirement once with a disposition and reason. If an approved criterion catalog is supplied, classify each listed criterion separately in the supplied schema. Include recovery only when supported by approved evidence. Use `screens` whenever
-  the user needs a visible action, message or disabled state. Use `no_ui` for
+  the user needs a visible action, message, notification inbox/feed/panel, or disabled state. Use `no_ui` for
   backend-only behavior, and `blocked` for requirements with no planned interface
   pending an unresolved decision. The host derives `coverage.screen_ids` from
   screen requirement links. Every requirement listed on any screen must use

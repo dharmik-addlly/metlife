@@ -75,6 +75,8 @@ def _generation_policy(before_correction_review: bool) -> str:
         "../planning/preflight.py",
         "../requirements/case_baseline.py",
         "../agents/runtime/quality_review.py",
+        "../agents/runtime/code_evidence.py",
+        "../agents/runtime/review_references.py",
     ):
         if before_correction_review and name == "correction_review.py":
             # This reviewer runs only after the native execution receipt exists.

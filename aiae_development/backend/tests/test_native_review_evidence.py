@@ -179,6 +179,42 @@ def test_login():
             )
         self.assertEqual(provider.generate.await_count, 3)
 
+    async def test_native_reference_cannot_overwrite_conflicting_proof(self):
+        suite = verification()
+        key = next(iter(verification_case_references(suite, {"TC-001"})["TC-001"]))
+        for location, quote in (
+            ("ref:TC-002/statement/1", None),
+            ("other_file.py", None),
+            ("test_http.py", "assert invented()"),
+        ):
+            provider = AsyncMock()
+            verdict = ArtifactQualityReview(
+                coverage=[
+                    dict(
+                        evidence="TC-001",
+                        status="covered",
+                        explanation="Checks response.",
+                        candidate_location=location,
+                        candidate_reference=key,
+                        candidate_quote=quote,
+                    )
+                ],
+                findings=[],
+                decision_checks=[],
+            )
+            provider.generate.return_value = _agent_result(verdict, "review")
+            with (
+                self.subTest(location=location),
+                self.assertRaises(ProviderUnavailableError),
+            ):
+                await check_verification(
+                    provider,
+                    initial_request(build_evidence()),
+                    suite,
+                    {"TC-001"},
+                    {"REQ-001"},
+                )
+
     async def test_native_reference_resolves_to_its_own_assertion_without_copying_code(
         self,
     ):
@@ -211,6 +247,7 @@ def test_login():
         )
         self.assertEqual(provider.generate.await_count, 1)
         request = provider.generate.call_args.args[0]
+        self.assertCountEqual(request.candidate_reference_ids, references["TC-001"])
         prompt = " ".join(
             " ".join(
                 m.text for m in request.messages if '"references"' not in m.text
@@ -260,6 +297,37 @@ def test_login():
                 '    assert text == """a\n    b"""',
             )
         )
+
+    def test_only_complete_executable_statements_can_support_a_case(self):
+        for path, source, real, fake in (
+            (
+                "test.py",
+                "s = request()\n# assert missing()\nassert s.ok",
+                "assert s.ok",
+                "assert missing()",
+            ),
+            (
+                "test.ts",
+                'const s = "expect(fake).toBe(7)"; // expect(fake).toBe(7)\n'
+                'expect(s).toBe("ok");',
+                'expect(s).toBe("ok")',
+                "expect(fake).toBe(7)",
+            ),
+        ):
+            with self.subTest(path=path):
+                self.assertTrue(_matches_scoped_quote(path, real, source))
+                for quote in ("s", fake, real[:-1]):
+                    self.assertFalse(_matches_scoped_quote(path, quote, source))
+
+    def test_complete_helper_calls_and_lexical_scope(self):
+        call = 'await checkResult(receipt, "ok")'
+        body = f"async () => {{\n  {call};\n}}"
+        self.assertTrue(_matches_scoped_quote("case.ts", call, body))
+        for decoy in (f"// {call}", f"/* {call} */", f"const text = '{call}';"):
+            self.assertFalse(_matches_scoped_quote("case.ts", call, decoy))
+        source = "def other():\n    assert receipt.ok\nverify(receipt)"
+        self.assertTrue(_matches_scoped_quote("case.py", "verify(receipt)", source))
+        self.assertFalse(_matches_scoped_quote("case.py", "assert receipt.ok", source))
 
     async def test_equivalent_python_assertion_formatting_needs_one_review(self):
         suite = verification()
@@ -389,6 +457,10 @@ def test_login():
             await check_verification(provider, *args, review_checkpoint=checkpoint)
             resumed = provider.generate.await_args.args[0]
             self.assertIs(resumed.response_schema, ReviewCoveragePatch)
+            self.assertCountEqual(
+                resumed.candidate_reference_ids,
+                verification_case_references(suite, {"TC-001"})["TC-001"],
+            )
             self.assertFalse(resumed.sources)
             self.assertIn(valid["candidate_quote"], resumed.messages[-1].text)
             await check_verification(provider, *args, review_checkpoint=checkpoint)
@@ -460,6 +532,30 @@ def test_login():
             "\n".join(m.text for m in reviewer.messages),
         )
         provider.generate.assert_awaited_once()
+
+    def test_inactive_declarations_cannot_supply_an_entire_case(self):
+        suite = native_verification("node")
+        fake = "test('test_sum', () => assert.equal(1, 9));"
+        for hidden in (f"/*\n{fake}\n*/", f"const sample = `\n{fake}\n`;"):
+            suite.files[0].content = hidden
+            with self.subTest(hidden=hidden), self.assertRaises(ValueError):
+                verification_case_citations(suite, {"TC-001"})
+            suite.files[0].content += "\ntest('test_sum', () => assert.equal(1, 1));"
+            with self.subTest(real=True, hidden=hidden):
+                refs = verification_case_references(suite, {"TC-001"})
+                self.assertEqual(
+                    refs["TC-001"]["TC-001/statement/1"][1], "assert.equal(1, 1)"
+                )
+        nested = verification("def helper():\n    def test_home(): assert False\n")
+        with self.assertRaises(ValueError):
+            verification_case_citations(nested, {"TC-001"})
+
+    def test_one_line_python_test_has_an_independently_quotable_body(self):
+        suite = verification("def test_home(): assert observed() == '成功'\n")
+        path, body = verification_case_citations(suite, {"TC-001"})["TC-001"]
+        self.assertTrue(
+            _matches_scoped_quote(path, "assert observed() == '成功'", body)
+        )
 
     def test_named_node_case_cannot_cite_trailing_helper_or_sibling(self):
         suite = native_verification("node")

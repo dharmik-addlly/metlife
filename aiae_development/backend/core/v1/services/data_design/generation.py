@@ -1900,6 +1900,21 @@ class _DesignInputs:
             if isinstance(self.prior, DataFlowDesign) and edits
             else None
         )
+        self.previous_model = (
+            self.prior.model_dump(
+                mode="json",
+                include={"entities", "relationships", "recovery_records"},
+            )
+            if isinstance(self.prior, EntityRelationshipDesign)
+            and any(
+                "reopened for technical review"
+                not in str(getattr(msg, "content", msg)).casefold()
+                and str(getattr(msg, "content", msg)).strip()
+                for msg in edits
+            )
+            and self.owner_target is not None
+            else None
+        )
         if self.prior is not None:
             # The editable base appears once in the patch message. It is not
             # an approved input to the independent reviewer.
@@ -3505,6 +3520,21 @@ class DataDesignGenerationService:
                             "the requested change while preserving approved paths.",
                             message="The revision produced the same diagram. "
                             "Specify which steps, paths, or labels need to change.",
+                        )
+                    if (
+                        inputs.previous_model is not None
+                        and isinstance(result.output, EntityRelationshipDesign)
+                        and inputs.previous_model
+                        == result.output.model_dump(
+                            mode="json",
+                            include={"entities", "relationships", "recovery_records"},
+                        )
+                    ):
+                        raise DataDesignValidationError(
+                            "The ER diagram still matches the previous version. Apply "
+                            "the requested entity, field, or relationship change.",
+                            message="The revision produced the same ER diagram. "
+                            "Update Field Mapping first to add or split tables.",
                         )
                     rendered = DataDesignGenerationService._render(
                         spec,

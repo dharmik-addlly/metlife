@@ -239,3 +239,10 @@ approved sample. Trace every caller of the affected handler or renderer.
 Correct the common cause and all affected paths in one patch. Preserve working
 controls and unrelated content. Check both the successful and blocked outcomes.
 <!-- /prompt -->
+
+<!-- Purpose: Apply a minimal anchored edit for JavaScript syntax or sandbox violations. -->
+<!-- prompt: syntax_repair -->
+Apply only the minimal anchored edit needed to fix the reported syntax or
+sandbox policy error. Preserve every screen, style, sample record, and working
+event handler.
+<!-- /prompt -->

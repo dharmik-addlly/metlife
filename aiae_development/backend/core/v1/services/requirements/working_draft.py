@@ -59,6 +59,7 @@ from model.api.v1.requirements import (
 )
 from model.database.v1 import (
     AgentRun,
+    Approval,
     Artifact,
     ArtifactChangeRequest,
     AuditEvent,
@@ -70,7 +71,7 @@ from utils.v1.constant import (
     DEFAULT_MAX_ARTIFACT_SIZE_BYTES,
     REQUIREMENT_DRAFT_VIEW_PREFIX,
 )
-from utils.v1.enum import LifecycleStage
+from utils.v1.enum import ApprovalStatus, LifecycleStage
 from utils.v1.errors import ConflictError, NotFoundError
 from utils.v1.section_access import require_section_editor
 
@@ -103,6 +104,21 @@ async def _base(
         raise ConflictError("A newer version is available. Open it to continue.")
     if write:
         require_section_editor(scope, principal, "requirement_baseline")
+        approved = await session.scalar(
+            select(Approval.id)
+            .where(
+                Approval.subject_id == artifact_id,
+                Approval.status == ApprovalStatus.APPROVED,
+                Approval.invalidated_at.is_(None),
+                Approval.superseded_by_id.is_(None),
+            )
+            .limit(1)
+        )
+        if approved is not None:
+            raise ConflictError(
+                "Approved Business requirements are locked. "
+                "Request changes to create a new version."
+            )
         await require_editable_requirements(session, artifact_id)
         if scope.system.current_stage not in REQUIREMENT_DRAFT_STAGES:
             raise ConflictError("This project stage cannot reopen Requirements.")
@@ -236,7 +252,9 @@ async def stage_requirement(
     provider: AIProvider | None = None,
 ) -> dict:
     """Compose against the most recent staged item and update just that row."""
-    _, artifact = await _base(session, principal, system_id, artifact_id, write=True)
+    _, artifact = await _base(
+        session, principal, system_id, artifact_id, write=True, lock=True
+    )
     note = "Edited requirement"
     if request_id is not None:
         feedback = await session.get(ArtifactChangeRequest, request_id)
@@ -511,7 +529,9 @@ async def publish_working_draft(
     correlation_id: UUID,
 ) -> RequirementsArtifactResponse:
     """Persist the batch through the normal review gate with fresh approvals."""
-    _, artifact = await _base(session, principal, system_id, artifact_id, write=True)
+    _, artifact = await _base(
+        session, principal, system_id, artifact_id, write=True, lock=True
+    )
     spec = REQUIREMENTS_SPEC
     evidence = await ArtifactEvidenceService.load(
         session,

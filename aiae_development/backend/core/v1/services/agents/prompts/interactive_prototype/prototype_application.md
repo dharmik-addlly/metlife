@@ -96,7 +96,9 @@ and show who acts next.
   window.prototypeFixture API. At startup await prototypeFixture.read() and
   restore the approved fictional fields, falling back to initial fixtures on null.
   On a simulated commit await prototypeFixture.save(snapshot) before showing
-  success. Save only the fictional fields needed for recovery. Keep credentials,
+  success. Never write localStorage, sessionStorage, indexedDB, or
+  document.cookie calls—not even inside try/catch fallbacks. Save only the
+  fictional fields needed for recovery. Keep credentials,
   identity/session tokens and transient controls out of the snapshot. All other
   previews start fresh on reload. Closing the preview always clears its fixture. Keep real authentication and restart verification in the
   executable product tests.

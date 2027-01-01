@@ -151,6 +151,36 @@ class LifecycleProvider:
                 r"\bREQ-\d{3,}-SC-\d{2,}\b", request.messages[-1].text
             )
             review_keys = list(dict.fromkeys([*subjects, *need_ids]))
+            # A positive reviewer fixture must cite behavior owned by the
+            # subject, even when the first serialized field is a title or ID.
+            if "screens" in candidate and candidate.get("coverage"):
+                for i, entry in enumerate(candidate["coverage"]):
+                    if entry:
+                        location, quote = f"/coverage/{i}/rationale", entry["rationale"]
+                        subjects.setdefault(entry["requirement_id"], (location, quote))
+            for i, item in enumerate(candidate.get("requirements", ())):
+                if not isinstance(item, dict) or "description" not in item:
+                    continue
+                location, quote = f"/requirements/{i}/description", item["description"]
+                subjects.setdefault(item["requirement_id"], (location, quote))
+                for j, scenario in enumerate(item.get("acceptance_scenarios", ())):
+                    if isinstance(scenario, dict):
+                        subjects.setdefault(
+                            scenario["scenario_id"],
+                            (
+                                f"/requirements/{i}/acceptance_scenarios/{j}/then",
+                                scenario["then"],
+                            ),
+                        )
+            for i, case in enumerate(candidate.get("cases", ())):
+                if not isinstance(case, dict) or "expected_result" not in case:
+                    continue
+                location, quote = f"/cases/{i}/expected_result", case["expected_result"]
+                for key in (
+                    *case.get("scenario_ids", ()),
+                    *case.get("requirement_ids", ()),
+                ):
+                    subjects.setdefault(key, (location, quote))
             if "decisions" in candidate and any(
                 key.startswith("ARCH-QUESTION-") for key in review_keys
             ):
@@ -178,17 +208,23 @@ class LifecycleProvider:
                             subjects.setdefault(
                                 key, (f"/steps/{i}/description", step["description"])
                             )
-            if any("Native case paths: " in m.text for m in request.messages):
+            if (
+                any('"case_paths":' in m.text for m in request.messages)
+                and "files" in candidate
+            ):
                 from core.v1.services.build.schemas import VerificationSuite
                 from core.v1.services.build.verification_integrity import (
                     verification_case_citations,
+                    verification_case_references,
                 )
 
-                subjects.update(
-                    verification_case_citations(
-                        VerificationSuite.model_validate(candidate), set(need_ids)
-                    )
+                suite = VerificationSuite.model_validate(candidate)
+                citations = verification_case_citations(suite, set(need_ids))
+                refs = verification_case_references(
+                    suite, set(need_ids), citations=citations
                 )
+                for key, body in citations.items():
+                    subjects[key] = next(iter(refs.get(key, {}).values()), body)
             return _agent_result(
                 ArtifactQualityReview(
                     decision_checks=[],
