@@ -1,6 +1,6 @@
 import NotificationBell from "../NotificationBell";
 import { useCallback, useEffect, useState } from "react";
-import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import {
   ArrowRightOnRectangleIcon,
   Bars3Icon,
@@ -33,7 +33,6 @@ import { useLogoutMutation } from "../../features/auth/authApi";
 import { baseApi } from "../../app/api/baseApi";
 import { useToast } from "../ToastNotifications";
 import { getCurrentUserInitials, getCurrentUserLabel } from "../../features/auth/authUtils";
-import { AZURE_BOARDS_ENABLED } from "../../config/features";
 import Dropdown from "../../util/Dropdown";
 import Drawer from "../../util/Drawer";
 import Dialog from "../../util/Dialog";
@@ -41,7 +40,7 @@ import GlobalSearch from "../../util/GlobalSearch";
 import ThemeToggle from "../../util/ThemeToggle";
 import { useTheme as useLightDark } from "../../hooks/useTheme";
 
-import { lifecycleModules } from "../../util/Common";
+import { lifecycleModules } from "../System/Lifecycle/navigation.js";
 
 const ICON = { strokeWidth: 1.75 };
 
@@ -261,14 +260,8 @@ export default function TopNav({ navOpen = false, onMenuClick, projectSearch }) 
   const { notify } = useToast();
   const { systems } = useSystems();
   const workspace = useWorkspaceInfo();
-  const { pathname } = useLocation();
   const { systemId } = useParams();
   const { theme: mode, setTheme: setMode } = useLightDark();
-  // On the boards pages the switcher changes the board project instead of
-  // pulling the reader into the system, so a system stays in its place there.
-  const onBoards =
-    AZURE_BOARDS_ENABLED &&
-    (pathname === "/boards" || pathname.startsWith("/boards/"));
   const currentSystem = systems.find((item) => item.id === systemId);
   const systemLabel = currentSystem?.name ?? "All projects";
   const hasSystems = systems.length > 0;
@@ -290,7 +283,7 @@ export default function TopNav({ navOpen = false, onMenuClick, projectSearch }) 
         label: system.name,
         detail: module?.label ?? system.stage,
         badge: system.marketCode || undefined,
-        onSelect: () => navigate(onBoards ? `/boards/${system.id}` : `/systems/${system.id}`),
+        onSelect: () => navigate(`/systems/${system.id}`),
       };
     }),
   ];

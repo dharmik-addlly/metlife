@@ -4,7 +4,7 @@ import { ArrowsPointingInIcon, ArrowsPointingOutIcon, XMarkIcon } from "@heroico
 import { SettingsPanel } from "./SettingsPanel";
 import { useExit } from "../../util/useExit";
 import { ROLE_LABELS } from "../../features/systems/systemMappers.js";
-import { lifecycleSections } from "../../util/Common.js";
+import { lifecycleSections } from "../System/Lifecycle/navigation.js";
 import { useUpdateRoleScreensMutation } from "../../features/systems/systemsApi";
 import { getErrorMessage } from "../../features/auth/authUtils";
 import { useGetWorkspaceQuery } from "../../features/auth/authApi";

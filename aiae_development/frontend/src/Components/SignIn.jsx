@@ -27,7 +27,7 @@ import { selectAuthStatus, setUser } from "../features/auth/authSlice";
 import { getErrorMessage, unwrapApi } from "../features/auth/authUtils";
 import { useTheme } from "../hooks/useTheme";
 
-import "./SignIn.css";
+import "../assets/css/SignIn.css";
 
 const phases = [
   {

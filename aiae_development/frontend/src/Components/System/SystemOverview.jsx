@@ -1,4 +1,4 @@
-import { isTechnicalBuildPause, technicalBuildReason } from "./Build/buildPresentation";
+import { isTechnicalBuildPause, technicalBuildReason } from "./Lifecycle/Build/buildPresentation.js";
 import { Link } from "react-router-dom";
 import {
   ArrowRightIcon,
@@ -10,8 +10,8 @@ import { Spinner } from "../../util/Loader";
 import EmptyState from "../../util/EmptyState";
 import PreviewButton from "../../util/PreviewButton";
 import NumberedTable from "../../util/NumberedTable";
-import BoundedTable from "./Lifecycle/BoundedTable";
-import { lifecycleSections, sectionForModule } from "../../util/Common";
+import BoundedTable from "./Lifecycle/Shared/BoundedTable.jsx";
+import { lifecycleSections, sectionForModule } from "./Lifecycle/navigation.js";
 import {
   describeRun,
   isActiveRun,
@@ -19,7 +19,7 @@ import {
   lifecycleViews,
   needsRecheck,
   nextConversationStep,
-} from "./Lifecycle/stages";
+} from "./Lifecycle/Shared/stages.js";
 
 const artifactEntries = Object.entries(lifecycleViews).filter(
   ([, view]) => !view.handover,

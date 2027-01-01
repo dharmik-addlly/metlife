@@ -32,6 +32,6 @@ export default defineConfig({
     // Prepare lazy editor and chart dependencies before serving the app, so
     // opening these pages does not invalidate dependency URLs already in use.
     optimizeDeps: {
-        include: ['@monaco-editor/react', 'monaco-editor/esm/vs/editor/editor.api.js', 'diff', 'recharts'],
+        include: ['@monaco-editor/react', 'monaco-editor/editor', 'diff', 'recharts'],
     },
 })

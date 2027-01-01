@@ -10,16 +10,11 @@ import {
   LockClosedIcon,
   RocketLaunchIcon,
   SwatchIcon,
-  ViewColumnsIcon,
   WrenchScrewdriverIcon,
 } from "@heroicons/react/24/outline";
 import ProgressRing from "../../util/ProgressRing";
 
 const ICON = { strokeWidth: 1.75 };
-
-import { AZURE_BOARDS_ENABLED } from "../../config/features";
-
-const AZURE_VIEWS = [{ id: "boards", label: "Boards", icon: ViewColumnsIcon }];
 
 const SECTION_ICONS = {
   requirements: ClipboardDocumentCheckIcon,
@@ -36,7 +31,6 @@ export default function SystemSidebar({
   overallPercent = 0,
   inUse = false,
   collapsed = false,
-  azureViewId = null,
 }) {
   const [expansion, setExpansion] = useState({});
   const isExpanded = (section) => expansion[section.id] && expansion[section.id].route === activeRoute
@@ -180,58 +174,6 @@ export default function SystemSidebar({
         </div>
       </nav>
 
-      {/* Azure Boards is switched off for now (see config/features.js). */}
-      {AZURE_BOARDS_ENABLED && (
-        <nav
-          aria-label="Azure Boards"
-          className={`flex shrink-0 flex-col ${collapsed
-              ? "mt-2 items-center gap-1 border-t border-line pt-1.5 bg-sidebar"
-              : "mt-1.5 border-t border-line pt-2.5 pb-3 bg-sidebar"
-            }`}
-        >
-          {!collapsed && <h2 className="eyebrow mb-1.5 px-2.5 sticky top-0 bg-sidebar z-10 py-1.5">Azure Boards</h2>}
-          <ul
-            className={
-              collapsed
-                ? "flex list-none flex-col items-center gap-1 p-0"
-                : "m-0 flex list-none flex-col gap-0.5 p-0"
-            }
-          >
-            {AZURE_VIEWS.map((view) => {
-              const Icon = view.icon;
-              const isCurrent = azureViewId === view.id;
-              return (
-                <li key={view.id} className={collapsed ? "contents" : undefined}>
-                  <NavLink
-                    to={`/systems/${system.id}/azure/${view.id}`}
-                    title={view.label}
-                    aria-current={isCurrent ? "page" : undefined}
-                    className={
-                      collapsed
-                        ? "relative mx-auto grid h-10 w-full place-items-center rounded-ctl transition-colors duration-150 hover:bg-n-100"
-                        : rowClass(isCurrent, false, false)
-                    }
-                  >
-                    <ModuleIcon
-                      Icon={Icon}
-                      state={isCurrent ? "progress" : "idle"}
-                      active={isCurrent}
-                      size={32}
-                    />
-                    {collapsed ? (
-                      <span className="sr-only">{view.label}</span>
-                    ) : (
-                      <span className="min-w-0 flex-1 truncate text-left">
-                        {view.label}
-                      </span>
-                    )}
-                  </NavLink>
-                </li>
-              );
-            })}
-          </ul>
-        </nav>
-      )}
       <div
         className="shrink-0 border-t border-line bg-sidebar pt-2 pb-2"
       >

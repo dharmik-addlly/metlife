@@ -7,13 +7,12 @@ import {
   Cog6ToothIcon,
   PresentationChartLineIcon,
   Squares2X2Icon,
-  ViewColumnsIcon,
   XMarkIcon,
 } from "@heroicons/react/24/outline";
 import { useSystems } from "../../features/systems/useSystems";
 import { selectAuthUser } from "../../features/auth/authSlice";
 import { useGetApprovalInboxQuery } from "../../features/systems/approvalInboxApi";
-import { AZURE_BOARDS_ENABLED, MONITORING_ENABLED } from "../../config/features";
+import { MONITORING_ENABLED } from "../../util/Common";
 
 const ICON = { strokeWidth: 1.75 };
 
@@ -30,18 +29,7 @@ const navItems = [
     label: "Monitoring",
     to: "/monitoring",
     icon: PresentationChartLineIcon,
-  }] : []),
-  // Azure Boards is switched off for now (see config/features.js).
-  ...(AZURE_BOARDS_ENABLED
-    ? [
-        {
-          id: "boards",
-          label: "Azure Boards",
-          to: "/boards",
-          icon: ViewColumnsIcon,
-        },
-      ]
-    : []),
+  }] : [])
 ];
 
 const NavIcon = ({ icon: Icon, active, rail }) => (

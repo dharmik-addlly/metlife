@@ -1,4 +1,4 @@
-import { lifecycleViews } from "../Components/System/Lifecycle/stages.js";
+import { lifecycleViews } from "../Components/System/Lifecycle/Shared/stages.js";
 
 const aliases = {
   "context/inputs": "upload source files documents inputs",
