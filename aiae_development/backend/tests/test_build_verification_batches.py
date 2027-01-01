@@ -155,6 +155,102 @@ class VerificationBatchTests(unittest.IsolatedAsyncioTestCase):
             self.contract_review.await_args.kwargs["required_coverage_ids"], set(cases)
         )
 
+    async def test_contract_review_skips_passing_groups_on_local_lifecycle_edit(self):
+        from core.v1.services.agents.runtime.quality_review import QualityReviewError
+        from core.v1.services.agents.runtime.quality_review_models import (
+            ArtifactQualityReview,
+        )
+        from core.v1.services.build.verification_generation import (
+            VerificationContractRepair,
+            VerificationEdit,
+        )
+
+        cases = {f"TC-{i:03d}": "REQ-001: Case" for i in range(1, 75)}
+        profile = native_profile("python")
+        profile.verification_batch_size = 5
+        base = VerificationContract(
+            contract="Shared API",
+            **{**CONTRACT_DETAILS, "test_lifecycle": "TC-001: backend.xml"},
+        )
+        patch_only_lifecycle = VerificationContractRepair(
+            edits=[
+                VerificationEdit(
+                    path="test_lifecycle",
+                    old_text="TC-001: backend.xml",
+                    new_text="TC-001: backend.xml; TC-060: backend.xml",
+                )
+            ]
+        )
+        round_calls: list[set[str]] = []
+        round_num = 0
+        seen_groups: list[set[str]] = []
+
+        async def review(_, request, value, *, required_coverage_ids, **kwargs):
+            nonlocal round_num
+            if not seen_groups and len(round_calls) == 4:
+                round_num = 1
+                seen_groups.extend(round_calls)
+            round_calls.append(set(required_coverage_ids))
+            if round_num == 0 and "TC-060" in required_coverage_ids:
+                raise QualityReviewError(
+                    ArtifactQualityReview(
+                        coverage=[
+                            dict(
+                                evidence="TC-060",
+                                status="missing",
+                                candidate_location="test_lifecycle",
+                                explanation="Map TC-060 in test_lifecycle.",
+                            )
+                        ],
+                        findings=[],
+                        decision_checks=[],
+                    )
+                )
+
+        async def generate(request):
+            if request.response_schema is VerificationContractRepair:
+                return _agent_result(patch_only_lifecycle, "patch")
+            return _agent_result(
+                request.response_schema.model_validate(base.model_dump()), "contract"
+            )
+
+        provider = SimpleNamespace(
+            generate=AsyncMock(side_effect=generate),
+            concurrency_limit=4,
+        )
+
+        class _StopAfterContract(Exception):
+            pass
+
+        with (
+            patch(
+                "core.v1.services.build.verification_generation.review_artifact",
+                side_effect=review,
+            ),
+            patch(
+                "core.v1.services.build.verification_generation.generate_checked",
+                wraps=__import__(
+                    "core.v1.services.build.verification_generation",
+                    fromlist=["generate_checked"],
+                ).generate_checked,
+            ),
+            patch(
+                "core.v1.services.build.verification_generation.save_snapshot",
+                side_effect=_StopAfterContract(),
+            ),
+            self.assertRaises(_StopAfterContract),
+        ):
+            await draft_verification(
+                provider,
+                initial_request(build_evidence(cases=cases)),
+                set(cases),
+                {"REQ-001"},
+                profile,
+            )
+        # Round 1 checked all 4 groups; Round 2 only rechecked the 1 failed group.
+        self.assertEqual(len(round_calls), 5)
+        self.assertIn("TC-060", round_calls[4])
+
     async def test_large_contract_reviews_overlap_and_combine_all_findings(self):
         await self._contract_review_capacity(4)
 
@@ -397,22 +493,29 @@ class VerificationBatchTests(unittest.IsolatedAsyncioTestCase):
         for key in missing:
             self.assert_single_diagnostic(edit, f"Missing {key} timer")
         checked = self.contract_review.await_args_list
-        self.assertEqual(len(checked), 8)
-        for round_ in (checked[:4], checked[4:]):
-            self.assertCountEqual(
-                [
-                    key
-                    for call in round_
-                    for key in call.kwargs["required_coverage_ids"]
-                ],
-                cases,
-            )
+        self.assertEqual(len(checked), 6)
+        self.assertCountEqual(
+            [
+                key
+                for call in checked[:4]
+                for key in call.kwargs["required_coverage_ids"]
+            ],
+            cases,
+        )
         assigned = set().union(
             *(
                 call.kwargs["required_coverage_ids"]
                 for call in checked[:4]
                 if call.kwargs["required_coverage_ids"] & missing
             )
+        )
+        self.assertCountEqual(
+            [
+                key
+                for call in checked[4:]
+                for key in call.kwargs["required_coverage_ids"]
+            ],
+            assigned,
         )
         baseline = next(
             s.content for s in edit.sources if s.category == "test_case_baseline"

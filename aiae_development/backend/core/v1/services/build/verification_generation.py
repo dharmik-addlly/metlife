@@ -851,11 +851,12 @@ async def _draft_contract(
     # every rejection. On a resumed attempt without a clean review request the
     # checkpoint's complete validation history remains authoritative.
     review_base: AIRequest | None = None
+    last_contract: VerificationContract | None = None
     group_feedback: dict[frozenset[str], str] = {}
 
     async def review_contract(value: VerificationContract, current: AIRequest) -> None:
         """Review one shared contract against disjoint case groups."""
-        nonlocal review_base
+        nonlocal last_contract, review_base
         current = replace(current, sources=request.sources)
         if not current.recovery:
             review_base = current
@@ -868,6 +869,40 @@ async def _draft_contract(
         # time emitting a serial verdict for every case in the baseline.
         size = ceil(len(cases) / max(1, review_width))
         groups = [set(group) for group in batched(sorted(cases), size, strict=False)]
+        recheck = groups
+        if (
+            last_contract is not None
+            and group_feedback
+            and len(group_feedback) < len(groups)
+            and all(
+                getattr(value, field) == getattr(last_contract, field)
+                for field in ("contract", "interfaces", "configuration", "storage")
+            )
+        ):
+            candidate_groups = [
+                ids for ids in groups if frozenset(ids) in group_feedback
+            ]
+            if candidate_groups:
+                passing_ids = cases - set().union(*candidate_groups)
+                kept = {
+                    tid
+                    for tid in passing_ids
+                    if tid in last_contract.test_lifecycle
+                }
+                old_timing = {
+                    row.test_id: row
+                    for row in last_contract.timing_controls
+                    if row.test_id in passing_ids
+                }
+                new_timing = {
+                    row.test_id: row
+                    for row in value.timing_controls
+                    if row.test_id in passing_ids
+                }
+                if old_timing == new_timing and all(
+                    tid in value.test_lifecycle for tid in kept
+                ):
+                    recheck = candidate_groups
 
         async def check_group(ids: set[str]) -> ArtifactQualityReview | None:
             """Collect one group's findings before combining contract reviews."""
@@ -914,13 +949,14 @@ async def _draft_contract(
             return None
 
         results = await run_independent(
-            (partial(check_group, ids) for ids in groups),
+            (partial(check_group, ids) for ids in recheck),
             limit=build_capacity(provider, max(1, review_width)),
         )
+        last_contract = value
         # Only replace a group's findings after rechecking its complete case set.
         # Update once after the join so no concurrent reviewer sees partial state.
         group_feedback.clear()
-        for ids, rejected in zip(groups, results, strict=True):
+        for ids, rejected in zip(recheck, results, strict=True):
             if rejected is not None:
                 group_feedback[frozenset(ids)] = QualityReviewError(
                     rejected

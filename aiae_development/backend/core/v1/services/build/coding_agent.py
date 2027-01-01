@@ -31,6 +31,7 @@ from core.v1.services.agents.runtime.contracts import (
     AIRequest,
     AISource,
 )
+from core.v1.services.agents.runtime.structured_response import StructuredResponseError
 from core.v1.services.build.coding_contracts import (
     CodingObservation,
     CodingSession,
@@ -1513,6 +1514,7 @@ async def code_with_tools(
         },
     )
     prefix_bytes = request_payload_bytes(request)
+    truncation_retries = 0
     task_deadline = perf_counter() + settings.AIAE_BUILD_AGENT_SECONDS
     while True:
         remaining_task = task_deadline - perf_counter()
@@ -1640,7 +1642,42 @@ async def code_with_tools(
                 prepare_started=prepare_started,
             )
             model_started = perf_counter()
-            turn = await generate_checked(provider, current, lambda _: None)
+            try:
+                turn = await generate_checked(provider, current, lambda _: None)
+            except StructuredResponseError as error:
+                if (
+                    error.diagnostics.get("category") != "truncated"
+                    or truncation_retries >= 2
+                ):
+                    raise
+                truncation_retries += 1
+                observed = {
+                    "tool_error": (
+                        "Your previous CodingTurn hit the output token limit before "
+                        "finishing and was discarded. Emit at most 3 to 5 concise "
+                        "files (under 8,000 output tokens total) in this turn; add "
+                        "remaining modules, UI features, and tests in follow-up turns."
+                    ),
+                    "edit_attempted": True,
+                }
+                result = CodingObservation(
+                    sequence=sequence,
+                    source_sha256=files_hash(project.files) if project else None,
+                    decision="continue",
+                    observations_json=json.dumps(
+                        observed, ensure_ascii=False, separators=(",", ":")
+                    ),
+                    latency_ms=int((perf_counter() - started) * 1000),
+                    model_latency_ms=int((perf_counter() - model_started) * 1000),
+                    rationale=(
+                        "Retry with a smaller file batch after output truncation."
+                    ),
+                    executor_sha256=executor_sha,
+                )
+                session.pending_write = None
+                session.observations.append(result)
+                await _disk_io(journal.save, session)
+                continue
             model_latency_ms = int((perf_counter() - model_started) * 1000)
             _remember_delivered_reads(
                 delivered, context["recent_tool_results"], sequence

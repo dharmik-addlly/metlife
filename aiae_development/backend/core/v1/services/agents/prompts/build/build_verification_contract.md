@@ -163,6 +163,14 @@ each positive or failure scenario. A controlled-transport developer test can
 exercise the actual public application path and report the resulting state. An
 isolated server without that transport exercises the unavailable-provider path.
 An explicitly required live-provider result needs its own configured environment.
+For cases requiring in-process stubbing or fault injection of an external or LLM
+SDK client (such as timeouts, invalid responses, rate limits, or permission and
+availability errors), outbound payload inspection (such as PII redaction), or
+internal writer-output fault injection, map the exact original case ID directly
+via assert_developer_result('backend.xml', '<test_name>') in test_lifecycle
+unless the runtime profile explicitly declares a fault-control endpoint. Do not
+invent custom HTTP test-control fault-injection endpoints or hold review waiting
+for one.
 Retain exact original TC/REQ IDs. Do not defer native UI, API, database, cryptography,
 configuration or developer-test behavior to a Git capability. An operational
 capability proves only its declared fact, not every step of an unrelated workflow.

@@ -6,6 +6,7 @@ from contextlib import nullcontext
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
@@ -1843,3 +1844,74 @@ class CodingAgentTests(unittest.IsolatedAsyncioTestCase):
         text = "\n".join(m.text for m in provider.requests[0].messages)
         self.assertNotIn(self.source.files[0].content, text)
         self.assertIn("inventory", text)
+
+    async def test_truncated_coding_turn_retries_with_smaller_batch_guidance(self):
+        from core.v1.services.agents.runtime.structured_response import (
+            StructuredResponseError,
+        )
+
+        finish = self.turn(commands=self.indices).model_copy(
+            update={"decision": "finish"}
+        )
+        truncated = StructuredResponseError(
+            CodingTurn, "truncated", "visible_text", [], "{}"
+        )
+        calls = 0
+
+        class TruncatingProvider:
+            def __init__(self):
+                self.requests = []
+
+            async def generate(self, request):
+                nonlocal calls
+                self.requests.append(request)
+                calls += 1
+                if calls == 1:
+                    raise truncated
+                return _agent_result(finish, "tool")
+
+        provider = TruncatingProvider()
+        workspace = AsyncMock()
+        workspace.execute.side_effect = self.result
+        with TemporaryDirectory() as directory:
+            journal = Path(directory) / "journal.json"
+            value = await code_with_tools(
+                provider,
+                self.request,
+                self.source,
+                self.profile,
+                workspace,
+                BuildConfig(_env_file=None, AIAE_BUILD_AGENT_TURNS=6),
+                journal,
+                AsyncMock(side_effect=lambda v: v),
+                AsyncMock(),
+                lambda v, obs: self.commits.append((v, obs)),
+                allowed_tasks={"TASK-001": {"REQ-001"}},
+                protected_paths=frozenset({"prototype.html"}),
+            )
+            saved = json.loads(journal.read_text())
+        self.assertEqual(value, self.source)
+        self.assertEqual(calls, 2)
+        self.assertIn(
+            "output token limit", saved["observations"][0]["observations_json"]
+        )
+
+        always_truncated = AsyncMock(side_effect=truncated)
+        with TemporaryDirectory() as directory, self.assertRaises(
+            StructuredResponseError
+        ):
+            await code_with_tools(
+                SimpleNamespace(generate=always_truncated),
+                self.request,
+                self.source,
+                self.profile,
+                workspace,
+                BuildConfig(_env_file=None, AIAE_BUILD_AGENT_TURNS=6),
+                Path(directory) / "journal.json",
+                AsyncMock(side_effect=lambda v: v),
+                AsyncMock(),
+                lambda v, obs: None,
+                allowed_tasks={"TASK-001": {"REQ-001"}},
+                protected_paths=frozenset({"prototype.html"}),
+            )
+        self.assertEqual(always_truncated.await_count, 3)
