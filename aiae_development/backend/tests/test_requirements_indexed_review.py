@@ -152,13 +152,29 @@ class IndexedRequirementsReviewTests(unittest.IsolatedAsyncioTestCase):
 
         result = await run()
         self.assertCountEqual([p.evidence for p in result.output.coverage], keys)
-        for value in ("B06,B07", "B06,B06", "B06,CHECK_1_1,UNKNOWN", "B06,"):
+        initial_prompt = self.provider.generate.call_args.args[0].messages[-1].text
+        self.assertIn("no commas", initial_prompt)
+        self.assertNotIn("clauses supported together", initial_prompt)
+        for value, expected in (
+            ("B06,B07", {}),
+            ("B06,B06", {"count": 2, "empty": 0, "unknown": 0, "duplicates": 1}),
+            (
+                "B06,CHECK_1_1,UNKNOWN",
+                {"count": 3, "empty": 0, "unknown": 1, "duplicates": 0},
+            ),
+            ("B06,", {"count": 2, "empty": 1, "unknown": 0, "duplicates": 0}),
+        ):
             verdict.matches[0].evidence = value
             with (
                 self.subTest(value=value),
-                self.assertRaises(InvalidReviewResponseError),
+                self.assertRaises(InvalidReviewResponseError) as ctx,
             ):
                 await run()
+            if expected:
+                self.assertEqual(
+                    ctx.exception.diagnostics,
+                    {"code": "invalid_grouped_coverage", **expected},
+                )
 
         fixed = verdict.model_copy(deep=True)
         fixed.matches[0].evidence = "B06"

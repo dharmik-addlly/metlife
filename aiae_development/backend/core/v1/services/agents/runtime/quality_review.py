@@ -2781,6 +2781,9 @@ def _coverage_request(
                         "shared/quality_review_messages",
                         "architecture_requirements"
                         if review_request.response_schema is ArchitectureSubjectReview
+                        else "indexed_coverage_requirements"
+                        if review_request.response_schema
+                        in (IndexedReview, StoryScenarioReview)
                         else "provide_a_distinct_coverage_evidence_entry_for",
                         sorted_required_ids=json.dumps(checklist),
                     ),
@@ -2948,9 +2951,18 @@ def _expand_partition_matches(
             expanded.append(match)
             continue
         keys = [key.strip() for key in match.evidence.split(",")]
-        if not set(keys) <= required or len(keys) != len(set(keys)):
+        empty = sum(1 for key in keys if not key)
+        unknown = sum(1 for key in keys if key and key not in required)
+        duplicates = len(keys) - len(set(keys))
+        if empty or unknown or duplicates:
             raise InvalidReviewResponseError(
-                diagnostics={"code": "invalid_grouped_coverage", "count": len(keys)}
+                diagnostics={
+                    "code": "invalid_grouped_coverage",
+                    "count": len(keys),
+                    "empty": empty,
+                    "unknown": unknown,
+                    "duplicates": duplicates,
+                }
             )
         expanded.extend(match.model_copy(update={"evidence": key}) for key in keys)
     return review.model_copy(update={"matches": expanded})

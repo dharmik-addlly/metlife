@@ -85,6 +85,11 @@ Required coverage IDs: {sorted_required_ids}
 For each listed ID, provide a distinct coverage entry whose evidence starts with that exact ID. A covered verdict must account for all required clauses of that item. Check every prerequisite and outcome. Keep proof concise. Use one row for clauses supported together and split verdicts when the evidence or status differs. Preserve all required checks, decisions and findings. Required coverage IDs: {sorted_required_ids}
 <!-- /prompt -->
 
+<!-- Purpose: Requires one exact key per IndexedReview verdict without contradictory grouping guidance. -->
+<!-- prompt: indexed_coverage_requirements -->
+For each listed ID, return one verdict in matches or gaps with only that exact key in evidence (no commas, ranges, extra labels, or explanations). A covered verdict must account for all required clauses of that item. Preserve all required checks, decisions and findings. Required coverage IDs: {sorted_required_ids}
+<!-- /prompt -->
+
 ## Optional detail when
 
 <!-- Purpose: Requires verbatim candidate quotes for covered items outside the named coverage subjects. -->
