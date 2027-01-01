@@ -260,3 +260,8 @@ files. A missing citation alone does not justify rewriting working code.
 Open review evidence follows.
 {findings}
 <!-- /prompt -->
+
+<!-- Purpose: Expands one side of a saved skeleton in parallel. -->
+<!-- prompt: parallel_expand -->
+The skeleton is saved above. Expand only your side with remaining modules, routes or screens, and developer tests using its exported interfaces and component props.
+<!-- /prompt -->

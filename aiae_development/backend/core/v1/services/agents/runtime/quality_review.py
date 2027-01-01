@@ -2785,23 +2785,30 @@ def _coverage_request(
                         ):
                             owners.setdefault(key, set()).add(path)
             checklist = paths
+        checklist_json = json.dumps(checklist)
+        if review_request.response_schema is ArchitectureSubjectReview:
+            checklist_text = render_prompt(
+                "shared/quality_review_messages",
+                "architecture_requirements",
+                sorted_required_ids=checklist_json,
+            )
+        elif review_request.response_schema in (IndexedReview, StoryScenarioReview):
+            checklist_text = render_prompt(
+                "shared/quality_review_messages",
+                "indexed_coverage_requirements",
+                sorted_required_ids=checklist_json,
+            )
+        else:
+            checklist_text = render_prompt(
+                "shared/quality_review_messages",
+                "provide_a_distinct_coverage_evidence_entry_for",
+                sorted_required_ids=checklist_json,
+            )
         review_request = replace(
             review_request,
             messages=(
                 *review_request.messages,
-                AIMessage(
-                    role="user",
-                    text=render_prompt(
-                        "shared/quality_review_messages",
-                        "architecture_requirements"
-                        if review_request.response_schema is ArchitectureSubjectReview
-                        else "indexed_coverage_requirements"
-                        if review_request.response_schema
-                        in (IndexedReview, StoryScenarioReview)
-                        else "provide_a_distinct_coverage_evidence_entry_for",
-                        sorted_required_ids=json.dumps(checklist),
-                    ),
-                ),
+                AIMessage(role="user", text=checklist_text),
             ),
         )
     return review_request

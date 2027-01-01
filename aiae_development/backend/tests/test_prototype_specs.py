@@ -187,7 +187,7 @@ class SpecTests(unittest.IsolatedAsyncioTestCase):
                 AsyncMock(), request(), plan, None, [], shared, minimum=1
             )
         shared.assert_awaited_once()
-        self.assertEqual(local.await_count, len(plan.screens))
+        self.assertEqual(local.await_count, (len(plan.screens) + 2) // 3)
         focus = shared.await_args.kwargs["focus"]
         self.assertIn("/browser_checks/0 (only the clicked record", focus)
         self.assertIn("/browser_checks/1 (different record)", focus)
@@ -261,7 +261,16 @@ class SpecTests(unittest.IsolatedAsyncioTestCase):
         )
         req = replace(request(), sources=(baseline, context, upload, evidence))
         plan = prototype_plan()
-        plan.screens[1].requirement_ids = ["REQ-002"]
+        plan.screens = [
+            plan.screens[0],
+            plan.screens[0].model_copy(
+                update={"screen_id": "SCR-003", "requirement_ids": ["REQ-001"]}
+            ),
+            plan.screens[0].model_copy(
+                update={"screen_id": "SCR-004", "requirement_ids": ["REQ-001"]}
+            ),
+            plan.screens[1].model_copy(update={"requirement_ids": ["REQ-002"]}),
+        ]
 
         async def groups(current, originals=()):
             group = AsyncMock(return_value=verdict("SCR-001", "Review"))
@@ -679,7 +688,7 @@ class SpecTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("zero eligible members", planning)
         self.assertIn("zero eligible members", application)
         self.assertIn("did not pass", application)
-        self.assertEqual(local.await_count, 2 * len(plan.screens))
+        self.assertEqual(local.await_count, 2 * ((len(plan.screens) + 2) // 3))
         for prompt in (
             application,
             local.await_args_list[-1].kwargs["review_instruction"],
@@ -704,7 +713,7 @@ class SpecTests(unittest.IsolatedAsyncioTestCase):
             )
         shared.assert_awaited_once()
         self.assertEqual(current.sources, (layout, ambiguous))
-        self.assertEqual(local.await_count, len(plan.screens))
+        self.assertEqual(local.await_count, (len(plan.screens) + 2) // 3)
         for call in local.await_args_list:
             sources = call.args[1].sources
             self.assertIn(ambiguous, sources)

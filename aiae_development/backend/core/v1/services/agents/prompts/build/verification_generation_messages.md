@@ -139,3 +139,8 @@ uniquely against the original field. Use nonoverlapping replacements.
 Return only new or corrected timing_controls, one complete row per original
 test_id. Omit unchanged controls and fields. Do not create files or tests.
 <!-- /prompt -->
+
+<!-- Purpose: Allows wider partitions to emit enough self-contained test files. -->
+<!-- prompt: partition_max_files -->
+For this {count}-case partition, you may emit up to {max_files} self-contained test files.
+<!-- /prompt -->

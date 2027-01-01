@@ -7,6 +7,7 @@ from dataclasses import replace
 from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
+from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.runtime.contracts import AIRequest, AISource
 from core.v1.services.agents.runtime.quality_review import (
     ArtifactQualityReview,
@@ -1110,7 +1111,9 @@ class PrototypePatchReviewTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(output, self.updated)
         review = provider.generate.await_args_list[-1].args[0]
-        self.assertEqual(review.thinking_level, "medium")
+        self.assertEqual(
+            review.thinking_level, gemini_config.GEMINI_REVIEW_THINKING_LEVEL
+        )
         self.assertIn("architecture_design", {s.category for s in review.sources})
 
     async def test_local_repair_preserves_full_hash_and_unrelated_markup(self):
@@ -1395,7 +1398,9 @@ class PrototypePatchReviewTests(unittest.IsolatedAsyncioTestCase):
                 "architecture_design", {s.category for s in request.sources}
             )
             self.assertNotIn("Confirmation", request.sources[-1].content)
-            self.assertEqual(request.thinking_level, "medium")
+            self.assertEqual(
+                request.thinking_level, gemini_config.GEMINI_REVIEW_THINKING_LEVEL
+            )
         self.assertIn("Contact title still ambiguous", str(repair.messages))
         self.assertIn("Previous edit", str(repair.messages))
 

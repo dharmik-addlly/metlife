@@ -1165,8 +1165,13 @@ async def _draft_verification(
                 shared_contract=shared_contract,
             )
             + (
-                f"\nFor this {len(selected)}-case partition, you may emit up to "
-                f"{max_files} self-contained test files."
+                "\n"
+                + render_prompt(
+                    "build/verification_generation_messages",
+                    "partition_max_files",
+                    count=len(selected),
+                    max_files=max_files,
+                )
                 if max_files > 2
                 else ""
             )

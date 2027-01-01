@@ -282,9 +282,10 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
         second = LifecycleProvider([html_patch(app, "</body>", "<!-- edit --></body>")])
         third = AsyncMock()
         third.generate.side_effect = ProviderUnavailableError("provider_unavailable")
-        for provider in (first, second, third):
-            with self.assertRaises(ProviderUnavailableError):
-                await run(provider)
+        with patch.object(gemini_config, "GEMINI_PROTOTYPE_THINKING_LEVEL", "inherit"):
+            for provider in (first, second, third):
+                with self.assertRaises(ProviderUnavailableError):
+                    await run(provider)
         self.assertEqual(second.requests[0].thinking_level, "low")
         restored = third.generate.await_args.args[0]
         self.assertIn("starting state", restored.messages[-3].text)

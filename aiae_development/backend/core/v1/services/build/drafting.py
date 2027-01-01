@@ -3317,13 +3317,9 @@ async def _draft_build(
                                         ),
                                         AIMessage(
                                             role="user",
-                                            text=(
-                                                "The skeleton is saved above. "
-                                                "Expand only your side with "
-                                                "remaining modules, routes or "
-                                                "screens, and developer tests "
-                                                "using its exported interfaces "
-                                                "and component props."
+                                            text=render_prompt(
+                                                "build/drafting_messages",
+                                                "parallel_expand",
                                             ),
                                         ),
                                     ),

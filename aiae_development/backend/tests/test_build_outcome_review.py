@@ -1017,7 +1017,7 @@ class BuildOutcomeReviewTests(unittest.IsolatedAsyncioTestCase):
                     ]
                 }
             else:
-                self.assertIn(f"{line}: {decisive_line}", request.messages[-1].text)
+                self.assertIn(f"{line}|{decisive_line}", request.messages[-1].text)
                 candidate_review["outcome_checks"] = [
                     outcome.model_copy(
                         update={

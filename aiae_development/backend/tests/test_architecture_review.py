@@ -623,7 +623,7 @@ class ArchitectureReviewTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(repair.sources, (baseline, doc))
         self.assertEqual(repair.messages[0], req.messages[0])
         self.assertEqual(
-            repair.thinking_level, gemini_config.GEMINI_FLOW_ARCHITECTURE_THINKING_LEVEL
+            repair.thinking_level, gemini_config.GEMINI_REVIEW_THINKING_LEVEL
         )
 
     def test_exact_architecture_summary_keeps_source_scope_and_both_blockers(self):
@@ -984,7 +984,7 @@ class ArchitectureReviewTests(unittest.IsolatedAsyncioTestCase):
             )
             self.assertEqual(
                 check.await_args.kwargs["thinking_level"],
-                gemini_config.GEMINI_FLOW_ARCHITECTURE_THINKING_LEVEL,
+                gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
             )
             self.assertEqual(check.await_args.args[1].sources, repair.sources)
             new.views[0].controls[0] = "Allow reassignment under REQ-002-SC-01."
@@ -1121,7 +1121,12 @@ class ArchitectureReviewTests(unittest.IsolatedAsyncioTestCase):
 
     def test_architecture_uses_high_even_for_small_and_revised_designs(self):
         base = request(source("requirement_baseline"))
-        with patch.object(gemini_config, "GEMINI_THINKING_LEVEL", "medium"):
+        with (
+            patch.object(gemini_config, "GEMINI_THINKING_LEVEL", "medium"),
+            patch.object(
+                gemini_config, "GEMINI_FLOW_ARCHITECTURE_THINKING_LEVEL", "high"
+            ),
+        ):
             for candidate in (base, replace(base, recovery=True)):
                 result = architecture_draft_request(candidate, {"REQ-001"})
                 self.assertEqual(result.thinking_level, "high")
@@ -1469,7 +1474,9 @@ class ArchitectureReviewTests(unittest.IsolatedAsyncioTestCase):
         initial, repair, review = [call.args[0] for call in calls.await_args_list]
         self.assertIs(initial.response_schema, ArchitectureDesign)
         self.assertIs(repair.response_schema, ArchitectureEvidenceRevision)
-        self.assertEqual(repair.thinking_level, "high")
+        self.assertEqual(
+            repair.thinking_level, gemini_config.GEMINI_REVIEW_THINKING_LEVEL
+        )
         self.assertEqual(repair.sources, (baseline,))
         self.assertEqual(repair.messages[0], decision)
         self.assertNotIn("technology_stack", repair.messages[-1].text)
@@ -1570,7 +1577,10 @@ class ArchitectureReviewTests(unittest.IsolatedAsyncioTestCase):
                 [finding(ids).model_dump_json(), "Additional validation issue"],
             )
             self.assertEqual(repair.sources, expected)
-            self.assertEqual(repair.thinking_level, "high")
+            self.assertEqual(
+                repair.thinking_level,
+                gemini_config.GEMINI_FLOW_ARCHITECTURE_THINKING_LEVEL,
+            )
             self.assertIn("Additional validation issue", repair.messages[-1].text)
             self.assertIn("Show denial.", repair.messages[-1].text)
 

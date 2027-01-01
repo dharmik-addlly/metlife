@@ -999,7 +999,7 @@ class FlowDraftRecoveryTests(unittest.IsolatedAsyncioTestCase):
                 (FlowOutline, "high"),
                 (FlowPart, "high"),
                 (FlowPart, "high"),
-                (ScenarioLinks, "high"),
+                (ScenarioLinks, gemini_config.GEMINI_REVIEW_THINKING_LEVEL),
             ],
         )
 
