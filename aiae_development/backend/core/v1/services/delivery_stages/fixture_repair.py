@@ -15,6 +15,7 @@ from datetime import date, timedelta
 from pydantic import Field, ValidationError
 from pydantic.json_schema import SkipJsonSchema
 
+from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.prompts import render_prompt
 from core.v1.services.agents.runtime.contracts import AIMessage, AIRequest, AISource
 from core.v1.services.agents.runtime.evidence_scope import repair_sources
@@ -1054,6 +1055,8 @@ def fixture_revision_request(
         response_schema=SyntheticDatasetRevision,
         thinking_level="low"
         if (owner_row or selected_tables)
+        else gemini_config.GEMINI_REVIEW_THINKING_LEVEL
+        if (targets and targets < known)
         else request.thinking_level,
         prompt_version=request.prompt_version + "-fixture-repair-v6",
         fixture_case_ids=tuple(sorted(targets)),

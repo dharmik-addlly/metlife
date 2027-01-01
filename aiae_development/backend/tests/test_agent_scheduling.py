@@ -328,6 +328,16 @@ class MemoryAndModelTests(unittest.IsolatedAsyncioTestCase):
         request = replace(self.request, response_schema=TestCaseBaselineOutput)
         with patch.object(gemini_config, "GEMINI_ROUTINE_THINKING_LEVEL", "low"):
             self.assertEqual(_routine_draft(request).thinking_level, "low")
+            larger = replace(
+                request,
+                sources=(
+                    replace(
+                        request.sources[0],
+                        content="x" * (gemini_config.GEMINI_EVIDENCE_CHUNK_BYTES + 10),
+                    ),
+                ),
+            )
+            self.assertEqual(_routine_draft(larger).thinking_level, "low")
 
     def test_draft_policy_can_be_disabled_without_changing_other_routes(self):
         with (

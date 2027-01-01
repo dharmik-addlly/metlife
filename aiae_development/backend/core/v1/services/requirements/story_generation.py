@@ -816,15 +816,24 @@ def _routine_draft(request: AIRequest) -> AIRequest:
         or not request.sources
     ):
         return request
-    size = len(request.system_instruction.encode()) + sum(
-        len(message.text.encode()) for message in request.messages
-    )
-    for source in request.sources:
-        if not isinstance(source.content, str):
+    if request.response_schema is TestCaseBaselineOutput:
+        body_size = sum(len(message.text.encode()) for message in request.messages)
+        for source in request.sources:
+            if not isinstance(source.content, str):
+                return request
+            body_size += len(source.content.encode())
+        if body_size > gemini_config.GEMINI_MAX_PREPARED_SOURCE_BYTES:
             return request
-        size += len(source.content.encode())
-    if size > gemini_config.GEMINI_EVIDENCE_CHUNK_BYTES:
-        return request
+    else:
+        size = len(request.system_instruction.encode()) + sum(
+            len(message.text.encode()) for message in request.messages
+        )
+        for source in request.sources:
+            if not isinstance(source.content, str):
+                return request
+            size += len(source.content.encode())
+        if size > gemini_config.GEMINI_EVIDENCE_CHUNK_BYTES:
+            return request
     return replace(
         request,
         model=gemini_config.GEMINI_ROUTINE_MODEL or request.model,
